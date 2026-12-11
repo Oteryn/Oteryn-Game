@@ -3,7 +3,7 @@ use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::platform_streams::{
-    PageCounts, PageOutcome, PlatformStream, SecurityRevocation, StreamPage,
+    PageOutcome, PlatformStream, SecurityRevocation, SecurityRevocationAck, StreamPage,
     security_revocation_read_fresh,
 };
 use crate::foundation::GameSessionState;
@@ -32,13 +32,13 @@ fn revocation_generation_cause_replay_and_terminal_reconnect_postgres() -> TestR
     let (send, receive) = std::sync::mpsc::sync_channel(1);
     std::thread::Builder::new().name("security-revocation".into()).stack_size(64<<20).spawn(move || {
         let result = run(async |admin| {
-            for (generation, cause, terminal) in [(2,1,true),(1,3,true),(1,1,false)] {
+            for (generation, cause, terminal) in [(2,1,true),(1,3,true),(2,4,true),(1,1,false)] {
                 let h = Harness::create_with_admission_seed(admin.clone(), "security_revocation", true, false).await?;
                 let result: TestResult = async {
                     prepare_current_session(&h).await?;
                     let fixed_now:i64=sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint").fetch_one(&h.pool).await?;
                     let _clock=super::preadmission_fixtures::FrozenAdmissionClock::install(&h,fixed_now).await?;
-                    let mut connection=h.root.try_acquire_ready()?;
+                    let mut connection=crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
                     sqlx::query("SET ROLE oteryn_game_runtime").execute(&mut *connection).await?;
                     let returned=connection.return_to_pool_observed_until(std::time::Instant::now()+std::time::Duration::from_secs(5)).await;
                     assert!(matches!(returned,sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle));
@@ -63,11 +63,11 @@ fn revocation_generation_cause_replay_and_terminal_reconnect_postgres() -> TestR
                     }
                     let item = SecurityRevocation { revocation_id:id(91), account_id:id(40), native_security_generation:generation, cause, effective_at_ms:1_700_000_000_000 };
                     let page = StreamPage::SecurityRevocations(vec![item]);
-                    assert_eq!(h.root.apply_platform_stream_page(None,page.clone(),Some("v1:1".into())).await.map_err(debug)?,PageOutcome::Advanced(PageCounts { applied:1, ..Default::default() }));
+                    assert!(matches!(h.root.apply_platform_stream_page(None,page.clone(),Some("v1:1".into())).await.map_err(debug)?,PageOutcome::SecurityRevocationsCommitted(SecurityRevocationAck { applied:1, replayed:0, .. })));
                     assert_eq!(h.root.security_session_revoked(session).await.map_err(debug)?,terminal);
                     // Lost cursor: re-request the original page and verify idempotency by ID.
                     sqlx::query("UPDATE game_platform_stream_cursors SET stream_cursor=NULL WHERE stream=3").execute(&h.pool).await?;
-                    assert_eq!(h.root.apply_platform_stream_page(None,page,Some("v1:1".into())).await.map_err(debug)?,PageOutcome::Advanced(PageCounts { replayed:1, ..Default::default() }));
+                    assert!(matches!(h.root.apply_platform_stream_page(None,page,Some("v1:1".into())).await.map_err(debug)?,PageOutcome::SecurityRevocationsCommitted(SecurityRevocationAck { applied:0, replayed:1, .. })));
                     let applied:i64=sqlx::query_scalar("SELECT count(*) FROM game_security_revocations").fetch_one(&h.pool).await?;
                     assert_eq!(applied,1);
                     assert_eq!(h.root.platform_stream_cursor(PlatformStream::SecurityRevocations).await.map_err(debug)?.as_deref(),Some("v1:1"));
@@ -101,9 +101,9 @@ fn revocation_generation_cause_replay_and_terminal_reconnect_postgres() -> TestR
                         assert!(matches!(store.commit(&request).await?,FreshAdmissionDurableOutcomeV1::Committed(_)));
                         // Old duplicate must not capture this newer, independently authorized session.
                         let cursor=h.root.platform_stream_cursor(PlatformStream::SecurityRevocations).await.map_err(debug)?;
-                        h.root.apply_platform_stream_page(cursor,StreamPage::SecurityRevocations(vec![SecurityRevocation { revocation_id:id(91), account_id:id(40), native_security_generation:generation,cause,effective_at_ms:1_700_000_000_000 }]),Some("v1:1".into())).await.map_err(debug)?;
+                        h.root.apply_platform_stream_page(cursor,StreamPage::SecurityRevocations(vec![SecurityRevocation { revocation_id:id(91), account_id:id(40), native_security_generation:generation,cause,effective_at_ms:1_700_000_000_000 }]),Some("v1:2".into())).await.map_err(debug)?;
                         assert_eq!(store.current_session(crate::foundation::GameSessionId::decode(&id(120)).map_err(debug)?).await?.session_state(),GameSessionState::Active);
-                        h.root.apply_platform_stream_page(Some("v1:1".into()),StreamPage::SecurityRevocations(vec![SecurityRevocation { revocation_id:id(92), account_id:id(40),native_security_generation:generation,cause:1,effective_at_ms:1_700_000_000_001 }]),Some("v1:2".into())).await.map_err(debug)?;
+                        h.root.apply_platform_stream_page(Some("v1:2".into()),StreamPage::SecurityRevocations(vec![SecurityRevocation { revocation_id:id(92), account_id:id(40),native_security_generation:generation,cause:1,effective_at_ms:1_700_000_000_001 }]),Some("v1:3".into())).await.map_err(debug)?;
                         assert!(!h.root.security_session_revoked(crate::foundation::GameSessionId::decode(&id(120)).map_err(debug)?).await.map_err(debug)?);
 
                     } else {
@@ -156,7 +156,8 @@ fn revocation_freshness_case(only_flag_off: bool) -> TestResult {
                     .fetch_one(&h.pool)
                     .await?;
                     let _clock =
-                        super::preadmission_fixtures::FrozenAdmissionClock::install(&h, now).await?;
+                        super::preadmission_fixtures::FrozenAdmissionClock::install(&h, now)
+                            .await?;
                     let source = super::house_transfer_fixtures::RecoverySource::start_at(
                         &h,
                         Some(u64::try_from(now)?),
@@ -264,7 +265,7 @@ fn revocation_freshness_case(only_flag_off: bool) -> TestResult {
                         .bind(now - 31)
                         .execute(&h.pool)
                         .await?;
-                    assert_eq!(
+                    assert!(matches!(
                         h.root
                             .apply_platform_stream_page(
                                 None,
@@ -273,8 +274,8 @@ fn revocation_freshness_case(only_flag_off: bool) -> TestResult {
                             )
                             .await
                             .map_err(debug)?,
-                        PageOutcome::Advanced(PageCounts::default())
-                    );
+                        PageOutcome::SecurityRevocationsCommitted(ack) if ack.caught_up()
+                    ));
                     sqlx::query("UPDATE preadm_clock.instant SET value=$1")
                         .bind(now)
                         .execute(&h.pool)
@@ -298,7 +299,7 @@ fn revocation_freshness_case(only_flag_off: bool) -> TestResult {
                         .bind(now - 29)
                         .execute(&h.pool)
                         .await?;
-                    assert_eq!(
+                    assert!(matches!(
                         h.root
                             .apply_platform_stream_page(
                                 None,
@@ -307,8 +308,8 @@ fn revocation_freshness_case(only_flag_off: bool) -> TestResult {
                             )
                             .await
                             .map_err(debug)?,
-                        PageOutcome::Advanced(PageCounts::default())
-                    );
+                        PageOutcome::SecurityRevocationsCommitted(ack) if ack.caught_up()
+                    ));
                     sqlx::query("UPDATE preadm_clock.instant SET value=$1")
                         .bind(now)
                         .execute(&h.pool)

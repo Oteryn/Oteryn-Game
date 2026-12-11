@@ -152,6 +152,32 @@ fn wheel_allocation_postgres_capacity_uses_current_allocation_and_live_premium_a
     run_wheel_case(Some(WheelExtensionCase::Capacity))
 }
 
+#[test]
+fn replace_vessel_refusal_replays_after_premium_restored() -> TestResult {
+    check_vessel_refusal(false)
+}
+
+#[test]
+fn replace_vessel_mismatch_keeps_wheel_query_available() -> TestResult {
+    check_vessel_refusal(true)
+}
+
+fn check_vessel_refusal(mismatch: bool) -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            scenario(Some(WheelExtensionCase::ReplaceVesselRefusal { mismatch }), None)
+                .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "Replace Vessel refusal PostgreSQL thread panic")??;
+    eprintln!("REPLACE_VESSEL_REFUSAL POSTGRES_CASE_COMPLETED");
+    Ok(())
+}
+
 #[derive(Clone, Copy)]
 enum WheelExtensionCase {
     Socket,
@@ -159,6 +185,7 @@ enum WheelExtensionCase {
     Gift,
     Capacity,
     ReplaceVessel,
+    ReplaceVesselRefusal { mismatch: bool },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -337,7 +364,7 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
         // A session without an allocation must not compete with death reconciliation for
         // the root's single holder. No durable read may even request a replacement holder.
         h.root.maintain_ready_once().await?;
-        let pass = h.root.try_issue_semantic_pass()?;
+        let pass = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
         assert!(!h.root.has_ready_demand());
         assert!(owner.refresh_wheel_vitals(deps.actor, session).await);
         assert!(
@@ -459,6 +486,13 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
             let stored = h.root.read_character_atelier(&authority, fence.character_id)
                 .await.map_err(debug)?.ok_or("socketed Atelier")?;
             assert_eq!(stored.gems.values().filter(|gem| gem.vessel).count(), 1);
+            if let WheelExtensionCase::ReplaceVesselRefusal { mismatch } = transition {
+                atelier_v2::refusal_replay(&h, &mut owner, &mut admitted, &gate, &free, socketed, mismatch).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             if matches!(transition, WheelExtensionCase::ReplaceVessel) {
                 atelier_v2::replace_vessel(&h, &mut owner, &mut admitted, socketed).await?;
                 eprintln!("WHEEL_REPLACE_VESSEL POSTGRES_CASE_COMPLETED");
@@ -643,7 +677,7 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
                     assert_eq!(send(&restarted, &mut admitted, &[8, 0]).await?, reply(false, 2, points)?);
                     ([None; 4], 2)
                 }
-                WheelExtensionCase::Capacity | WheelExtensionCase::ReplaceVessel => {
+                WheelExtensionCase::Capacity | WheelExtensionCase::ReplaceVessel | WheelExtensionCase::ReplaceVesselRefusal { .. } => {
                     return Err("case already handled".into());
                 }
             };
@@ -665,7 +699,7 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
                 WheelExtensionCase::Socket => eprintln!("WHEEL_SOCKET POSTGRES_CASE_COMPLETED"),
                 WheelExtensionCase::Unsocket => eprintln!("WHEEL_UNSOCKET POSTGRES_CASE_COMPLETED"),
                 WheelExtensionCase::Gift => eprintln!("WHEEL_GIFT POSTGRES_CASE_COMPLETED"),
-                WheelExtensionCase::Capacity | WheelExtensionCase::ReplaceVessel => {
+                WheelExtensionCase::Capacity | WheelExtensionCase::ReplaceVessel | WheelExtensionCase::ReplaceVesselRefusal { .. } => {
                     return Err("case already handled".into());
                 }
             }

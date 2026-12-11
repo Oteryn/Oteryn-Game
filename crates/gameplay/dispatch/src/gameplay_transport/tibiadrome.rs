@@ -57,6 +57,7 @@ struct Live {
 }
 struct Battle {
     modifiers: Option<modifiers::ModifierOwner>,
+    rotation: u32,
     modifier_deaths: Vec<ExactActorRef>,
     center: MovementLocalPosition,
     opponents: Vec<ExactActorRef>,
@@ -133,7 +134,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .ok()?;
         if let Some(reply) = read.replay {
-            if !read.state.active && !self.drome_exit(actor, admitted.game_session_id).await {
+            if !read.state.active
+                && !self
+                    .drome_exit(actor, admitted.game_session_id, false)
+                    .await
+            {
                 return None;
             }
             return wire::project_drome_result(&reply).ok();
@@ -171,7 +176,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     request,
                     payload.to_vec(),
                     purchase,
-                    &super::item_ref_admission::NativeItemWeights(native),
+                    &super::item_ref_admission::NativeItemWeights(native)
+                        .with_suspended_imbuements(self, None),
                 )
                 .await
                 .ok();
@@ -258,7 +264,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         || live.values().any(|l| {
                             !l.ended
                                 && l.battle.lock().is_ok_and(|b| {
-                                    !b.preparing || !b.opponents.is_empty() || b.clears > 0
+                                    b.rotation != rotation
+                                        || !b.preparing
+                                        || !b.opponents.is_empty()
+                                        || b.clears > 0
                                 })
                         })
                     {
@@ -272,13 +281,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .ok()?
                             .get(&runtime, actor, admitted.game_session_id)?
                             .vitals();
-                        if !entry_ready(self, &runtime, at) {
-                            disposition = 6;
-                        } else if let Some(modifier_context) = modifiers::qualified_context(
+                        let requested_run =
+                            crate::durability::arena_match::identity(command, b"drome");
+                        if let Some(modifier_context) = modifiers::qualified_context(
                             self,
                             &runtime,
-                            crate::durability::arena_match::identity(command, b"drome"),
-                            1,
+                            requested_run,
+                            after.progress.rotation,
                             at,
                         ) {
                             let existing = live
@@ -287,9 +296,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 .map(|l| (l.run, Arc::clone(&l.battle)));
                             let (run, battle) = existing.unwrap_or_else(|| {
                                 (
-                                    crate::durability::arena_match::identity(command, b"drome"),
+                                    requested_run,
                                     Arc::new(Mutex::new(Battle {
                                         modifiers: Some(modifier_context),
+                                        rotation,
                                         modifier_deaths: Vec::new(),
                                         center: at,
                                         opponents: Vec::new(),
@@ -412,13 +422,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .ok()?;
-        if !after.active && !self.drome_exit(actor, admitted.game_session_id).await {
+        if !after.active
+            && !self
+                .drome_exit(actor, admitted.game_session_id, false)
+                .await
+        {
             return None;
         }
         wire::project_drome_result(&reply).ok()
     }
 
-    pub(super) async fn drome_exit(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+    async fn drome_exit(&self, actor: ExactActorRef, session: GameSessionId, ending: bool) -> bool {
         let mut runtime = self.runtime.lock().await;
         {
             let Ok(live) = self.states.tibiadrome.live.lock() else {
@@ -438,6 +452,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(current) = live.get(&session).filter(|l| l.actor == actor) else {
             return true;
         };
+        let death = states.player_death(&runtime, actor, session);
+        if death.is_some() && !ending {
+            // A live transport must emit the lethal delta before the cadence
+            // consumes the defeat. Keep the actor and its occurrence for that turn.
+            return true;
+        }
         if !walkable(self, &runtime, current.origin)
             || runtime.assert_actor_spell_unreserved(actor).is_err()
             || states.has_pending_spell_commit(actor, session)
@@ -453,7 +473,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return false;
         }
-        if let Some(death) = states.player_death(&runtime, actor, session)
+        if let Some(death) = death
             && states
                 .respawn(&runtime, actor, session, death.occurrence, self.owner_now())
                 .is_none()
@@ -523,27 +543,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 fn at_hall(at: MovementLocalPosition) -> bool {
     at.floor == 6 && (32220..=32260).contains(&at.x) && (31080..=31105).contains(&at.y)
 }
-fn entry_ready(
+fn entry_room(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     runtime: &ChannelRuntimeV1,
     at: MovementLocalPosition,
-) -> bool {
+) -> Option<Vec<MovementLocalPosition>> {
     // Oteryn's current gathering area remains in the admitted Svargrond hall.
     // Manual combat.md:267,274-276 requires space for17 opponents and100
     // warned tiles; an artificial square ring refuses the genuine irregular map.
     if !at_hall(at) {
-        return false;
+        return None;
     }
     let cells = battle_cells(owner, runtime, at);
-    cells.len() >= 100
-        && rules::monster_count(5).is_some_and(|maximum| {
-            cells
-                .iter()
-                .filter(|cell| runtime.native_summon_cell_free(**cell))
-                .take(maximum)
-                .count()
-                == maximum
-        })
+    let maximum = rules::monster_count(5)?;
+    (cells.len() >= 100
+        && cells
+            .iter()
+            .filter(|cell| runtime.native_summon_cell_free(**cell))
+            .take(maximum)
+            .count()
+            == maximum)
+        .then_some(cells)
 }
 
 /// At most169 cells. Every candidate has a qualified same-floor route from the
@@ -697,8 +717,6 @@ pub(in crate::gameplay_transport) fn tick_at(
             battle.deadline = now + Duration::from_secs(u64::from(rules::PREPARATION_SECONDS));
         }
         if battle.preparing && now >= battle.deadline {
-            // STOPPED W17 content: production needs the five admitted Creature profiles
-            // and a qualified Drome room before this wave can be reached publicly.
             let count = rules::monster_count(players).unwrap_or(0);
             let placements: Vec<_> = battle_cells(owner, runtime, battle.center)
                 .into_iter()
@@ -882,7 +900,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let mut fence = match self.current_quest_fence(session).await {
             Ok(Some(fence)) => fence,
-            Ok(None) if ending => return self.drome_exit(snapshot.0, session).await,
+            Ok(None) if ending => return self.drome_exit(snapshot.0, session, true).await,
             _ => return false,
         };
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
@@ -910,7 +928,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return false;
         }
         if snapshot.4 {
-            return self.drome_exit(snapshot.0, session).await;
+            return self.drome_exit(snapshot.0, session, ending).await;
         } else if let Ok(mut live) = self.states.tibiadrome.live.lock()
             && let Some(current) = live.get_mut(&session).filter(|l| l.run == snapshot.1)
         {

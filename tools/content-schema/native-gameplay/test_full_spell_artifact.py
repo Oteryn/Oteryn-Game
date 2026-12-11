@@ -191,6 +191,11 @@ class SourceCompositionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'unchanged source proof mismatch'):
                 full.merged_profiles(FAMILIARS)
 
+
+class NativeItemProviderBoundaryTests(unittest.TestCase):
+    # Use the checked-in, pinned export for both actual build cases.
+    familiars = full.ROOT / 'docs/reference/spells/r21-local-candidate/familiar-profiles'
+
     def test_pins_bind_exact_utf8_provider_bytes(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
@@ -198,9 +203,9 @@ class SourceCompositionTests(unittest.TestCase):
             cat_raw = full.encoded(catalog)
             (base / 'catalog.json').write_bytes(cat_raw)
             (base / 'selection.json').write_bytes(full.encoded({'revision': 'r1', 'catalog_sha256': full.digest(cat_raw), 'selections': []}))
-            item_raw = b'{ "schema":"OTERYN_NATIVE_ITEM_PROFILES/v1", "records":[{"proof":"source bytes"}] }\n'
+            item_raw = b'{ "schema":"OTERYN_NATIVE_ITEM_PROFILES/v1", "records":[{"production_definition":{"production_key":"test:item"},"proof":"source bytes"}] }\n'
             (base / 'items.json').write_bytes(item_raw)
-            args = argparse.Namespace(out=base/'out', catalog=base/'catalog.json', selection=base/'selection.json', expected_spells=1, familiars=FAMILIARS, items=base/'items.json', build_revision='build-content-r1', appearances=full.NATIVE/'spell_appearances.json', training=full.NATIVE/'build-training.json', familiar_config=full.NATIVE/'familiar-config.json', familiar_defenses=full.NATIVE/'familiar-defenses.json', wheel=full.NATIVE/'wheel-profile.json', source_world=None, native_map_profile='accepted-entry-r1')
+            args = argparse.Namespace(out=base/'out', catalog=base/'catalog.json', selection=base/'selection.json', expected_spells=1, familiars=self.familiars, items=base/'items.json', build_revision='build-content-r1', appearances=full.NATIVE/'spell_appearances.json', training=full.NATIVE/'build-training.json', familiar_config=full.NATIVE/'familiar-config.json', familiar_defenses=full.NATIVE/'familiar-defenses.json', wheel=full.NATIVE/'wheel-profile.json', source_world=None, native_map_profile='accepted-entry-r1')
             proof = full.build(args)
             self.assertEqual(item_raw, (args.out/'item-profiles.json').read_bytes())
             manifest = json.loads((args.out/'manifest.json').read_bytes())
@@ -208,13 +213,7 @@ class SourceCompositionTests(unittest.TestCase):
             self.assertEqual(full.digest((args.out/'manifest.json').read_bytes()), proof['manifest_sha256'])
             self.assertEqual(6, proof['creature_count'])
 
-
-
-class NativeItemProviderBoundaryTests(unittest.TestCase):
     def test_actual_build_preserves_item_provider_bytes_through_production_bound(self):
-        # The real pinned Familiar export is checked in; this case never skips
-        # for a machine-local source checkout and does not read the active Item provider.
-        familiars = full.ROOT / 'docs/reference/spells/r21-local-candidate/familiar-profiles'
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
             catalog = {'bundles': [{'identity': 'test'}], 'revision': 'r1'}
@@ -224,15 +223,14 @@ class NativeItemProviderBoundaryTests(unittest.TestCase):
                 'revision': 'r1', 'catalog_sha256': full.digest(cat_raw), 'selections': []}))
             args = argparse.Namespace(
                 out=base/'out', catalog=base/'catalog.json', selection=base/'selection.json',
-                expected_spells=1, familiars=familiars, items=base/'items.json',
+                expected_spells=1, familiars=self.familiars, items=base/'items.json',
                 build_revision='build-content-r1', appearances=full.NATIVE/'spell_appearances.json',
                 training=full.NATIVE/'build-training.json', familiar_config=full.NATIVE/'familiar-config.json',
                 familiar_defenses=full.NATIVE/'familiar-defenses.json', wheel=full.NATIVE/'wheel-profile.json',
                 source_world=None, native_map_profile='accepted-entry-r1')
-            item_json = b'{ "schema":"OTERYN_NATIVE_ITEM_PROFILES/v1", "records":[{"proof":"source bytes"}] }\n'
-            # JSON permits this UTF-8 whitespace. Exercise actual build/hash/output
-            # admission above the old8MiB limit and at the existing16MiB native limit.
-            for size in (8 * 1024**2 + 1, 16 * 1024**2):
+            item_json = b'{ "schema":"OTERYN_NATIVE_ITEM_PROFILES/v1", "records":[{"production_definition":{"production_key":"test:item"},"proof":"source bytes"}] }\n'
+            # JSON whitespace exercises exact byte preservation through the v2 limit.
+            for size in (8 * 1024**2 + 1, 16 * 1024**2 + 1, 24 * 1024**2):
                 with self.subTest(accepted_bytes=size):
                     raw = item_json + b' ' * (size - len(item_json))
                     args.items.write_bytes(raw)
@@ -242,9 +240,20 @@ class NativeItemProviderBoundaryTests(unittest.TestCase):
                     manifest = json.loads(manifest_bytes)
                     self.assertEqual(manifest['item_profiles']['sha256'], full.digest(raw))
                     self.assertEqual(proof['manifest_sha256'], full.digest(manifest_bytes))
-            raw = item_json + b' ' * (16 * 1024**2 + 1 - len(item_json))
+            raw = item_json + b' ' * (24 * 1024**2 + 1 - len(item_json))
             args.items.write_bytes(raw)
             with self.assertRaisesRegex(ValueError, 'Native input exceeds bounded provider size: item_profiles'):
+                full.build(args)
+
+            provider = {'schema': 'OTERYN_NATIVE_ITEM_PROFILES/v1', 'records': [
+                {'production_definition': {'production_key': f'test:item.{index}'}}
+                for index in range(12_639)
+            ]}
+            args.items.write_bytes(full.encoded(provider))
+            full.build(args)
+            provider['records'].append({'production_definition': {'production_key': 'test:item.extra'}})
+            args.items.write_bytes(full.encoded(provider))
+            with self.assertRaisesRegex(ValueError, r'ITEM_PROFILE_RECORD_BOUND 12640 > 12639'):
                 full.build(args)
 
 

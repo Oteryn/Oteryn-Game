@@ -1,0 +1,49 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.authored.mystery_of_the_valley_quest",
+  "quest_revision": "authored-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.authored.mystery_of_the_valley_quest",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:bd6a4aa26f3627fdf9cb9e13795d9d694d6f93300c23adb5918c428b69e5b552",
+      "native": {
+        "path": "content/quests/authored-world-callbacks.json",
+        "entry": "oteryn:quest-callback/authored-mystery-assembly"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:quest-callback/authored-mystery-assembly"
+      },
+      "pg_case": "questpc8_mystery_assembly_consumes_all_three_or_none",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.authored.mystery_of_the_valley_quest",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "authored_trigger_and_delivery_bindings_missing"
+      },
+      "recipe_digest": "sha256:bd6a4aa26f3627fdf9cb9e13795d9d694d6f93300c23adb5918c428b69e5b552",
+      "native": {
+        "path": "content/quests/authored-world-callbacks.json",
+        "entry": "oteryn:quest-callback/authored-mystery-assembly"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:quest-callback/authored-mystery-assembly"
+      },
+      "pg_case": "questpc8_mystery_assembly_consumes_all_three_or_none",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

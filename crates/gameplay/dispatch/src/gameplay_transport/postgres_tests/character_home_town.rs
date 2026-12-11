@@ -8,6 +8,9 @@ use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::foundation::{CharacterLease, MovementLocalPosition};
 use oteryn_protocol_oteryn::world_spatial::StepDirection;
 
+#[path = "client_e2e/w23.rs"]
+mod client_e2e;
+
 #[test]
 fn citizen_tile_persists_town_death_uses_temple_and_reconnect_keeps_it() -> TestResult {
     on_large_stack(None)
@@ -38,13 +41,13 @@ fn p20_ended_premium_consumes_pending_arrival_with_relocation() -> TestResult {
 fn on_large_stack(p20: Option<PremiumEntry>) -> TestResult {
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(p20).map_err(|error| error.to_string()))?
+        .spawn(move || scenario(p20, false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "home town PostgreSQL thread panicked")??;
     Ok(())
 }
 
-fn scenario(p20: Option<PremiumEntry>) -> TestResult {
+fn scenario(p20: Option<PremiumEntry>, client: bool) -> TestResult {
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "citizen_temple", false, false).await?;
@@ -55,14 +58,16 @@ fn scenario(p20: Option<PremiumEntry>) -> TestResult {
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
-        let world_id = fence(1)?.runtime_scope.world_id();
+        let scope = fence(1)?.runtime_scope;
+        super::full_world_support::publish_pvp_field_policy(&h, scope).await?;
+        let world_id = scope.world_id();
         let (controller, pin) = super::death_ml_loss_composed_fixtures::production_generation_with_source(
             world_id,
             "content-1",
             None,
         )?;
         let active = controller.active().ok_or("active generation")?;
-        let bundle = world(world_id)?;
+        let bundle = world(world_id, client)?;
         let cells = bundle
             .movement_cells(pin.qualified_room().movement_cells())
             .map_err(debug)?;
@@ -145,10 +150,22 @@ fn scenario(p20: Option<PremiumEntry>) -> TestResult {
             (1, 1),
             "materializing the default is not a semantic change"
         );
+        if client {
+            let current = super::death_ml_loss_composed_fixtures::current_fence(&owner, session).await?;
+            admitted.item_fence = Some(current.item_fence());
+            admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
+            let result = client_e2e::exercise(&h, &owner, admitted).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return result;
+        }
         let (outcome, _) = owner
             .ordinary_paced_step(actor, session, StepDirection::East, None, None)
             .await;
-        assert_eq!(outcome.moved_to.ok_or("citizen step")?.actor_position.x, 8);
+        let moved = outcome.moved_to.ok_or_else(|| format!("citizen step: {outcome:?}"))?;
+        assert_eq!(moved.actor_position.x, 8);
         let stored: i32 = sqlx::query_scalar("SELECT town_id FROM game_character_home_towns WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
         assert_eq!(stored, 6);
         assert_eq!(
@@ -627,14 +644,24 @@ async fn revisions(h: &Harness) -> TestResult<(u64, u64)> {
     .await?;
     Ok((root.parse()?, progression.parse()?))
 }
-fn world(world: crate::foundation::WorldId) -> TestResult<crate::map::boot::BundleWorld> {
+fn world(world: crate::foundation::WorldId, client: bool) -> TestResult<crate::map::boot::BundleWorld> {
     use oteryn_world_bundle::sector::{Attrs, Item, Tile};
     use oteryn_world_bundle::writer::{
         self, BuildClass, Extent, Family, Identity, Manifest, PaletteEntry, Sector, Terrain,
         TerrainKind,
     };
+    let mut subareas = towns();
+    if client {
+        let mut svargrond = subareas.areas.last().ok_or("premium town fixture")?.clone();
+        svargrond.id = 5;
+        svargrond.key = "oteryn:content.area.fixture5".into();
+        svargrond.name = "Svargrond".into();
+        svargrond.town_id = Some(16);
+        svargrond.temple = Some(oteryn_world_bundle::subarea::Temple { x: 15, y: 11, floor: -7 });
+        subareas.areas.push(svargrond);
+    }
     let manifest = Manifest {
-        subareas: towns(),
+        subareas,
         format: writer::FORMAT.into(),
         min_reader_version: writer::VERSION,
         projection_class: "server".into(),
@@ -672,7 +699,7 @@ fn world(world: crate::foundation::WorldId) -> TestResult<crate::map::boot::Bund
     };
     // The P20 restart case saves a real walkable cell in the premium town, Edron (14, 11).
     let tiles = [(2, 0), (3, 0), (8, 0), (9, 0), (14, 0)]
-        .into_iter()
+        .into_iter().chain(client.then_some((15, 0)))
         .map(|(x, flags)| Tile {
             x,
             y: 11,
@@ -683,8 +710,12 @@ fn world(world: crate::foundation::WorldId) -> TestResult<crate::map::boot::Bund
                 palette: 0,
                 depth: 0,
                 attrs: Attrs {
-                    action: (x == 9).then_some(4253),
-                    unique: (x == 3).then_some(9056),
+                    action: (x == 9 && !client).then_some(4253),
+                    unique: match x {
+                        3 => Some(9056),
+                        9 if client => Some(9066),
+                        _ => None,
+                    },
                     ..Attrs::default()
                 },
             }],

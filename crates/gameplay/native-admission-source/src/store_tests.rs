@@ -763,3 +763,231 @@ fn storefix_purchase_rejects_duplicate_operation_ids() {
 fn storefix_purchase_rejects_wrong_unit_kind() {
     invalid_purchase_answer(2);
 }
+
+#[test]
+fn gpo13_exact_claim_read_refuses_a_self_referencing_delivery_parent() {
+    block_on(async {
+        let raw = fixture("intent.claim.json");
+        let claim: serde_json::Value = serde_json::from_slice(&raw).unwrap();
+        let id = claim["operation_id"].as_str().unwrap();
+        let substituted = gpo13_fixture("intent.claim.invalid-parent.json");
+        let (mut store, calls) = client(vec![Ok(substituted)]);
+        assert_eq!(
+            store.read_intent(OperationKind::Claim, id).await,
+            Err(ProtocolError::Malformed)
+        );
+        assert_eq!(calls.lock().unwrap().len(), 1);
+    });
+}
+
+fn gpo13_fixture(name: &str) -> Vec<u8> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../docs/contracts/admin-control/v1/fixtures/gpo-13");
+    let raw = std::fs::read(root.join(name)).unwrap();
+    raw.strip_suffix(b"\n").unwrap_or(&raw).to_vec()
+}
+
+#[test]
+fn gpo13_claim_exact_read_keys_the_child_and_never_falls_back_to_the_parent() {
+    block_on(async {
+        let raw = gpo13_fixture("intent.claim.json");
+        let request = gpo13_fixture("read-request.json");
+        let id = serde_json::from_slice::<serde_json::Value>(&request).unwrap()["operation_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let (mut store, calls) = client(vec![
+            Ok(raw.clone()),
+            Ok(raw),
+            Err(TransportFailure::NotFound),
+            Err(TransportFailure::Unavailable),
+        ]);
+        let first = store.read_intent(OperationKind::Claim, &id).await.unwrap();
+        let replay = store.read_intent(OperationKind::Claim, &id).await.unwrap();
+        assert_eq!(first, replay);
+        assert_eq!(first.operation_id, id);
+        assert_ne!(first.delivery_operation_id.as_deref(), Some(id.as_str()));
+        assert_eq!(
+            store.read_intent(OperationKind::Claim, &id).await,
+            Err(ProtocolError::NotFound)
+        );
+        assert_eq!(
+            store.read_intent(OperationKind::Claim, &id).await,
+            Err(ProtocolError::Transport)
+        );
+        assert_eq!(
+            store.read_intent(OperationKind::Claim, "bad input").await,
+            Err(ProtocolError::InvalidInput)
+        );
+        assert_eq!(calls.lock().unwrap().len(), 4);
+        for (op, sent) in calls.lock().unwrap().iter() {
+            assert_eq!(*op, Operation::ReadStoreOperationIntentV1);
+            assert_eq!(sent.as_bytes(), request);
+        }
+    });
+}
+
+#[test]
+fn gpo13_missing_receipts_republish_the_same_bytes_without_creating_a_new_id() {
+    block_on(async {
+        let pending = gpo13_fixture("state.pending.json");
+        let reopened = gpo13_fixture("state.reopened.json");
+        let answer = gpo13_fixture("receipt-answer.json");
+        let receipt = gpo13_fixture("receipt.deliver-premium-time.committed.json");
+        let (mut store, calls) = client(vec![
+            Ok(pending),
+            Err(TransportFailure::Unavailable),
+            Ok(answer.clone()),
+            Ok(reopened),
+            Ok(answer),
+        ]);
+        let cursor = OperationCursor::default();
+        let pending = store.reconcile(&cursor).await.unwrap();
+        let pending = &pending.operations[0];
+        assert_eq!(
+            store.reconcile_retained_receipt(pending, &receipt).await,
+            Err(ProtocolError::Transport)
+        );
+        store
+            .reconcile_retained_receipt(pending, &receipt)
+            .await
+            .unwrap();
+        let reopened = store.reconcile(&cursor).await.unwrap();
+        store
+            .reconcile_retained_receipt(&reopened.operations[0], &receipt)
+            .await
+            .unwrap();
+        let history = calls.lock().unwrap();
+        let publications = history
+            .iter()
+            .filter(|(op, _)| *op == Operation::PublishStoreDeliveryReceiptV1);
+        assert_eq!(publications.clone().count(), 3);
+        for (_, sent) in publications {
+            assert_eq!(sent.as_bytes(), receipt);
+        }
+        assert_eq!(
+            history[0].1.as_bytes(),
+            gpo13_fixture("reconcile-request.json")
+        );
+    });
+}
+
+#[test]
+fn gpo13_terminal_receipts_refuse_conflicting_bytes_and_obsolete_generations_without_republication()
+{
+    block_on(async {
+        let committed = gpo13_fixture("state.committed.json");
+        let rejected = gpo13_fixture("state.rejected.json");
+        let receipt = gpo13_fixture("receipt.deliver-premium-time.committed.json");
+        let rejected_receipt = gpo13_fixture("receipt.deliver-premium-time.rejected-conflict.json");
+        let (mut store, calls) = client(vec![Ok(committed), Ok(rejected)]);
+        let cursor = OperationCursor::default();
+        let committed = store.reconcile(&cursor).await.unwrap();
+        let committed = &committed.operations[0];
+        assert_eq!(
+            store.reconcile_retained_receipt(committed, &receipt).await,
+            Ok(())
+        );
+
+        let mut obsolete = committed.clone();
+        obsolete.recovery_generation = Some("6".into());
+        let mut wrong_digest = committed.clone();
+        wrong_digest.receipt_digest = Some("0".repeat(64));
+        for entry in [&obsolete, &wrong_digest] {
+            assert_eq!(
+                store.reconcile_retained_receipt(entry, &receipt).await,
+                Err(ProtocolError::Conflict)
+            );
+        }
+        let rejected = store.reconcile(&cursor).await.unwrap();
+        let rejected = &rejected.operations[0];
+        assert_eq!(
+            store
+                .reconcile_retained_receipt(rejected, &rejected_receipt)
+                .await,
+            Ok(())
+        );
+        assert_eq!(
+            store.reconcile_retained_receipt(rejected, &receipt).await,
+            Err(ProtocolError::Conflict)
+        );
+        assert_eq!(calls.lock().unwrap().len(), 2);
+    });
+}
+
+#[test]
+fn gpo13_reconciliation_requires_the_immutable_revision_from_the_exact_read() {
+    block_on(async {
+        let pending = gpo13_fixture("state.pending.json");
+        let premium = gpo13_fixture("intent.deliver-premium-time.json");
+        let (mut store, calls) = client(vec![Ok(pending), Ok(premium.clone()), Ok(premium)]);
+        let page = store.reconcile(&OperationCursor::default()).await.unwrap();
+        let mut entry = page.operations[0].clone();
+        let intent = store.read_reconciliation_intent(&entry).await.unwrap();
+        assert_eq!(intent.source_revision, entry.source_revision);
+        entry.source_revision = "1".into();
+        assert_eq!(
+            store.read_reconciliation_intent(&entry).await,
+            Err(ProtocolError::Conflict)
+        );
+        assert_eq!(calls.lock().unwrap().len(), 3);
+    });
+}
+
+#[test]
+fn gpo13_paid_intent_remains_readable_and_v1_rejects_an_expiry_member() {
+    block_on(async {
+        let premium = String::from_utf8(gpo13_fixture("intent.deliver-premium-time.json")).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&premium).unwrap();
+        let issued = value["issued_at_source"].to_string();
+        let old = premium.replace(
+            &format!("\"issued_at_source\":{issued}"),
+            "\"issued_at_source\":\"1\"",
+        );
+        let extended = old.replace("\"audience\":", "\"expires_at\":\"2\",\"audience\":");
+        let (mut store, _) = client(vec![Ok(old.into_bytes()), Ok(extended.into_bytes())]);
+        let id = value["operation_id"].as_str().unwrap();
+        let intent = store.read_intent(OperationKind::Deliver, id).await.unwrap();
+        assert_eq!(intent.issued_at_source, "1");
+        assert_eq!(
+            store.read_intent(OperationKind::Deliver, id).await,
+            Err(ProtocolError::Malformed)
+        );
+    });
+}
+
+#[test]
+fn gpo13_fixture_manifest_pins_native_version_one_evidence() {
+    use std::fmt::Write as _;
+
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&gpo13_fixture("manifest.json")).unwrap();
+    assert_eq!(manifest["result_schema_version"], 1);
+    let mut entries = String::new();
+    for (file, expected) in manifest["sha256"].as_object().unwrap() {
+        let hash = digest(&gpo13_fixture(file));
+        assert_eq!(hash, expected.as_str().unwrap(), "{file}");
+        writeln!(entries, "{file} {hash}").unwrap();
+    }
+    assert_eq!(digest(entries.as_bytes()), manifest["fixture_set_sha256"]);
+}
+
+#[test]
+fn gpo13_publication_conflict_never_retries_with_a_new_generation() {
+    block_on(async {
+        let pending = gpo13_fixture("state.pending.json");
+        let receipt = gpo13_fixture("receipt.deliver-premium-time.committed.json");
+        let (mut store, calls) = client(vec![Ok(pending), Err(TransportFailure::Conflict)]);
+        let page = store.reconcile(&OperationCursor::default()).await.unwrap();
+        assert_eq!(
+            store
+                .reconcile_retained_receipt(&page.operations[0], &receipt)
+                .await,
+            Err(ProtocolError::Conflict)
+        );
+        let history = calls.lock().unwrap();
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[1].0, Operation::PublishStoreDeliveryReceiptV1);
+        assert_eq!(history[1].1.as_bytes(), receipt);
+    });
+}

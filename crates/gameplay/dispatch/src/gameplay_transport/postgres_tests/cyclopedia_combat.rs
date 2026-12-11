@@ -15,6 +15,8 @@ use oteryn_protocol_oteryn::cyclopedia_character::{
 };
 use sqlx::Row;
 
+const WAND_OF_INFERNO: &str = "oteryn:item.tibia.i3071";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ElementalMeleeCase {
     BlockBudget,
@@ -27,10 +29,13 @@ enum ElementalMeleeCase {
     ProficiencyAttackPoints,
     PlainProficiencyAttackPoints,
     ConvertedCritical,
-    AlphaCutoff,
+    AlphaCutoff { above: bool },
+    OmegaCutoff { below: bool },
     AlphaPrey,
     ResistedSecondaryTraining,
     SplitLethalAttribution,
+    BestiaryProficiency { matches: bool },
+    BossProficiency { matches: bool },
 }
 
 #[test]
@@ -81,6 +86,9 @@ fn crystal_equipment_elemental_melee_heals_mounted_thorn_knight_postgres() -> Te
 
 #[test]
 fn crystal_equipment_wand_of_inferno_heals_lava_lurker_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::item_look_fixtures::large_stack(|| scenario(false, Some(ElementalMeleeCase::WandDamageHealing)))
 }
 
@@ -111,7 +119,22 @@ fn crystal_equipment_melee_plain_proficiency_adds_attack_points_before_roll_post
 
 #[test]
 fn crystal_equipment_alpha_proficiency_truncates_health_cutoff_postgres() -> TestResult {
-    super::item_look_fixtures::large_stack(|| scenario(false, Some(ElementalMeleeCase::AlphaCutoff)))
+    super::item_look_fixtures::large_stack(|| {
+        for above in [false, true] {
+            scenario(false, Some(ElementalMeleeCase::AlphaCutoff { above }))?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn crystal_equipment_omega_proficiency_requires_health_below_cutoff_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| {
+        for below in [false, true] {
+            scenario(false, Some(ElementalMeleeCase::OmegaCutoff { below }))?;
+        }
+        Ok(())
+    })
 }
 
 #[test]
@@ -129,10 +152,35 @@ fn crystal_equipment_split_lethal_reports_primary_first_postgres() -> TestResult
     super::item_look_fixtures::large_stack(|| scenario(false, Some(ElementalMeleeCase::SplitLethalAttribution)))
 }
 
+#[test]
+fn bestiary_proficiency_only_boosts_matching_live_attacks_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| {
+        for matches in [false, true] {
+            scenario(false, Some(ElementalMeleeCase::BestiaryProficiency { matches }))?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn boss_proficiency_only_boosts_matching_live_attacks_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| {
+        for matches in [false, true] {
+            scenario(false, Some(ElementalMeleeCase::BossProficiency { matches }))?;
+        }
+        Ok(())
+    })
+}
+
 fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>) -> TestResult {
     use super::cyclopedia_fixtures::support::exchange;
     use ElementalMeleeCase as Case;
-    let alpha = matches!(elemental_melee, Some(Case::AlphaProficiency | Case::AlphaCutoff | Case::AlphaPrey));
+    let alpha = matches!(elemental_melee, Some(Case::AlphaProficiency | Case::AlphaCutoff { .. } | Case::AlphaPrey));
+    let omega = matches!(elemental_melee, Some(Case::OmegaCutoff { .. }));
+    let target_perk = matches!(
+        elemental_melee,
+        Some(Case::BestiaryProficiency { .. } | Case::BossProficiency { .. })
+    );
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(
@@ -200,8 +248,12 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
             Some(ElementalMeleeCase::ImmuneTraining) => "oteryn:creature.percht_minion",
             Some(ElementalMeleeCase::SecondaryImmuneTraining | ElementalMeleeCase::SplitCritical
                 | ElementalMeleeCase::AlphaProficiency) => "oteryn:creature.elf_overseer",
-            Some(Case::AlphaCutoff | Case::AlphaPrey | Case::PlainProficiencyAttackPoints | Case::ConvertedCritical) => "oteryn:creature.lizard_chosen",
+            Some(Case::AlphaCutoff { .. } | Case::OmegaCutoff { .. } | Case::AlphaPrey
+                | Case::PlainProficiencyAttackPoints | Case::ConvertedCritical) => "oteryn:creature.lizard_chosen",
             Some(Case::ResistedSecondaryTraining) => "oteryn:creature.mounted_thorn_knight",
+            Some(Case::BestiaryProficiency { matches: true }) => "oteryn:creature.undead_dragon",
+            Some(Case::BossProficiency { matches: true }) => "oteryn:creature.anmothra",
+            Some(Case::BestiaryProficiency { .. } | Case::BossProficiency { .. }) => "oteryn:creature.lizard_chosen",
             Some(Case::SplitLethalAttribution) => "oteryn:creature.rat",
             Some(ElementalMeleeCase::DamageHealing) => "oteryn:creature.mounted_thorn_knight",
             Some(ElementalMeleeCase::WandDamageHealing) => "oteryn:creature.lava_lurker",
@@ -253,7 +305,7 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
         seed(&h, hand_defence_only, elemental_melee).await?;
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(generation);
-        if alpha || matches!(elemental_melee, Some(Case::ProficiencyAttackPoints | Case::PlainProficiencyAttackPoints)) {
+        if alpha || omega || target_perk || matches!(elemental_melee, Some(Case::ProficiencyAttackPoints | Case::PlainProficiencyAttackPoints)) {
             owner.proficiency_catalogue = Some(
                 crate::gameplay_transport::weapon_proficiency::ProductionProficiencyCatalogue::embedded()
                     .ok_or("proficiency catalogue")?,
@@ -377,17 +429,24 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                 | ElementalMeleeCase::SplitCritical | ElementalMeleeCase::AlphaProficiency => {
                     i64::try_from(maximum_health)?
                 }
-                Case::AlphaCutoff => i64::try_from(maximum_health * 95 / 100)?,
+                Case::AlphaCutoff { above } => i64::try_from(maximum_health * 95 / 100 + u64::from(above))?,
+                Case::OmegaCutoff { below } => {
+                    let cutoff = (maximum_health * 30).div_ceil(100);
+                    i64::try_from(cutoff - u64::from(below))?
+                }
                 Case::SplitLethalAttribution => 10,
                 _ => i64::try_from(maximum_health)?,
             };
-            if alpha || matches!(case, Case::ProficiencyAttackPoints | Case::PlainProficiencyAttackPoints) {
+            if alpha || omega || target_perk || matches!(case, Case::ProficiencyAttackPoints | Case::PlainProficiencyAttackPoints) {
                 use crate::domain::CharacterRevision;
                 use crate::durability::character_proficiency::{
                     DurableProficiencyState, StoredProficiencyTrack,
                 };
                 let (key, definition, level, perk) = match case {
-                    Case::AlphaProficiency | Case::AlphaCutoff | Case::AlphaPrey => ("oteryn:item.tibia.i52338", "oteryn:proficiency.tibia.p457", 3, 0),
+                    Case::AlphaProficiency | Case::AlphaCutoff { .. } | Case::AlphaPrey => ("oteryn:item.tibia.i52338", "oteryn:proficiency.tibia.p457", 3, 0),
+                    Case::OmegaCutoff { .. } => ("oteryn:item.tibia.i52338", "oteryn:proficiency.tibia.p457", 3, 2),
+                    Case::BestiaryProficiency { .. } => ("oteryn:item.tibia.i52338", "oteryn:proficiency.tibia.p457", 3, 1),
+                    Case::BossProficiency { .. } => ("oteryn:item.tibia.i27449", "oteryn:proficiency.tibia.p210", 2, 0),
                     Case::PlainProficiencyAttackPoints => ("oteryn:item.tibia.i52338", "oteryn:proficiency.tibia.p457", 4, 1),
                     _ => ("oteryn:item.tibia.i47368", "oteryn:proficiency.tibia.p42", 5, 0),
                 };
@@ -407,7 +466,9 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                 let track = catalogue.live_track(&stored).ok_or("selected attack proficiency")?;
                 if alpha {
                     assert_eq!(track.effects.alpha_numerator * 10, track.effects.denominator);
-                } else {
+                } else if omega {
+                    assert_eq!(track.effects.omega_numerator * 40, track.effects.denominator);
+                } else if !target_perk {
                     assert_eq!(track.effects.flat_attack, 1);
                 }
                 owner.states.proficiencies.lock().map_err(|_| "proficiencies")?
@@ -466,7 +527,7 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                         "knight", (u16::try_from(state.facts.magic_level)?, 0), [(100, 0); 7],
                     ).map_err(debug)?).map_err(debug)?;
                 }
-                if alpha || matches!(case, Case::SplitCritical | Case::ConvertedCritical | Case::PlainProficiencyAttackPoints) {
+                if alpha || omega || target_perk || matches!(case, Case::SplitCritical | Case::ConvertedCritical | Case::PlainProficiencyAttackPoints) {
                     use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
                     let mut offence = if matches!(case, Case::SplitCritical | Case::ConvertedCritical) {
                         EquippedOffence::from_sums(10_000, 0, 0, 0)
@@ -501,7 +562,38 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                     assert!(!state.has_training_to_flush());
                 }
             }
-            owner.drain_auto_attacks().await;
+            if case == ElementalMeleeCase::WandDamageHealing {
+                use crate::gameplay_transport::AdmissionRetryBudget;
+                use crate::gameplay_transport::connection::AdmissionRefusal;
+
+                // The wire driver has stopped, so drive the same due shot again
+                // if its durability checkout was busy. A committed shot ends
+                // the retry even when a later checkout in the turn was busy.
+                let at = owner.owner_now();
+                let session = admitted.game_session_id;
+                AdmissionRetryBudget::for_command(owner.root)
+                    .retry_unavailable(async || {
+                        let (_, busy) = crate::durability::observe_checkout_refusal(async {
+                            owner.refresh_attack_weapon_at(deps.actor, session, at).await;
+                            owner.drain_auto_attacks_at(at).await;
+                        })
+                        .await;
+                        let runtime = deps.runtime.lock().await;
+                        let states = owner.states.spell_states.lock().await;
+                        let paid = states
+                            .get(&runtime, deps.actor, session)
+                            .is_some_and(|state| state.vitals().mana < state.facts.max_mana);
+                        if busy.is_some() && !paid {
+                            Err(AdmissionRefusal::Unavailable)
+                        } else {
+                            Ok(())
+                        }
+                    })
+                    .await
+                    .map_err(debug)?;
+            } else {
+                owner.drain_auto_attacks().await;
+            }
             let runtime = deps.runtime.lock().await;
             let creature = target_actor;
             let health = runtime.companion_snapshot_including_dead(creature).map_err(debug)?.health;
@@ -518,6 +610,19 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
                 let states = owner.states.spell_states.lock().await;
                 let state = states.get(&runtime, deps.actor, admitted.game_session_id).ok_or("player state")?;
                 assert!(state.vitals().mana < state.facts.max_mana, "the wand shot committed its mana cost");
+                let wand = native
+                    .item_policy(WAND_OF_INFERNO, "definition-r1")
+                    .ok_or("Wand of Inferno policy")?;
+                let Some(crate::content::ProjectV2RangedWeapon::Wand(profile)) =
+                    &wand.record().authoring.ranged
+                else {
+                    return Err("Wand of Inferno has no wand profile".into());
+                };
+                assert_eq!(
+                    state.facts.max_mana - state.vitals().mana,
+                    u32::from(profile.mana_per_shot),
+                    "the wand debits its authored mana cost once"
+                );
                 assert!(health > starting_health, "the fire shot heals the Lava Lurker");
             } else {
                 owner.states.attack.lock().await.test_creature_blocks(creature).ok_or("melee swing reached block settlement")?;
@@ -823,6 +928,8 @@ fn expected_creature_damage(
     use ElementalMeleeCase as Case;
     let key = if split_critical {
         "oteryn:item.tibia.i49523"
+    } else if matches!(case, Case::BossProficiency { .. }) {
+        "oteryn:item.tibia.i27449"
     } else {
         "oteryn:item.tibia.i52338"
     };
@@ -860,6 +967,20 @@ fn expected_creature_damage(
         Ok(i64::from(offence.critical(u32::try_from(damage)?, critical_roll)))
     };
     let settle = |physical| {
+        if matches!(case, Case::BestiaryProficiency { .. } | Case::BossProficiency { .. }) {
+            // Hold the existing physical block order constant while checking the new perk.
+            let reduce = |damage, blocked, armor| {
+                resolution::creature_mitigated(
+                    &root, constants, actor.placement_identity(), lineage, 0,
+                    damage, blocked, defense, armor,
+                )
+            };
+            return reduce(physical, true, 0)
+                .and_then(|damage| resolution::creature_physical_resistance(&policy, damage))
+                .and_then(|damage| reduce(damage, false, armor))
+                .and_then(|damage| resolution::creature_melee_mitigation(&policy, damage))
+                .ok_or("mitigated swing");
+        }
         resolution::creature_mitigated(
             &root, constants, actor.placement_identity(), lineage, 0, physical, true, defense, armor,
         )
@@ -897,9 +1018,21 @@ fn expected_creature_damage(
                 (total(primary, secondary)?, total(critical(old_primary)?, critical(old_secondary)?)?)
             }
             Case::PlainProficiencyAttackPoints => (settle(critical(draw(attack + 1)?)?)?, settle(critical(raw + 1)?)?),
-            Case::AlphaCutoff => {
+            Case::AlphaCutoff { above: applies } | Case::OmegaCutoff { below: applies } => {
                 let landed = settle(critical(raw)?)?;
-                (landed + landed / 10, landed)
+                let divisor = if matches!(case, Case::OmegaCutoff { .. }) { 40 } else { 10 };
+                let boosted = landed + landed / divisor;
+                if applies {
+                    (boosted, landed)
+                } else {
+                    (landed, boosted)
+                }
+            }
+            Case::BestiaryProficiency { matches } | Case::BossProficiency { matches } => {
+                let landed = settle(critical(raw)?)?;
+                // Crystal's ceil of a negative damage component rounds its magnitude down.
+                let boosted = landed + landed * 3 / 100;
+                if matches { (boosted, landed) } else { (landed, boosted) }
             }
             Case::AlphaPrey => {
                 let landed = settle(critical(raw)?)?;
@@ -949,6 +1082,11 @@ async fn seed(h: &Harness, hand_defence_only: bool, elemental: Option<ElementalM
         if elemental.is_some() && slot == 6 {
             continue;
         }
+        if elemental == Some(ElementalMeleeCase::WandDamageHealing) && slot == 4 {
+            // These fixture boots add Perfect Shot damage after elemental resistance.
+            // Their mana leech can refill the wand's entire debit on that same hit.
+            continue;
+        }
         sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,'definition-r1',1,1,encode($1,'hex')::uuid)")
             .bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(key).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($4,'hex')::uuid)")
@@ -962,12 +1100,15 @@ async fn seed(h: &Harness, hand_defence_only: bool, elemental: Option<ElementalM
         use ElementalMeleeCase as Case;
         let weapon = match case {
             ElementalMeleeCase::SecondaryImmuneTraining | ElementalMeleeCase::SplitCritical => "oteryn:item.tibia.i49523",
-            Case::AlphaProficiency | Case::AlphaCutoff | Case::AlphaPrey | Case::PlainProficiencyAttackPoints | Case::ConvertedCritical => "oteryn:item.tibia.i52338",
+            Case::AlphaProficiency | Case::AlphaCutoff { .. } | Case::OmegaCutoff { .. }
+            | Case::AlphaPrey | Case::PlainProficiencyAttackPoints | Case::ConvertedCritical => "oteryn:item.tibia.i52338",
+            Case::BestiaryProficiency { .. } => "oteryn:item.tibia.i52338",
+            Case::BossProficiency { .. } => "oteryn:item.tibia.i27449",
             Case::SplitLethalAttribution => "oteryn:item.tibia.i49523",
             // The Flail's physical attack floor guarantees a nonzero roll through the same
             // healing path and leaves a physical component to settle after the source heal.
             Case::DamageHealing | Case::ResistedSecondaryTraining => "oteryn:item.tibia.i49525",
-            ElementalMeleeCase::WandDamageHealing => "oteryn:item.tibia.i3071",
+            ElementalMeleeCase::WandDamageHealing => WAND_OF_INFERNO,
             _ => "oteryn:item.tibia.i47368",
         };
         sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,'definition-r1',1,1,encode($1,'hex')::uuid)")

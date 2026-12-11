@@ -1,0 +1,17 @@
+{
+  "id": 751,
+  "name": "DEPOT_SEARCH_LOCATIONS_V1",
+  "constant": "depot_search::CAPABILITY_DEPOT_SEARCH_LOCATIONS_V1",
+  "requires": [
+    153
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

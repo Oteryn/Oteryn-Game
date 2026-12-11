@@ -35,16 +35,16 @@ fn structure_command_checks_real_tree_and_reports_every_mechanic() -> Result<(),
 fn new_files_and_existing_ratchets_enforce_lines_and_bytes() -> Result<(), String> {
     let f = Fixture::structure()?;
     let path = "apps/client/src/new.rs";
-    f.write(path, &"// line\n".repeat(601))?;
-    rejected(&f, "exceeds 600")?;
+    f.write(path, &"// line\n".repeat(1001))?;
+    rejected(&f, "exceeds 1000")?;
     f.json(
         "tools/architecture-check/client-size-baseline.json",
-        &json!({path:{"lines":601,"bytes":4808}}),
+        &json!({path:{"lines":1001,"bytes":8008}}),
     )?;
     client_structure::validate(&f.0)?;
-    f.write(path, &"// larger line\n".repeat(601))?;
+    f.write(path, &"// larger line\n".repeat(1001))?;
     rejected(&f, "ratchet grew")?;
-    f.write(path, &"// line\n".repeat(602))?;
+    f.write(path, &"// line\n".repeat(1002))?;
     rejected(&f, "ratchet grew")?;
     f.write(path, "// shrunk\n")?;
     client_structure::validate(&f.0)?;

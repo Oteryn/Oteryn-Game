@@ -32,6 +32,9 @@ fn ranged_attack_postgres_dummy_bow_wand_and_rod_train_at_distance_five() -> Tes
 }
 fn scenario(item: u32, family: usize) -> TestResult {
     run(async |admin| {
+        use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+
+        let _clock = test_clock::set(Schedule::default(), 0);
         let h = Harness::create_with_admission_seed(admin, "loop_training_exercise", true, false)
             .await?;
         eprintln!("POSTGRES_STARTED LOOP-TRAIN-1 exercise");

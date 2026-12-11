@@ -282,8 +282,8 @@ async fn fences(
         owner
             .item_forge(*admitted, admitted.continuity.next_command_id, action, None)
             .await,
-        Some(Vec::new()),
-        "even a retained receipt is session-generation fenced"
+        Some(original.1.to_string().into_bytes()),
+        "same-session occurrence replay survives a live generation change"
     );
     assert_eq!(balances(h).await?, after);
     let receipts: i64 = sqlx::query_scalar(
@@ -296,8 +296,7 @@ async fn fences(
         receipts, 2,
         "malformed, unselected and stale commands create no receipt"
     );
-    // The old generation is refused above. The newly current generation must
-    // still replay the old occurrence, using its committed receipt.
+    // A same-session successor can replay the occurrence under its new fence.
     let current =
         crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
             .current_session_at(admitted.game_session_id)
@@ -305,13 +304,25 @@ async fn fences(
             .0;
     let current_fence =
         crate::gameplay_transport::item_fence_of(current).ok_or("current reconnect item fence")?;
-    assert_eq!(
-        current_fence.connection_generation.get(),
-        admitted.continuity.connection_generation + 1
-    );
-    admitted.continuity.connection_generation = current_fence.connection_generation.get();
+    let generation = current_fence.connection_generation.get();
+    assert_eq!(generation, admitted.continuity.connection_generation + 1);
+    let actor = admitted
+        .runtime_actor
+        .ok_or("current reconnect Forge actor")?;
+    // Publish the successor to the runtime transport fence, as resume does.
+    owner
+        .states
+        .spell_states
+        .lock()
+        .await
+        .replace_cooldown_transport(actor, admitted.game_session_id, generation);
+    admitted.continuity.connection_generation = generation;
     admitted.item_fence = Some(current_fence);
-    assert_eq!(exchange(owner, admitted, action).await?, original);
+    let payload = action.encode().ok_or("Forge request")?;
+    assert_eq!(
+        support::exchange_raw(owner, admitted, &payload).await?,
+        (CommandStatus::Accepted, original.1.to_string().into_bytes())
+    );
     assert_eq!(balances(h).await?, after);
     let after_receipts: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_forge_operations WHERE character_id=encode($1,'hex')::uuid",

@@ -129,6 +129,7 @@ pub(super) async fn dispatch(
     body: &[u8],
     include_kind: bool,
     auction_order: bool,
+    include_guild_selectors: bool,
 ) -> Option<Vec<u8>> {
     let Ok(query) = wire::decode_house_query(body) else {
         return Some(wire::encode_house_result(D::Rejected, 0));
@@ -137,7 +138,14 @@ pub(super) async fn dispatch(
         return Some(wire::encode_house_result(D::Rejected, 0));
     }
     authority
-        .house_query(actor, command, query, include_kind, auction_order)
+        .house_query(
+            actor,
+            command,
+            query,
+            include_kind,
+            auction_order,
+            include_guild_selectors,
+        )
         .await
 }
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -148,6 +156,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         query: wire::HouseQuery,
         include_kind: bool,
         auction_order: bool,
+        include_guild_selectors: bool,
     ) -> Option<Vec<u8>> {
         let refuse = || Some(wire::encode_house_result(D::Rejected, 0));
         let Some(fence) = command.item_fence else {
@@ -161,23 +170,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let content_digest = {
             let runtime = self.runtime.lock().await;
-            let Ok(lease) = runtime.bound_attacker_lease(actor, command.game_session_id) else {
-                return refuse();
-            };
-            if runtime.owner_fence().is_err()
-                || lease.character_id().as_bytes() != fence.character_id.as_bytes()
-                || lease.generation() != fence.character_lease_generation
-                || !runtime
-                    .player_control_facts(actor, command.game_session_id)
-                    .is_ok_and(|facts| facts.control_loss.is_none())
-            {
-                return refuse();
+            let house_actor = (auction_order || query.acl.is_some())
+                && super::house_transfer::current_house_actor(
+                    &runtime,
+                    actor,
+                    command.game_session_id,
+                    fence,
+                );
+            if !house_actor {
+                let Ok(lease) = runtime.bound_attacker_lease(actor, command.game_session_id) else {
+                    return refuse();
+                };
+                if runtime.owner_fence().is_err()
+                    || lease.character_id().as_bytes() != fence.character_id.as_bytes()
+                    || lease.generation() != fence.character_lease_generation
+                    || !runtime
+                        .player_control_facts(actor, command.game_session_id)
+                        .is_ok_and(|facts| facts.control_loss.is_none())
+                {
+                    return refuse();
+                }
             }
             runtime.content_pin().server_artifact_digest()
         };
         if let Some(read) = query.acl {
             return self
-                .query_house_acl(fence, &query.town, read, content_digest, include_kind)
+                .query_house_acl(
+                    fence,
+                    &query.town,
+                    read,
+                    content_digest,
+                    include_kind,
+                    include_guild_selectors,
+                )
                 .await;
         }
         let houses = catalogue()?
@@ -255,7 +280,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 
@@ -297,6 +322,7 @@ mod tests {
                         _: ExactActorRef,
                         _: UseCommand,
                         query: wire::HouseQuery,
+                        _: bool,
                         _: bool,
                         _: bool,
                     ) -> Option<Vec<u8>> {
@@ -344,19 +370,20 @@ mod tests {
                     query.extend([18, town.len() as u8]);
                     query.extend(town);
                     let authority = Authority(std::cell::Cell::new(false));
-                    let legacy = dispatch(&authority, actor, command, &query, false, false)
+                    let legacy = dispatch(&authority, actor, command, &query, false, false, false)
                         .await
                         .ok_or("missing legacy reply")?;
                     assert!(!authority.0.get());
                     query.extend([32, 1]);
-                    let detailed = dispatch(&authority, actor, command, &query, false, false)
-                        .await
-                        .ok_or("missing detailed reply")?;
+                    let detailed =
+                        dispatch(&authority, actor, command, &query, false, false, false)
+                            .await
+                            .ok_or("missing detailed reply")?;
                     assert!(authority.0.get());
                     assert!(detailed.len() > legacy.len());
                     query.extend([32, 1]);
                     assert_eq!(
-                        dispatch(&authority, actor, command, &query, false, false).await,
+                        dispatch(&authority, actor, command, &query, false, false, false).await,
                         Some(wire::encode_house_result(D::Rejected, 0))
                     );
                     Ok(())

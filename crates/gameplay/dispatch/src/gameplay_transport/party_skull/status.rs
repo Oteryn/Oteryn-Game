@@ -1,7 +1,8 @@
 use super::*;
 use oteryn_gameplay_combat_rules::pvp::skull::{BLACK_THRESHOLDS_MILLI, RED_THRESHOLDS_MILLI};
 use oteryn_protocol_oteryn::party_skull::{
-    CAPABILITY_PARTY_SKULL_V1, CAPABILITY_PVP_SITUATION_ID_V1, PvpSituation, PvpStatus,
+    CAPABILITY_PARTY_SKULL_V1, CAPABILITY_PVP_SITUATION_ATTACKER_V1,
+    CAPABILITY_PVP_SITUATION_ID_V1, PvpSituation, PvpStatus,
 };
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn observe_own_pvp(
@@ -19,6 +20,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .continuity
             .selected_capabilities
             .contains(CAPABILITY_PVP_SITUATION_ID_V1);
+        let attributed = admitted
+            .continuity
+            .selected_capabilities
+            .contains(CAPABILITY_PVP_SITUATION_ATTACKER_V1);
         let actor = admitted.runtime_actor.ok_or(DurabilityError::Unavailable)?;
         let fence = admitted.item_fence.ok_or(DurabilityError::Unavailable)?;
         if fence.game_session_id != admitted.game_session_id
@@ -26,7 +31,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(DurabilityError::Unavailable);
         }
-        let permit = self.try_spell_lane_permit().await?;
+        let permit = self.queued_spell_lane().await?;
         let runtime = self.runtime.lock().await;
         runtime
             .assert_actor_spell_unreserved(actor)
@@ -35,7 +40,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(DurabilityError::Unavailable);
         }
-        let pass = self.root.try_issue_semantic_pass()?;
+        let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                Err(crate::durability::DurabilityError::RootNotReady)
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => Err(error),
+        })?;
         let mut context = (self, &*runtime, &permit);
         pass.run_with_context(&mut context, move |holder, deadline, ctx| {
             Box::pin(async move {
@@ -48,6 +60,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let observer = crate::durability::admission_journal::party_target_binding::current_colocated_party_character_for_scope_in_transaction(&mut tx, owner.root, &authority, runtime, actor, admitted.game_session_id).await.map_err(|_| unavailable())?.ok_or_else(unavailable)?;
                 let connection = crate::durability::admission_journal::party_target_binding::read_connection_generation_for_share_in_transaction(&mut tx, admitted.game_session_id).await?;
                 if connection != admitted.continuity.connection_generation.to_string() { return Err(unavailable()); }
+                let retro = match crate::durability::spell_field_policy::read_world_field_policy_in_transaction(
+                    &mut tx, owner.root, scope, binding.scope_generation().get(),
+                ).await {
+                    Ok(policy) => policy.map(|policy| policy.bind(&tx).mode().combat_type())
+                        .filter(|world| world.is_retro()),
+                    Err(DurabilityError::Unavailable) => None,
+                    Err(error) => return Err(error),
+                };
                 let row = sqlx::query("SELECT COALESCE(sum(points_milli) FILTER (WHERE committed_at > transaction_timestamp()-interval '24 hours'),0)::bigint AS daily, COALESCE(sum(points_milli) FILTER (WHERE committed_at > transaction_timestamp()-interval '168 hours'),0)::bigint AS weekly, COALESCE(sum(points_milli),0)::bigint AS monthly FROM game_character_unjustified_points WHERE character_id=encode($1,'hex')::uuid AND committed_at > transaction_timestamp()-interval '720 hours' AND committed_at <= transaction_timestamp()")
                     .bind(observer.as_slice()).fetch_one(&mut *tx).await?;
                 let points_milli = [row.try_get::<i64,_>("daily")?, row.try_get::<i64,_>("weekly")?, row.try_get::<i64,_>("monthly")?].map(u64::try_from);
@@ -59,18 +79,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Some(row) => (u8::try_from(row.try_get::<i32,_>("skull")?).map_err(|_| unavailable())?, u64::try_from(row.try_get::<i64,_>("remaining_ms")?).map_err(|_| unavailable())?),
                     None => (0,0),
                 };
-                let rows = sqlx::query("SELECT target=encode($1,'hex')::uuid AS incoming, ceil(extract(epoch FROM (until_at-transaction_timestamp()))*1000)::bigint AS remaining_ms, situation_id FROM game_character_pvp_aggression WHERE scope_generation=$2::text::numeric AND ((attacker=encode($1,'hex')::uuid AND attacker_placement=$3) OR (target=encode($1,'hex')::uuid AND target_placement=$3)) AND until_at>transaction_timestamp() ORDER BY until_at,attacker,target LIMIT 65")
-                    .bind(observer.as_slice()).bind(binding.scope_generation().get().to_string()).bind(actor.placement_identity().as_slice()).fetch_all(&mut *tx).await?;
+                let rows = if retro.is_some() { Vec::new() } else { sqlx::query("SELECT target=encode($1,'hex')::uuid AS incoming, ceil(extract(epoch FROM (until_at-transaction_timestamp()))*1000)::bigint AS remaining_ms, situation_id, attacker_placement FROM game_character_pvp_aggression WHERE scope_generation=$2::text::numeric AND ((attacker=encode($1,'hex')::uuid AND attacker_placement=$3) OR (target=encode($1,'hex')::uuid AND target_placement=$3)) AND until_at>transaction_timestamp() ORDER BY until_at,attacker,target LIMIT 65")
+                    .bind(observer.as_slice()).bind(binding.scope_generation().get().to_string()).bind(actor.placement_identity().as_slice()).fetch_all(&mut *tx).await? };
                 if rows.len() > 64 { return Err(unavailable()); }
-                let situations = rows.iter().map(|row| Ok(PvpSituation {
-                    incoming: row.try_get("incoming")?,
-                    remaining_ms: u64::try_from(row.try_get::<i64,_>("remaining_ms")?).map_err(|_| unavailable())?,
-                    situation_id: if identified {
-                        Some(u64::try_from(row.try_get::<i64,_>("situation_id")?).map_err(|_| unavailable())?)
-                    } else {
-                        None
-                    },
-                })).collect::<Result<Vec<_>, DurabilityError>>()?;
+                let situations = rows.iter().map(|row| {
+                    let incoming = row.try_get("incoming")?;
+                    Ok(PvpSituation {
+                        incoming,
+                        remaining_ms: u64::try_from(row.try_get::<i64,_>("remaining_ms")?).map_err(|_| unavailable())?,
+                        situation_id: if identified {
+                            Some(u64::try_from(row.try_get::<i64,_>("situation_id")?).map_err(|_| unavailable())?)
+                        } else {
+                            None
+                        },
+                        attacker_placement: if attributed && incoming {
+                            let placement: &[u8] = row.try_get("attacker_placement")?;
+                            Some(placement.try_into().map_err(|_| unavailable())?)
+                        } else {
+                            None
+                        },
+                    })
+                }).collect::<Result<Vec<_>, DurabilityError>>()?;
+                let (points_milli, skull, remaining_ms) = if retro.is_some_and(|world| world.is_hardcore()) {
+                    ([0; 3], 0, 0)
+                } else {
+                    (points_milli, skull, remaining_ms)
+                };
                 let status = PvpStatus {points_milli, red_limits_milli: RED_THRESHOLDS_MILLI, black_limits_milli: BLACK_THRESHOLDS_MILLI, skull, remaining_ms, situations};
                 status.encode().map_err(|_| unavailable())?;
                 tx.commit().await?;

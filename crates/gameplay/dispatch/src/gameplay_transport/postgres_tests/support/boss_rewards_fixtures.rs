@@ -51,8 +51,16 @@ pub(super) mod privacy;
 #[path = "boss_rewards/concurrent.rs"]
 mod concurrent;
 
+type ClientCollection = for<'a, 'b, 'c, 'd> fn(
+    &'a Harness,
+    &'a ComposedFreshAdmission<'b, 'c, 'd>,
+    AdmittedSession,
+    [u8; 16],
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = TestResult> + 'a>>;
+
 #[derive(Clone, Copy)]
 pub(super) enum Case {
+    ClientCollection(ClientCollection),
     AtomicDeathFault,
     LargePrivateCorpse,
     Collection,
@@ -250,7 +258,7 @@ fn scenario(case: Case) -> TestResult {
             .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice())
             .bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
         let existing = match case {
-            Case::Collection => vec![(gold, 1); 17],
+            Case::Collection | Case::ClientCollection(_) => vec![(gold, 1); 17],
             // One free direct slot must accommodate the bag and its complete subtree.
             Case::NestedCustody => vec![(gold, 1); 19],
             _ => vec![],
@@ -262,6 +270,7 @@ fn scenario(case: Case) -> TestResult {
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        deps.bind_lease(fence).await?;
         if matches!(case, Case::AtomicDeathFault) {
             owner.admit_progression_session(&mut admitted).await;
             assert!(
@@ -312,6 +321,7 @@ fn scenario(case: Case) -> TestResult {
                 .ok_or("gold definition")?;
         let minted = match case {
             Case::Collection
+            | Case::ClientCollection(_)
             | Case::LargePrivateCorpse
             | Case::NativeDeath
             | Case::NestedCustody
@@ -575,6 +585,7 @@ fn scenario(case: Case) -> TestResult {
                 .is_err()
         );
         match case {
+            Case::ClientCollection(drive) => drive(&h, &owner, admitted, death).await?,
             Case::Collection => collection(&h, &owner, &mut admitted, fence, death)
                 .await
                 .map_err(|error| format!("W03 collection scenario: {error}"))?,
@@ -780,7 +791,7 @@ async fn cached_receipt_fences(
         BootstrapSecret, NodeIncarnationProof, NodeRegistrationFact,
     };
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("current spell lane")?;
     let native = owner

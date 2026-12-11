@@ -1,0 +1,442 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.adventurers_guild",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/the_great_dragon_hunt_quest/actions_treasure",
+            "operands": [
+              "/rules/0/branch/0/then/3/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/5/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "operation": "For a treasure claim at DragonCounter >= 50, use the Achievement storage as a claim counter. Clamp a negative prior value to zero, increment and save it, then award Hoard of the Dragon exactly when the resulting count equals 10.",
+              "storage": "Storage.Quest.U10_80.TheGreatDragonHunt.Achievement",
+              "achievement_at": 10
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/actions_treasure.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/actions_treasure.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/actions_treasure.lua",
+                "line": 33
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/actions_treasure.lua",
+                "line": 34
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/actions_treasure.lua",
+                "line": 36
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/actions_treasure.lua",
+                "line": 37
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "operation": "Test the death location against the configured areas. A death outside every area returns true without counting. For a death within an area and a valid player most-damage killer, increment the dragon counter for each player returned by Participants(killer, true), clamping negative prior values to zero.",
+              "areas": [
+                [
+                  [
+                    33061,
+                    32646,
+                    6
+                  ],
+                  [
+                    33081,
+                    32665,
+                    6
+                  ]
+                ],
+                [
+                  [
+                    33027,
+                    32634,
+                    7
+                  ],
+                  [
+                    33081,
+                    32658,
+                    7
+                  ]
+                ],
+                [
+                  [
+                    32983,
+                    32616,
+                    7
+                  ],
+                  [
+                    33026,
+                    32631,
+                    7
+                  ]
+                ],
+                [
+                  [
+                    33007,
+                    32612,
+                    6
+                  ],
+                  [
+                    33020,
+                    32623,
+                    6
+                  ]
+                ],
+                [
+                  [
+                    32987,
+                    32621,
+                    6
+                  ],
+                  [
+                    33043,
+                    32661,
+                    6
+                  ]
+                ],
+                [
+                  [
+                    33002,
+                    32614,
+                    5
+                  ],
+                  [
+                    33023,
+                    32642,
+                    5
+                  ]
+                ],
+                [
+                  [
+                    32993,
+                    32632,
+                    7
+                  ],
+                  [
+                    33042,
+                    32688,
+                    7
+                  ]
+                ]
+              ],
+              "storage": "Storage.Quest.U10_80.TheGreatDragonHunt.DragonCounter"
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1064
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt.lua",
+              "line": 14
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/actions_treasure.lua",
+        "line": 30
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/the_great_dragon_hunt_quest/actions_treasure",
+            "operands": [
+              "/rules/0/branch/0/then/3/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/5/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "operation": "For a treasure claim at DragonCounter >= 50, use the Achievement storage as a claim counter. Clamp a negative prior value to zero, increment and save it, then award Hoard of the Dragon exactly when the resulting count equals 10.",
+              "storage": "Storage.Quest.U10_80.TheGreatDragonHunt.Achievement",
+              "achievement_at": 10
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/actions_treasure.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/actions_treasure.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/actions_treasure.lua",
+                "line": 33
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/actions_treasure.lua",
+                "line": 34
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/actions_treasure.lua",
+                "line": 36
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/actions_treasure.lua",
+                "line": 37
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "operation": "Test the death location against the configured areas. A death outside every area returns true without counting. For a death within an area and a valid player most-damage killer, increment the dragon counter for each player returned by Participants(killer, true), clamping negative prior values to zero.",
+              "areas": [
+                [
+                  [
+                    33061,
+                    32646,
+                    6
+                  ],
+                  [
+                    33081,
+                    32665,
+                    6
+                  ]
+                ],
+                [
+                  [
+                    33027,
+                    32634,
+                    7
+                  ],
+                  [
+                    33081,
+                    32658,
+                    7
+                  ]
+                ],
+                [
+                  [
+                    32983,
+                    32616,
+                    7
+                  ],
+                  [
+                    33026,
+                    32631,
+                    7
+                  ]
+                ],
+                [
+                  [
+                    33007,
+                    32612,
+                    6
+                  ],
+                  [
+                    33020,
+                    32623,
+                    6
+                  ]
+                ],
+                [
+                  [
+                    32987,
+                    32621,
+                    6
+                  ],
+                  [
+                    33043,
+                    32661,
+                    6
+                  ]
+                ],
+                [
+                  [
+                    33002,
+                    32614,
+                    5
+                  ],
+                  [
+                    33023,
+                    32642,
+                    5
+                  ]
+                ],
+                [
+                  [
+                    32993,
+                    32632,
+                    7
+                  ],
+                  [
+                    33042,
+                    32688,
+                    7
+                  ]
+                ]
+              ],
+              "storage": "Storage.Quest.U10_80.TheGreatDragonHunt.DragonCounter"
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1064
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/creaturescripts_the_great_dragon_hunt.lua",
+              "line": 14
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/the_great_dragon_hunt_quest/actions_treasure.lua",
+        "line": 30
+      }
+    }
+  ],
+  "unresolved": [
+    {
+      "hold": "requirement_unknown",
+      "target": "premium",
+      "reason": "The donors register a quest-log group with mission-specific access. The wiki guild page describes the location and supplies no premium requirement for the grouped missions."
+    },
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "Crystal registers Adventurers Guild as a quest-log group keyed by QuestLine with individual missions such as The Great Dragon Hunt. Neither donor provides a group-wide minimum. The wiki guild page describes the location and has no group-wide quest level."
+    }
+  ]
+}

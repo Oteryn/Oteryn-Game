@@ -91,7 +91,9 @@ pub(crate) fn validate_result(
     command: u32,
     result: &GatedCommandResult,
 ) -> Result<(), SessionError> {
-    if command == wire::COMMAND_TYPE_APPEARANCE_CHANGE {
+    if command == wire::COMMAND_TYPE_APPEARANCE_CHANGE
+        && !(result.status == CommandStatus::Rejected && result.payload.is_empty())
+    {
         let disposition = wire::ChangeResult::decode(&result.payload).map_err(codec)?;
         let accepted = matches!(disposition, wire::ChangeResult::Committed(_));
         if accepted != (result.status == CommandStatus::Accepted) {
@@ -115,15 +117,14 @@ impl AppearanceState {
         if entity.kind != world_spatial_entities::EntityKind::Creature {
             return None;
         }
-        let binding = self.bindings.get(&entity.entity)?;
-        match entity.detail {
+        let appearance_ref = match entity.detail {
             world_spatial_entities::EntityDetail::Actor { appearance_ref, .. }
-                if appearance_ref == binding.appearance_ref =>
-            {
-                binding.forge_stacks
+            | world_spatial_entities::EntityDetail::ActorWithIcons { appearance_ref, .. } => {
+                appearance_ref
             }
-            _ => None,
-        }
+            _ => return None,
+        };
+        self.binding(entity.entity, appearance_ref)?.forge_stacks
     }
 
     pub(crate) fn resolve(

@@ -1,0 +1,112 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.harbinger_of_darkness",
+      "revision": "definition-r1"
+    },
+    "display_name": "harbinger of darkness",
+    "name_forms": {
+      "article": "a"
+    },
+    "stats": {
+      "max_health": 120000,
+      "experience": 8700,
+      "speed": 110,
+      "armor": 0,
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 120000
+    },
+    "flags": {
+      "illusionable": false,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.harbinger_of_darkness",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.harbinger_of_darkness",
+      "revision": "definition-r1"
+    },
+    "inspection": {
+      "description": "a harbinger of darkness"
+    },
+    "resistances": [],
+    "immunities": {
+      "conditions": [],
+      "damage_types": []
+    },
+    "damage_reflection": [],
+    "healing_from_damage": []
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.harbinger_of_darkness",
+      "revision": "definition-r1"
+    },
+    "targeting": {
+      "flee_health": 0,
+      "hostile": true,
+      "can_target": true,
+      "sense_invisible": false,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95
+    },
+    "attacks": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.harbinger_of_darkness.attack-1",
+          "revision": "definition-r1"
+        },
+        "magnitude": {
+          "minimum": 0,
+          "maximum": 4066
+        },
+        "interval_ms": 2000,
+        "chance_percent": 100
+      }
+    ],
+    "movement": {
+      "can_walk": true,
+      "pass_through": false,
+      "pushable": true,
+      "push_items": false,
+      "push_creatures": false,
+      "field_permissions": {
+        "fire": true,
+        "energy": true,
+        "poison": true
+      }
+    },
+    "defenses": [],
+    "event_bindings": []
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.harbinger_of_darkness",
+      "revision": "definition-r1"
+    },
+    "appearance": {
+      "selection": "invisible",
+      "palette_bindings": [],
+      "attachment_bindings": [],
+      "visual_effect_bindings": []
+    },
+    "light": {
+      "level": 0
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  }
+}

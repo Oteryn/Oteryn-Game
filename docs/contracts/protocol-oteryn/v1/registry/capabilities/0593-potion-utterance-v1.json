@@ -5,6 +5,7 @@
   "owner": "Item use",
   "requires": [15],
   "command_types": [],
+  "extends_core_commands": [2],
   "state_domains": [],
   "offered": false,
   "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES. Bundle World with ITEM_USE_V1. Negotiates optional field 3 on committed potion results of command 2."

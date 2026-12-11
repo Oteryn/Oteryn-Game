@@ -15,7 +15,7 @@ use std::time::Duration;
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[derive(Default)]
-struct SlowSerene {
+pub(in crate::gameplay_transport::connection::serve) struct SlowSerene {
     clock_ms: Cell<u64>,
     serene_ticks: Cell<usize>,
     steps: Cell<usize>,
@@ -49,6 +49,7 @@ impl FreshAdmissionAuthority for SlowSerene {
                 soul: 100,
                 harmony: 2,
                 serene: true,
+                death_occurrence_id: None,
             },
         ))
     }
@@ -88,7 +89,7 @@ impl FreshAdmissionAuthority for SlowSerene {
     }
 }
 
-fn observation() -> WorldSpatialObservation {
+pub(in crate::gameplay_transport::connection::serve) fn observation() -> WorldSpatialObservation {
     WorldSpatialObservation {
         content_generation: [7; 32],
         actor_position: ActorPosition {
@@ -106,7 +107,7 @@ fn uuid_v7(tag: u8) -> [u8; 16] {
     bytes
 }
 
-fn admitted() -> TestResult<AdmittedSession> {
+pub(in crate::gameplay_transport::connection::serve) fn admitted() -> TestResult<AdmittedSession> {
     let world_id = WorldId::decode(&uuid_v7(0x33))?;
     let channel_id = ChannelId::decode(&uuid_v7(0x44))?;
     Ok(AdmittedSession {
@@ -139,7 +140,11 @@ fn step_frame(id: u64) -> TestResult<Vec<u8>> {
     )?)
 }
 
-fn run<F: Future<Output = TestResult> + 'static>(scenario: fn() -> F) -> TestResult {
+pub(in crate::gameplay_transport::connection::serve) fn run<
+    F: Future<Output = TestResult> + 'static,
+>(
+    scenario: fn() -> F,
+) -> TestResult {
     let result = std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
@@ -168,7 +173,8 @@ async fn live_clock() -> TestResult {
     let initial_clock_revision = admitted.continuity.world_clock_revision;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let served = async {
-        let end = serve_admitted_actor(&mut server, admitted, &authority, IDLE_LIVENESS).await;
+        let end =
+            serve_admitted_actor(&mut server, admitted, &authority, IDLE_LIVENESS, None).await;
         drop(server);
         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(end)
     };

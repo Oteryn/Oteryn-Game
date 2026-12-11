@@ -31,7 +31,7 @@
 //!    the entry is still free under the `character_root` row lock and the
 //!    entry lock, materializes the exact event bytes and commits the item,
 //!    its Ground line, the receipt and the audit event together.
-//! 3. [`DurabilityRoot::reconcile_map_item_mint`] reads the receipt after an
+//! 3. [`DurabilityRoot::checkout_map_item_mint_receipt`] reads the receipt after an
 //!    unknown outcome under the current recovery fence.
 //!
 //! The same CommandRef returns its first outcome (the existing item), so a
@@ -44,6 +44,27 @@
 //! which re-hides every one of them.
 
 use crate::durability::db::commit_semantic_read;
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static LOSE_MAP_ITEM_MINT_COMMIT:
+        std::sync::Arc<std::sync::atomic::AtomicBool>;
+}
+
+/// Inject a transport failure at the custody transaction's COMMIT, after its
+/// independent work-unit charge has committed.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_map_item_mint_commit_transport_loss<F: std::future::Future>(
+    operation: F,
+) -> F::Output {
+    let armed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    LOSE_MAP_ITEM_MINT_COMMIT
+        .scope(
+            std::sync::Arc::clone(&armed),
+            super::db::with_commit_transport_loss(armed, operation),
+        )
+        .await
+}
 use super::character_authority::{
     ReconciledCharacterAuthority, SERVER_BUILD_ID, assert_recovery_fence,
 };
@@ -69,7 +90,7 @@ use super::map_item_mint_audit::{
 };
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::spell_owner_commit::SpellLanePermit;
-use super::{DurabilityError, DurabilityRoot};
+use super::{CheckoutOutcome, CheckoutResult, DurabilityError, DurabilityRoot};
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::domain::CharacterId;
 use crate::foundation::{ChannelId, CommandRef, WorldId};
@@ -480,40 +501,10 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let used = sqlx::query(
-                        "UPDATE game_map_item_mint_reservations \
-                            SET work_units_used = work_units_used + 1 \
-                          WHERE game_session_id = encode($1,'hex')::uuid \
-                            AND command_id = $2::text::numeric(20,0) \
-                            AND transaction_id = encode($3,'hex')::uuid \
-                            AND work_units_used < $4 RETURNING work_units_used",
-                    )
-                    .bind(command.game_session_id().as_bytes().as_slice())
-                    .bind(command.command_id().get().to_string())
-                    .bind(transaction_id.as_slice())
-                    .bind(i16::from(RL08_RETRY_WORK_UNITS_MAX))
-                    .fetch_optional(&mut *tx)
-                    .await?;
-                    let Some(used) = used else {
-                        let reserved = sqlx::query(
-                            "SELECT 1 FROM game_map_item_mint_reservations \
-                              WHERE game_session_id = encode($1,'hex')::uuid \
-                                AND command_id = $2::text::numeric(20,0) \
-                                AND transaction_id = encode($3,'hex')::uuid",
-                        )
-                        .bind(command.game_session_id().as_bytes().as_slice())
-                        .bind(command.command_id().get().to_string())
-                        .bind(transaction_id.as_slice())
-                        .fetch_optional(&mut *tx)
-                        .await?;
-                        return Ok(Err(if reserved.is_some() {
-                            MapItemMintError::CapacityExceeded
-                        } else {
-                            MapItemMintError::ConflictingCandidate
-                        }));
+                    let used = match charge_work_unit(&mut tx, command, transaction_id).await? {
+                        Ok(used) => used,
+                        Err(error) => return Ok(Err(error)),
                     };
-                    let used = u8::try_from(used.try_get::<i16, _>("work_units_used")?)
-                        .map_err(|_| DurabilityError::InvalidStoredState)?;
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(Ok(used))
                 })
@@ -577,6 +568,10 @@ impl DurabilityRoot {
                     )
                     .await?;
                     if result.is_ok() {
+                        #[cfg(any(test, feature = "test-support"))]
+                        let _ = LOSE_MAP_ITEM_MINT_COMMIT.try_with(|armed| {
+                            armed.store(true, std::sync::atomic::Ordering::Release);
+                        });
                         tx.commit(deadline).await?;
                     }
                     Ok(result)
@@ -588,21 +583,49 @@ impl DurabilityRoot {
     /// Resolve an unknown outcome. The cause lock waits for any in-flight
     /// attempt, so `None` proves nothing committed for this CommandRef and the
     /// same candidate may be retried. Never reacquires session authority.
-    pub async fn reconcile_map_item_mint(
+    pub async fn checkout_map_item_mint_receipt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         candidate: &mut MapItemMintCandidate,
-    ) -> Result<Option<CommittedMapItemMint>> {
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| MapItemMintError::AuthorityRejected)?;
-        self.charge_map_item_mint_work_unit(recovery.clone(), candidate)
-            .await?;
+    ) -> CheckoutResult<Option<CommittedMapItemMint>, MapItemMintError> {
+        let Ok(recovery) = authority.record_for(self) else {
+            return CheckoutResult::from_outcome(CheckoutOutcome::Failed(
+                MapItemMintError::AuthorityRejected,
+            ));
+        };
+        if candidate.work_units_used >= RL08_RETRY_WORK_UNITS_MAX {
+            return CheckoutResult::from_outcome(CheckoutOutcome::Failed(
+                MapItemMintError::CapacityExceeded,
+            ));
+        }
         let command = candidate.request.command;
+        let transaction_id = candidate.transaction_id;
         let binding = candidate.intent_binding;
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        let pass = match self.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
+            }
+            CheckoutOutcome::Failed(error) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error.into()));
+            }
+        };
+        let receipt = pass
+            .run_with_context(candidate, move |holder, deadline, candidate| {
                 Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    match charge_work_unit(&mut tx, command, transaction_id).await? {
+                        Ok(used) => {
+                            commit_semantic_transaction(tx, deadline).await?;
+                            candidate.work_units_used = used;
+                        }
+                        Err(MapItemMintError::CapacityExceeded) => {
+                            candidate.work_units_used = RL08_RETRY_WORK_UNITS_MAX;
+                            return Ok(Err(MapItemMintError::CapacityExceeded));
+                        }
+                        Err(error) => return Ok(Err(error)),
+                    }
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_cause(&mut tx, command).await?;
@@ -619,25 +642,46 @@ impl DurabilityRoot {
                     Ok(Ok(Some(committed)))
                 })
             })
-            .await?
+            .await;
+        CheckoutResult::from_outcome(match receipt {
+            Ok(Ok(receipt)) => CheckoutOutcome::Acquired(receipt),
+            Ok(Err(error)) => CheckoutOutcome::Failed(error),
+            Err(error) => CheckoutOutcome::Failed(error.into()),
+        })
     }
 
     /// MAP-PICKUP-1: read-only recovery probe before admitting a hidden origin. Only this
     /// Character's exact semantic intent may resume its MINT; a new command sees no receipt.
-    pub async fn read_map_item_mint_receipt(
+    pub async fn checkout_bound_map_item_mint_receipt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         fence: &CurrentCharacterItemFence,
         request: &MapItemMintRequest,
-    ) -> Result<Option<CommittedMapItemMint>> {
-        validate_request(request)?;
-        let (world, channel) = scope_of(fence).map_err(|_| MapItemMintError::AuthorityRejected)?;
-        let binding = intent_binding(request, fence.character_id, world, channel)?;
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| MapItemMintError::AuthorityRejected)?;
+    ) -> CheckoutResult<Option<CommittedMapItemMint>, MapItemMintError> {
+        let prepared = (|| {
+            validate_request(request)?;
+            let (world, channel) = scope_of(fence).map_err(|_| MapItemMintError::AuthorityRejected)?;
+            let binding = intent_binding(request, fence.character_id, world, channel)?;
+            let recovery = authority
+                .record_for(self)
+                .map_err(|_| MapItemMintError::AuthorityRejected)?;
+            Ok((binding, recovery))
+        })();
+        let (binding, recovery) = match prepared {
+            Ok(prepared) => prepared,
+            Err(error) => return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error)),
+        };
+        let pass = match self.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
+            }
+            CheckoutOutcome::Failed(error) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error.into()));
+            }
+        };
         let command = request.command;
-        self.try_issue_semantic_pass()?
+        let result = pass
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -655,7 +699,12 @@ impl DurabilityRoot {
                     Ok(Ok(Some(receipt)))
                 })
             })
-            .await?
+            .await;
+        CheckoutResult::from_outcome(match result {
+            Ok(Ok(receipt)) => CheckoutOutcome::Acquired(receipt),
+            Ok(Err(error)) => CheckoutOutcome::Failed(error),
+            Err(error) => CheckoutOutcome::Failed(error.into()),
+        })
     }
 
     /// Taken placement keys in this World, Channel, bundle and reset epoch, in
@@ -669,7 +718,8 @@ impl DurabilityRoot {
         reset_epoch: u64,
         max_entries: usize,
     ) -> Result<Vec<(u64, bool)>> {
-        self.read_placement_states(
+        Self::read_placement_states(
+            self.try_issue_semantic_pass()?,
             world_id,
             channel_id,
             base_bundle_digest,
@@ -681,32 +731,43 @@ impl DurabilityRoot {
     }
 
     /// Read only the placements whose authored blocker has been retired.
-    pub async fn read_retired_map_cask_placements(
+    pub async fn checkout_retired_map_cask_placements(
         &self,
         world_id: WorldId,
         channel_id: ChannelId,
         base_bundle_digest: [u8; 32],
         reset_epoch: u64,
         max_entries: usize,
-    ) -> Result<Vec<u64>> {
-        Ok(self
-            .read_placement_states(
-                world_id,
-                channel_id,
-                base_bundle_digest,
-                reset_epoch,
-                max_entries,
-                true,
-            )
-            .await?
-            .into_iter()
-            .map(|(key, _)| key)
-            .collect())
+    ) -> CheckoutResult<Vec<u64>, MapItemMintError> {
+        let pass = match self.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
+            }
+            CheckoutOutcome::Failed(error) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error.into()));
+            }
+        };
+        let placements = Self::read_placement_states(
+            pass,
+            world_id,
+            channel_id,
+            base_bundle_digest,
+            reset_epoch,
+            max_entries,
+            true,
+        )
+        .await;
+        CheckoutResult::from_outcome(match placements {
+            Ok(placements) => CheckoutOutcome::Acquired(
+                placements.into_iter().map(|(key, _)| key).collect(),
+            ),
+            Err(error) => CheckoutOutcome::Failed(error),
+        })
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn read_placement_states(
-        &self,
+        pass: super::IssuedSemanticPass,
         world_id: WorldId,
         channel_id: ChannelId,
         base_bundle_digest: [u8; 32],
@@ -715,8 +776,7 @@ impl DurabilityRoot {
         only_retired_casks: bool,
     ) -> Result<Vec<(u64, bool)>> {
         let limit = i64::try_from(max_entries.saturating_add(1)).unwrap_or(i64::MAX);
-        let keys = self
-            .try_issue_semantic_pass()?
+        let keys = pass
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -1283,6 +1343,48 @@ async fn load_receipt(
     .bind(command.command_id().get().to_string())
     .fetch_optional(&mut **tx)
     .await?)
+}
+
+async fn charge_work_unit(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    command: CommandRef,
+    transaction_id: [u8; 16],
+) -> Pass<u8> {
+    let used = sqlx::query(
+        "UPDATE game_map_item_mint_reservations \
+            SET work_units_used = work_units_used + 1 \
+          WHERE game_session_id = encode($1,'hex')::uuid \
+            AND command_id = $2::text::numeric(20,0) \
+            AND transaction_id = encode($3,'hex')::uuid \
+            AND work_units_used < $4 RETURNING work_units_used",
+    )
+    .bind(command.game_session_id().as_bytes().as_slice())
+    .bind(command.command_id().get().to_string())
+    .bind(transaction_id.as_slice())
+    .bind(i16::from(RL08_RETRY_WORK_UNITS_MAX))
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(used) = used else {
+        let reserved = sqlx::query(
+            "SELECT 1 FROM game_map_item_mint_reservations \
+              WHERE game_session_id = encode($1,'hex')::uuid \
+                AND command_id = $2::text::numeric(20,0) \
+                AND transaction_id = encode($3,'hex')::uuid",
+        )
+        .bind(command.game_session_id().as_bytes().as_slice())
+        .bind(command.command_id().get().to_string())
+        .bind(transaction_id.as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
+        return Ok(Err(if reserved.is_some() {
+            MapItemMintError::CapacityExceeded
+        } else {
+            MapItemMintError::ConflictingCandidate
+        }));
+    };
+    let used = u8::try_from(used.try_get::<i16, _>("work_units_used")?)
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    Ok(Ok(used))
 }
 
 fn decode_receipt(

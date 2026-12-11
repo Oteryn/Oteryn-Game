@@ -1,0 +1,6 @@
+{
+  "family": "Quest",
+  "record_count": 1,
+  "schema": "OTERYN_FAMILY_INDEX/v1",
+  "shards": ["content/quests/original-definitions/drift-watch.json"]
+}

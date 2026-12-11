@@ -5,6 +5,7 @@ use super::*;
 pub(super) struct ReceivedResult {
     pub(super) command_id: u64,
     pub(super) status: CommandStatus,
+    pub(super) error_code: u32,
     pub(super) server_sequence: u64,
     pub(super) payload: Vec<u8>,
 }
@@ -49,24 +50,43 @@ pub(super) async fn read_snapshot_marker<S: SessionStream>(
     label: &'static str,
     expected: MessageType,
     session_generation: u64,
+    selected_capabilities: &[u32],
 ) -> Result<u64, SessionError> {
     let frame = bounded(deadline, label, read_frame(stream)).await?;
     let envelope = decode_wire_envelope(&frame)?;
-    // Post-admission server traffic, same rules as `SnapshotBegin`/`SnapshotChunk`.
+    validate_snapshot_frame(
+        &envelope,
+        expected,
+        session_generation,
+        selected_capabilities,
+    )?;
+    Ok(decode_snapshot_id(envelope.payload())?)
+}
+
+pub(super) fn validate_snapshot_frame(
+    envelope: &oteryn_protocol_oteryn::WireEnvelopeView<'_>,
+    expected: MessageType,
+    session_generation: u64,
+    selected_capabilities: &[u32],
+) -> Result<(), SessionError> {
     envelope.validate(Direction::ServerToClient, true)?;
-    if envelope.message_type() != expected {
-        return Err(SessionError::UnexpectedMessage {
-            expected,
-            actual: envelope.message_type(),
-        });
-    }
     if envelope.connection_generation() != session_generation {
         return Err(SessionError::ConnectionGenerationMismatch {
             expected: session_generation,
             actual: envelope.connection_generation(),
         });
     }
-    Ok(decode_snapshot_id(envelope.payload())?)
+    if let Some(error) = session_exchange::terminal_protocol_error(envelope, selected_capabilities)?
+    {
+        return Err(error);
+    }
+    if envelope.message_type() != expected {
+        return Err(SessionError::UnexpectedMessage {
+            expected,
+            actual: envelope.message_type(),
+        });
+    }
+    Ok(())
 }
 
 /// Bounds `future` by `deadline`, mapping an elapsed deadline to `SessionError::Timeout(label)`

@@ -1,3 +1,15 @@
+use oteryn_client_runtime::cui3::item_view::WorldTilePosition;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FeedbackTarget {
+    View(u8),
+    Opening(WorldTilePosition),
+    Up(u8),
+    AwaitingOpen(WorldTilePosition),
+    AwaitingUp(u8),
+    Invalidated,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BrowseFieldPanel {
     pub selected: bool,
@@ -12,4 +24,5 @@ pub struct BrowseFieldPanel {
     pub index: u16,
     pub response: Vec<u8>,
     pub feedback: Option<String>,
+    pub feedback_target: Option<FeedbackTarget>,
 }

@@ -4,7 +4,7 @@ use crate::durability::{
     DurabilityRoot,
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
     character_progression::assert_market_item_fence,
-    db::{begin_semantic_transaction, commit_semantic_read, lock_admission_relations},
+    db::{begin_semantic_transaction, commit_semantic_read, try_lock_admission_relations},
     item_transfer::CurrentCharacterItemFence,
     runtime_scope_assignment::NodeIncarnationProof,
 };
@@ -26,6 +26,22 @@ impl DurabilityRoot {
         town: Option<u16>,
         page: Option<u32>,
     ) -> Result<Projection> {
+        let definition = definition.ok_or_else(invalid)?;
+        self.market_projection_by(
+            authority, node, fence, Some(definition), (town, page, Vec::new()),
+            tokio::time::Instant::now() + super::MARKET_REQUEST_BUDGET,
+        ).await
+    }
+
+    pub async fn market_projection_by(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        definition: Option<String>,
+        (town, page, catalogue): (Option<u16>, Option<u32>, Vec<(String, String)>),
+        end: tokio::time::Instant,
+    ) -> Result<Projection> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -36,10 +52,10 @@ impl DurabilityRoot {
         {
             return Err(invalid());
         }
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        self.issue_ready_semantic_pass_by(end).await?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
-            lock_admission_relations(&mut tx).await?;
+            try_lock_admission_relations(&mut tx).await?;
             assert_market_item_fence(&mut tx,&fence,&node).await?.map_err(|_|invalid())?;
             let mut result=Projection{statistics:Statistics::default(),depot:BTreeMap::new(),book:Vec::new(),has_next:false};
             if let Some(key)=&definition {
@@ -55,9 +71,17 @@ impl DurabilityRoot {
                 })};
                 result.statistics=Statistics{buy:summary("buy")?,sell:summary("sell")?,definition:0,as_of_us:row.try_get("now_us")?,since_us:row.try_get("since_us")?,trades:number("trades")?,units:number("units")?,minimum:optional("minimum")?,maximum:optional("maximum")?,average:optional("average")?};
             } else if let Some(town)=town {
-                // Catalogue possession filter only; placement requalifies instances atomically.
-                let rows=sqlx::query("SELECT i.definition_production_key, sum(i.quantity)::text AS units FROM game_item_instances i JOIN game_item_character_depot_locations d USING(item_instance_id,world_id) WHERE d.world_id=encode($1,'hex')::uuid AND d.character_id=encode($2,'hex')::uuid AND d.town_id=$3 AND i.lifecycle=1 GROUP BY i.definition_production_key ORDER BY i.definition_production_key LIMIT 65536")
-                    .bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(i32::from(town)).fetch_all(&mut *tx).await?;
+                let (keys, revisions): (Vec<_>, Vec<_>) = catalogue.into_iter().unzip();
+                let rows=sqlx::query(
+                    "SELECT (stock.instance).definition_production_key, sum(stock.depot_units)::text AS units
+                     FROM game_market_stock_candidates(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,$5,NULL) stock
+                     WHERE stock.depot_units > 0
+                     GROUP BY (stock.instance).definition_production_key
+                     ORDER BY (stock.instance).definition_production_key
+                     LIMIT 65536")
+                    .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+                    .bind(fence.character_id.as_bytes().as_slice()).bind(i32::from(town))
+                    .bind(keys).bind(revisions).fetch_all(&mut *tx).await?;
                 if rows.len()>65535 {return Err(invalid());}
                 for row in rows {result.depot.insert(row.try_get("definition_production_key")?,row.try_get::<String,_>("units")?.parse().map_err(|_|invalid())?);}
             }

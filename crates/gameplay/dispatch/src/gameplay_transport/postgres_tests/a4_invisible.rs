@@ -3,7 +3,7 @@ use super::death_ml_loss_composed_fixtures::{
     current_fence, production_generation_with_cosmetics, production_generation_with_source,
 };
 use super::fixture::{Harness, debug, id, run};
-use super::item_look_fixtures::large_stack;
+use super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
@@ -19,21 +19,24 @@ use crate::gameplay_transport::spell_premium_coordinator::{
 use oteryn_gameplay_domain::domain::condition::ConflictKey;
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
 
+#[path = "client_e2e/c17b.rs"]
+mod c17b;
+
 #[test]
 fn a4_invisible_postgres_real_dispatch() -> TestResult {
-    invisibility_case::<false>()
+    invisibility_case::<false>(false)
 }
 
 #[test]
 fn a4_invisible_postgres_other_player_cannot_see_or_target_caster() -> TestResult {
-    invisibility_case::<true>()
+    invisibility_case::<true>(false)
 }
 
-fn invisibility_case<const WITH_OBSERVER: bool>() -> TestResult {
+fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    large_stack(|| {
+    run_with_stack("a4-invisible", 256 << 20, move || {
         run(async |admin| {
             let h = if WITH_OBSERVER {
                 Harness::create_appearance(admin, "a4_invisible").await?
@@ -230,6 +233,24 @@ fn invisibility_case<const WITH_OBSERVER: bool>() -> TestResult {
             } else {
                 None
             };
+            if client {
+                use crate::gameplay_transport::connection::FirstEntryOutcome;
+                let mut admitted = deps.admitted;
+                admitted.first_entry = FirstEntryOutcome::Positioned;
+                admitted.item_fence = Some(current_fence(&owner, session).await?.item_fence());
+                let paid = c17b::exercise(&owner, admitted, spell).await?;
+                let costs: Vec<(i64, i64)> = sqlx::query_as(
+                    "SELECT (convert_from(cost,'UTF8')::jsonb->>'mana_before')::bigint,
+                            (convert_from(cost,'UTF8')::jsonb->>'mana_after')::bigint
+                     FROM game_spell_item_receipts WHERE game_session_id=encode($1,'hex')::uuid",
+                ).bind(session.as_bytes().as_slice()).fetch_all(&h.pool).await?;
+                assert_eq!(costs, [(i64::from(paid.0), i64::from(paid.1))]);
+                eprintln!("POSTGRES_CASE_COMPLETED client_e2e_c17b_invisibility_appears_in_conditions_and_cannot_be_recast");
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             let outcome = owner
                 .cast_spell_completion(
                     actor,

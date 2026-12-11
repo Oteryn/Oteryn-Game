@@ -405,7 +405,7 @@ impl Widgets {
                 publish,
                 withdraw,
             ] = &self.manage.buttons;
-            let chosen = ready && panel.handle().is_some();
+            let chosen = ready && panel.decision_handle().is_some();
             let editable = leader.selected && !leader.pending;
             for (button, kind, caption, enabled) in [
                 (join, Kind::Browse(false), tr!("Join Team"), ready),
@@ -456,10 +456,10 @@ impl Widgets {
                     .and_then(|index| listings.get(*index)),
                 _ => None,
             };
-            let can_apply = selected.is_some_and(|row| {
-                matches!(row.status, MemberStatus::None | MemberStatus::Denied)
-                    && row.occupied_slots < row.listing.slots
-            });
+            let can_apply =
+                crate::play::feature_0232_team_finder_members::input::team_application_allowed(
+                    panel,
+                );
             let can_cancel = selected.is_some_and(|row| {
                 matches!(
                     row.status,

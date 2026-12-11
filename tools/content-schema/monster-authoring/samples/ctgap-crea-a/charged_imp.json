@@ -1,0 +1,219 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.charged_imp",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.charged_imp",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.charged_imp",
+        "revision": "definition-r1"
+      },
+      "display_name": "charged imp",
+      "name_forms": {
+        "article": "a"
+      },
+      "stats": {
+        "experience": 0,
+        "max_health": 100,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0,
+        "initial_health": 100
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "resistances": [
+        {"damage_type": "energy", "reduction_percent": {"numerator": 100, "denominator": 1}}
+      ],
+      "immunities": {
+        "damage_types": [
+          "energy"
+        ],
+        "conditions": []
+      },
+      "loot": {
+        "family": "Loot",
+        "key": "oteryn:loot.creature.charged_imp",
+        "revision": "definition-r1"
+      },
+      "inspection": {
+        "description": "a charged imp"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "flags": {
+        "attackable": true,
+        "illusionable": false,
+        "health_hidden": false
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.charged_imp",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "can_walk": true,
+        "pass_through": false,
+        "pushable": true,
+        "push_items": false,
+        "push_creatures": false,
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        }
+      },
+      "targeting": {
+        "can_target": true,
+        "sense_invisible": false,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "hostile": true,
+        "flee_health": 0
+      },
+      "event_bindings": [],
+      "attacks": [],
+      "defenses": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.charged_imp",
+        "revision": "definition-r1"
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      },
+      "appearance": {
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": [],
+        "selection": "invisible"
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "oteryn:loot.creature.charged_imp",
+        "revision": "definition-r1"
+      },
+      "algorithm": "IndependentBernoulli",
+      "entries": []
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "wiki_name": "Charged Imp",
+    "actual_name": "charged imp",
+    "implemented": "14.10.4e0c16",
+    "reported_max_damage": 0,
+    "boss": false,
+    "incoming_damage_percent": {
+      "energy": {
+        "numerator": 0,
+        "denominator": 1
+      }
+    },
+    "incoming_healing_percent": {
+      "numerator": 100,
+      "denominator": 1
+    },
+    "quest_behavior": "Moves toward the Powercollector. Its death or arrival increments the collector counter.",
+    "abilities": [
+      {"kind": "haste", "name": "Strong Haste"}
+    ]
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Charged Imp", "page_id": 107630, "revision_id": 1084961, "content_sha256": "68db0b36c6fb937a4bc63f5639195b6c5009fc631213537ab6acb6633ac03dfb"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "No Rest for the Wicked Quest/Spoiler", "page_id": 107634, "revision_id": 1177415, "content_sha256": "11a772fc4b0e43ea5a879ad6f439a788d9d91c02701287d9ea0851077ecbf900"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Template:Loot Table", "page_id": 71370, "revision_id": 1051498, "content_sha256": "16663b5e7aeb5ffb52dad1eb2fe3518b6478bc2cf147fe8caecf20d340f2b02e"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "destination": "/observations/wiki_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "destination": "/observations/actual_name", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Archived in-game name. No exact client or TibiaData library match."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/article", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 7, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 45, "source_field": "implemented", "kind": "field", "status": "metadata_only", "destination": "/observations/implemented", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 27, "source_field": "maxdmg", "kind": "field", "status": "metadata_only", "destination": "/observations/reported_max_damage", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 10, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 11, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 23, "source_field": "isboss", "kind": "field", "status": "metadata_only", "destination": "/observations/boss", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 38, "source_field": "energyDmgMod", "kind": "field", "status": "metadata_only", "destination": "/observations/incoming_damage_percent/energy", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 38, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/0", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 38, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/0", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 43, "source_field": "healMod", "kind": "field", "status": "metadata_only", "destination": "/observations/incoming_healing_percent", "resolution": "Archived field observation."},
+      {"source_index": 1, "source_file": "No Rest for the Wicked Quest/Spoiler", "source_line": 122, "source_field": "encounter description", "kind": "field", "status": "metadata_only", "destination": "/observations/quest_behavior", "resolution": "Archived field observation."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 25, "source_field": "abilities", "kind": "field", "status": "approved_omission", "destination": "/observations/abilities/0", "resolution": "D44 ability omission: no source-backed damage or complete effect/geometry parameters. The archived observation remains available."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 52, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries", "resolution": "The archived creature page declares no direct drops."},
+      {"source_index": 2, "source_file": "Template:Loot Table", "source_line": 7, "source_field": "empty table rendering", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries", "resolution": "The template renders an empty table as no loot."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "m.get('maxHealth', 100)", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Oteryn authoring fallback. Missing maxHealth uses 100 HP."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "m.get('speed', 110)", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Oteryn authoring fallback. Missing speed uses 110."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defenses.get('armor', 0)", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Oteryn authoring fallback. Missing armor uses zero."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defenses.get('defense', 0)", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Oteryn authoring fallback. Missing defense uses zero."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "flags.get('critChance', 0)", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Oteryn authoring fallback. Missing critical chance uses zero."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "m.get('maxHealth', 100)", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "The published maximum is the initial health in the absence of a separate start-health value."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 50, "source_field": "monster.health = {hp}", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "D44 derives both health values from the same accepted HP field."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Uses the archived actual name and article when present."},
+      {"source_index": 0, "source_file": "Charged Imp", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Archived article prepended to the name."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 38, "source_field": "monster.description =", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "D44 builds inspection from the article and actual name."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "'damage_reflection': []", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Oteryn authoring fallback. No qualified source entries. The converter initializes an empty array."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "'damage_reflection': []", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Oteryn authoring fallback. No qualified source entries. The converter initializes an empty array."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 803, "source_field": "condition_immune =", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Oteryn authoring fallback. No stated condition immunity before applying evidence."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "flags.get('attackable', True)", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "flags.get('illusionable', False)", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "flags.get('healthHidden', False)", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "flags.get('familiar', False)", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "'can_walk': True", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "'pass_through': False", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "flags.get('pushable', True)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "flags.get('canPushItems', False)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "flags.get('canPushCreatures', False)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1050, "source_field": "flags.get('canWalkOnEnergy', True)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1050, "source_field": "flags.get('canWalkOnFire', True)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1051, "source_field": "flags.get('canWalkOnPoison', True)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "'can_target': True", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "'sense_invisible': 'invisible' in condition_immune", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "flags.get('targetDistance', 1)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "flags.get('staticAttackChance', 95)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "'event_bindings': []", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "light.get('level', 0)", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light/level", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "'audio': {'event_bindings': []}", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio/event_bindings", "resolution": "Oteryn authoring fallback. Uses the converter default for an unstated field."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "flags.get('hostile', True)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Oteryn authoring fallback. Hostile is the unnamed monster default."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1055, "source_field": "flags.get('runHealth', 0)", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Oteryn authoring fallback. No exact numerical flee threshold; defaults to zero."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1144, "source_field": "palette if appearance_key else []", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Oteryn authoring fallback. No qualified palette, addon or visual-effect binding was supplied."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1145, "source_field": "'attachment_bindings': []", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Oteryn authoring fallback. No qualified palette, addon or visual-effect binding was supplied."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1145, "source_field": "'visual_effect_bindings': []", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Oteryn authoring fallback. No qualified palette, addon or visual-effect binding was supplied."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1143, "source_field": "{'selection': 'invisible'}", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/selection", "resolution": "Oteryn authoring fallback. No qualified look binding. D24 zero-look carrier is a provisional authoring representation."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 175, "source_field": "left out until a", "kind": "field", "status": "metadata_only", "destination": "/observations/abilities/0", "resolution": "D44 omits abilities whose critical mechanics lack a defensible source."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 175, "source_field": "left out until a", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks", "resolution": "D44: no source-qualified executable entries to schedule. An empty list describes this build only."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 175, "source_field": "left out until a", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses", "resolution": "D44: no source-qualified executable entries to schedule. An empty list describes this build only."}
+    ]
+  },
+  "catalog": {
+    "assets": [],
+    "definitions": []
+  }
+}

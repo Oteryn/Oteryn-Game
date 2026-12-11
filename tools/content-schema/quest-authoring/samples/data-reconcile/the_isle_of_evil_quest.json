@@ -1,0 +1,443 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_isle_of_evil_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction": "crystalserver:interaction/the_isle_of_evil_quest/actions_corpse_bosses",
+            "operands": [
+              {
+                "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_corpse_bosses#rule:0:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "trigger_item_id_not_in",
+                  "item_ids": [
+                    9402,
+                    9403,
+                    9404,
+                    9405,
+                    9406,
+                    9407
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua",
+                  "line": 50
+                }
+              },
+              {
+                "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_corpse_bosses#rule:2:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "player_kv_truthy_by_item",
+                  "scope": "the-isle-of-evil",
+                  "keys_by_item_id": {
+                    "9402": "doctor-perhaps-reward",
+                    "9403": "dirtbeard-reward",
+                    "9404": "evil-mastermind-reward",
+                    "9405": "monstor-reward",
+                    "9406": "mephiles-reward",
+                    "9407": "boogey-reward"
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua",
+                  "line": 59
+                }
+              },
+              {
+                "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_corpse_bosses#rule:4:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "player_kv_all_truthy",
+                  "scope": "the-isle-of-evil",
+                  "keys": [
+                    "doctor-perhaps-reward",
+                    "dirtbeard-reward",
+                    "evil-mastermind-reward",
+                    "monstor-reward",
+                    "mephiles-reward",
+                    "boogey-reward"
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua",
+                  "line": 68
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "crystalserver:interaction/the_isle_of_evil_quest/actions_heat_worm_punisher",
+            "operands": [
+              {
+                "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_heat_worm_punisher#rule:1:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "target_missing_or_has_other_item_id",
+                  "expected_item_id": 9242
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_heat_worm_punisher.lua",
+                  "line": 13
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "crystalserver:interaction/the_isle_of_evil_quest/actions_heated_worm_punisher",
+            "operands": [
+              {
+                "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_heated_worm_punisher#rule:1:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "target_missing"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua",
+                  "line": 18
+                }
+              },
+              {
+                "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_heated_worm_punisher#rule:2:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "target_item_equals",
+                  "item_id": 9197
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua",
+                  "line": 25
+                }
+              },
+              {
+                "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_heated_worm_punisher#rule:3:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "player_kv_truthy",
+                  "scope": "the-isle-of-evil",
+                  "key": "mission04-mustpay"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua",
+                  "line": 26
+                }
+              },
+              {
+                "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_heated_worm_punisher#rule:6:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "incremented_player_kv_lt",
+                  "scope": "the-isle-of-evil",
+                  "key": "mission04-wormcount",
+                  "default": 0,
+                  "increment": 1,
+                  "value": 6
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua",
+                  "line": 36
+                }
+              },
+              {
+                "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_heated_worm_punisher#rule:9:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "player_lacks_achievement",
+                  "achievement": "Worm Whacker"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua",
+                  "line": 41
+                }
+              },
+              {
+                "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_heated_worm_punisher#rule:12:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "target_item_equals",
+                  "item_id": 9196
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua",
+                  "line": 52
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "crystalserver:interaction/the_isle_of_evil_quest/movements_isle_enter",
+            "operands": [
+              {
+                "target": "crystalserver:interaction/the_isle_of_evil_quest/movements_isle_enter#rule:1:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "any",
+                  "predicates": [
+                    {
+                      "kind": "condition",
+                      "predicate": "storage_gte",
+                      "progress": "Storage.Quest.U8_5.TheIsleOfEvil.Mission07",
+                      "value": 1
+                    },
+                    {
+                      "kind": "condition",
+                      "predicate": "player_kv_truthy",
+                      "scope": "the-isle-of-evil",
+                      "key": "rapanaio-travel"
+                    }
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_isle_of_evil_quest/movements_isle_enter.lua",
+                  "line": 18
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua",
+        "line": 50
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "operands": [
+          {
+            "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_corpse_bosses#rule:0:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "trigger_item_id_not_in",
+              "item_ids": [
+                9402,
+                9403,
+                9404,
+                9405,
+                9406,
+                9407
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua",
+              "line": 50
+            }
+          },
+          {
+            "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_corpse_bosses#rule:2:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "player_kv_truthy_by_item",
+              "scope": "the-isle-of-evil",
+              "keys_by_item_id": {
+                "9402": "doctor-perhaps-reward",
+                "9403": "dirtbeard-reward",
+                "9404": "evil-mastermind-reward",
+                "9405": "monstor-reward",
+                "9406": "mephiles-reward",
+                "9407": "boogey-reward"
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua",
+              "line": 59
+            }
+          },
+          {
+            "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_corpse_bosses#rule:4:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "player_kv_all_truthy",
+              "scope": "the-isle-of-evil",
+              "keys": [
+                "doctor-perhaps-reward",
+                "dirtbeard-reward",
+                "evil-mastermind-reward",
+                "monstor-reward",
+                "mephiles-reward",
+                "boogey-reward"
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua",
+              "line": 68
+            }
+          },
+          {
+            "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_heat_worm_punisher#rule:1:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "target_missing_or_has_other_item_id",
+              "expected_item_id": 9242
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_heat_worm_punisher.lua",
+              "line": 13
+            }
+          },
+          {
+            "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_heated_worm_punisher#rule:1:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "target_missing"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua",
+              "line": 18
+            }
+          },
+          {
+            "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_heated_worm_punisher#rule:2:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "target_item_equals",
+              "item_id": 9197
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua",
+              "line": 25
+            }
+          },
+          {
+            "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_heated_worm_punisher#rule:3:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "player_kv_truthy",
+              "scope": "the-isle-of-evil",
+              "key": "mission04-mustpay"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua",
+              "line": 26
+            }
+          },
+          {
+            "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_heated_worm_punisher#rule:6:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "incremented_player_kv_lt",
+              "scope": "the-isle-of-evil",
+              "key": "mission04-wormcount",
+              "default": 0,
+              "increment": 1,
+              "value": 6
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua",
+              "line": 36
+            }
+          },
+          {
+            "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_heated_worm_punisher#rule:9:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "player_lacks_achievement",
+              "achievement": "Worm Whacker"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua",
+              "line": 41
+            }
+          },
+          {
+            "target": "crystalserver:interaction/the_isle_of_evil_quest/actions_heated_worm_punisher#rule:12:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "target_item_equals",
+              "item_id": 9196
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua",
+              "line": 52
+            }
+          },
+          {
+            "target": "crystalserver:interaction/the_isle_of_evil_quest/movements_isle_enter#rule:1:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "any",
+              "predicates": [
+                {
+                  "kind": "condition",
+                  "predicate": "storage_gte",
+                  "progress": "Storage.Quest.U8_5.TheIsleOfEvil.Mission07",
+                  "value": 1
+                },
+                {
+                  "kind": "condition",
+                  "predicate": "player_kv_truthy",
+                  "scope": "the-isle-of-evil",
+                  "key": "rapanaio-travel"
+                }
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_isle_of_evil_quest/movements_isle_enter.lua",
+              "line": 18
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua",
+        "line": 50
+      }
+    }
+  ],
+  "unresolved": []
+}

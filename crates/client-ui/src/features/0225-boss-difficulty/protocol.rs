@@ -1,7 +1,7 @@
 use super::BossDifficultyPanel;
 use oteryn_client_runtime::{
     CommandStatus,
-    boss_difficulty::{self, Reply, Request},
+    boss_difficulty::{self, Refusal, Reply, Request},
     raw_feature::{FeatureCommand, GatedCommandResult},
 };
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +45,7 @@ pub fn request(panel: &mut BossDifficultyPanel, intent: Intent) -> Option<Featur
         panel.feedback = Some(tr!("Enter a valid boss id or open a server context first"));
         return None;
     };
+    panel.browsing = false;
     panel.pending = true;
     panel.feedback = None;
     Some(FeatureCommand {
@@ -55,19 +56,38 @@ pub fn request(panel: &mut BossDifficultyPanel, intent: Intent) -> Option<Featur
 }
 pub fn apply_result(panel: &mut BossDifficultyPanel, result: &GatedCommandResult) -> bool {
     panel.pending = false;
-    if !matches!(
-        result.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
-        panel.feedback = Some(tr!("The server refused the difficulty action"));
-        return false;
-    }
-    let Some((reply, pity)) =
-        crate::boss_difficulty_pity::decode(panel.pity_selected, &result.payload)
-    else {
-        panel.feedback = Some(tr!("The server returned an invalid difficulty reply"));
-        return false;
+    let decoded = crate::boss_difficulty_pity::decode(panel.pity_selected, &result.payload);
+    let (reply, pity) = match (result.status, decoded) {
+        (_, Some(decoded @ (Reply::Refused { .. }, _)))
+        | (CommandStatus::Accepted | CommandStatus::DuplicateReplay, Some(decoded)) => decoded,
+        (status, _) => {
+            panel.feedback = Some(match status {
+                CommandStatus::DuplicateOutcomeExpired => {
+                    tr!("The previous difficulty result expired. Open the window again")
+                }
+                CommandStatus::Rejected => tr!("The server refused the difficulty action"),
+                CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+                    tr!("The server returned an invalid difficulty reply")
+                }
+            });
+            return false;
+        }
     };
+    // These refusals leave a matching draft available, including for Cancel.
+    if let Reply::Refused {
+        context: Some(context),
+        reason:
+            reason @ (Refusal::NoAcceptedProfile
+            | Refusal::ContentChanged
+            | Refusal::ReplayConflict
+            | Refusal::DifficultyLocked
+            | Refusal::AdmissionRefused),
+    } = &reply
+        && panel.context == Some(*context)
+    {
+        panel.feedback = Some(super::view::refusal_text(*reason));
+        return true;
+    }
     panel.context = match &reply {
         Reply::Window {
             context,
@@ -82,11 +102,7 @@ pub fn apply_result(panel: &mut BossDifficultyPanel, result: &GatedCommandResult
         Reply::Closed { .. } => None,
         Reply::Refused { .. } => None,
     };
-    panel.feedback = if matches!(reply, Reply::Refused { .. }) {
-        Some(tr!("The server refused the difficulty choice"))
-    } else {
-        None
-    };
+    panel.feedback = None;
     panel.pity = pity;
     panel.reply = Some(reply);
     true

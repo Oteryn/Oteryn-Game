@@ -125,6 +125,7 @@ fn scenario() -> TestResult {
             .await
             .map_err(|_| "fence")?
             .ok_or("current")?;
+        deps.bind_lease(fence.item_fence()).await?;
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *tx)
@@ -318,7 +319,7 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         &self,
         actor: ExactActorRef,
         command: UseCommand,
-    ) -> Option<crate::gameplay_transport::item_move::EquipmentMoveReplay> {
+    ) -> crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome> {
         self.0.committed_equipment_move(actor, command).await
     }
     async fn move_equipment(

@@ -471,11 +471,7 @@ async fn place(
         placement,
     )?);
     drop(runtime);
-    let acquire_holder = async || {
-        acquire_spawn_holder(root, budget.work_deadline)
-            .await
-            .map_err(|error| fence(format!("qualification spawn holder: {error:?}")))
-    };
+    let acquire_holder = async || acquire_spawn_holder(root, budget.work_deadline).await;
     let mut holder = acquire_holder().await?;
     let eligible = spawn_transaction(&mut holder, budget, true, async |tx| {
         let plan = plan
@@ -550,19 +546,41 @@ async fn place(
 async fn acquire_spawn_holder(
     root: &DurabilityRoot,
     deadline: tokio::time::Instant,
-) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>, DurabilityError> {
+) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>, wild_spawn::SpawnRefusal> {
+    let fence =
+        |error| wild_spawn::SpawnRefusal::Fence(format!("qualification spawn holder: {error:?}"));
     let mut waiting = None;
+    let mut owner = None;
     loop {
         if tokio::time::Instant::now() >= deadline {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(owner.map_or_else(
+                || fence(DurabilityError::RootNotReady),
+                wild_spawn::SpawnRefusal::HolderBusy,
+            ));
         }
-        match root.try_acquire_ready() {
-            Err(DurabilityError::RootUnavailable) => {}
-            outcome => return outcome,
+        let (acquired, contended) =
+            oteryn_gameplay_durability::durability::with_holder_contention(async {
+                root.checkout_ready().checkout_outcome()
+            })
+            .await;
+        match acquired {
+            crate::durability::CheckoutOutcome::Acquired(holder) => return Ok(holder),
+            crate::durability::CheckoutOutcome::Busy(_) if contended => {
+                owner = Some(
+                    root.holder_owner_description()
+                        .unwrap_or_else(|| "holder returned during checkout retry".into()),
+                );
+            }
+            crate::durability::CheckoutOutcome::Busy(_) => {}
+
+            crate::durability::CheckoutOutcome::Failed(error) => return Err(fence(error)),
         }
         // Hold priority and a FIFO turn only while retrying the checkout.
         if waiting.is_none() {
-            waiting = Some((root.foreground_demand()?, root.holder_waiter()));
+            waiting = Some((
+                root.foreground_demand().map_err(fence)?,
+                root.holder_waiter(),
+            ));
         }
         let now = tokio::time::Instant::now();
         let latest = (now + Duration::from_millis(250)).min(deadline);
@@ -795,7 +813,7 @@ async fn prepare_build(
     let current = qualification_build::retry_holder(
         Some(root),
         deadline,
-        |error| matches!(error, DurabilityError::RootUnavailable),
+        DurabilityError::is_holder_unavailable,
         async || store.current_session(session).await,
     )
     .await
@@ -987,12 +1005,8 @@ async fn prepare_items(
             Some(root),
             deadline,
             |error| {
-                matches!(
-                    error,
-                    crate::durability::item_use::ItemUseError::Unavailable(
-                        DurabilityError::RootUnavailable
-                    )
-                )
+                matches!(error, crate::durability::item_use::ItemUseError::Unavailable(
+                        error) if error.is_holder_unavailable())
             },
             async || root.read_item_use_inventory(authority, proof, fence).await,
         )
@@ -1009,7 +1023,7 @@ async fn prepare_items(
         let outcome = qualification_build::retry_holder(
             Some(root),
             deadline,
-            |error| matches!(error, DurabilityError::RootUnavailable),
+            DurabilityError::is_holder_unavailable,
             async || {
                 root.grant_starter_items(
                     authority,
@@ -1093,12 +1107,8 @@ async fn prepare_items(
             Some(root),
             deadline,
             |error| {
-                matches!(
-                    error,
-                    crate::durability::reward_claim_mint::RewardClaimMintError::Unavailable(
-                        DurabilityError::RootUnavailable
-                    )
-                )
+                matches!(error, crate::durability::reward_claim_mint::RewardClaimMintError::Unavailable(
+                        error) if error.is_holder_unavailable())
             },
             async || {
                 root.freeze_reward_claim_mint(authority, proof, fence, request.clone())
@@ -1411,7 +1421,13 @@ mod tests {
         let root = &harness.root;
         let authority = root.open_character_authority(&seal).await.map_err(debug)?;
         assert!(root.maintain_ready_once().await?);
-        let mut busy = root.try_acquire_ready()?;
+        let mut busy = (match root.checkout_ready().checkout_outcome() {
+            oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
+            oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
+                Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
+            }
+            oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
+        })?;
         assert!(!root.has_ready_demand());
         let request = format!(
             "spawn {} canary:creature/rat\n",
@@ -1441,8 +1457,10 @@ mod tests {
             PoolConnectionReturnDisposition::ReturnedToIdle
         );
         // Try the later owner before polling spawn again so the race has a fixed order.
-        let competing = DurabilityRoot::with_holder_owner(async { root.try_acquire_ready() }).await;
-        if !matches!(competing, Err(DurabilityError::RootUnavailable)) {
+        let competing =
+            DurabilityRoot::with_holder_owner(async { root.checkout_ready().checkout_outcome() })
+                .await;
+        if !matches!(competing, crate::durability::CheckoutOutcome::Busy(_)) {
             return Err("the later owner took the returned holder before the waiting spawn".into());
         }
 

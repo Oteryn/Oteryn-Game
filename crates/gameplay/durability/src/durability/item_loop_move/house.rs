@@ -2,19 +2,36 @@
 //! Crystal data/items/items.xml:65374-65384 gives cupboard capacity8; ordinary
 //! Container::queryAdd/queryRemove retains container contents and item lineage.
 use super::*;
-use crate::durability::consume_transform::HouseActionContext;
+use crate::durability::command_replay::{ReceiptKey, finish_receipt_read};
+use crate::durability::consume_transform::{HouseActionContext, HouseReceiptContext};
+use oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT;
+
+/// Command 9's retained payload and the parent in the source's open container view.
+#[derive(Clone, Copy, Debug)]
+pub struct HouseMoveBinding<'a> {
+    pub wire: &'a [u8],
+    pub source_parent: Option<[u8; 16]>,
+}
 
 /// Native supplementary capability446 is authenticated by the command owner.
 #[derive(Clone)]
 pub(super) struct HouseLoopContext {
     context: HouseActionContext,
     house_capacity_v2: bool,
+    pub(super) wire: Option<Vec<u8>>,
+    pub(super) source_parent: Option<[u8; 16]>,
 }
 impl HouseLoopContext {
-    fn new(context: HouseActionContext, house_capacity_v2: bool) -> Self {
+    fn new(
+        context: HouseActionContext,
+        house_capacity_v2: bool,
+        binding: Option<HouseMoveBinding<'_>>,
+    ) -> Self {
         Self {
             context,
             house_capacity_v2,
+            wire: binding.map(|binding| binding.wire.to_vec()),
+            source_parent: binding.and_then(|binding| binding.source_parent),
         }
     }
     pub(super) fn capacity_limit(&self) -> u32 {
@@ -33,15 +50,45 @@ pub(super) struct HousePath {
     pub depth: i32,
 }
 
+async fn origin_channel(
+    tx: &mut Transaction<'_, Postgres>,
+    fence: &CurrentCharacterItemFence,
+) -> LoopResult<Option<[u8; 16]>> {
+    let origin: Option<Vec<u8>> = sqlx::query_scalar("SELECT uuid_send(origin_channel_id) FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid")
+        .bind(fence.game_session_id.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
+    Ok(origin
+        .map(|origin| {
+            origin
+                .try_into()
+                .map_err(|_| DurabilityError::InvalidStoredState)
+        })
+        .transpose()?)
+}
+
+pub(super) async fn custody_current(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    context: &HouseActionContext,
+) -> LoopResult<bool> {
+    super::super::db::lock_admission_relations(tx).await?;
+    let fence = context.fence();
+    let Some(origin) = origin_channel(tx, &fence).await? else {
+        return Ok(false);
+    };
+    let current =
+        super::super::house_hireling::fence::assert_house_custody_fence(tx, node, &fence, origin)
+            .await?;
+    Ok(current.as_ref() == Some(context.house()))
+}
+
 pub(super) async fn current(
     tx: &mut Transaction<'_, Postgres>,
     node: &NodeIncarnationProof,
     context: &HouseActionContext,
 ) -> LoopResult<bool> {
-    if !super::super::runtime_scope_assignment::prove_current_incarnation(tx, node).await? {
+    if !custody_current(tx, node, context).await? {
         return Ok(false);
     }
-    super::super::db::lock_admission_relations(tx).await?;
     let fence = context.fence();
     let valid: bool = sqlx::query_scalar("SELECT game_item_action_house_current(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,$5::text::numeric,encode($6,'hex')::uuid,$7::text::numeric,encode($8,'hex')::uuid,$9)")
         .bind(fence.game_session_id.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice())
@@ -52,23 +99,51 @@ pub(super) async fn current(
     if !valid {
         return Ok(false);
     }
-    let origin:Option<Vec<u8>>=sqlx::query_scalar("SELECT uuid_send(origin_channel_id) FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid")
-        .bind(fence.game_session_id.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
-    let Some(origin) = origin else {
-        return Ok(false);
-    };
-    let origin: [u8; 16] = origin
-        .try_into()
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
-    if !super::super::house_hireling::fence::assert_house_inventory_fence(tx, node, &fence, origin)
-        .await?
-    {
-        return Ok(false);
+    use super::super::house_hireling::fence::lock_house_inventory_access;
+    if !lock_house_inventory_access(tx, node, &fence, context.house()).await? {
+        return refuse(LoopMoveRefusal::HouseAccess);
     }
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:house-items:'||encode($1,'hex')::uuid::text||':'||$2,0))")
         .bind(context.house().world_id().as_bytes().as_slice())
         .bind(context.house().house_key()).execute(&mut **tx).await?;
     Ok(true)
+}
+
+pub(super) fn receipt_matches(
+    row: &sqlx::postgres::PgRow,
+    context: &HouseActionContext,
+    wire: Option<&[u8]>,
+) -> LoopResult<bool> {
+    let fence = context.fence();
+    let Some(instance) = optional_uuid(row.try_get("instance_id")?)? else {
+        return Ok(false);
+    };
+    if uuid_text(row.try_get("character_id")?)? != *fence.character_id.as_bytes()
+        || uuid_text(row.try_get("world_id")?)? != *context.house().world_id().as_bytes()
+        || instance != context.house().instance_id()
+        || row.try_get::<i16, _>("scope_kind")? != 2
+        || row.try_get::<String, _>("connection_generation")?
+            != fence.connection_generation.get().to_string()
+        || row.try_get::<String, _>("lease_generation")?
+            != fence.character_lease_generation.to_string()
+        || row.try_get::<String, _>("scope_generation")?
+            != fence.scope_ownership_generation.get().to_string()
+    {
+        return Ok(false);
+    }
+    let intent: Vec<u8> = row.try_get("intent")?;
+    let intent: serde_json::Value =
+        serde_json::from_slice(&intent).map_err(|_| DurabilityError::InvalidStoredState)?;
+    Ok(
+        intent["house"].as_str() == Some(context.house().house_key())
+            && match wire {
+                Some(wire) => {
+                    intent["command_type"] == json!(COMMAND_TYPE_ITEM_MOVE_INTENT)
+                        && intent["wire"] == json!(wire)
+                }
+                None => intent.get("wire").is_none(),
+            },
+    )
 }
 
 pub(super) async fn path(
@@ -86,11 +161,7 @@ pub(super) async fn path(
     }
     let at = HouseActionContext::decode_spatial_position(&row.try_get::<Vec<u8>, _>("position")?)
         .ok_or(DurabilityError::InvalidStoredState)?;
-    let actor = context.position();
-    if at[2] != actor[2]
-        || i64::from(at[0]).abs_diff(i64::from(actor[0])) > 1
-        || i64::from(at[1]).abs_diff(i64::from(actor[1])) > 1
-    {
+    if !HouseActionContext::within_reach(context.position(), at) {
         return Ok(None);
     }
     Ok(Some(HousePath {
@@ -188,18 +259,26 @@ impl DurabilityRoot {
         request: LoopMoveRequest,
         house_capacity_v2: bool,
     ) -> Result<Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError> {
-        self.commit_house_item_loop_move_at(
-            permit,
-            recovery,
-            node,
-            context,
-            command,
-            content,
-            request,
-            house_capacity_v2,
-            None,
-        )
-        .await
+        match self
+            .commit_house_item_loop_move_at(
+                permit,
+                recovery,
+                node,
+                context,
+                command,
+                content,
+                request,
+                house_capacity_v2,
+                None,
+                None,
+            )
+            .await
+            .checkout_outcome()
+        {
+            crate::durability::CheckoutOutcome::Acquired(result) => Ok(result),
+            crate::durability::CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy)),
+            crate::durability::CheckoutOutcome::Failed(error) => Err(error),
+        }
     }
     /// CONTAINER-MANUAL-SORT-1 (capability 510): with a `slot`, the entry the move placed takes
     /// that slot of its destination's view order in the same transaction, as for a carried
@@ -216,21 +295,89 @@ impl DurabilityRoot {
         request: LoopMoveRequest,
         house_capacity_v2: bool,
         slot: Option<u32>,
-    ) -> Result<Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError> {
-        self.commit_loop_with_depot(
-            permit,
-            recovery,
-            node,
-            &context.fence(),
-            command,
-            content,
-            request,
-            None,
-            Some(HouseLoopContext::new(context.clone(), house_capacity_v2)),
-            slot,
+        binding: Option<HouseMoveBinding<'_>>,
+    ) -> crate::durability::CheckoutResult<Result<LoopMoveReceipt, LoopMoveRefusal>> {
+        crate::durability::CheckoutResult::classify(
+            self.commit_loop_with_depot(
+                Some(permit),
+                recovery,
+                node,
+                &context.fence(),
+                command,
+                content,
+                request,
+                None,
+                Some(HouseLoopContext::new(
+                    context.clone(),
+                    house_capacity_v2,
+                    binding,
+                )),
+                slot,
+                &[],
+                None,
+                None,
+            )
+            .await,
         )
-        .await
     }
+    /// A receipt is historical. The original named-House fence authenticates the
+    /// read independently of current permission to mutate the inventory.
+    pub async fn read_house_item_loop_move_receipt(
+        &self,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        receipt: &HouseReceiptContext,
+        key: ReceiptKey<'_>,
+    ) -> Result<LoopMoveReplay, DurabilityError> {
+        let context = receipt.context();
+        let fence = context.fence();
+        let command = key.command;
+        if key.command_type != COMMAND_TYPE_ITEM_MOVE_INTENT
+            || command.game_session_id() != fence.game_session_id
+        {
+            return Err(DurabilityError::CommitRejected);
+        }
+        let record = recovery
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        let context = context.clone();
+        let wire = key.payload.to_vec();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx =
+                        super::super::db::begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &record).await?;
+                    let replay = async {
+                        if !custody_current(&mut tx, &node, &context).await? {
+                            return Err(LoopError::Durability(DurabilityError::CommitRejected));
+                        }
+                        lock_loop_command(&mut tx, command).await?;
+                        let row = loop_receipt_row(&mut tx, command).await?;
+                        let Some(row) = row else {
+                            return Ok(LoopMoveReplay::Absent);
+                        };
+                        Ok(if receipt_matches(&row, &context, Some(&wire))? {
+                            LoopMoveReplay::Moved
+                        } else {
+                            LoopMoveReplay::Conflicting
+                        })
+                    }
+                    .await;
+                    let replay = match replay {
+                        Ok(replay) => replay,
+                        Err(LoopError::Database(error)) => return Err(error.into()),
+                        Err(LoopError::Durability(error)) => return Err(error),
+                        Err(LoopError::Refused(_)) => return Err(DurabilityError::CommitRejected),
+                    };
+                    finish_receipt_read(tx, deadline).await?;
+                    Ok(replay)
+                })
+            })
+            .await
+    }
+
     /// Same-current-House read; the carried-container API never supplies House custody.
     pub async fn read_house_item_loop_container(
         &self,

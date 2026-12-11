@@ -1,18 +1,24 @@
 //! Native boot admission for closed authored binding documents. This does not qualify a quest.
-use super::{Bindings, MAX_BINDING_BYTES, MAX_BOUND_QUESTS};
+use super::{Bindings, MAX_BINDING_BYTES};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 include!(concat!(env!("OUT_DIR"), "/authored_binding_documents.rs"));
 const INDEX: &str = include_str!("../../../../../../content/quests/definitions/index.json");
+const ORIGINAL_INDEX: &str =
+    include_str!("../../../../../../content/quests/original-definitions/index.json");
+const ORIGINAL_SHARDS: &[(&str, &str)] = &[(
+    "content/quests/original-definitions/drift-watch.json",
+    include_str!("../../../../../../content/quests/original-definitions/drift-watch.json"),
+)];
 #[path = "native_claim_item_evidence.rs"]
 mod native_claim_item_evidence;
 
 impl Bindings {
     /// Combine a complete trusted binding snapshot; names never imply another source document.
     pub fn parse_documents(documents: &[&str]) -> Result<Self, String> {
-        if documents.len() > MAX_BOUND_QUESTS
+        if documents.len() > MAX_BINDING_DOCUMENTS
             || documents
                 .iter()
                 .try_fold(0usize, |sum, document| sum.checked_add(document.len()))
@@ -73,7 +79,14 @@ struct Recipe {
 
 impl RecipeEvidence {
     pub(crate) fn embedded() -> Result<Self, String> {
-        Self::from_documents(INDEX, CANONICAL_QUEST_SHARDS)
+        let mut canonical = Self::from_documents(INDEX, CANONICAL_QUEST_SHARDS)?;
+        let original = Self::from_documents(ORIGINAL_INDEX, ORIGINAL_SHARDS)?;
+        for (key, recipe) in original.recipes {
+            if canonical.recipes.insert(key, recipe).is_some() {
+                return Err("original Quest duplicates a canonical recipe".into());
+            }
+        }
+        Ok(canonical)
     }
 
     fn from_documents(index: &str, shards: &[(&str, &str)]) -> Result<Self, String> {

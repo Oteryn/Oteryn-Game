@@ -356,18 +356,30 @@ def apply_authored_placements(
         if path.is_absolute() or ".." in path.parts:
             raise ValueError("authored placement recipe path")
         raw = (root / path).read_bytes()
-        if row.get("basis") != "CHOSEN_OTERYN_APPROXIMATION" or hashlib.sha256(
+        basis = row.get("basis")
+        if basis not in {"CHOSEN_OTERYN_APPROXIMATION", "ORIGINAL_OTERYN"} or hashlib.sha256(
             raw
         ).hexdigest() != row.get("recipe_sha256"):
             raise ValueError("authored placement recipe pin")
-        recipes = [
-            recipe
-            for recipe in json.loads(raw).get(
-                "recipes",
-                [record["recipe"] for record in json.loads(raw).get("records", [])],
-            )
-            if recipe["wiki_title"] == row["recipe_title"]
-        ]
+        document = json.loads(raw)
+        if basis == "ORIGINAL_OTERYN":
+            if not path.is_relative_to(Path("content/quests/original-definitions")):
+                raise ValueError("original placement requires an original Quest definition")
+            recipes = [
+                definition["recipe"]
+                for record in document["records"]
+                for definition in [record["definition"]]
+                if definition["classification"] == basis
+                and definition["display_name"] == row["recipe_title"]
+            ]
+        else:
+            recipes = [
+                recipe
+                for recipe in document.get(
+                    "recipes", [record["recipe"] for record in document.get("records", [])]
+                )
+                if recipe["wiki_title"] == row["recipe_title"]
+            ]
         normalize = lambda value: re.sub(r"[^a-z0-9]+", "_", value.lower()).strip("_")
         if len(recipes) != 1 or not any(
             normalize(target) == local_name(key)

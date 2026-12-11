@@ -8,7 +8,37 @@ use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
 pub(super) const MAKE_BELIEVE_CASE: &str = "questpc7-eligibility-make-believe-high";
 pub(super) const WAYLAND: Position = Position { x: 32960, y: 32075, floor: -6 };
-pub(super) const POCARO: Position = Position { x: 34073, y: 32504, floor: -6 };
+// Centre the existing Thalassara map crop between the dock and Pocaro.
+pub(super) const POCARO: Position = Position {
+    x: 34042,
+    y: 32504,
+    floor: -6,
+};
+const MAYOR_POCARO: Position = Position {
+    x: 34073,
+    y: 32504,
+    floor: -6,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PassageCase {
+    Opens,
+    Refuses,
+    StagingAccepted,
+    StagingConfirmed,
+}
+
+std::thread_local! {
+    // The scenario runs its async body on the same dedicated test thread.
+    static PASSAGE_CASE: std::cell::Cell<Option<PassageCase>> = const { std::cell::Cell::new(None) };
+}
+
+pub(super) fn passage_scenario(case: PassageCase) -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run(MAKE_BELIEVE_CASE, move || {
+        PASSAGE_CASE.set(Some(case));
+        super::quest_world_callbacks_fixtures::scenario(MAKE_BELIEVE_CASE, WAYLAND, false)
+    })
+}
 
 pub(super) async fn complete_parent_key(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
@@ -95,7 +125,10 @@ pub(super) async fn exercise(
         .await?;
     eprintln!("QUESTPC7_ELIGIBILITY POSTGRES_STARTED version={version}");
     if name == MAKE_BELIEVE_CASE {
-        return make_believe_contacts(owner, admitted, h).await;
+        return match PASSAGE_CASE.get() {
+            Some(case) => Box::pin(exercise_passage(owner, admitted, h, case)).await,
+            None => make_believe_contacts(owner, admitted, h).await,
+        };
     }
     let [elane, wayland] = super::classic_quests_fixtures::install(
         owner,
@@ -307,7 +340,7 @@ async fn make_believe_contacts(
         owner,
         admitted,
         ["oteryn:npc.wayland_smythers", "oteryn:npc.mayor_pocaro"],
-        [WAYLAND, POCARO],
+        [WAYLAND, MAYOR_POCARO],
     )
     .await?;
     let mut supported = admitted.continuity.selected_capabilities.as_slice().to_vec();
@@ -320,21 +353,25 @@ async fn make_believe_contacts(
     let entry = owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position();
     assert_eq!((entry.x, entry.y, entry.floor), (i32::from(WAYLAND.x) - 1, i32::from(WAYLAND.y), -i16::from(WAYLAND.floor)));
     let words = [
-        (wayland, "hi"),
-        (wayland, "further"),
-        (wayland, "yes"),
-        (wayland, "infiltration"),
-        (wayland, "yes"),
-        (wayland, "infiltration"),
-        (wayland, "yes"),
-        (wayland, "bye"),
-        (pocaro, "hi"),
-        (pocaro, "help"),
+        (wayland, "hi", 0, None),
+        (wayland, "further", 0, Some(110)),
+        (wayland, "no", 0, Some(0)),
+        (wayland, "further", 0, Some(110)),
+        (wayland, "yes", 1, Some(0)),
+        (wayland, "infiltration", 1, Some(111)),
+        (wayland, "no", 1, Some(0)),
+        (wayland, "infiltration", 1, Some(111)),
+        (wayland, "yes", 2, Some(0)),
+        (wayland, "infiltration", 2, Some(111)),
+        (wayland, "yes", 2, Some(0)),
+        (wayland, "bye", 2, None),
+        (pocaro, "hi", 2, None),
+        (pocaro, "help", 2, None),
     ];
     let commands = words
         .into_iter()
         .zip(admitted.continuity.next_command_id..)
-        .map(|((npc_actor, text), id)| {
+        .map(|((npc_actor, text, _, _), id)| {
             let payload = encode_npc_talk_intent(&NpcTalkIntent {
                 npc_actor,
                 text: text.into(),
@@ -366,11 +403,18 @@ async fn make_believe_contacts(
             .bind(DEFENCE)
             .fetch_all(&h.pool)
             .await?;
-            let expected: &[&str] = match index {
-                0..=1 => &[],
-                2..=3 => &[START],
-                _ => &[START, READY],
-            };
+            let (_, word, stage, topic) = words[index];
+            if let Some(topic) = topic {
+                assert_eq!(
+                    owner
+                        .states
+                        .npc_conversations
+                        .fixture_quest_topic(session)?,
+                    topic,
+                    "Wayland topic after {word} at command {index}",
+                );
+            }
+            let expected = &[START, READY][..stage];
             assert_eq!(receipts, expected, "progress after NPC command {index}");
             let QuestLogObservation::Changed(journal) =
                 owner.quest_log_observation(actor, session, None).await
@@ -393,15 +437,15 @@ async fn make_believe_contacts(
                 recovery_cell.unwrap_or(entry),
                 "the NPC commands do not relocate the player",
             );
-            if index == 7 {
+            if word == "bye" {
                 // Also prove Pocaro refuses progression for a character already
                 // near him with a saved briefing, independent of the held passage.
                 for (x, y) in [
-                    (POCARO.x - 1, POCARO.y), (POCARO.x + 1, POCARO.y),
-                    (POCARO.x, POCARO.y - 1), (POCARO.x, POCARO.y + 1),
+                    (MAYOR_POCARO.x - 1, MAYOR_POCARO.y), (MAYOR_POCARO.x + 1, MAYOR_POCARO.y),
+                    (MAYOR_POCARO.x, MAYOR_POCARO.y - 1), (MAYOR_POCARO.x, MAYOR_POCARO.y + 1),
                 ] {
                     if super::classic_quests_fixtures::travel(
-                        owner, &entry_session, Position { x, y, floor: POCARO.floor },
+                        owner, &entry_session, Position { x, y, floor: MAYOR_POCARO.floor },
                     ).await.is_ok() {
                         recovery_cell = Some(owner.runtime.lock().await
                             .read_actor_position(actor).map_err(debug)?.position());
@@ -419,5 +463,243 @@ async fn make_believe_contacts(
     )
     .await?;
     assert_eq!(replies.len(), words.len());
+    Ok(())
+}
+
+async fn exercise_passage(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    case: PassageCase,
+) -> TestResult {
+    use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
+    use oteryn_protocol_oteryn::npc_service::NpcTalkIntent;
+    use oteryn_protocol_oteryn::world_spatial::StepDirection;
+
+    const QUEST: &str = "oteryn:quest.authored.make_believe_quest";
+    const STAGING_HASH: &str =
+        "2499cbae32c26b754dc40eaec5ba104f016ee2a51288bd47bf04b1fa91d9de1c";
+
+    const DOCK: Position = Position {
+        x: 34010,
+        y: 32476,
+        floor: -6,
+    };
+    const ACKNOWLEDGEMENT: &str =
+        "You have access to the storehouse where the supply ships for Thalassara are loaded.";
+    let [wayland, unrelated, _] = super::classic_quests_fixtures::install_positions(
+        owner,
+        admitted,
+        [
+            "oteryn:npc.wayland_smythers",
+            "oteryn:npc.elane",
+            "oteryn:npc.captain_corsarah",
+        ],
+        [
+            WAYLAND,
+            Position {
+                x: WAYLAND.x - 2,
+                ..WAYLAND
+            },
+            Position {
+                y: DOCK.y - 1,
+                ..DOCK
+            },
+        ],
+    )
+    .await?;
+    let blocker = if case == PassageCase::Refuses {
+        let mut runtime = owner.runtime.lock().await;
+        let other = crate::foundation::GameSessionId::decode(&id(211)).map_err(debug)?;
+        let reservation = runtime.reserve_fresh_session(other).map_err(debug)?;
+        let other = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime
+            .initialize_pinned_test_position(
+                other,
+                super::quest_world_callbacks_fixtures::local(DOCK),
+            )
+            .map_err(debug)?;
+        Some(other)
+    } else {
+        None
+    };
+    let actor = admitted.runtime_actor.ok_or("Make Believe player")?;
+    let session = admitted.game_session_id;
+    let position = async || -> TestResult<_> {
+        Ok(owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position())
+    };
+    let confirmed = async || {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM game_character_quest_receipts
+             WHERE transition_key='oteryn:quest-reward/make-believe/storehouse-ready'",
+        )
+        .fetch_one(&h.pool)
+        .await
+    };
+    let mut command_id = 0_u64;
+    let mut talk = async |npc_actor, text: &str| -> TestResult<_> {
+        let fence = owner
+            .current_quest_fence(session)
+            .await
+            .map_err(|()| "quest fence")?
+            .ok_or("quest fence missing")?;
+        command_id += 1;
+        let outcome = owner
+            .npc_talk(
+                actor,
+                UseCommand {
+                    game_session_id: session,
+                    command_id,
+                    item_fence: Some(fence.item_fence()),
+                },
+                NpcTalkIntent {
+                    npc_actor,
+                    text: text.into(),
+                },
+            )
+            .await;
+        assert!(!outcome.unknown, "{text}");
+        // Let consecutive NPC commands use separate admission windows.
+        if command_id.is_multiple_of(u64::from(
+            oteryn_protocol_oteryn::npc_service::MAX_TALK_INTENTS_PER_SECOND,
+        )) {
+            tokio::time::sleep(std::time::Duration::from_micros(
+                oteryn_gameplay_npc::npc_command::RATE_WINDOW_MICROS,
+            ))
+            .await;
+        }
+        Ok(outcome
+            .conversation
+            .map_or_else(Vec::new, |reply| reply.lines))
+    };
+    let entry = position().await?;
+    talk(wayland, "hi").await?;
+    if case == PassageCase::Refuses {
+        talk(wayland, "infiltration").await?;
+        assert!(
+            !talk(wayland, "yes")
+                .await?
+                .iter()
+                .any(|line| line == ACKNOWLEDGEMENT)
+        );
+        assert_eq!(confirmed().await?, 0, "the mission was never accepted");
+    }
+    talk(wayland, "further").await?;
+    talk(wayland, "yes").await?;
+    if case == PassageCase::StagingAccepted {
+        restore_staging_pin(h, QUEST, STAGING_HASH).await?;
+        owner.reload_quest_copy(session).await;
+    }
+    talk(wayland, "infiltration").await?;
+    if case == PassageCase::Refuses {
+        assert!(
+            !talk(unrelated, "yes")
+                .await?
+                .iter()
+                .any(|line| line == ACKNOWLEDGEMENT)
+        );
+        assert_eq!(
+            confirmed().await?,
+            0,
+            "another NPC cannot confirm Wayland's topic"
+        );
+        talk(wayland, "bye").await?;
+        talk(wayland, "hi").await?;
+        assert!(
+            !talk(wayland, "yes")
+                .await?
+                .iter()
+                .any(|line| line == ACKNOWLEDGEMENT)
+        );
+        assert_eq!(
+            confirmed().await?,
+            0,
+            "a new conversation has no pending briefing"
+        );
+        talk(wayland, "infiltration").await?;
+        assert!(
+            !talk(wayland, "yes")
+                .await?
+                .iter()
+                .any(|line| line == ACKNOWLEDGEMENT)
+        );
+        assert_eq!(
+            confirmed().await?,
+            0,
+            "an occupied landing must refuse the confirmation"
+        );
+    } else {
+        let lines = talk(wayland, "yes").await?;
+        assert!(
+            lines.iter().any(|line| line == ACKNOWLEDGEMENT),
+            "{lines:?}"
+        );
+        assert_eq!(confirmed().await?, 1);
+        talk(wayland, "yes").await?;
+        assert_eq!(
+            confirmed().await?,
+            1,
+            "replayed confirmation has one receipt"
+        );
+    }
+    assert_eq!(
+        position().await?,
+        entry,
+        "the briefing does not relocate the player"
+    );
+    if let Some(blocker) = blocker {
+        owner
+            .runtime
+            .lock()
+            .await
+            .remove_test_actor(blocker)
+            .map_err(debug)?;
+    }
+    if case == PassageCase::StagingConfirmed {
+        restore_staging_pin(h, QUEST, STAGING_HASH).await?;
+        owner.reload_quest_copy(session).await;
+    }
+    owner.paced_step(actor, session, StepDirection::North).await;
+    let expected = if case != PassageCase::Refuses {
+        super::quest_world_callbacks_fixtures::local(DOCK)
+    } else {
+        entry
+    };
+    assert_eq!(position().await?, expected, "live storehouse step");
+    Ok(())
+}
+
+// Keep the actual gameplay writes and restore the exact definition pin they
+// would have carried on origin/staging (8da51e1ce).
+pub(super) async fn restore_staging_pin(h: &Harness, quest: &str, hash: &str) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let state = sqlx::query(
+        "UPDATE game_character_quest_states SET definition_hash=decode($2,'hex')
+         WHERE quest_key=$1 AND completed_character_revision IS NULL",
+    )
+    .bind(quest)
+    .bind(hash)
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(state.rows_affected(), 1);
+    let receipts = sqlx::query(
+        "UPDATE game_character_quest_receipts SET definition_hash=decode($2,'hex')
+         WHERE quest_key=$1",
+    )
+    .bind(quest)
+    .bind(hash)
+    .execute(&mut *tx)
+    .await?;
+    assert!(receipts.rows_affected() > 0);
+    tx.commit().await?;
     Ok(())
 }

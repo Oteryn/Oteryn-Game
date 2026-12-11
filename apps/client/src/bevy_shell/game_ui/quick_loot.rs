@@ -57,7 +57,10 @@ fn project(
     mut focus: ResMut<InputFocus>,
     parents: Query<&ChildOf>,
 ) {
-    let panel = owner.play.as_ref().map(|play| play.link.quick_loot_panel());
+    let panel = owner.play.as_ref().map(|play| {
+        play.link.quick_loot_refresh_destinations();
+        play.link.quick_loot_panel()
+    });
     let Some(panel) = panel.filter(|panel| panel.open) else {
         if let Some(widgets) = state.widgets.take() {
             if inside(focus.get(), widgets.overlay, &parents) {

@@ -1,10 +1,149 @@
 //! Source boss lever USE uses shared encounter admission and Character cooldowns.
 use super::*;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::{
     DurabilityError,
     boss_encounter::{SourceBossAdmission, SourceBossLever, SourceBossReservation},
 };
-use oteryn_gameplay_quests::quest::world_callbacks::court_warlock as source;
+use oteryn_gameplay_entities::ScopeRuntimeAssignmentBinding;
+use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, court_warlock as source};
+use std::sync::{
+    Arc, OnceLock, Weak,
+    atomic::{AtomicBool, Ordering},
+};
+
+type SourceBossMember = (
+    ExactActorRef,
+    MovementPositionSnapshot,
+    GameSessionId,
+    crate::foundation::CharacterLease,
+);
+
+struct SourceBossRoster {
+    expected: MovementPositionSnapshot,
+    binding: ScopeRuntimeAssignmentBinding,
+    activation: u64,
+    members: Vec<SourceBossMember>,
+    epoch: u64,
+}
+
+async fn retry_source_boss_reconcile<T>(
+    root: &crate::durability::DurabilityRoot,
+    mut attempt: impl AsyncFnMut() -> Result<T, DurabilityError>,
+) -> Result<T, DurabilityError> {
+    // Each attempt holds the spell lane permit only while it reads; the permit
+    // forbids holder waits, so it is dropped before the retry queues on the FIFO.
+    let budget = super::super::AdmissionRetryBudget::for_command(root);
+    loop {
+        match attempt().await {
+            Err(error)
+                if error.is_holder_unavailable()
+                    && budget
+                        .retries_unavailable(
+                            crate::gameplay_transport::connection::AdmissionRefusal::Unavailable,
+                        )
+                        .await => {}
+            result => return result,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct PublishingParties {
+    reservations: std::sync::Mutex<Vec<PartyReservation>>,
+    finished: tokio::sync::Notify,
+}
+
+impl PublishingParties {
+    fn contains(&self, session: GameSessionId) -> Option<bool> {
+        let parties = self.reservations.lock().ok()?;
+        Some(
+            parties
+                .iter()
+                .any(|party| party.sessions.contains(&session)),
+        )
+    }
+}
+
+struct PartyReservation {
+    key: u64,
+    sessions: Vec<GameSessionId>,
+    encounter: Encounter,
+}
+
+struct PublishingParty {
+    parties: Arc<PublishingParties>,
+    key: u64,
+}
+
+impl Drop for PublishingParty {
+    fn drop(&mut self) {
+        self.parties
+            .reservations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|party| party.key != self.key);
+        self.parties.finished.notify_waiters();
+    }
+}
+
+impl PendingCallbacks {
+    pub(in crate::gameplay_transport) fn source_boss_blocks_entry(
+        &self,
+        cell: crate::content::LogicalCell,
+    ) -> bool {
+        let Ok(floor) = i16::try_from(cell.z) else {
+            return false;
+        };
+        self.source_boss_reserves_position(MovementLocalPosition {
+            x: cell.x,
+            y: cell.y,
+            floor,
+        })
+    }
+
+    pub(in crate::gameplay_transport) fn source_boss_reserves_position(
+        &self,
+        position: MovementLocalPosition,
+    ) -> bool {
+        self.source_boss_parties
+            .reservations
+            .lock()
+            .map_or(true, |parties| {
+                parties.iter().any(|party| {
+                    super::encounter::room_contains(&party.encounter, position)
+                        || party
+                            .encounter
+                            .players
+                            .iter()
+                            .any(|pad| local(pad.from) == position)
+                })
+            })
+    }
+}
+
+fn source_boss_members(
+    runtime: &ChannelRuntimeV1,
+    encounter: &Encounter,
+) -> Result<Vec<SourceBossMember>, ()> {
+    let census = runtime.positioned_melee_census().map_err(|_| ())?;
+    census
+        .into_iter()
+        .filter_map(|(actor, position, session)| {
+            let session = session?;
+            encounter
+                .players
+                .iter()
+                .any(|pad| local(pad.from) == position.position())
+                .then(|| {
+                    let lease = runtime
+                        .bound_attacker_lease(actor, session)
+                        .map_err(|_| ())?;
+                    Ok((actor, position, session, lease))
+                })
+        })
+        .collect()
+}
 
 pub(super) struct SourceBossUse<'a> {
     pub(super) map: &'a BundleMap,
@@ -14,17 +153,14 @@ pub(super) struct SourceBossUse<'a> {
     pub(super) after: crate::map::view::EntryFacts,
     pub(super) cause: QuestCause,
     pub(super) lever: SourceBossLever,
-    pub(super) publication: Option<&'a std::sync::atomic::AtomicBool>,
-}
-
-tokio::task_local! {
-    pub(super) static INITIATOR_FENCE: crate::durability::item_transfer::CurrentCharacterItemFence;
 }
 
 pub(super) struct PendingSourceBoss {
     admission: SourceBossReservation,
+    active: Weak<()>,
     wire_command: Option<crate::foundation::CommandRef>,
     staged: super::encounter::ReservedSourceBoss,
+    _party: PublishingParty,
     projection: Option<crate::map::facts::SourceBossLeverProjection>,
     actor: ExactActorRef,
     session: GameSessionId,
@@ -39,15 +175,117 @@ pub(super) struct PendingSourceBoss {
 tokio::task_local! {
     pub(in crate::gameplay_transport) static PRE_SOURCE_BOSS_CHARGE:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+    pub(in crate::gameplay_transport) static SOURCE_BOSS_COMMIT_ACK_LOST:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+    pub(in crate::gameplay_transport) static SOURCE_BOSS_PAID:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
+#[cfg(test)]
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Holds `session` in a publishing source-boss party, with a room no tile is in, until
+    /// the returned guard drops.
+    pub(in crate::gameplay_transport) fn hold_source_boss_publication(
+        &self,
+        session: GameSessionId,
+    ) -> Box<dyn std::any::Any + Send> {
+        use oteryn_gameplay_quests::quest::world_callbacks::Position;
+        let nowhere = Position {
+            x: u16::MAX,
+            y: u16::MAX,
+            floor: 0,
+        };
+        let parties = &self.states.quest_callbacks.source_boss_parties;
+        let key = u64::MAX;
+        if let Ok(mut reservations) = parties.reservations.lock() {
+            reservations.push(PartyReservation {
+                key,
+                sessions: vec![session],
+                encounter: Encounter {
+                    minimum_level: 0,
+                    players: Vec::new(),
+                    monsters: Vec::new(),
+                    room_min: nowhere,
+                    room_max: nowhere,
+                    spectator_bounds: None,
+                    return_after_ms: None,
+                    timing: None,
+                    phase: None,
+                },
+            });
+        }
+        Box::new(PublishingParty {
+            parties: Arc::clone(parties),
+            key,
+        })
+    }
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) fn source_boss_publishing(
+        &self,
+        session: GameSessionId,
+    ) -> bool {
+        self.states
+            .quest_callbacks
+            .source_boss_parties
+            .contains(session)
+            .unwrap_or(true)
+    }
+
+    pub(in crate::gameplay_transport) async fn wait_source_boss_publication(
+        &self,
+        session: GameSessionId,
+    ) -> bool {
+        let parties = &self.states.quest_callbacks.source_boss_parties;
+        let deadline = crate::gameplay_transport::operation_deadline(
+            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        );
+        crate::gameplay_transport::within_operation(deadline, async {
+            loop {
+                // Subscribe before inspecting the reservation to observe a concurrent release.
+                let finished = parties.finished.notified();
+                match parties.contains(session) {
+                    Some(true) => finished.await,
+                    Some(false) => return true,
+                    None => return false,
+                }
+            }
+        })
+        .await
+        .unwrap_or(false)
+    }
+
+    pub(super) async fn source_boss_fence(
+        &self,
+        session: GameSessionId,
+    ) -> Result<
+        crate::durability::character_progression::CurrentCharacterGameplayFence,
+        UseDisposition,
+    > {
+        match super::super::AdmissionRetryBudget::for_command(self.root)
+            .retry_preflight("source_boss_fence", || {
+                self.current_quest_fence_durable(session)
+            })
+            .await
+        {
+            Ok(Some(fence)) => Ok(fence),
+            Err(error)
+                if error.is_holder_unavailable()
+                    || matches!(error, DurabilityError::RootPassDeadlineExceeded) =>
+            {
+                Err(UseDisposition::Exhausted)
+            }
+            _ => Err(UseDisposition::Rejected),
+        }
+    }
+
     pub(super) async fn execute_source_boss_lever(
         &self,
-        mut runtime_guard: tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
-        mut states_guard: tokio::sync::MutexGuard<'_, ChannelSpellStates>,
         actor: ExactActorRef,
-        session: GameSessionId,
+        expected: MovementPositionSnapshot,
+        permit: SpellLanePermit,
+        publication: &AtomicBool,
         source_use: SourceBossUse<'_>,
     ) -> UseDisposition {
         let SourceBossUse {
@@ -58,91 +296,61 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             after,
             cause,
             lever,
-            publication,
         } = source_use;
-        let QuestCause::Use(command) = cause else {
+        let (QuestCause::Use(command), Some(encounter)) = (cause, &callback.effects.encounter)
+        else {
             return UseDisposition::Rejected;
         };
-        let Ok(initiator) = INITIATOR_FENCE.try_with(|fence| *fence) else {
-            return UseDisposition::Rejected;
-        };
-        let wire_command = self
-            .states
-            .command_ingress
-            .pending(command)
-            .then_some(command);
-        let (runtime, states) = (&mut *runtime_guard, &mut *states_guard);
-        let ready = self.execute_quest_encounter(
-            runtime, states, actor, session, map, callback, key, revision, after, true, cause,
-            None, None,
-        );
-        if ready != UseDisposition::Committed {
-            return ready;
-        }
-        let Some(encounter) = &callback.effects.encounter else {
-            return UseDisposition::Rejected;
-        };
-        let staging = |runtime: &ChannelRuntimeV1| {
-            let mut census = runtime.positioned_melee_census()?;
-            census.retain(|(_, at, _)| {
-                encounter
-                    .players
-                    .iter()
-                    .any(|p| local(p.from) == at.position())
-            });
-            Ok::<_, crate::domain::carrier_values::CarrierError>(census)
-        };
-        let Ok(census) = staging(runtime) else {
-            return UseDisposition::Rejected;
-        };
-        drop(states_guard);
-        drop(runtime_guard);
-        let mut observed = Vec::new();
-        for &(member, _, member_session) in &census {
-            let Some(member_session) = member_session else {
-                continue;
+        let session = command.game_session_id();
+        let roster = {
+            let mut runtime = self.runtime.lock().await;
+            let mut states = self.states.spell_states.lock().await;
+            if runtime.read_actor_position(actor) != Ok(expected) {
+                return UseDisposition::Rejected;
+            }
+            let ready = self.execute_quest_encounter(
+                &mut runtime,
+                &mut states,
+                actor,
+                session,
+                map,
+                callback,
+                key,
+                revision,
+                after,
+                true,
+                cause,
+                None,
+                None,
+            );
+            if ready != UseDisposition::Committed {
+                return ready;
+            }
+            let Ok(members) = source_boss_members(&runtime, encounter) else {
+                return UseDisposition::Rejected;
             };
-            let fence = if member == actor && member_session == session {
-                initiator
-            } else {
-                let Ok(Some(fence)) = self.current_quest_fence(member_session).await else {
-                    return UseDisposition::Rejected;
-                };
-                fence.item_fence()
-            };
-            observed.push((member, member_session, fence));
-        }
-        let (mut runtime_guard, mut states_guard) = self.lock_callback_guards().await;
-        let (runtime, states) = (&mut *runtime_guard, &mut *states_guard);
-        if staging(runtime).ok().as_ref() != Some(&census) {
-            return UseDisposition::StaleState;
-        }
-        let party_is_current = |runtime: &ChannelRuntimeV1, states: &ChannelSpellStates| {
-            observed.iter().all(|&(member, member_session, fence)| {
-                fence.game_session_id == member_session
-                    && fence.runtime_scope == runtime.binding().runtime_scope()
-                    && fence.scope_ownership_generation == runtime.binding().scope_generation()
-                    && states.current_cooldown_transport(
-                        member,
-                        member_session,
-                        fence.connection_generation.get(),
-                    )
-                    && runtime
-                        .bound_attacker_lease(member, member_session)
-                        .is_ok_and(|lease| {
-                            lease.character_id().as_bytes() == fence.character_id.as_bytes()
-                                && lease.generation() == fence.character_lease_generation
-                        })
-            })
+            SourceBossRoster {
+                expected,
+                binding: runtime.binding(),
+                activation: runtime.content_pin().activation_sequence(),
+                members,
+                epoch: self.reset_epoch,
+            }
         };
-        if !party_is_current(runtime, states)
-            || observed
-                .iter()
-                .any(|(_, member_session, _)| self.states.quest_callbacks.closing(*member_session))
-        {
-            return UseDisposition::Rejected;
+        drop(permit);
+        let mut party = Vec::new();
+        for &(_, _, member_session, lease) in &roster.members {
+            let fence = match self.source_boss_fence(member_session).await {
+                Ok(fence) => fence,
+                Err(disposition) => return disposition,
+            };
+            if lease.character_id().as_bytes() != fence.character_id.as_bytes()
+                || lease.generation() != fence.character_lease_generation
+            {
+                return UseDisposition::Rejected;
+            }
+            party.push(fence.item_fence());
         }
-        let party = observed.iter().map(|(_, _, fence)| *fence).collect();
         // Key and revision describe the wire target. Current party fences
         // authorize the write but are never part of the command identity.
         let mut identity = match lever {
@@ -158,83 +366,320 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 command.command_id().get(),
             ),
             lever,
-            party,
+            party: party.clone(),
         };
-        let Some(lever_projection) = map.facts.reserve_source_boss_lever(key, revision, after)
-        else {
-            return UseDisposition::Rejected;
-        };
-        {
-            let Ok(mut pending) = self.states.quest_callbacks.source_boss.lock() else {
-                return UseDisposition::Rejected;
-            };
-            if pending.is_some() {
-                return UseDisposition::Rejected;
-            }
-            let staged = match self.stage_source_boss(runtime, states, actor, session, &source_use)
-            {
-                Ok(staged) => staged,
-                Err(disposition) => return disposition,
-            };
-            *pending = Some(PendingSourceBoss {
-                admission: admission.clone(),
-                wire_command,
-                staged,
-                projection: Some(lever_projection),
-                actor,
-                session,
-                callback: callback.clone(),
-                key,
-                revision,
-                after,
-                cause,
-            });
-        }
-        drop(states_guard);
-        drop(runtime_guard);
         #[cfg(test)]
         if let Ok(barrier) = PRE_SOURCE_BOSS_CHARGE.try_with(std::sync::Arc::clone) {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        if let Some(publication) = publication {
-            publication.store(true, std::sync::atomic::Ordering::Relaxed);
-        }
+        let staged = OnceLock::new();
+        let active = Arc::new(());
+        let context = (
+            self,
+            &source_use,
+            &roster,
+            party.as_slice(),
+            &staged,
+            &active,
+        );
+        let charge = |operation| {
+            let admission = admission.clone();
+            self.root.source_boss_lever_admission_with(
+                self.character,
+                self.holder,
+                admission.clone(),
+                roster.epoch,
+                operation,
+                &context,
+                move |&(owner, source, roster, party, staged, active), commit| {
+                    Box::pin(async move {
+                        if operation == SourceBossAdmission::Commit {
+                            match owner.stage_source_boss_charge(
+                                actor,
+                                source,
+                                roster,
+                                party,
+                                &admission,
+                                Arc::downgrade(active),
+                            )? {
+                                Ok(()) => {
+                                    if staged.set(()).is_err() {
+                                        return Err(DurabilityError::InvalidStoredState);
+                                    }
+                                    publication.store(true, Ordering::Relaxed);
+                                }
+                                Err(disposition) => return Ok(disposition),
+                            }
+                        }
+                        commit.await?;
+                        #[cfg(test)]
+                        if operation == SourceBossAdmission::Commit
+                            && owner
+                                .states
+                                .quest_callbacks
+                                .lose_source_boss_commit_ack
+                                .swap(false, Ordering::AcqRel)
+                        {
+                            if let Ok(barrier) = SOURCE_BOSS_COMMIT_ACK_LOST.try_with(Arc::clone) {
+                                barrier.0.notify_one();
+                                barrier.1.notified().await;
+                            }
+                            return Err(DurabilityError::CommitOutcomeUnknown);
+                        }
+                        Ok(UseDisposition::Committed)
+                    })
+                },
+            )
+        };
         let retry = super::super::AdmissionRetryBudget::for_command(self.root);
         let paid = retry
-            .retry_durability("source_boss_admission", || {
-                self.source_boss_admission(&admission, SourceBossAdmission::Commit)
+            .retry_preflight("source_boss_admission", || {
+                charge(SourceBossAdmission::Commit)
             })
             .await;
-        #[cfg(test)]
-        let paid = if matches!(paid, Ok(true))
-            && self
-                .states
-                .quest_callbacks
-                .lose_source_boss_commit_ack
-                .swap(false, std::sync::atomic::Ordering::AcqRel)
-        {
-            Err(DurabilityError::CommitOutcomeUnknown)
-        } else {
-            paid
-        };
-        let ambiguous = matches!(
+        drop(retry);
+        // Only this result belongs to the original payment write. A rejected
+        // reconciliation fence below cannot prove that payment rolled back.
+        if matches!(
             paid,
-            Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::RootPassDeadlineExceeded)
-        );
-        let paid = if ambiguous {
-            retry
-                .retry_durability("source_boss_admission_reconcile", || {
-                    self.source_boss_admission(&admission, SourceBossAdmission::Reconcile)
+            Err(DurabilityError::CommitTransactionTimeout | DurabilityError::CommitRejected)
+        ) {
+            self.clear_source_boss(admission.id);
+            return UseDisposition::Rejected;
+        }
+        let paid = if staged.get().is_some()
+            && matches!(
+                paid,
+                Err(DurabilityError::CommitOutcomeUnknown
+                    | DurabilityError::RootPassDeadlineExceeded)
+            ) {
+            // Receipt recovery starts after the original COMMIT wait. Only
+            // the SQL proof needs a retry budget; publication waits for the owner.
+            super::super::AdmissionRetryBudget::for_root(&session, self.root)
+                .retry_preflight("source_boss_admission_reconcile", || {
+                    charge(SourceBossAdmission::Reconcile)
                 })
                 .await
         } else {
             paid
         };
-        self.finish_source_boss_payment(map, admission.id, paid)
+        match paid {
+            Ok(Some(UseDisposition::Committed)) => {}
+            Ok(Some(disposition)) => return disposition,
+            Ok(None) => {
+                if staged.get().is_some() {
+                    self.clear_source_boss(admission.id);
+                }
+                return UseDisposition::Rejected;
+            }
+            Err(error)
+                if (error.is_holder_unavailable()
+                    || matches!(error, DurabilityError::RootPassDeadlineExceeded))
+                    && staged.get().is_none() =>
+            {
+                return UseDisposition::Exhausted;
+            }
+            Err(error) => {
+                if staged.get().is_some() {
+                    super::super::command_write::record_unresolved();
+                }
+                super::super::operator_event(&format!(
+                    "source_boss_admission_deferred reason={error:?}"
+                ));
+                return UseDisposition::Rejected;
+            }
+        }
+        #[cfg(test)]
+        if let Ok(barrier) = SOURCE_BOSS_PAID.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
+            return UseDisposition::Rejected;
+        };
+        self.finish_source_boss_payment(map, admission.id, Ok(true))
             .await
     }
 
+    fn stage_source_boss_charge(
+        &self,
+        actor: ExactActorRef,
+        source: &SourceBossUse<'_>,
+        roster: &SourceBossRoster,
+        party: &[CurrentCharacterItemFence],
+        admission: &SourceBossReservation,
+        active: Weak<()>,
+    ) -> Result<Result<(), UseDisposition>, DurabilityError> {
+        // The transaction can only make a non-blocking visit to the owner.
+        // The party and lever reservations outlive the channel lane.
+        let Some(_permit) = self.spell_lane.try_acquire_unparked() else {
+            return Err(DurabilityError::RootNotReady);
+        };
+        let (Ok(mut runtime), Ok(mut states)) =
+            (self.runtime.try_lock(), self.states.spell_states.try_lock())
+        else {
+            return Err(DurabilityError::RootNotReady);
+        };
+        let mut pending = self
+            .states
+            .quest_callbacks
+            .source_boss
+            .lock()
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        if pending.is_some() {
+            return Err(DurabilityError::RootNotReady);
+        }
+        if !self.source_boss_roster_current(&runtime, actor, source, roster, party)
+            || roster
+                .members
+                .iter()
+                .any(|&(_, _, session, _)| self.states.quest_callbacks.closing(session))
+        {
+            return Ok(Err(UseDisposition::Rejected));
+        }
+        if roster
+            .members
+            .iter()
+            .any(|&(_, _, session, _)| self.source_boss_publishing(session))
+        {
+            return Err(DurabilityError::RootNotReady);
+        }
+        let Some(lever) =
+            source
+                .map
+                .facts
+                .reserve_source_boss_lever(source.key, source.revision, source.after)
+        else {
+            return Ok(Err(UseDisposition::Rejected));
+        };
+        let (QuestCause::Use(command), Some(encounter)) =
+            (source.cause, &source.callback.effects.encounter)
+        else {
+            return Ok(Err(UseDisposition::Rejected));
+        };
+        match self.stage_source_boss(
+            &mut runtime,
+            &mut states,
+            actor,
+            command.game_session_id(),
+            source,
+        ) {
+            Ok(staged) => {
+                let parties = &self.states.quest_callbacks.source_boss_parties;
+                parties
+                    .reservations
+                    .lock()
+                    .map_err(|_| DurabilityError::InvalidStoredState)?
+                    .push(PartyReservation {
+                        key: source.key,
+                        sessions: roster
+                            .members
+                            .iter()
+                            .map(|&(_, _, session, _)| session)
+                            .collect(),
+                        encounter: encounter.clone(),
+                    });
+                *pending = Some(PendingSourceBoss {
+                    admission: admission.clone(),
+                    active,
+                    wire_command: self
+                        .states
+                        .command_ingress
+                        .pending(command)
+                        .then_some(command),
+                    staged,
+                    _party: PublishingParty {
+                        parties: parties.clone(),
+                        key: source.key,
+                    },
+                    projection: Some(lever),
+                    actor,
+                    session: command.game_session_id(),
+                    callback: source.callback.clone(),
+                    key: source.key,
+                    revision: source.revision,
+                    after: source.after,
+                    cause: source.cause,
+                });
+                Ok(Ok(()))
+            }
+            Err(disposition) => Ok(Err(disposition)),
+        }
+    }
+
+    fn source_boss_roster_current(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        source: &SourceBossUse<'_>,
+        roster: &SourceBossRoster,
+        party: &[CurrentCharacterItemFence],
+    ) -> bool {
+        let (QuestCause::Use(command), Some(encounter)) =
+            (source.cause, &source.callback.effects.encounter)
+        else {
+            return false;
+        };
+        let Some((lever_position, _)) = crate::map::view::placement_of(source.key) else {
+            return false;
+        };
+        let Some(at) = native(roster.expected.position()) else {
+            return false;
+        };
+        party.len() == roster.members.len()
+            && runtime.owner_fence().is_ok()
+            && runtime.binding() == roster.binding
+            && runtime.content_pin().activation_sequence() == roster.activation
+            && self.reset_epoch == roster.epoch
+            && runtime
+                .daily_boost()
+                .is_none_or(|choice| choice.reset_epoch <= roster.epoch)
+            && runtime.read_actor_position(actor) == Ok(roster.expected)
+            && source.map.facts.object_revision(source.key) == source.revision
+            && matches(source.map, source.callback, source.key)
+            && source.callback.reaches(
+                Position {
+                    x: at.x,
+                    y: at.y,
+                    floor: at.floor,
+                },
+                Position {
+                    x: lever_position.x,
+                    y: lever_position.y,
+                    floor: lever_position.floor,
+                },
+            )
+            && world_requirements_match(source.map, source.callback)
+            && self.ground_requirements_match(runtime, source.map, source.callback)
+            && super::clear_area::area_is_clear(runtime, source.callback)
+            && runtime
+                .player_control_facts(actor, command.game_session_id())
+                .is_ok_and(|facts| facts.control_loss.is_none())
+            && roster.members.iter().all(|&(actor, _, session, _)| {
+                runtime
+                    .player_control_facts(actor, session)
+                    .is_ok_and(|facts| facts.control_loss.is_none())
+                    && !self.states.newhaven_travel.held(session)
+                    && !self.states.dawnport_departures.held(session)
+                    && !self.states.player_trades.open(session)
+            })
+            && source_boss_members(runtime, encounter)
+                .is_ok_and(|members| members == roster.members)
+            && roster
+                .members
+                .iter()
+                .zip(party)
+                .all(|(&(actor, _, _, _), fence)| {
+                    self.activity_runtimes
+                        .connection(fence.game_session_id)
+                        .is_none_or(|current| {
+                            current.runtime_actor == Some(actor)
+                                && current.item_fence == Some(*fence)
+                        })
+                })
+    }
     pub(super) async fn retry_direct_source_boss(
         &self,
         actor: ExactActorRef,
@@ -252,7 +697,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok()?
                 .as_ref()
                 .filter(|p| {
-                    p.wire_command.is_none()
+                    p.active.strong_count() == 0
+                        && p.wire_command.is_none()
                         && p.actor == actor
                         && p.session == command.game_session_id
                         && p.key == key
@@ -262,7 +708,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map(|p| p.admission.clone())
         };
         pending_admission()?;
-        let Some(_permit) = self.spell_lane_permit().await else {
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
             return Some(UseDisposition::Rejected);
         };
         // Reconcile a retained payment before fresh map admission sees the held lever.
@@ -306,24 +752,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 UseDisposition::Rejected
             }
             Err(error) => {
+                // This error is from a receipt read, not the original payment.
+                // Only Ok(false), proving absence, releases the staged owner.
+                super::super::command_write::record_unresolved();
                 super::super::operator_event(&format!(
                     "source_boss_admission_deferred reason={error:?}"
                 ));
                 UseDisposition::Rejected
             }
         }
-    }
-
-    pub(super) fn has_pending_source_boss(&self, session: GameSessionId) -> bool {
-        self.states
-            .quest_callbacks
-            .source_boss
-            .lock()
-            .map_or(true, |pending| {
-                pending
-                    .as_ref()
-                    .is_some_and(|p| p.staged.players.iter().any(|player| player.1 == session))
-            })
     }
 
     pub(in crate::gameplay_transport) fn source_boss_use_unresolved(
@@ -371,30 +808,56 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         p.staged.players.iter().any(|player| player.1 == session)
                     })
                 })
-                .map(|p| (p.admission.clone(), p.wire_command))
+                .map(|p| (p.admission.clone(), p.wire_command, p.active.clone()))
         };
         if admission().is_none() {
             return true;
         }
-        let Some(_permit) = self.spell_lane_permit().await else {
+        if session.is_some() {
+            return retry_source_boss_reconcile(self.root, async || {
+                let Some(_permit) = self.optional_spell_lane_permit().await else {
+                    return Ok(false);
+                };
+                let Some((admission, wire_command, active)) = admission() else {
+                    return Ok(true);
+                };
+                // The active dispatcher must see its pending original before reconciliation.
+                if active.strong_count() != 0
+                    || wire_command
+                        .is_some_and(|command| self.states.command_ingress.pending(command))
+                {
+                    return Ok(false);
+                }
+                match self
+                    .source_boss_admission(&admission, SourceBossAdmission::Reconcile)
+                    .await
+                {
+                    Ok(true) => match self.bundle_map() {
+                        Some(map) => Ok(self.publish_paid_source_boss(map, admission.id).await),
+                        None => Ok(false),
+                    },
+                    Ok(false) => Ok(self.clear_source_boss(admission.id)),
+                    Err(error) => Err(error),
+                }
+            })
+            .await
+            .unwrap_or(false);
+        }
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
-        let Some((admission, wire_command)) = admission() else {
+        let Some((admission, wire_command, active)) = admission() else {
             return true;
         };
         // The active dispatcher must see its pending original before the owner sweep can settle it.
-        if wire_command.is_some_and(|command| self.states.command_ingress.pending(command)) {
+        if active.strong_count() != 0
+            || wire_command.is_some_and(|command| self.states.command_ingress.pending(command))
+        {
             return false;
         }
         let read_receipt =
             || self.source_boss_admission(&admission, SourceBossAdmission::Reconcile);
-        let paid = if session.is_some() {
-            super::super::AdmissionRetryBudget::for_command(self.root)
-                .retry_durability("source_boss_admission_reconcile", read_receipt)
-                .await
-        } else {
-            read_receipt().await
-        };
+        let paid = read_receipt().await;
         match paid {
             Ok(true) => match self.bundle_map() {
                 Some(map) => self.publish_paid_source_boss(map, admission.id).await,
@@ -421,7 +884,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             after: p.after,
             cause: p.cause,
             lever: p.admission.lever,
-            publication: None,
         };
         let published = p.projection.is_none()
             || p.staged.native.publish(&mut runtime, |runtime| {
@@ -494,4 +956,80 @@ pub(super) fn source_boss_lever(callback: &Callback) -> Option<SourceBossLever> 
         "oteryn:quest-callback/nrwicked/arbaziloth" => Some(SourceBossLever::Arbaziloth),
         _ => None,
     }
+}
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn fresh_source_boss_reconcile_queues_on_holder_refusal()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::durability::{CheckoutOutcome, DurabilityRoot, spell_owner_commit::SpellLane};
+    use crate::foundation::{ChannelId, WorldId};
+    use crate::gameplay_transport::connection::join_stage;
+    use std::{
+        cell::Cell,
+        future::{Future, poll_fn},
+        task::Poll,
+        time::Duration,
+    };
+    use tokio::time::Instant;
+
+    let root = DurabilityRoot::connect_test_runtime("postgres://oteryn@127.0.0.1:1/unused")?;
+    let identity = |seed| {
+        [
+            seed, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, seed,
+        ]
+    };
+    let lane = SpellLane::new(
+        WorldId::decode(&identity(1)).map_err(|error| format!("{error:?}"))?,
+        ChannelId::decode(&identity(2)).map_err(|error| format!("{error:?}"))?,
+    );
+    let peer = lane.try_acquire_unparked().ok_or("test lane is not idle")?;
+    let read_attempts = Cell::new(0);
+    let mut reconcile = std::pin::pin!(join_stage(
+        Some(Instant::now() + Duration::from_secs(3)),
+        retry_source_boss_reconcile(&root, async || {
+            let Some(_permit) = lane.acquire().await.ok() else {
+                return Ok(false);
+            };
+            assert!(crate::durability::holder_wait_forbidden());
+            read_attempts.set(read_attempts.get() + 1);
+            if read_attempts.get() == 1 {
+                assert!(matches!(
+                    root.checkout_semantic_pass().checkout_outcome(),
+                    CheckoutOutcome::Busy(_)
+                ));
+                Err(DurabilityError::RootNotReady)
+            } else {
+                Ok(true)
+            }
+        }),
+    ));
+    let blocked_by_peer = poll_fn(|context| Poll::Ready(reconcile.as_mut().poll(context))).await;
+    assert!(
+        blocked_by_peer.is_pending(),
+        "reconcile must queue behind the peer on the spell lane"
+    );
+    assert_eq!(read_attempts.get(), 0);
+    drop(peer);
+    let first = poll_fn(|context| Poll::Ready(reconcile.as_mut().poll(context))).await;
+    assert_eq!(
+        read_attempts.get(),
+        1,
+        "the permit was acquired and the read ran"
+    );
+    assert!(
+        matches!(first, Poll::Pending),
+        "busy receipt read refused instead of retrying: {first:?}"
+    );
+    assert!(
+        root.has_holder_waiter(),
+        "the receipt read must join the holder FIFO"
+    );
+    assert!(
+        lane.try_acquire_unparked().is_some(),
+        "holder wait must not reserve the spell lane"
+    );
+    assert!(matches!(reconcile.await, Some(Ok(true))));
+    assert_eq!(read_attempts.get(), 2);
+    Ok(())
 }

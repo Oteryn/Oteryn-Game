@@ -47,6 +47,8 @@ fn action_bar_hotkeys_cover_three_rows_via_real_cast_dispatch()
                 available: true,
                 cooldown_groups: vec![],
                 rune_item: None,
+                needs_direction: None,
+                target_or_direction: None,
             },
         )
         .collect();

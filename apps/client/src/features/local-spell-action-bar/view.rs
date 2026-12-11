@@ -30,10 +30,33 @@ pub(in crate::play) use assignments::ItemCooldownRead;
 pub(in crate::play) use assignments::activate_shared as activate_extra_shared;
 pub(in crate::play) use assignments::bar_cast_current;
 pub(in crate::play) use assignments::label as action_label;
-#[cfg(test)]
+pub(in crate::play) use assignments::refresh_gift_status;
 pub(in crate::play) use assignments::set_action as set_extra;
 pub use assignments::{BarAction, BarActions, PassiveAbility, SpellAim};
 pub(in crate::play) use assignments::{activate as activate_extra, clear_extra};
+
+#[cfg(bevy_shell)]
+#[derive(PartialEq, Eq)]
+pub(crate) struct SlotSnapshot {
+    action: Option<BarAction>,
+    cast_index: Option<std::num::NonZeroU32>,
+}
+
+#[cfg(bevy_shell)]
+impl crate::play::PlayLink {
+    pub(crate) fn slot_snapshot(&self, slot: usize) -> Option<SlotSnapshot> {
+        if slot >= oteryn_client_runtime::spell::ACTION_BAR_SLOTS {
+            return None;
+        }
+        let index = std::num::NonZeroU32::new(u32::try_from(slot + 1).ok()?)?;
+        let mut mailbox = crate::play::mailbox::lock(&self.mailbox);
+        crate::play::feature_0287_actor_spell_catalog::view::resolve_archive_bindings(&mut mailbox);
+        Some(SlotSnapshot {
+            action: mailbox.bar_actions.saved.0.get(&slot).cloned(),
+            cast_index: mailbox.spell_bar.bar.spell(index),
+        })
+    }
+}
 
 impl PlayView {
     #[must_use]
@@ -44,7 +67,7 @@ impl PlayView {
     #[must_use]
     pub fn hud_status(&self) -> String {
         if self.preferences().compact_status {
-            return oteryn_client_ui::spell_action_bar::vitals_text(self.actor_vitals());
+            return self.compact_hud_status(self.actor_vitals());
         }
         format!(
             "{}   {}   {}   {}   {}   {}   {}",
@@ -70,6 +93,23 @@ impl PlayView {
         )
     }
 
+    pub(crate) fn compact_hud_status(&self, vitals: Option<&oteryn_session::ActorVitals>) -> String {
+        let mut status = oteryn_client_ui::spell_action_bar::vitals_text(vitals);
+        for feedback in [
+            self.target_walk_feedback(),
+            self.world_context_feedback.as_deref(),
+            self.movement.action,
+        ]
+            .into_iter()
+            .flatten()
+            .filter(|text| !text.is_empty())
+        {
+            status.push_str("   ");
+            status.push_str(feedback);
+        }
+        status
+    }
+
     /// The native status projection: spell hotkeys, combat/logout feedback and server notices.
     #[must_use]
     pub fn combat_status(&self) -> String {
@@ -79,7 +119,7 @@ impl PlayView {
             .or(self.action_line)
             .or(self.combat_line)
             .unwrap_or("");
-        let mut status = match self.cursor_spell {
+        let mut status = match self.cursor_spell.filter(|_| self.logout_line.is_none()) {
             Some(spell) => lfmt!("Spell {spell}: Click a tile; Escape cancels", spell = spell),
             None => lfmt!(
                 "spells 1-{SPELL_SLOTS} {line}",
@@ -113,6 +153,13 @@ fn spoken_slot<'a>(
     else {
         return None;
     };
+    spoken_spell(text, entries)
+}
+
+pub(super) fn spoken_spell<'a>(
+    text: &'a str,
+    entries: &'a [oteryn_session::spell_catalog::SpellCatalogEntry],
+) -> Option<(&'a oteryn_session::spell_catalog::SpellCatalogEntry, Option<&'a str>)> {
     let text = text.trim_matches(' ');
     let spell = entries
         .iter()
@@ -127,24 +174,63 @@ fn spoken_slot<'a>(
     if text.len() == spell.words.len() {
         return Some((spell, None));
     }
-    const PARAMETER_WORDS: &[&str] = include!(concat!(env!("OUT_DIR"), "/spell_parameters.rs"));
-    if !PARAMETER_WORDS
-        .iter()
-        .any(|words| words.eq_ignore_ascii_case(&spell.words))
-    {
+    if !accepts_parameter(&spell.words) {
         return None;
     }
     let rest = text
         .get(spell.words.len()..)?
         .strip_prefix(' ')?
         .trim_matches(' ');
-    let parameter = if let Some((_, quoted)) = rest.split_once('"') {
+    let parameter = if let Some(quoted) = rest.strip_prefix('"') {
         let value = quoted.strip_suffix('"').unwrap_or(quoted);
         (!value.contains('"')).then_some(value)?
     } else {
         (!rest.contains([' ', '"'])).then_some(rest)?
     };
-    (!parameter.is_empty()).then_some((spell, Some(parameter)))
+    Some((spell, Some(parameter)))
+}
+
+fn accepts_parameter(words: &str) -> bool {
+    const PARAMETER_WORDS: &[&str] = include!(concat!(env!("OUT_DIR"), "/spell_parameters.rs"));
+    PARAMETER_WORDS.iter().any(|known| known.eq_ignore_ascii_case(words))
+}
+
+impl crate::play::PlayLink {
+    #[cfg(any(test, bevy_shell))]
+    pub(crate) fn spell_parameter_feedback(&self) -> Option<String> {
+        let mailbox = crate::play::mailbox::lock(&self.mailbox);
+        let (text, received) = mailbox.bar_actions.parameter_feedback.as_ref()?;
+        (received.elapsed() < std::time::Duration::from_secs(5) && !text.is_empty())
+            .then(|| text.clone())
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn spell_parameters_selected(&self) -> bool {
+        crate::play::mailbox::lock(&self.mailbox).bar_actions.parameters_selected
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn stored_spell_parameter(&self, text: &str) -> Option<String> {
+        let mailbox = crate::play::mailbox::lock(&self.mailbox);
+        spoken_spell(text, mailbox.spell_catalog.catalog.entries())?
+            .1
+            .map(str::to_owned)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn parameter_spell_assignment(words: &str, parameter: &str) -> Option<BarAction> {
+        if !accepts_parameter(words)
+            || parameter.len() > oteryn_session::actor_spell_v2::MAX_PARAMETER_BYTES
+            || parameter.contains('"')
+            || parameter.chars().any(char::is_control)
+        {
+            return None;
+        }
+        Some(BarAction::Text {
+            text: format!("{words} \"{parameter}\""),
+            send_automatically: true,
+        })
+    }
 }
 
 fn slot_timer<'a>(
@@ -224,6 +310,56 @@ impl crate::play::PlayLink {
             .grid()
     }
     #[cfg(bevy_shell)]
+    pub(crate) fn slot_items(&self) -> Vec<(usize, oteryn_session::ItemEntry)> {
+        use item_actions::matching_item;
+        let mailbox = crate::play::mailbox::lock(&self.mailbox);
+        let mut items = None;
+        mailbox
+            .bar_actions
+            .saved
+            .0
+            .iter()
+            .filter_map(|(&slot, action)| {
+                let (definition, subtype) = match action {
+                    BarAction::Use { definition, sub_type, .. } => (*definition, *sub_type),
+                    BarAction::Equip { definition, .. } | BarAction::ToggleContainer { definition } => {
+                        (*definition, None)
+                    }
+                    _ => return None,
+                };
+                let items = items.get_or_insert_with(|| carried_items(&mailbox));
+                matching_item(items, definition, subtype).map(|item| (slot, item))
+            })
+            .collect()
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn slot_spell_cells(&self) -> Vec<(usize, u8)> {
+        use crate::play::feature_0287_actor_spell_catalog::view::ArchiveBindings;
+        use crate::spell::catalogue_icon_cell;
+
+        let mailbox = crate::play::mailbox::lock(&self.mailbox);
+        let entries = mailbox.spell_catalog.catalog.entries();
+        (1..=oteryn_client_runtime::spell::ACTION_BAR_SLOTS)
+            .filter_map(|index| {
+                let slot = index - 1;
+                let cell = match mailbox.bar_actions.saved.0.get(&slot) {
+                    Some(BarAction::Spell { name, words, .. }) => {
+                        catalogue_icon_cell(ArchiveBindings::matching_spell(name, words, entries)?)
+                    }
+                    Some(action) => catalogue_icon_cell(spoken_slot(action, entries)?.0),
+                    None => {
+                        let index = std::num::NonZeroU32::new(u32::try_from(index).ok()?)?;
+                        let cast_index = mailbox.spell_bar.bar.spell(index)?.get();
+                        catalogue_icon_cell(entries.iter().find(|entry| entry.cast_index == cast_index)?)
+                    }
+                }?;
+                Some((slot, cell))
+            })
+            .collect()
+    }
+
+    #[cfg(bevy_shell)]
     pub(crate) fn slot_cooldown_fills(&self) -> Vec<u16> {
         let mailbox = crate::play::mailbox::lock(&self.mailbox);
         let icons = oteryn_client_ui::spell_action_bar::cooldown_icons(
@@ -238,6 +374,11 @@ impl crate::play::PlayLink {
             .collect()
     }
     pub fn spell_slot_labels(&self) -> Vec<String> {
+        self.spell_slot_labels_at(std::time::Instant::now())
+    }
+
+    /// Sample cooldown labels from the live bar at one instant.
+    pub fn spell_slot_labels_at(&self, now: std::time::Instant) -> Vec<String> {
         let mut mailbox = crate::play::mailbox::lock(&self.mailbox);
         crate::play::feature_0287_actor_spell_catalog::view::resolve_archive_bindings(&mut mailbox);
         if mailbox.local_preferences.action_bar.auto_insert {
@@ -271,9 +412,10 @@ impl crate::play::PlayLink {
                 }
             }
         }
-        let mut labels = oteryn_client_ui::spell_action_bar::slot_labels(
+        let mut labels = oteryn_client_ui::spell_action_bar::slot_labels_at(
             &mailbox.spell_bar,
             &mailbox.spell_catalog.catalog,
+            now,
         );
         for (slot, label) in labels.iter_mut().enumerate() {
             if !mailbox.local_preferences.action_bar.amounts {
@@ -305,15 +447,29 @@ impl crate::play::PlayLink {
         let timers =
             if prefs.cooldowns && prefs.cooldown_numbers && !mailbox.bar_actions.saved.0.is_empty()
             {
-                oteryn_client_ui::spell_action_bar::cooldown_icons(
+                oteryn_client_ui::spell_action_bar::cooldown_icons_at(
                     &mailbox.spell_bar,
                     &mailbox.spell_catalog.catalog,
+                    now,
                 )
             } else {
                 Vec::new()
             };
         for (slot, action) in &mailbox.bar_actions.saved.0 {
             if let Some(label) = labels.get_mut(*slot) {
+                if matches!(
+                    action,
+                    BarAction::Passive {
+                        ability: PassiveAbility::GiftOfLife
+                    }
+                ) {
+                    *label = assignments::gift_status_label(
+                        &mailbox,
+                        true,
+                        prefs.cooldowns && prefs.cooldown_numbers,
+                    );
+                    continue;
+                }
                 *label = format!(
                     "{}: {}",
                     slot + 1,
@@ -359,19 +515,29 @@ impl crate::play::PlayLink {
 
 impl crate::play::PlayLink {
     pub fn cooldown_bar_icons(&self) -> Vec<oteryn_client_ui::spell_action_bar::CooldownIcon> {
+        self.cooldown_bar_icons_at(std::time::Instant::now())
+    }
+
+    /// Sample cooldown icons from the live bar at one instant.
+    pub fn cooldown_bar_icons_at(
+        &self,
+        now: std::time::Instant,
+    ) -> Vec<oteryn_client_ui::spell_action_bar::CooldownIcon> {
         let mailbox = crate::play::mailbox::lock(&self.mailbox);
-        cooldown_bar_icons(&mailbox)
+        cooldown_bar_icons(&mailbox, now)
     }
 }
-pub(in crate::play) fn cooldown_bar_icons(
+fn cooldown_bar_icons(
     mailbox: &crate::play::mailbox::Mailbox,
+    now: std::time::Instant,
 ) -> Vec<oteryn_client_ui::spell_action_bar::CooldownIcon> {
     if !mailbox.local_preferences.action_bar.cooldown_bar_enabled {
         return Vec::new();
     }
-    let mut icons = oteryn_client_ui::spell_action_bar::cooldown_icons(
+    let mut icons = oteryn_client_ui::spell_action_bar::cooldown_icons_at(
         &mailbox.spell_bar,
         &mailbox.spell_catalog.catalog,
+        now,
     );
     for icon in &mut icons {
         if !icon.group {
@@ -452,3 +618,7 @@ pub(in crate::play) fn editor_active(mailbox: &crate::play::mailbox::Mailbox, sc
         && !mailbox.world_input_blocked()
         && !mailbox.custom_hotkeys_ended
 }
+
+#[cfg(test)]
+#[path = "tests/spell_wire.rs"]
+pub(crate) mod spell_wire_test;

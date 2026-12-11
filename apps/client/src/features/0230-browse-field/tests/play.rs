@@ -20,7 +20,7 @@ fn browse_field_native_moves_use_session_item_commands() {
     };
     link.browse_field_move(source, ItemMoveDestination::MainBackpack);
     assert!(
-        matches!(rx.try_recv(), Ok(crate::combat_input::PlayCommand::BrowseFieldMove(intent)) if intent.source == source)
+        rx.try_recv().ok().and_then(|marker| outbox.fixture_item_move(&marker)).is_some_and(|intent| intent.source == source)
     );
 }
 
@@ -169,17 +169,17 @@ fn browse_field_native_item_controls_preserve_move_and_up_routes()
     });
     let command = native::item_command(&mut panel, 105, "0", "0");
     assert!(
-        matches!(command,Some(crate::combat_input::PlayCommand::BrowseFieldMove(intent)) if intent.source==item.handle && intent.destination==ItemMoveDestination::MainBackpack)
+        matches!(command,Some(native::ItemAction::Move(intent)) if intent.source==item.handle && intent.destination==ItemMoveDestination::MainBackpack)
     );
     assert!(panel.pending);
     panel.pending = false;
     let command = native::item_command(&mut panel, 106, "0", "0");
     assert!(
-        matches!(command,Some(crate::combat_input::PlayCommand::BrowseFieldMove(intent)) if intent.source.get()==2 && intent.destination==ItemMoveDestination::Ground(position))
+        matches!(command,Some(native::ItemAction::Move(intent)) if intent.source.get()==2 && intent.destination==ItemMoveDestination::Ground(position))
     );
     panel.pending = false;
     let command = native::item_command(&mut panel, 108, "invalid", "invalid");
-    let Some(crate::combat_input::PlayCommand::ServerMechanic(command)) = command else {
+    let Some(native::ItemAction::Command(crate::combat_input::PlayCommand::ServerMechanic(command))) = command else {
         return Err("missing Up command".into());
     };
     assert_eq!((command.capability, command.command_type), (14, 21));
@@ -190,7 +190,7 @@ fn browse_field_native_item_controls_preserve_move_and_up_routes()
     panel.pending = false;
     let command = native::item_command(&mut panel, 109, "0", "0");
     assert!(
-        matches!(command, Some(crate::combat_input::PlayCommand::WorldContext(command)) if command.target == oteryn_client_runtime::world_interaction::Target::Item(item.handle) && command.action == oteryn_client_runtime::world_interaction::Action::Use)
+        matches!(command, Some(native::ItemAction::Command(crate::combat_input::PlayCommand::WorldContext(command))) if command.target == oteryn_client_runtime::world_interaction::Target::Item(item.handle) && command.action == oteryn_client_runtime::world_interaction::Action::Use)
     );
     assert!(!panel.pending);
     assert!(native::item_command(&mut panel, 105, "invalid", "0").is_none());
@@ -255,4 +255,14 @@ impl crate::play::Outbox {
     ) {
         self.browse_field_result(response);
     }
+
+    pub(crate) fn bevy_browse_field_moved(&self) {
+        self.browse_field_moved(Some(oteryn_client_runtime::inventory::MoveResponse {
+            outcome: oteryn_session::ItemMoveOutcome::Moved,
+            detail: None,
+        }));
+    }
 }
+
+#[path = "feedback.rs"]
+mod feedback;

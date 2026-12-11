@@ -46,6 +46,7 @@ fn stash_strict_codecs_and_limits() -> Result<(), Error> {
         definition_revision: "r1".into(),
         quantity: MAX_STASH_UNITS,
         migration_required: true,
+        stack_maximum: None,
     };
     for outcome in [
         StashOutcome::Opened,
@@ -86,6 +87,8 @@ fn stash_strict_codecs_and_limits() -> Result<(), Error> {
                 handle: [i + 1; 16],
                 definition_key: format!("{i:03}{}", "k".repeat(509)),
                 definition_revision: "r".repeat(512),
+                stack_maximum: Some(100),
+                migration_required: false,
                 ..row.clone()
             })
             .collect(),
@@ -145,6 +148,7 @@ fn stash_stock_order_crosses_the_wire_without_reordering_handles() -> Result<(),
                 definition_revision: "r1".into(),
                 quantity: 9,
                 migration_required: false,
+                stack_maximum: None,
             },
             StashRow {
                 handle: [1; 16],
@@ -152,6 +156,7 @@ fn stash_stock_order_crosses_the_wire_without_reordering_handles() -> Result<(),
                 definition_revision: "r1".into(),
                 quantity: 2,
                 migration_required: false,
+                stack_maximum: None,
             },
         ],
     };

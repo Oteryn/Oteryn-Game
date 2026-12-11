@@ -1,0 +1,79 @@
+[
+ {
+  "id": "L12-182",
+  "result": "blocked",
+  "note": "no production-entry test: the Battle row is removed before the emblem so a dropped emblem behaves identically"
+ },
+ {
+  "id": "L12-183",
+  "test": "oteryn_client::bevy_shell::game_ui::chat::tests::private_channel_reentry_deduplicates_membership_and_replayed_message",
+  "result": "blocked",
+  "note": "The re-entry membership snapshot retains one private tab and deduplicates the replayed line. Execution was blocked because apt repositories returned HTTP 403 and the image has no ALSA development library; a source compile reached the final native link before failing on ALSA symbols."
+ },
+ {
+  "id": "L12-184",
+  "test": "oteryn_client::bevy_shell::game_ui::inventory::tests::reconnect_container_snapshot_replaces_stale_tree_without_duplicate_items",
+  "result": "blocked",
+  "note": "The fresh re-entry inventory/container snapshot replaces stale placement and retains one handle. Execution was blocked because apt repositories returned HTTP 403 and the image has no ALSA development library; a source compile reached the final native link before failing on ALSA symbols."
+ },
+ {
+  "id": "L12-186",
+  "test": "oteryn_client::bevy_shell::creature_bars::tests::reused_actor_id_after_reconnect_keeps_only_new_generation_marks_and_bar",
+  "result": "blocked",
+  "note": "Only the reused actor generation remains in the battle/bar projection after the delayed old mark. Execution was blocked because apt repositories returned HTTP 403 and the image has no ALSA development library; a source compile reached the final native link before failing on ALSA symbols."
+ },
+ {
+  "id": "L12-187",
+  "test": "oteryn_client::bevy_shell::game_ui::forge::tests::paid_forge_reconnect_history_reconciles_dropped_terminal_receipt_once",
+  "result": "blocked",
+  "note": "Re-entry clears the ambiguous pending view and history dispatch does not repeat the paid mutation. Execution was blocked because apt repositories returned HTTP 403 and the image has no ALSA development library; a source compile reached the final native link before failing on ALSA symbols."
+ },
+ {
+  "id": "L12-190",
+  "test": "oteryn_client::play::tests::feature_local_spell_action_bar::hotkeys::focused_chat_targeted_hotkey_rejects_removed_target_and_reentry_profile_wins",
+  "result": "blocked",
+  "note": "The targeted hotkey emits no action after target removal and preserves the focused chat draft. Execution was blocked because apt repositories returned HTTP 403 and the image has no ALSA development library; a source compile reached the final native link before failing on ALSA symbols."
+ },
+ {
+  "id": "L12-193",
+  "test": "oteryn_client::bevy_shell::game_ui::inventory::world_drag::tests::fences::drag_destination_mutation_before_release_sends_move_and_keeps_stack_until_reply_once",
+  "result": "blocked",
+  "note": "The destination mutation fences release and the refreshed inventory contains the stack once. Execution was blocked because apt repositories returned HTTP 403 and the image has no ALSA development library; a source compile reached the final native link before failing on ALSA symbols."
+ },
+ {
+  "id": "L12-203",
+  "test": "oteryn_client::bevy_shell::game_ui::journal::actions::mission_tracking_tests::mission_reconnect_snapshot_wins_over_retained_stale_tracker_data",
+  "result": "blocked",
+  "note": "The reconnect quest snapshot removes the retained stale tracked mission. Execution was blocked because apt repositories returned HTTP 403 and the image has no ALSA development library; a source compile reached the final native link before failing on ALSA symbols."
+ },
+ {
+  "id": "L12-213",
+  "test": "oteryn_client::bevy_shell::game_ui::tutorial::vocation::audit_reconnect_tests::eligible_tutorial_reconnect_resumes_committed_vocation_step_once",
+  "result": "blocked",
+  "note": "The committed re-entry offer restores the current five vocation choices without replaying a request. Execution was blocked because apt repositories returned HTTP 403 and the image has no ALSA development library; a source compile reached the final native link before failing on ALSA symbols."
+ },
+ {
+  "id": "L12-220",
+  "test": "oteryn_client::bevy_shell::game_ui::bosstiary::tests::audit_cases::reconnect_snapshot_wins_over_reordered_boss_progress_and_cooldown",
+  "result": "blocked",
+  "note": "The final authoritative reconnect catalogue supplies the retained progress values. Execution was blocked because apt repositories returned HTTP 403 and the image has no ALSA development library; a source compile reached the final native link before failing on ALSA symbols."
+ },
+ {
+  "id": "L12-222",
+  "test": "oteryn_client::bevy_shell::game_ui::cyclopedia::tests::character_reentry_generation_fences_delayed_old_achievement_tab_reply",
+  "result": "blocked",
+  "note": "The test records that the old achievement reply is accepted after re-entry because the reducer has no session generation fence. Execution was blocked because apt repositories returned HTTP 403 and the image has no ALSA development library; a source compile reached the final native link before failing on ALSA symbols."
+ },
+ {
+  "id": "L12-224",
+  "test": "oteryn_client::bevy_shell::game_ui::cyclopedia_map::tests::atlas_reconnect_partial_page_and_lost_donation_receipt_reconcile_once",
+  "result": "blocked",
+  "note": "The test records that a delayed partial atlas page overwrites reconnect geometry; the donation itself is not retried. Execution was blocked because apt repositories returned HTTP 403 and the image has no ALSA development library; a source compile reached the final native link before failing on ALSA symbols."
+ },
+ {
+  "id": "L12-228",
+  "test": "oteryn_client::bevy_shell::game_ui::party::tests::shared_xp_reentry_uses_one_authoritative_snapshot_after_member_leaves_range",
+  "result": "blocked",
+  "note": "The re-entry party snapshot is singular, removes the out-of-range member, and confirms shared XP. Execution was blocked because apt repositories returned HTTP 403 and the image has no ALSA development library; a source compile reached the final native link before failing on ALSA symbols."
+ }
+]

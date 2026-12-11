@@ -231,6 +231,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         out.finish()
     }
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "cyclopedia_augments_tests.rs"]
 mod tests;

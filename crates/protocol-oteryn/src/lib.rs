@@ -52,6 +52,7 @@ pub mod chat;
 pub mod coin_conversion;
 pub mod coin_market;
 pub mod coin_transfer;
+pub mod command_receipt;
 pub mod command_replay;
 pub mod condition_status;
 pub mod connection_trace;
@@ -77,6 +78,7 @@ pub mod entity_names;
 pub mod exiva;
 pub mod fishing;
 pub mod forge_preview;
+pub mod forge_world_open;
 pub mod gem_presentation;
 pub mod guild;
 pub mod guild_bank;
@@ -102,6 +104,7 @@ pub mod inventory_capacity;
 pub mod item_forge;
 pub mod item_inscription;
 pub mod item_look;
+pub mod item_rotate;
 pub mod item_view;
 pub mod logout;
 pub mod loop_training;
@@ -122,6 +125,7 @@ pub mod player_trade;
 pub mod player_typing;
 pub mod potion_durations;
 pub mod premium_overview;
+pub mod premium_refusal;
 pub mod presentation;
 pub mod prey;
 pub mod pvp_expert;
@@ -160,6 +164,7 @@ pub mod tutorial_vocation;
 pub mod vip;
 pub mod vip_presence;
 pub mod weapon_proficiency;
+pub mod weapon_proficiency_receipt;
 pub mod weapon_proficiency_state;
 pub mod wheel;
 pub mod wheel_presentation;
@@ -240,6 +245,16 @@ pub enum FoundationProtocolError {
     /// ADMIT0 §5 (CP D1187): an authenticated recovery lacks a required capability; nothing
     /// is mutated and no recovery grant is consumed.
     RecoveryCapabilityRequired = 1118,
+    ReconnectProofInvalid = 1119,
+    ReconnectPreparedExpired = 1120,
+    ReconnectHealthyBindingPresent = 1121,
+    ReconnectNotEligible = 1122,
+    ReconnectPreparedStale = 1123,
+    ReconnectReconciliationUnavailable = 1124,
+    ReconnectGraceExpired = 1125,
+    /// Authenticated entry into a Premium-gated feature was refused. The accompanying
+    /// `premium_refusal` detail identifies the feature that caused the prompt.
+    AdmissionPremiumRequired = 1126,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -265,6 +280,13 @@ impl FoundationProtocolError {
             | Self::MalformedEnvelope
             | Self::StaleConnectionGeneration
             | Self::SessionJoinUnavailable
+            | Self::ReconnectProofInvalid
+            | Self::ReconnectPreparedExpired
+            | Self::ReconnectHealthyBindingPresent
+            | Self::ReconnectNotEligible
+            | Self::ReconnectPreparedStale
+            | Self::ReconnectReconciliationUnavailable
+            | Self::ReconnectGraceExpired
             | Self::AdmissionGrantMalformed
             | Self::AdmissionGrantAuthenticationFailed
             | Self::AdmissionGrantBindingMismatch
@@ -281,7 +303,8 @@ impl FoundationProtocolError {
             | Self::AdmissionAccountCharacterConflict
             | Self::AdmissionIncumbentProtected
             | Self::AdmissionCapacityExceeded
-            | Self::AdmissionCapabilityRequired => ProtocolDisposition::TransportFatal,
+            | Self::AdmissionCapabilityRequired
+            | Self::AdmissionPremiumRequired => ProtocolDisposition::TransportFatal,
             Self::UnknownMessageType
             | Self::ProtocolMajorMismatch
             | Self::TransportProfileMismatch
@@ -355,8 +378,20 @@ impl Display for FoundationProtocolError {
             Self::AdmissionIncumbentProtected => "character is already active",
             Self::AdmissionCapacityExceeded => "admission capacity exceeded",
             Self::AdmissionCapabilityRequired => "a required capability is missing",
+            Self::AdmissionPremiumRequired => "Premium is required for this feature",
             Self::ReconnectCapabilityRequired => "a required reconnect capability is missing",
             Self::RecoveryCapabilityRequired => "a required recovery capability is missing",
+            Self::ReconnectProofInvalid => "reconnect proof authentication failed",
+            Self::ReconnectPreparedExpired => "prepared reconnect candidate expired",
+            Self::ReconnectHealthyBindingPresent => {
+                "current playable controller remains authoritative"
+            }
+            Self::ReconnectNotEligible => "session is not eligible for same-session reconnect",
+            Self::ReconnectPreparedStale => "prepared reconnect candidate no longer current",
+            Self::ReconnectReconciliationUnavailable => {
+                "reconnect authority outcome requires reconciliation"
+            }
+            Self::ReconnectGraceExpired => "same-session reconnect window expired",
         })
     }
 }
@@ -364,7 +399,7 @@ impl Display for FoundationProtocolError {
 impl Error for FoundationProtocolError {}
 
 /// The codes FND-04A §11 fresh-admission refusals use (ARCH-LOGIN-FIRST-PACKETS-V1 §1.2), and
-/// the ADMIT0 §5 reconnect (1117) and recovery (1118) rows; 1119..1199 are reserved for later
+/// the ADMIT0 §5 reconnect (1117) and recovery (1118) rows; 1127..1199 are reserved for later
 /// admission rows and never reused.
 pub const ADMISSION_REFUSAL_CODES: std::ops::RangeInclusive<u32> = 1100..=1199;
 
@@ -388,6 +423,7 @@ pub enum AdmissionPublicClass {
     SessionUnavailable,
     ClientUpdateRequired,
     CharacterAlreadyActive,
+    PremiumRequired,
 }
 
 /// The registry's `progression` and `public_class` of each admission refusal code.
@@ -395,11 +431,11 @@ const ADMISSION_REFUSAL_ROWS: [(
     FoundationProtocolError,
     AdmissionProgression,
     AdmissionPublicClass,
-); 19] = {
+); 27] = {
     use AdmissionProgression::{Retryable, SecurityTerminal, Terminal};
     use AdmissionPublicClass::{
-        AuthenticationRequired, CharacterAlreadyActive, ClientUpdateRequired, RetryLogin,
-        SessionUnavailable, TemporarilyUnavailable,
+        AuthenticationRequired, CharacterAlreadyActive, ClientUpdateRequired, PremiumRequired,
+        RetryLogin, SessionUnavailable, TemporarilyUnavailable,
     };
     use FoundationProtocolError as E;
     [
@@ -482,6 +518,30 @@ const ADMISSION_REFUSAL_ROWS: [(
             Terminal,
             ClientUpdateRequired,
         ),
+        (
+            E::ReconnectProofInvalid,
+            SecurityTerminal,
+            AuthenticationRequired,
+        ),
+        (
+            E::ReconnectPreparedExpired,
+            Terminal,
+            TemporarilyUnavailable,
+        ),
+        (
+            E::ReconnectHealthyBindingPresent,
+            Terminal,
+            CharacterAlreadyActive,
+        ),
+        (E::ReconnectNotEligible, Terminal, SessionUnavailable),
+        (E::ReconnectPreparedStale, Terminal, SessionUnavailable),
+        (
+            E::ReconnectReconciliationUnavailable,
+            Retryable,
+            TemporarilyUnavailable,
+        ),
+        (E::ReconnectGraceExpired, Terminal, SessionUnavailable),
+        (E::AdmissionPremiumRequired, Terminal, PremiumRequired),
     ]
 };
 
@@ -543,10 +603,11 @@ pub const PROTOCOL_MAJOR_V1: u32 = 1;
 pub const TRANSPORT_PROFILE_TCP_TLS13_V1: u32 = 1;
 pub const ALPN_OTERYN_GAME_V1: &str = "oteryn-game/1";
 pub const MAX_BOOTSTRAP_PAYLOAD_BYTES: usize = 65_536;
+pub const MAX_GAME_RECONNECT_MATERIAL_BYTES: usize = 2_048;
 pub const MAX_ADMISSION_MATERIAL_BYTES: usize = 16_384;
 pub const MAX_RECONNECT_MATERIAL_BYTES: usize = 16_384;
 pub const MAX_CLIENT_BUILD_ID_BYTES: usize = 128;
-pub const MAX_CAPABILITY_COUNT: usize = 256;
+pub const MAX_CAPABILITY_COUNT: usize = 512;
 pub const MAX_ORDINARY_REPEATED_ENTRIES: usize = 4_096;
 pub const MAX_COMMAND_EXPECTED_REVISIONS: usize = 64;
 pub const MAX_COMMAND_PAYLOAD_BYTES: usize = 65_536;
@@ -625,6 +686,7 @@ pub enum MessageType {
     SnapshotChunk = 12,
     SnapshotCommit = 13,
     ProtocolError = 14,
+    ServerResumePrepared = 6440,
 }
 impl MessageType {
     pub const fn direction(self) -> Direction {
@@ -642,7 +704,8 @@ impl MessageType {
             Self::ClientBootstrap
             | Self::ServerAccepted
             | Self::ClientResume
-            | Self::ServerResumeAccepted => Phase::Bootstrap,
+            | Self::ServerResumeAccepted
+            | Self::ServerResumePrepared => Phase::Bootstrap,
             Self::ProtocolError => Phase::Any,
             _ => Phase::PostAdmission,
         }
@@ -673,12 +736,13 @@ impl TryFrom<u32> for MessageType {
             12 => Self::SnapshotChunk,
             13 => Self::SnapshotCommit,
             14 => Self::ProtocolError,
+            6440 => Self::ServerResumePrepared,
             _ => return Err(FoundationProtocolError::UnknownMessageType),
         })
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct WireEnvelopeView<'a> {
     message_type: MessageType,
     connection_generation: u64,
@@ -688,9 +752,21 @@ pub struct WireEnvelopeView<'a> {
     liveness_ack: Option<LivenessAckView>,
 }
 
+impl std::fmt::Debug for WireEnvelopeView<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WireEnvelopeView")
+            .field("message_type", &self.message_type)
+            .field("connection_generation", &self.connection_generation)
+            .field("server_sequence", &self.server_sequence)
+            .field("payload_bytes", &self.payload.len())
+            .finish_non_exhaustive()
+    }
+}
+
 // Fixed-size validated metadata preserves the envelope's Copy contract without
 // allocating from peer-controlled counts. Material/build strings borrow input.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct BootstrapIngressView<'a> {
     schema_revision: u32,
     identity: [u8; 16],
@@ -727,7 +803,7 @@ impl std::fmt::Debug for ClientBootstrapView<'_> {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ClientResumeView<'a> {
     pub protocol_major: u32,
     pub transport_profile: u32,
@@ -737,6 +813,20 @@ pub struct ClientResumeView<'a> {
     pub client_build_id: &'a str,
     pub supported_capabilities: &'a [u32],
     pub last_applied_server_sequence: u64,
+}
+
+impl std::fmt::Debug for ClientResumeView<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ClientResumeView")
+            .field("game_session_id", &self.game_session_id)
+            .field(
+                "last_applied_server_sequence",
+                &self.last_applied_server_sequence,
+            )
+            .field("reconnect_material", &"[REDACTED]")
+            .finish_non_exhaustive()
+    }
 }
 
 // Payload values alone do not establish current transport authority or receipt time.
@@ -894,19 +984,29 @@ fn validate_capability_closure(selected: &[u32]) -> Result<(), FoundationProtoco
 pub fn encode_server_accepted(
     value: &ServerAcceptedValue<'_>,
 ) -> Result<Vec<u8>, FoundationProtocolError> {
-    encode_server_accepted_inner(value, None)
+    encode_server_accepted_inner(value, None, None)
 }
 
 pub fn encode_server_accepted_with_trace(
     value: &ServerAcceptedValue<'_>,
     connection_trace: &[u8; 16],
 ) -> Result<Vec<u8>, FoundationProtocolError> {
-    encode_server_accepted_inner(value, Some(connection_trace))
+    encode_server_accepted_inner(value, Some(connection_trace), None)
+}
+
+/// Encodes the acceptance with its optional committed Game reconnect proof.
+pub fn encode_server_accepted_with_reconnect_material(
+    value: &ServerAcceptedValue<'_>,
+    connection_trace: Option<&[u8; 16]>,
+    reconnect_material: Option<&[u8]>,
+) -> Result<Vec<u8>, FoundationProtocolError> {
+    encode_server_accepted_inner(value, connection_trace, reconnect_material)
 }
 
 fn encode_server_accepted_inner(
     value: &ServerAcceptedValue<'_>,
     connection_trace: Option<&[u8; 16]>,
+    reconnect_material: Option<&[u8]>,
 ) -> Result<Vec<u8>, FoundationProtocolError> {
     validate_acceptance_value(
         value.connection_generation,
@@ -933,6 +1033,7 @@ fn encode_server_accepted_inner(
         value.selected_capabilities,
         connection_trace,
     )?;
+    encode_reconnect_material(&mut payload, 12, reconnect_material)?;
     let mut output = vec![8, 2];
     push_bytes(&mut output, 4, &payload);
     Ok(output)
@@ -942,7 +1043,7 @@ fn encode_server_accepted_inner(
 pub fn encode_server_resume_accepted(
     value: &ServerResumeAcceptedValue<'_>,
 ) -> Result<Vec<u8>, FoundationProtocolError> {
-    encode_server_resume_accepted_inner(value, None)
+    encode_server_resume_accepted_inner(value, None, None)
 }
 
 #[allow(dead_code)]
@@ -950,12 +1051,21 @@ pub fn encode_server_resume_accepted_with_trace(
     value: &ServerResumeAcceptedValue<'_>,
     connection_trace: &[u8; 16],
 ) -> Result<Vec<u8>, FoundationProtocolError> {
-    encode_server_resume_accepted_inner(value, Some(connection_trace))
+    encode_server_resume_accepted_inner(value, Some(connection_trace), None)
+}
+
+/// Encodes the acceptance with its optional committed Game reconnect proof.
+pub fn encode_server_resume_accepted_with_reconnect_material(
+    value: &ServerResumeAcceptedValue<'_>,
+    reconnect_material: Option<&[u8]>,
+) -> Result<Vec<u8>, FoundationProtocolError> {
+    encode_server_resume_accepted_inner(value, None, reconnect_material)
 }
 
 fn encode_server_resume_accepted_inner(
     value: &ServerResumeAcceptedValue<'_>,
     connection_trace: Option<&[u8; 16]>,
+    reconnect_material: Option<&[u8]>,
 ) -> Result<Vec<u8>, FoundationProtocolError> {
     validate_acceptance_value(
         value.connection_generation,
@@ -978,6 +1088,7 @@ fn encode_server_resume_accepted_inner(
         value.selected_capabilities,
         connection_trace,
     )?;
+    encode_reconnect_material(&mut payload, 8, reconnect_material)?;
     let mut output = vec![8, 4];
     push_bytes(&mut output, 4, &payload);
     Ok(output)
@@ -1698,6 +1809,56 @@ pub struct ServerAcceptedFields {
     pub connection_trace: Option<[u8; 16]>,
 }
 
+fn encode_reconnect_material(
+    payload: &mut Vec<u8>,
+    field: u32,
+    material: Option<&[u8]>,
+) -> Result<(), FoundationProtocolError> {
+    if let Some(material) = material {
+        if material.is_empty() || material.len() > MAX_GAME_RECONNECT_MATERIAL_BYTES {
+            return Err(FoundationProtocolError::MalformedEnvelope);
+        }
+        push_bytes(payload, field, material);
+    }
+    Ok(())
+}
+
+fn read_acceptance_reconnect_material(
+    message_type: MessageType,
+    payload: &[u8],
+) -> Result<Option<&[u8]>, FoundationProtocolError> {
+    let reconnect_field = match message_type {
+        MessageType::ServerAccepted => 12,
+        MessageType::ServerResumeAccepted => 8,
+        _ => return Err(FoundationProtocolError::UnknownMessageType),
+    };
+    let mut cursor = 0;
+    let mut material = None;
+    while cursor < payload.len() {
+        let key = read_varint(payload, &mut cursor)?;
+        let field = decode_field_number(key)?;
+        let wire = (key & 7) as u8;
+        if field != reconnect_field {
+            skip_field(payload, &mut cursor, wire)?;
+            continue;
+        }
+        if wire != 2 || material.is_some() {
+            return Err(FoundationProtocolError::MalformedEnvelope);
+        }
+        let proof = bounded_length_delimited(
+            payload,
+            &mut cursor,
+            MAX_GAME_RECONNECT_MATERIAL_BYTES,
+            FoundationProtocolError::MalformedEnvelope,
+        )?;
+        if proof.is_empty() {
+            return Err(FoundationProtocolError::MalformedEnvelope);
+        }
+        material = Some(proof);
+    }
+    Ok(material)
+}
+
 fn encode_connection_trace(
     payload: &mut Vec<u8>,
     field: u32,
@@ -1749,6 +1910,7 @@ pub fn decode_server_accepted(
     payload: &[u8],
 ) -> Result<ServerAcceptedFields, FoundationProtocolError> {
     validate_server_acceptance_ingress(MessageType::ServerAccepted, payload)?;
+    read_acceptance_reconnect_material(MessageType::ServerAccepted, payload)?;
     let mut cursor = 0usize;
     let (mut session, mut world, mut channel) = (None, None, None);
     let (mut generation, mut sequence, mut next_command_id) = (None, None, None);
@@ -2049,6 +2211,11 @@ fn decode_domain_snapshot_entry(
 }
 
 impl<'a> WireEnvelopeView<'a> {
+    /// The optional Game reconnect proof from a validated acceptance envelope.
+    pub fn reconnect_material(&self) -> Result<Option<&'a [u8]>, FoundationProtocolError> {
+        read_acceptance_reconnect_material(self.message_type, self.payload)
+    }
+
     /// A post-admission `ClientCommand` of the current connection generation.
     pub fn client_command(
         &self,
@@ -2915,8 +3082,10 @@ fn validate_server_ingress_payload(
 ) -> Result<(), FoundationProtocolError> {
     match message_type {
         MessageType::ServerAccepted | MessageType::ServerResumeAccepted => {
-            validate_server_acceptance_ingress(message_type, payload)
+            validate_server_acceptance_ingress(message_type, payload)?;
+            read_acceptance_reconnect_material(message_type, payload).map(|_| ())
         }
+        MessageType::ServerResumePrepared => recovery::decode_resume_prepared(payload).map(|_| ()),
         MessageType::CommandResult => validate_command_result_ingress(payload),
         MessageType::StateDelta => validate_state_delta_ingress(payload),
         MessageType::SnapshotBegin => validate_snapshot_begin_ingress(payload),

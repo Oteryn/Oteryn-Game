@@ -3,6 +3,7 @@ use crate::foundation::ControlLossOperationV1;
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(super) static CONTROL_LOSS_TEST_GRACE_SECONDS: i64;
     pub(super) static LOSS_PUBLICATION_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(super) static LOSS_RECONCILIATION_PROBE: std::sync::Arc<LossReconciliationProbe>;
@@ -32,12 +33,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(controller) = admitted.controller else {
             return self.recorded_activity_control_loss(admitted).await;
         };
-        tokio::time::sleep(wait).await;
+        if !wait.is_zero() {
+            tokio::time::sleep(wait).await;
+        }
         let current = self.activity_runtimes.current_connection(admitted);
         if current.game_session_id != admitted.game_session_id
             || current.item_fence != admitted.item_fence
         {
             return ControlLossResult::Unknown;
+        }
+        if let Some(result) = Box::pin(self.finish_kept_logout(admitted, controller)).await {
+            return result;
         }
         let result = match reset {
             Some(reset) => {
@@ -165,6 +171,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         controller: ControllerBinding,
         cause: ControlLossCauseV1,
     ) -> ControlLossResult {
+        if self
+            .states
+            .fence_holders
+            .finishing_logout(game_session_id)
+            .is_some()
+        {
+            return ControlLossResult::Unknown;
+        }
         let Ok(budget) = AdmissionRetryBudget::for_foreground_root(&game_session_id, self.root)
         else {
             return ControlLossResult::Unknown;
@@ -341,8 +355,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             ControlLossHistoryV1::Resumed { budget, .. } => budget.epoch().get().checked_add(1),
         };
-        let (Some(grace_deadline), Some(next_epoch)) =
-            (now.checked_add(SAME_SESSION_GRACE_SECONDS), next_epoch)
+        let grace_seconds = SAME_SESSION_GRACE_SECONDS;
+        #[cfg(test)]
+        let grace_seconds = CONTROL_LOSS_TEST_GRACE_SECONDS
+            .try_with(|seconds| *seconds)
+            .unwrap_or(grace_seconds);
+        let (Some(grace_deadline), Some(next_epoch)) = (now.checked_add(grace_seconds), next_epoch)
         else {
             return ControlLossResult::Unknown;
         };
@@ -455,10 +473,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let mut native_pending = false;
             let reconciliation = store.reconcile_fresh_loss(original).await;
             #[cfg(test)]
-            if matches!(
-                reconciliation,
-                Err(crate::durability::DurabilityError::RootUnavailable)
-            ) && let Ok(probe) = LOSS_RECONCILIATION_PROBE.try_with(std::sync::Arc::clone)
+            if reconciliation
+                .as_ref()
+                .is_err_and(|error| error.is_holder_unavailable())
+                && let Ok(probe) = LOSS_RECONCILIATION_PROBE.try_with(std::sync::Arc::clone)
             {
                 probe
                     .busy_reads

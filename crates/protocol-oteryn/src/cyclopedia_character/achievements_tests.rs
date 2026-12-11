@@ -24,3 +24,32 @@ fn rich_pages_are_opt_in_bounded_and_reject_truncation() -> Result<(), Error> {
     assert!(AchievementPage::decode(&invalid).is_err());
     Ok(())
 }
+
+#[test]
+fn filtered_requests_round_trip_and_reject_invalid_fields() -> Result<(), Error> {
+    for (value, completion) in [
+        Completion::Completed,
+        Completion::Incomplete,
+        Completion::All,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for target in [None, Some([7; 16])] {
+            let request = FilteredRequest {
+                completion,
+                page: 255,
+                target,
+            };
+            let mut bytes = request.encode();
+            assert_eq!(bytes[0], value as u8);
+            assert_eq!(FilteredRequest::decode(&bytes)?, request);
+            bytes.push(0);
+            assert_eq!(FilteredRequest::decode(&bytes), Err(Error::Malformed));
+        }
+    }
+    for malformed in [&[][..], &[0], &[3, 0], &[2, 0, 7], &[0; 17]] {
+        assert_eq!(FilteredRequest::decode(malformed), Err(Error::Malformed));
+    }
+    Ok(())
+}

@@ -12,7 +12,9 @@ SOURCE = {
 # The coffins keep their canonical Item ownership (data/items/items.xml:218-228).
 ITEM_FLOOR_CHANGES = {166: "down", 167: "down"}
 # Existing fixed Items on the restored routes whose native profiles omit solidity.
-WALKABLE_ITEM_FIXTURES = (775, 1894, 1951, 5022)
+# The Svargrond timeout landing carries ice 6718 (items.xml:18374).
+# Crystal 201189f8 and the pinned Tibia 15.30 appearance both omit unpass.
+WALKABLE_ITEM_FIXTURES = (775, 1894, 1951, 5022, 6718)
 # data/items/items.xml:86051-86053, 87338-87344, 89703-89711.
 ATTRIBUTES = {
     50564: {"type": "ladder"},

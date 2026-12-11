@@ -4,15 +4,14 @@ use super::*;
 #[derive(Debug, Clone)]
 pub(in crate::gameplay_transport::item_use) struct PendingCubeUse {
     pub(super) request: ItemUseRequest,
-    concoction_binding: Option<[u8; 32]>,
+    pub(super) concoction_wire: Option<Vec<u8>>,
     pub(super) recovered_concoction: bool,
 }
 
 impl PendingCubeUse {
     pub(super) fn binding(&self) -> Option<[u8; 32]> {
-        match (self.request.kind, self.concoction_binding) {
-            (ItemUseKind::DromeCube { wire_binding }, None) => Some(wire_binding),
-            (ItemUseKind::Concoction, Some(binding)) => Some(binding),
+        match self.request.kind {
+            ItemUseKind::DromeCube { wire_binding } => Some(wire_binding),
             _ => None,
         }
     }
@@ -47,16 +46,16 @@ impl super::super::ItemUseGate {
     pub(super) fn prepare_concoction(
         &mut self,
         request: ItemUseRequest,
-        binding: [u8; 32],
+        wire: Vec<u8>,
         now_ms: u64,
     ) -> Result<(), UseDisposition> {
-        self.prepare_drome(request, Some(binding), now_ms)
+        self.prepare_drome(request, Some(wire), now_ms)
     }
 
     fn prepare_drome(
         &mut self,
         request: ItemUseRequest,
-        concoction_binding: Option<[u8; 32]>,
+        concoction_wire: Option<Vec<u8>>,
         now_ms: u64,
     ) -> Result<(), UseDisposition> {
         if self.cube_pending.is_some() {
@@ -64,11 +63,11 @@ impl super::super::ItemUseGate {
         }
         let pending = PendingCubeUse {
             request,
-            concoction_binding,
+            concoction_wire,
             recovered_concoction: false,
         };
         let touched = pending.touched().ok_or(UseDisposition::Rejected)?;
-        if pending.binding().is_none() {
+        if pending.binding().is_none() && pending.concoction_wire.is_none() {
             return Err(UseDisposition::Rejected);
         }
         if touched.iter().any(|item| self.unspendable.contains(item)) {
@@ -82,6 +81,20 @@ impl super::super::ItemUseGate {
         Ok(())
     }
 
+    pub(in crate::gameplay_transport::item_use) fn recover_kooldown_aid(
+        &mut self,
+        command: u64,
+        wire: &[u8],
+    ) {
+        if let Some(pending) = self.cube_pending.as_mut()
+            && pending.request.command_id == command
+            && pending.request.kind == ItemUseKind::Concoction
+            && pending.concoction_wire.as_deref() == Some(wire)
+        {
+            pending.recovered_concoction = true;
+        }
+    }
+
     pub(super) fn mark_cube_unknown(&mut self, command: u64) {
         if self
             .cube_pending
@@ -93,7 +106,11 @@ impl super::super::ItemUseGate {
         }
     }
 
-    pub(super) fn finish_cube(&mut self, command: u64, result: UseDisposition) -> bool {
+    pub(in crate::gameplay_transport::item_use) fn finish_cube(
+        &mut self,
+        command: u64,
+        result: UseDisposition,
+    ) -> bool {
         let Some(pending) = self.cube_pending.as_ref() else {
             return false;
         };
@@ -114,7 +131,7 @@ impl super::super::ItemUseGate {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 
@@ -216,11 +233,16 @@ mod tests {
             gate.prepare_cube(aid.clone(), 10),
             Err(UseDisposition::Rejected)
         );
-        assert_eq!(gate.prepare_concoction(aid.clone(), [4; 32], 10), Ok(()));
+        assert_eq!(
+            gate.prepare_concoction(aid.clone(), vec![4; 32], 10),
+            Ok(())
+        );
         assert_eq!(gate.unspendable, [[1; 16]]);
         assert_eq!(
-            gate.cube_pending.as_ref().and_then(|p| p.binding()),
-            Some([4; 32])
+            gate.cube_pending
+                .as_ref()
+                .and_then(|p| p.concoction_wire.as_deref()),
+            Some([4; 32].as_slice())
         );
         gate.mark_cube_unknown(7);
         assert_eq!(
@@ -240,13 +262,13 @@ mod tests {
         let mut aid = request(7);
         aid.kind = ItemUseKind::Concoction;
         assert_eq!(
-            gate.prepare_concoction(aid.clone(), [4; 32], 10),
+            gate.prepare_concoction(aid.clone(), vec![4; 32], 10),
             Err(UseDisposition::Rejected)
         );
         aid.flask = ItemUseFlaskPlan::None;
         gate.unspendable.push([1; 16]);
         assert_eq!(
-            gate.prepare_concoction(aid, [4; 32], 10),
+            gate.prepare_concoction(aid, vec![4; 32], 10),
             Err(UseDisposition::StaleState)
         );
         assert!(gate.cube_pending.is_none());

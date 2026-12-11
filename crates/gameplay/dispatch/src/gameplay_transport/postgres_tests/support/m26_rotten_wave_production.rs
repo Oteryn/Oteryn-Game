@@ -29,7 +29,7 @@ pub(super) async fn check(
             .pending_mutable_placements()
             .is_empty()
     );
-    let permit = owner.spell_lane_permit().await.ok_or("native wave lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("native wave lane")?;
     let mut runtime = owner.runtime.lock().await;
     assert!(
         runtime.encounter_slots().len() > 12,
@@ -415,7 +415,7 @@ pub(super) async fn admit_source_actor(
     use crate::durability::spell_item_transaction::{
         assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
     };
-    let pass = owner.root.try_issue_semantic_pass().map_err(debug)?;
+    let pass = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?;
     let mut context = (
         owner, runtime, states, permit, room, native, position, now, key, source_id,
     );

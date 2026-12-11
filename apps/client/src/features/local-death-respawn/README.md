@@ -1,27 +1,30 @@
 # Death acknowledgement
 
 Zero-health own-vitals events retain a death notice, including when healthy
-respawn vitals arrive before the next frame. Healthy vitals allow explicit
-acknowledgement; acknowledgement does not send a login or respawn command.
-The Bevy shell's existing notice keyboard handler supplies the minimal Enter
-entry point. Button controls remain a separate notice-module batch.
+respawn vitals arrive before the next frame. After the server restores health,
+Continue or Enter acknowledges the death locally. Leave uses the normal logout
+path.
 
-Protection details come from capability 382 / command 664's immutable receipt.
-Only a query issued after this death can supply its details; the previous
-receipt is never presented as consumption for a new death.
+Capability 742 identifies a committed death with a UUIDv7 on its lethal
+vitals delta. The client queries after respawn and displays a receipt only
+when its occurrence matches that ID. A UUIDv8 identifies a Tibiadrome defeat,
+which has its own outcome and needs no receipt query. A lethal delta without
+an ID has a neutral outcome.
 
-References (structure only): edubart/otclient at
+Command 664 supplies retained history at admission and protection details
+for a known committed death when capability 584 is absent. With 584 the
+client uses command 6331 for death type, consumed blessings, and experience
+lost. Capability 692 adds item and skill losses. The client can retry a failed
+report once on a later vitals update while the death screen is open. A reply
+that arrives after Continue displays its details in the HUD. Query failures
+appear alongside confirmed details.
+
+Item names use the available Cyclopedia lookup, with the production key as a
+fallback. An empty item list displays “No items lost”.
+
+The retained dialog and explicit acknowledgement follow the structure of
+edubart/otclient at
 `dab86e610991092fe8b2471f7de55a7c986b3cd2`,
-`modules/game_playerdeath/playerdeath.lua`, `openWindow`, inspected 2026-11-15:
-retained death dialog and explicit acknowledgement. Oteryn keeps its accepted
-in-session temple respawn instead of copying OTClient's login action.
-Target behaviour: `docs/reference/tibia-manual/characters.md`, section 5.1.11
-(CIPSOFT_OFFICIAL manual summary): death at zero HP, temple respawn, and
-server-owned experience, skill and item penalties.
-
-NEEDS-CONTRACT: a server `DeathOutcome` event keyed by the same occurrence as
-`DeathProtection`, carrying exact experience/skill/item losses, death type and
-unfair-fight penalty reduction. Own vitals and the protection receipt contain
-none of these penalty facts. Capability 488's historical death rows contain
-killer names/level but no occurrence key or losses, so cannot safely identify
-this death. No new wire message is introduced by this batch.
+`modules/game_playerdeath/playerdeath.lua`, `openWindow`, inspected 2026-11-15.
+See `docs/reference/tibia-manual/characters.md`, section 5.1.11, for the
+Tibia death and temple respawn flow.

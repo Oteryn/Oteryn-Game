@@ -34,6 +34,8 @@ pub(super) struct PickerControl {
 #[derive(Component, Clone)]
 enum Choice {
     Row(usize),
+    Topology(usize, usize),
+    TopologyCancel,
     Channel,
     Play,
     Train,
@@ -126,6 +128,21 @@ pub(super) fn project(
     mut focus: ResMut<InputFocus>,
     (controls, scrolls): (Query<&PickerControl>, Query<&ScrollPosition>),
 ) {
+    if let Some(request) = owner.selection.topology_pending() {
+        if state.request != Some(request.id) {
+            *state = PickerState {
+                request: Some(request.id),
+                ..PickerState::default()
+            };
+            for (root, mut node) in &mut roots {
+                node.display = Display::Flex;
+                commands.entity(root).despawn_children();
+                project_topology(&mut commands, &skin, root, request);
+            }
+            focus.clear();
+        }
+        return;
+    }
     let Some(request) = owner.selection.pending() else {
         if focus
             .get()
@@ -207,7 +224,12 @@ pub(super) fn project(
             ))
             .id();
         commands.entity(root).add_child(panel);
-        source::dialog_caption(&mut commands, panel, "Select Character", skin.font.clone());
+        let caption = if request.training_only() {
+            "Offline Training"
+        } else {
+            "Select Character"
+        };
+        source::dialog_caption(&mut commands, panel, caption, skin.font.clone());
         let mut header = Vec::new();
         if state.outfits {
             header.push(("Outfit".to_owned(), Some(OUTFIT_WIDTH)));
@@ -382,8 +404,12 @@ pub(super) fn project(
             ),
             (Choice::Cancel, "Cancel", 43., false),
         ] {
+            if request.training_only() && !matches!(choice, Choice::Cancel) {
+                continue;
+            }
             let initial_focus = matches!(choice, Choice::Play) && !disabled
-                || matches!(choice, Choice::Cancel) && row.is_none_or(|row| !row.available);
+                || matches!(choice, Choice::Cancel)
+                    && (request.training_only() || row.is_none_or(|row| !row.available));
             let button = add_button(
                 &mut commands,
                 &skin,
@@ -414,6 +440,99 @@ pub(super) fn project(
     }
     state.rendered = Some(key);
 }
+fn project_topology(
+    commands: &mut Commands,
+    skin: &Skin,
+    root: Entity,
+    request: &bridge::TopologyRequest,
+) {
+    let panel = commands
+        .spawn((
+            Name::new("selection.topology"),
+            TabGroup {
+                order: 5,
+                modal: true,
+            },
+            source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
+            Node {
+                min_width: px(355.),
+                max_width: percent(95.),
+                max_height: percent(85.),
+                padding: UiRect {
+                    top: px(29.),
+                    ..UiRect::all(px(16.))
+                },
+                flex_direction: FlexDirection::Column,
+                row_gap: px(5.),
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(root).add_child(panel);
+    source::dialog_caption(
+        commands,
+        panel,
+        "Select World and Channel",
+        skin.font.clone(),
+    );
+    if request.invalid {
+        let error = commands
+            .spawn(source::text(
+                "The selected World or Channel is unavailable.",
+                source::font(skin.font.clone(), false),
+            ))
+            .id();
+        commands.entity(panel).add_child(error);
+    }
+    let list = commands
+        .spawn((
+            bevy::ui_widgets::ScrollArea,
+            ScrollPosition::default(),
+            Node {
+                min_height: px(0.),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(4.),
+                overflow: Overflow::scroll_y(),
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(panel).add_child(list);
+    let mut worlds: Vec<_> = request.worlds.iter().enumerate().collect();
+    worlds.sort_by_key(|(_, world)| world.id != request.suggested_world);
+    for (world_index, world) in worlds {
+        let label = commands
+            .spawn(source::text(
+                &world.name,
+                source::font(skin.font.clone(), false),
+            ))
+            .id();
+        commands.entity(list).add_child(label);
+        for (channel_index, channel) in world.channels.iter().enumerate() {
+            let button = add_button(
+                commands,
+                skin,
+                request.id,
+                Choice::Topology(world_index, channel_index),
+                &channel.label(),
+                320.,
+                false,
+            );
+            commands.entity(list).add_child(button);
+        }
+    }
+    let cancel = add_button(
+        commands,
+        skin,
+        request.id,
+        Choice::TopologyCancel,
+        "Cancel",
+        60.,
+        false,
+    );
+    commands.entity(panel).add_child(cancel);
+}
+
 /// One list line: fixed-width cells, a `None` width fills the remaining space.
 /// The widget scrolls from the laid-out row bounds, which account for outfit height and zoom.
 pub(super) fn reveal_selection(
@@ -506,6 +625,8 @@ fn add_button(
 ) -> Entity {
     let id = match &choice {
         Choice::Row(index) => format!("selection.row.{index}"),
+        Choice::Topology(world, channel) => format!("selection.topology.{world}.{channel}"),
+        Choice::TopologyCancel => "selection.topology.cancel".into(),
         Choice::Channel => "selection.channel".into(),
         Choice::Play => "selection.play".into(),
         Choice::Train => "selection.training".into(),

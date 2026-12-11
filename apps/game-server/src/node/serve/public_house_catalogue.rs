@@ -202,13 +202,19 @@ async fn capture_once(
                 .await
                 .is_err())
     {
-        event("event=public_projections family=house source=catalogue result=unavailable");
+        super::coded_event(
+            "event=public_projections family=house source=catalogue result=unavailable",
+            super::BootErrorKind::DatabaseUnavailable,
+        );
         return false;
     }
     let records = match metadata() {
         Ok(rows) => rows,
         Err(()) => {
-            event("event=public_projections family=house source=catalogue result=unavailable");
+            super::coded_event(
+                "event=public_projections family=house source=catalogue result=unavailable",
+                super::BootErrorKind::ContentActivationRefused,
+            );
             return false;
         }
     };
@@ -219,7 +225,10 @@ async fn capture_once(
                 .await
                 .is_err())
     {
-        event("event=public_projections family=house source=catalogue result=unavailable");
+        super::coded_event(
+            "event=public_projections family=house source=catalogue result=unavailable",
+            super::BootErrorKind::DatabaseUnavailable,
+        );
         return false;
     }
     if !publish {
@@ -231,7 +240,10 @@ async fn capture_once(
             .await
             .is_err()
     {
-        event("event=public_projections family=house source=catalogue result=unavailable");
+        super::coded_event(
+            "event=public_projections family=house source=catalogue result=unavailable",
+            super::BootErrorKind::DatabaseUnavailable,
+        );
         return false;
     }
     true
@@ -271,11 +283,13 @@ epoch_fence_file = "/missing/public.fence"
         .map_err(debug)?;
         Ok(Material {
             config,
+            platform_client_leaves: chain.clone(),
             gameplay_chain: chain,
             gameplay_key: key,
             evidence: FreshEvidenceSource::new(producer.clone()),
             intents: producer.clone(),
             store: producer,
+            coins: std::sync::Mutex::new(None),
             runtime_status: None,
             account_characters: std::sync::Mutex::new(None),
             character_commands: std::sync::Mutex::new(None),
@@ -391,7 +405,7 @@ epoch_fence_file = "/missing/public.fence"
                     let seal = h.recovery.seal_current().map_err(debug)?;
                     let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
                     let assignment = h.root.read_runtime_scope_assignment(scope()?).await.map_err(debug)?.ok_or("assignment")?;
-                    let held = if fail_capture { None } else { Some(h.root.try_issue_semantic_pass()?) };
+                    let held = if fail_capture { None } else { Some((match h.root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy)), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })?) };
                     let mut worker = Box::pin(capture(&h.root, &authority, &h.node, &material, &assignment, 0, None));
                     // Start under contention. The trigger counters below independently
                     // prove the worker reached a failing SQL attempt and retried it.

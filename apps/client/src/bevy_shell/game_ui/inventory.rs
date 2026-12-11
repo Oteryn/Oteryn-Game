@@ -25,6 +25,7 @@ pub(in crate::bevy_shell) use world_drag::ItemPointerCapture;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Location {
     Inventory,
+    Corpse(oteryn_session::ItemHandle),
     Equipment(EquipmentSlot),
     Container {
         view: u8,
@@ -60,6 +61,19 @@ impl Slot {
                     None => Some(None),
                 }
             }
+            Location::Corpse(handle) => {
+                let panel = play.link.container_panel();
+                let corpse = panel
+                    .corpse()
+                    .filter(|corpse| corpse.container_handle == Some(handle))?;
+                let item = self.item?;
+                corpse
+                    .entries
+                    .iter()
+                    .find(|entry| entry.handle == item.handle)
+                    .copied()
+                    .map(Some)
+            }
             Location::Equipment(slot) => {
                 let slots = play.link.equipment_slots();
                 slots
@@ -77,9 +91,18 @@ impl Slot {
                     .views
                     .iter()
                     .find(|entry| entry.view_id == view && entry.container_handle == handle)?;
+                if let Some(page) = panel.page(container)
+                    && let Some(ItemMoveDestination::Container(_, Some(index))) = self.destination
+                    && (panel.page_needs_refresh(view)
+                        || !(u32::from(page.offset)
+                            ..u32::from(page.offset) + u32::from(page.page_size))
+                            .contains(&index))
+                {
+                    return None;
+                }
                 match self.item {
-                    Some(item) => container
-                        .entries
+                    Some(item) => panel
+                        .visible_rows(container)
                         .iter()
                         .find(|entry| entry.handle == item.handle)
                         .copied()
@@ -88,6 +111,9 @@ impl Slot {
                 }
             }
         }
+    }
+    fn offers_quick_loot(&self, play: &super::super::owner::ActivePlay) -> bool {
+        matches!(self.location, Location::Corpse(_)) && play.view.quick_loot_available(&play.link)
     }
     fn parent_container(
         &self,
@@ -159,6 +185,8 @@ enum Control {
     OpenSeparate(Slot),
     MoveUp(Slot, oteryn_session::ItemHandle),
     Context(Slot, oteryn_client_ui::world_interaction::menu::Action),
+    QuickLoot(Slot),
+    Rotate(Slot),
     /// Edit the text of a writable item (letter, book, label) in the writing window.
     Write(Slot),
     /// Inspect a timed item, then use or repair it in the timed item window.
@@ -177,6 +205,10 @@ enum Control {
     Close {
         generation: u64,
         view: u8,
+        handle: oteryn_session::ItemHandle,
+    },
+    CloseCorpse {
+        generation: u64,
         handle: oteryn_session::ItemHandle,
     },
     Count(Prompt, i32),

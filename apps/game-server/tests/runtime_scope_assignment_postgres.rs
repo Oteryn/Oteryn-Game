@@ -199,16 +199,21 @@ fn slot_open_reconciles_committed_insert_after_pass_deadline() -> TestResult {
 }
 
 async fn slot_open_backend_pid(root: &DurabilityRoot) -> TestResult<i32> {
-    Ok(root
-        .try_issue_semantic_pass()?
-        .run(|holder, _| {
-            Box::pin(async move {
-                Ok(sqlx::query_scalar("SELECT pg_backend_pid()")
-                    .fetch_one(&mut **holder)
-                    .await?)
-            })
+    Ok((match root.checkout_semantic_pass().checkout_outcome() {
+        oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
+        oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
+            Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
+        }
+        oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
+    })?
+    .run(|holder, _| {
+        Box::pin(async move {
+            Ok(sqlx::query_scalar("SELECT pg_backend_pid()")
+                .fetch_one(&mut **holder)
+                .await?)
         })
-        .await?)
+    })
+    .await?)
 }
 
 fn check_committed_slot_open(test_name: &'static str, fault: SlotOpenCommitFault) -> TestResult {

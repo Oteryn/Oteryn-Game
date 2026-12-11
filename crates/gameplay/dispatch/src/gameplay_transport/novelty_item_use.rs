@@ -1,8 +1,8 @@
 //! Ordinary USE -> the shared consume/transform receipt -> existing condition and chat owners.
-use super::ComposedFreshAdmission;
 use super::connection::{UseCommand, UseOutcome};
 use super::item_ref_admission::NativeItemWeights;
 use super::item_view::ItemKey;
+use super::{ComposedFreshAdmission, bundle_map_position, depot};
 use crate::durability::consume_transform::{
     ConsumeTransformFences, ConsumeTransformRequest, ConsumeTransformResult,
 };
@@ -187,8 +187,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target: None,
             intent: encoded,
         };
-        let permit = self.spell_lane_permit().await.ok_or(())?;
-        let content = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
+        let content = NativeItemWeights(native).for_admission(self);
         // The original bounded USE bytes identify history even when both item and view handle
         // have retired. No current inventory or target read may precede this probe.
         let replay = self
@@ -203,8 +203,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &content,
                 true,
             )
-            .await
-            .map_err(|_| ())?;
+            .await;
+        let replay = match replay {
+            Ok(replay) => replay,
+            Err(_) if pending_source.is_some() => return Err(()),
+            Err(_) => {
+                self.mark_use_receipt(command, None);
+                super::command_write::record_read_failed();
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+        };
         if let Some(receipt) = replay.as_ref() {
             if receipt.disposition == UseDisposition::Committed {
                 if serde_json::from_value::<NoveltyEffects>(receipt.effects.clone()).is_ok() {
@@ -282,23 +290,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 command,
                 Some(super::session_ingress::UseReceipt::CrystalPackage),
             );
-            let receipt = self
-                .root
-                .unpack_crystal(
-                    ConsumeTransformFences {
-                        permit: &permit,
-                        recovery: self.character,
-                        node: self.holder,
-                        item: fence,
-                    },
-                    request,
-                    native,
-                    &content,
-                    false,
-                )
-                .await
-                .map_err(|_| ())?
-                .ok_or(())?;
+            let write = self.root.unpack_crystal(
+                ConsumeTransformFences {
+                    permit: &permit,
+                    recovery: self.character,
+                    node: self.holder,
+                    item: fence,
+                },
+                request,
+                native,
+                &content,
+                false,
+            );
+            let receipt = self.crystal_write_result(command, write).await?.ok_or(())?;
             self.record_crystal_outcome(command, receipt.disposition);
             return Ok(Some(outcome(receipt.disposition)));
         }
@@ -310,8 +314,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return self.use_channel_watch(&runtime, actor, command, fence, &intent);
         }
         // Reward containers retain the existing craft receipt owner and its route.
-        if !novelty_items::is_novelty(&item.definition.production_key) {
+        let Some(rule) = novelty_items::rule_for_key(&item.definition.production_key) else {
             return Ok(None);
+        };
+        if rule.kind == NoveltyKind::Dice {
+            let mut runtime = self.runtime.lock().await;
+            if bundle_map_position(&mut runtime, self.movement_cells(), actor)
+                .is_some_and(|at| depot::locker_within(at.map, at.at, 1).is_some())
+            {
+                return Ok(Some(outcome(UseDisposition::NotPossible)));
+            }
         }
         let plan = novelty_items::plan(
             native,

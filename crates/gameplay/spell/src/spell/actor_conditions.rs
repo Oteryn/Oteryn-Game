@@ -6,7 +6,7 @@ pub use item_actions::{
 };
 
 use super::cast::PlayerSpellState;
-use super::combat_batch::OwnerCombatChange;
+use super::combat_batch::{AvatarState, OwnerCombatChange};
 use super::executable_catalog::EffectProfile;
 use oteryn_gameplay_domain::domain::condition::ConditionType;
 use oteryn_gameplay_domain::domain::condition::ConditionValues;
@@ -42,11 +42,20 @@ fn apply_definition(
     now_ms: u64,
     shield_capacity: u32,
 ) -> Result<(), SpellCastDisposition> {
+    apply_definition_at(state, definition, now_us(now_ms)?, shield_capacity)
+}
+
+fn apply_definition_at(
+    state: &mut PlayerSpellState,
+    definition: ConditionDefinition,
+    now: u64,
+    shield_capacity: u32,
+) -> Result<(), SpellCastDisposition> {
     // All definitions admitted here are fixed and make no random decision. This
     // inert context cannot grant authority; the outer owner already proves it.
     let root = GameplayDecisionRoot::from_bytes([0; 32]);
     let facts = ApplicationFacts {
-        now: now_us(now_ms)?,
+        now,
         base_speed: u16::try_from(state.base_speed).map_err(|_| SpellCastDisposition::Rejected)?,
         mana_shield_capacity: shield_capacity,
         target_reentry_protected: false,
@@ -86,6 +95,76 @@ pub fn supports_condition_change(change: &OwnerCombatChange) -> bool {
         | OwnerCombatChange::CompanionConditions(_) => false,
     }
 }
+fn apply_avatar_conditions(
+    state: &mut PlayerSpellState,
+    avatar: &AvatarState,
+    now: u64,
+) -> Result<(), SpellCastDisposition> {
+    let duration_ms = avatar
+        .expires_ms
+        .checked_sub(now / 1_000)
+        .and_then(|duration| u32::try_from(duration).ok())
+        .ok_or(SpellCastDisposition::Rejected)?;
+    apply_definition_at(
+        state,
+        definition(
+            "spell.avatar.attributes",
+            ConditionValues::Attributes {
+                duration_ms,
+                critical_chance_percent: avatar.critical_chance_percent,
+                critical_extra_percentage_points: avatar.critical_extra_percentage_points,
+                damage_dealt_percent: 100,
+                incoming_reduction_percent: avatar.incoming_reduction_percent,
+            },
+        )?,
+        now,
+        0,
+    )?;
+    apply_definition_at(
+        state,
+        definition(
+            "spell.avatar.outfit",
+            ConditionValues::Outfit {
+                duration_ms,
+                look_type: avatar.outfit_look_type,
+            },
+        )?,
+        now,
+        0,
+    )
+}
+
+pub fn avatar_active(state: &PlayerSpellState, now: u64) -> bool {
+    use oteryn_gameplay_domain::domain::condition::ConflictKey;
+    [
+        (ConflictKey::Attributes, "spell.avatar.attributes"),
+        (ConflictKey::Outfit, "spell.avatar.outfit"),
+    ]
+    .into_iter()
+    .any(|(key, definition)| {
+        state
+            .conditions
+            .active_at(key, now)
+            .is_some_and(|condition| condition.definition().key() == definition)
+    })
+}
+
+/// Stage the forge proc on the exact owner clock. The usual Avatar condition
+/// definitions supply its outfit, combat attributes, and expiry.
+pub fn stage_forge_avatar(
+    state: &PlayerSpellState,
+    avatar: &AvatarState,
+    now: u64,
+) -> Result<PlayerSpellState, SpellCastDisposition> {
+    if avatar_active(state, now) || !state.conditions.accepts_time(now) || state.health == 0 {
+        return rejected();
+    }
+    let mut next = state.clone();
+    apply_avatar_conditions(&mut next, avatar, now)?;
+    next.advance_batch_revision()?;
+    Ok(next)
+}
+
 pub fn apply_combat_change(
     state: &mut PlayerSpellState,
     change: &OwnerCombatChange,
@@ -94,39 +173,7 @@ pub fn apply_combat_change(
     let mut staged = state.clone();
     match change {
         OwnerCombatChange::Avatar(v) => {
-            let duration_ms = u32::try_from(
-                v.expires_ms
-                    .checked_sub(now_ms)
-                    .ok_or(SpellCastDisposition::Rejected)?,
-            )
-            .map_err(|_| SpellCastDisposition::Rejected)?;
-            apply_definition(
-                &mut staged,
-                definition(
-                    "spell.avatar.attributes",
-                    ConditionValues::Attributes {
-                        duration_ms,
-                        critical_chance_percent: v.critical_chance_percent,
-                        critical_extra_percentage_points: v.critical_extra_percentage_points,
-                        damage_dealt_percent: 100,
-                        incoming_reduction_percent: v.incoming_reduction_percent,
-                    },
-                )?,
-                now_ms,
-                0,
-            )?;
-            apply_definition(
-                &mut staged,
-                definition(
-                    "spell.avatar.outfit",
-                    ConditionValues::Outfit {
-                        duration_ms,
-                        look_type: v.outfit_look_type,
-                    },
-                )?,
-                now_ms,
-                0,
-            )?;
+            apply_avatar_conditions(&mut staged, v, now_us(now_ms)?)?;
         }
         OwnerCombatChange::ManaShield(v) => {
             if v.capacity == 0 || v.capacity > staged.facts.max_mana {
@@ -757,6 +804,52 @@ pub fn stage_typed_hit_in_world(
         .map(|(next, damage, _)| (next, damage))
 }
 
+/// The incoming hit owner supplies a stable occurrence and a target-local ordinal.
+pub fn ruse_dodges(
+    runtime: &crate::foundation::ChannelRuntimeV1,
+    actor: crate::foundation::ExactActorRef,
+    state: &PlayerSpellState,
+    occurrence: &[u8],
+    ordinal: u64,
+) -> bool {
+    ruse_dodges_at(
+        runtime.content_pin().server_artifact_digest(),
+        actor,
+        state,
+        occurrence,
+        ordinal,
+    )
+}
+
+/// Ruse check against a content digest captured from the live Channel owner.
+pub fn ruse_dodges_at(
+    content_digest: [u8; 32],
+    actor: crate::foundation::ExactActorRef,
+    state: &PlayerSpellState,
+    occurrence: &[u8],
+    ordinal: u64,
+) -> bool {
+    use sha2::{Digest, Sha256};
+    let gear = state.equipped_offence();
+    if gear.armor_tier == 0 {
+        return false;
+    }
+    let hash = Sha256::new()
+        .chain_update(actor.placement_identity())
+        .chain_update(occurrence)
+        .finalize();
+    let mut id = [0; 16];
+    id.copy_from_slice(&hash[..16]);
+    let root = GameplayDecisionRoot::from_bytes(content_digest);
+    oteryn_simulation_determinism::deterministic_decision_u64(
+        &root,
+        DecisionOccurrenceId::from_bytes(id),
+        "forge.ruse",
+        ordinal,
+    )
+    .is_ok_and(|entropy| gear.ruse_succeeds(super::uniform_draw(entropy, 0, 10_000) as u64))
+}
+
 /// Read-only staging reports the admitted post-mitigation health component before shield/Gift.
 pub fn stage_typed_hit_with_gate(
     runtime: &crate::foundation::ChannelRuntimeV1,
@@ -773,11 +866,88 @@ pub fn stage_typed_hit_with_gate(
     ),
     SpellCastDisposition,
 > {
+    let dodged =
+        magnitude > 0 && ruse_dodges(runtime, actor, state, &now.to_le_bytes(), state.revision());
+    stage_typed_hit_after_ruse(runtime, actor, state, magnitude, kind, now, dodged)
+}
+
+/// Stage a hit whose occurrence owner has already resolved the Ruse check.
+pub fn stage_typed_hit_after_ruse(
+    runtime: &crate::foundation::ChannelRuntimeV1,
+    actor: crate::foundation::ExactActorRef,
+    state: &PlayerSpellState,
+    magnitude: u32,
+    kind: crate::player_lethal::PlayerHitKind,
+    now: u64,
+    dodged: bool,
+) -> Result<
+    (
+        PlayerSpellState,
+        crate::ability::creature_bite::FlooredDamage,
+        u32,
+    ),
+    SpellCastDisposition,
+> {
+    if dodged {
+        return stage_typed_hit_after_ruse_with_shielding(state, magnitude, kind, now, true, 0);
+    }
     let bonus = state
         .wheel_battle_instinct(runtime, actor, now)
         .ok_or(SpellCastDisposition::Rejected)?;
+    stage_typed_hit_with_shielding(state, magnitude, kind, now, bonus.shielding)
+}
+
+/// Stage a resolved Ruse outcome with shielding captured from the live actor owner.
+pub fn stage_typed_hit_after_ruse_with_shielding(
+    state: &PlayerSpellState,
+    magnitude: u32,
+    kind: crate::player_lethal::PlayerHitKind,
+    now: u64,
+    dodged: bool,
+    shielding: u32,
+) -> Result<
+    (
+        PlayerSpellState,
+        crate::ability::creature_bite::FlooredDamage,
+        u32,
+    ),
+    SpellCastDisposition,
+> {
+    if dodged {
+        if !state.conditions.accepts_time(now)
+            || state.health == 0
+            || state.health > state.facts.max_health
+            || state.mana > state.facts.max_mana
+        {
+            return rejected();
+        }
+        return Ok((
+            state.clone(),
+            crate::ability::creature_bite::floor_creature_damage(state.health, 0),
+            0,
+        ));
+    }
+    stage_typed_hit_with_shielding(state, magnitude, kind, now, shielding)
+}
+
+/// Apply the numerical hit pipeline using shielding captured from the live
+/// actor owner and revalidated before publication.
+pub fn stage_typed_hit_with_shielding(
+    state: &PlayerSpellState,
+    magnitude: u32,
+    kind: crate::player_lethal::PlayerHitKind,
+    now: u64,
+    shielding: u32,
+) -> Result<
+    (
+        PlayerSpellState,
+        crate::ability::creature_bite::FlooredDamage,
+        u32,
+    ),
+    SpellCastDisposition,
+> {
     let magnitude = state
-        .after_player_block(magnitude, kind, bonus.shielding, now)
+        .after_player_block(magnitude, kind, shielding, now)
         .ok_or(SpellCastDisposition::Rejected)?;
     stage_hit_with_gate(
         state,
@@ -1741,6 +1911,25 @@ pub fn movement_speed_with(
     other_delta: i64,
     equipment_speed: i64,
 ) -> u16 {
+    let live_speed = state
+        .timed_equipment_values()
+        .map_or(state.imbuement_speed, |values| values.speed);
+    movement_speed_with_worn_equipment(
+        state,
+        now,
+        other_delta,
+        equipment_speed.saturating_add(i64::from(live_speed)),
+    )
+}
+
+/// Use the full speed of the qualified worn read, which already includes
+/// available imbuements.
+pub fn movement_speed_with_worn_equipment(
+    state: &PlayerSpellState,
+    now: u64,
+    other_delta: i64,
+    equipment_speed: i64,
+) -> u16 {
     crate::movement::speed::effective_speed(
         i64::from(state.base_speed),
         state
@@ -1855,6 +2044,12 @@ pub fn is_presentation_only(profile: &EffectProfile) -> bool {
 }
 
 impl PlayerSpellState {
+    /// Replace the contribution from a current, fenced worn equipment snapshot.
+    pub fn install_equipped_imbuement_bonuses(&mut self, skills: [u32; 8], speed: i32) {
+        self.imbuement_skills = skills;
+        self.imbuement_speed = speed;
+    }
+
     pub fn owned_skill_adjustments(
         &self,
         now_us: u64,
@@ -1865,6 +2060,9 @@ impl PlayerSpellState {
             .ok_or(SpellCastDisposition::Rejected)?;
         let wheel = self.wheel_effects_at(now_us);
         Ok(OwnedSkillAdjustments {
+            imbuement_skills: self
+                .timed_equipment_values()
+                .map_or(self.imbuement_skills, |values| values.skills),
             wheel_skills: std::array::from_fn(|index| {
                 wheel.map_or(0, |effects| effects.skill_bonus(index))
             }),
@@ -1928,6 +2126,7 @@ impl PlayerSpellState {
 /// Every percent delta is computed from the independently provided immutable base.
 #[derive(Debug, Clone, Copy)]
 pub struct OwnedSkillAdjustments {
+    imbuement_skills: [u32; 8],
     wheel_skills: [u32; 7],
     wheel_magic: u32,
     native: oteryn_gameplay_foundation::foundation::condition::SkillAdjustments,
@@ -1949,6 +2148,7 @@ impl OwnedSkillAdjustments {
     fn adjust(
         base: u32,
         native: i32,
+        imbuement: u32,
         modifier: Option<oteryn_gameplay_domain::domain::condition::attributes::AttributeModifier>,
     ) -> Option<u32> {
         use oteryn_gameplay_domain::domain::condition::attributes::AttributeModifier;
@@ -1962,15 +2162,22 @@ impl OwnedSkillAdjustments {
                 i128::from(base) * (i128::from(percent) - 100) / 100
             }
         };
-        u32::try_from((i128::from(base) + i128::from(native) + source).max(0)).ok()
+        u32::try_from(
+            (i128::from(base) + i128::from(native) + i128::from(imbuement) + source).max(0),
+        )
+        .ok()
     }
     pub fn adjust_magic_level(self, base: u32) -> Option<u32> {
-        Self::adjust(base, self.native.magic_level, self.source.magic_points)?
-            .checked_add(self.wheel_magic)
+        Self::adjust(
+            base,
+            self.native.magic_level,
+            self.imbuement_skills[7],
+            self.source.magic_points,
+        )?
+        .checked_add(self.wheel_magic)
     }
     pub fn adjust_shielding(self, base: u32) -> Option<u32> {
-        Self::adjust(base, self.native.shielding, self.source.shielding)?
-            .checked_add(self.wheel_skills[5])
+        self.adjust_skill(base, 5)
     }
     pub fn adjust_skill(self, base: u32, index: usize) -> Option<u32> {
         let (native, modifier) = match index {
@@ -1981,8 +2188,9 @@ impl OwnedSkillAdjustments {
             6 => (0, self.source.fishing),
             _ => return None,
         };
-        let value =
-            Self::adjust(base, native, modifier)?.checked_add(*self.wheel_skills.get(index)?)?;
+        let imbuement = self.imbuement_skills[index];
+        let value = Self::adjust(base, native, imbuement, modifier)?
+            .checked_add(self.wheel_skills[index])?;
         if index == 0 {
             value.checked_add(base.checked_mul(self.justice_percent)? / 100)
         } else {
@@ -2172,11 +2380,11 @@ mod source_attribute_projection_tests {
         assert_eq!(state.owned_effective_magic_level(0), Ok(0));
         let before = state.clone();
         assert_eq!(
-            OwnedSkillAdjustments::adjust(u32::MAX, 0, Some(M::Add(1))),
+            OwnedSkillAdjustments::adjust(u32::MAX, 0, 0, Some(M::Add(1))),
             None
         );
         assert_eq!(
-            OwnedSkillAdjustments::adjust(10, 0, Some(M::PercentOfBase(101))),
+            OwnedSkillAdjustments::adjust(10, 0, 0, Some(M::PercentOfBase(101))),
             None
         );
         assert_eq!(state, before);

@@ -390,6 +390,7 @@ mod tests {
             soul: 100,
             harmony: 0,
             serene: false,
+            death_occurrence_id: None,
         };
         let spoken = ChatOutcome {
             command_id: 1,
@@ -399,6 +400,7 @@ mod tests {
             result_server_sequence: 1,
         };
         let indexed = CastOutcome {
+            refusal_detail: None,
             command_id: 2,
             status: CommandStatus::Accepted,
             disposition: SpellCastDisposition::CoolingDown,

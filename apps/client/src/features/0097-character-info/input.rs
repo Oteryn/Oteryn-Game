@@ -32,6 +32,16 @@ pub(in crate::play) fn submit(
         Err(message) => panel.feedback = message,
     }
 }
+fn request_own_title(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>) {
+    let panel = &mut mailbox.properties.character_info;
+    if !panel.pending {
+        panel.fields[0] = "0".into();
+        panel.fields[1] = "1".into();
+        panel.fields[2].clear();
+        submit(mailbox, commands, Intent::Query);
+    }
+}
+
 impl PlayLink {
     pub fn character_info_edit(&self, field: usize, value: String) {
         edit(
@@ -46,21 +56,15 @@ impl PlayLink {
     pub fn character_info_open(&self) {
         lock(&self.mailbox).properties.character_info.open = true;
     }
-    pub(crate) fn outfit_request_own_title(&self) {
-        {
-            let mut mailbox = lock(&self.mailbox);
-            let panel = &mut mailbox.properties.character_info;
-            if !panel.pending {
-                panel.fields[0] = "0".into();
-                panel.fields[1] = "1".into();
-                panel.fields[2].clear();
-                submit(&mut mailbox, &self.commands, Intent::Query);
-            }
-        }
+    #[cfg(bevy_shell)]
+    pub(crate) fn request_own_character_title(&self) {
+        request_own_title(&mut lock(&self.mailbox), &self.commands);
     }
     pub fn character_titles_open(&self) {
-        self.outfit_request_own_title();
-        lock(&self.mailbox).properties.character_info.titles_open = true;
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.open_panel_read(crate::play::activity_scope::PanelRead::CharacterTitles, &self.commands, |mailbox, commands| {
+            request_own_title(mailbox, commands);
+        });
     }
     pub fn character_info_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if oteryn_client_ui::character_info::titles_key(events) {

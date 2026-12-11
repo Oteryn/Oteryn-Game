@@ -71,7 +71,7 @@ async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
     let mut owner = deps.owner(harness, &authority);
     owner.active_generation = Some(active);
     owner.movement_cells = deps.room.movement_cells().into();
-    let permit = owner.spell_lane_permit().await.ok_or("field lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("field lane")?;
     let health_names = owner.read_native_health_names(&permit).await.map_err(debug)?;
     let mut runtime = deps.runtime.lock().await;
     let native_health_names = owner.seal_native_health_names(&runtime, health_names).map_err(debug)?;
@@ -183,7 +183,7 @@ async fn exercise(harness: &Harness, live_field: bool) -> TestResult {
         &mut source_context,
         &native_health_names,
     );
-    let pass = owner.root.try_issue_semantic_pass().map_err(debug)?;
+    let pass = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?;
     pass.run_with_context(&mut context, |holder, deadline, context| {
         Box::pin(async move {
             let (
@@ -459,7 +459,7 @@ async fn exercise_hooked(harness: &Harness) -> TestResult {
     let mut owner = deps.owner(harness, &authority);
     owner.active_generation = Some(active);
     owner.movement_cells = deps.room.movement_cells().into();
-    let permit = owner.spell_lane_permit().await.ok_or("field lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("field lane")?;
     let health_names = owner.read_native_health_names(&permit).await.map_err(debug)?;
     let mut runtime = deps.runtime.lock().await;
     let native_health_names = owner.seal_native_health_names(&runtime, health_names).map_err(debug)?;
@@ -504,7 +504,7 @@ async fn exercise_hooked(harness: &Harness) -> TestResult {
         (rat, guardian),
         &native_health_names,
     );
-    let pass = owner.root.try_issue_semantic_pass().map_err(debug)?;
+    let pass = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?;
     pass.run_with_context(&mut context, |holder, deadline, context| {
         Box::pin(async move {
             let (owner, runtime, states, room, objects, native, permit, actors, native_health_names) =
@@ -606,7 +606,7 @@ async fn exercise_reserved_source(harness: &Harness) -> TestResult {
     let mut owner = deps.owner(harness, &authority);
     owner.active_generation = Some(active);
     owner.movement_cells = deps.room.movement_cells().into();
-    let permit = owner.spell_lane_permit().await.ok_or("field lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("field lane")?;
     let health_names = owner.read_native_health_names(&permit).await.map_err(debug)?;
     let mut runtime = deps.runtime.lock().await;
     let native_health_names = owner.seal_native_health_names(&runtime, health_names).map_err(debug)?;
@@ -698,7 +698,7 @@ async fn exercise_reserved_source(harness: &Harness) -> TestResult {
         (sourced, plain, player, session),
         &native_health_names,
     );
-    let pass = owner.root.try_issue_semantic_pass().map_err(debug)?;
+    let pass = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?;
     pass.run_with_context(&mut context, |holder, deadline, context| {
         Box::pin(async move {
             let (owner, runtime, states, room, objects, native, permit, actors, native_health_names) =

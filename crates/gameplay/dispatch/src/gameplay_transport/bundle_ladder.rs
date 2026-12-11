@@ -41,7 +41,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         target: &WorldObjectTarget,
     ) -> Option<UseOutcome> {
         let native = self.active_generation?.native_gameplay()?;
-        let _permit = self.spell_lane_permit().await?;
+        let _permit = self.optional_spell_lane_permit().await?;
         let resolved = {
             let facts = map.facts.pinned();
             let source = MapViewSource {

@@ -102,7 +102,7 @@ def external_dispatch_test_consumer(head, paths):
             continue
         if path == f"{TRANSPORT}/bundle_gates_tests.rs" and command(
             "git", "show", f"{head}:{TRANSPORT}/mod.rs"
-        ).count("#[cfg(test)]\nmod bundle_gates_tests;") == 1:
+        ).count("#[cfg(all(test, not(oteryn_pg_shard_secondary)))]\nmod bundle_gates_tests;") == 1:
             continue
         return f"other Dispatch test consumer: {path}"
     return None
@@ -157,6 +157,8 @@ def select(base, head):
             continue
         else:
             return None, f"unowned build input: {name}"
+    if any(name.startswith("crates/admin/") for name in changes):
+        selected.add("oteryn-admin-agent")
     pending = list(selected)
     while pending:
         for dependent in reverse[pending.pop()] - selected:
@@ -180,7 +182,7 @@ def main():
     result = {"mode": "full" if packages is None else "selected",
               "packages": packages, "reason": reason}
     print(json.dumps(result, sort_keys=True))
-    pg_owners = {"oteryn-game-server", "oteryn-gameplay-dispatch", "oteryn-gameplay-durability"}
+    pg_owners = {"oteryn-admin-agent", "oteryn-game-server", "oteryn-gameplay-dispatch", "oteryn-gameplay-durability"}
     libraries = sorted(pg_owners if packages is None else pg_owners.intersection(packages))
     if output := os.environ.get("GITHUB_OUTPUT"):
         with open(output, "a") as stream:

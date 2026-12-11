@@ -136,8 +136,7 @@ pub(super) async fn inventory(
             ),
             &npc,
             catalogue,
-            &super::super::item_ref_admission::NativeItemWeights(native)
-                .with_wheel(admission.premium_coordinator),
+            &super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission),
         )
         .await
         .ok()
@@ -311,6 +310,9 @@ pub(super) fn prepare(
         message: intent.text.clone(),
         topic: if greeting {
             0
+        } else if context.2 == super::isle_of_evil::BOAT {
+            // The authored Isle dialogue owns the seven preceding confirmations.
+            i32::from(state.quest_dialogue.topic(&context).number)
         } else if context.2 == crate::durability::quest_state::carlos_trade::NPC
             && tracks.get(crate::durability::quest_state::carlos_trade::GREETING) == Some(&7)
         {
@@ -392,6 +394,7 @@ pub(super) fn prepare(
             p.source.quest.as_str(),
             "oteryn:quest.in_service_of_yalahar_quest"
                 | "oteryn:quest.the_ape_city_quest"
+                | oteryn_gameplay_quests::quest::isle_of_evil::QUEST
                 | "oteryn:quest.the_paradox_tower_quest"
                 | "oteryn:quest.wrath_of_the_emperor_quest"
         )
@@ -710,7 +713,7 @@ pub(super) async fn apply(
         return rejected();
     };
     // Acquire the physical item lane before the revision cursor and SQL transaction.
-    let Some(item_permit) = admission.spell_lane_permit().await else {
+    let Some(item_permit) = admission.optional_spell_lane_permit().await else {
         return unknown();
     };
     let mut slot = admission
@@ -763,7 +766,10 @@ pub(super) async fn apply(
             Some(Pending::Topic(p)) => Some(p),
             _ => None,
         };
-        if current != previous.as_ref() {
+        if current != previous.as_ref()
+            || (request.npc == super::isle_of_evil::BOAT
+                && i32::from(state.quest_dialogue.topic(&next.context).number) != request.topic)
+        {
             return rejected();
         }
         state.catalogue = Some(Pending::Commit {
@@ -828,7 +834,7 @@ pub(super) async fn apply(
                     }
                 },
             )
-            .with_wheel(admission.premium_coordinator),
+            .for_admission(admission),
             &admission.premium_coordinator,
         )
         .await;

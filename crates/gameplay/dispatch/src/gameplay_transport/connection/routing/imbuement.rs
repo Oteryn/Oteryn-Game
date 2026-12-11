@@ -3,6 +3,7 @@
 use super::super::super as transport;
 use super::super::{AdmittedSession, FreshAdmissionAuthority, SessionItemView};
 use super::Dispatch;
+use crate::gameplay_transport::{PendingCommand, WriteState};
 use oteryn_protocol_oteryn::ClientCommandView;
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -11,6 +12,11 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     command: ClientCommandView<'_>,
     item_view: &Option<SessionItemView>,
 ) -> Option<Dispatch> {
+    let ordinal = crate::foundation::CommandId::new(command.command_id).ok()?;
+    authority.session_commands()?.remember_use_wire(
+        crate::foundation::CommandRef::new(admitted.game_session_id, ordinal),
+        command.payload,
+    )?;
     Some({
         match authority
             .imbuement_command(
@@ -27,7 +33,19 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             }
             transport::imbuement::ImbuementReply::Rejected => Dispatch::Unregistered,
             transport::imbuement::ImbuementReply::Unavailable => {
-                return None;
+                let reference = crate::foundation::CommandRef::new(
+                    admitted.game_session_id,
+                    ordinal,
+                );
+                let retained = authority
+                    .session_commands()?
+                    .active_use_receipt_bound(reference)?;
+                if retained {
+                    let pending = PendingCommand::from_wire(admitted.game_session_id, command)?;
+                    Dispatch::Interrupted(WriteState::IssuedUnknown(pending))
+                } else {
+                    Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new())
+                }
             }
         }
     })

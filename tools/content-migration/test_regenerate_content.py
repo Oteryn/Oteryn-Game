@@ -117,6 +117,74 @@ def unmerged(root: Path) -> list[str]:
     return git(root, "diff", "--name-only", "--diff-filter=U").split()
 
 
+def test_world_regeneration_stages_generated_closure_only() -> None:
+    modified = [
+        "content/world/placements/index.json",
+        "content/world/placements/region-z07-x126-y121.b3",
+        "content/world/spawns/index.json",
+        "content/world/transitions/index.json",
+        "content/world/transitions/teleports-00000-00499.json",
+        "content/world/areas/islands/index.json",
+        "content/world/npc-placements/placements-00500-00999.json",
+        "content/quests/missions/quest-state.json",
+        "content/quests/native-death-bindings/qmech-m24-targuna-herald.json",
+        "content/quests/questpc7-world-callbacks.json",
+        "tools/content-schema/world-authoring/samples/islands-capture-v1.json",
+        "tools/content-schema/world-authoring/samples/source-capture-v1.json",
+        "tools/content-schema/quest-authoring/samples/server-completion/explore-area-candidates.json",
+    ]
+    donor = "tools/content-schema/quest-authoring/samples/donor-source"
+    modified += [
+        f"{donor}/{path}"
+        for path in (
+            "components248/crosswalk.json",
+            "components248/dialogue.json.gz",
+            "components248/summary.json",
+            "coverage.json",
+            "npc-dependencies.json",
+            "npc-index.json",
+            "npc.json.gz",
+        )
+    ]
+    added = [
+        "content/world/placements/region-z08-x127-y121.b3",
+        "content/world/spawns/spawns-drift-watch-warrens.json",
+        "content/world/transitions/teleports-00500-00881.json",
+    ]
+    removed = "content/world/transitions/teleports-00500-00879.json"
+    source = "tools/content-schema/world-authoring/samples/drift-watch-warrens.json"
+    manual = [source, "content/world/transitions/teleports-manual.json", SOURCES]
+
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        git(root, "init", "-q")
+        write(root, "content/manifest.json", {"managed_files": []})
+        write(root, rc.PIN_PATH, PIN_TEST)
+        for path in [*modified, removed, *manual]:
+            write(root, path, "before")
+        git(root, "add", "-A")
+        git(root, "commit", "-qm", "before regeneration")
+        for path in [*modified, *added, *manual]:
+            write(root, path, "after")
+        (root / removed).unlink()
+
+        with patch.dict(os.environ, {"GIT_INDEX_FILE": str(root / ".git/regenerated-index")}):
+            git(root, "read-tree", "HEAD")
+            with patch.object(rc, "ROOT", root):
+                conflict_inventory = rc.derived_paths()
+                assert rc.needs_person(removed, conflict_inventory)
+                assert rc.needs_person(modified[1], conflict_inventory)
+                rc.stage_generated_outputs([])
+            staged = set(git(root, "diff", "--cached", "--name-status").splitlines())
+            expected = {
+                *(f"M\t{path}" for path in modified),
+                *(f"A\t{path}" for path in added),
+                f"D\t{removed}",
+            }
+            assert staged == expected, (sorted(expected - staged), sorted(staged - expected))
+        assert not git(root, "diff", "--cached", "--name-only")
+
+
 def test_import_conflict_fails_closed_and_keeps_both_sides() -> None:
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
@@ -340,6 +408,48 @@ def test_spells_manifest_conflict_on_one_key_fails_closed() -> None:
         assert (root / rc.SPELLS_MANIFEST).read_bytes() == before
 
 
+def test_quarry_recovery_still_merges_the_spells_manifest() -> None:
+    class ReachedBootstrap(Exception):
+        pass
+
+    receipt = "tmp/drift-watch-quarry-recovery.json"
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        spells_merge(
+            root,
+            {"items": {"path": "items/profiles.json"}},
+            {"creatures": {"path": "creatures/profiles.json"}},
+        )
+        git(root, "checkout", "--ours", "--", rc.SPELLS_MANIFEST)
+        stages = git(root, "ls-files", "-u")
+        write(root, receipt, "pending Quarry publication")
+
+        def finish_quarry(command):
+            assert command == [
+                "python3",
+                "tools/content-schema/world-authoring/drift_watch_quarry.py",
+                "--recover",
+            ]
+            (root / receipt).unlink()
+
+        with (
+            patch.multiple(
+                rc, ROOT=root, PIN_TEST=root / rc.PIN_PATH, WORLD=root / "content/world"
+            ),
+            patch.object(sys, "argv", ["regenerate_content.py", "--resolve"]),
+            patch.object(rc, "run", side_effect=finish_quarry) as run,
+            patch.object(rc, "bootstrap_item_index", side_effect=ReachedBootstrap),
+            unittest.TestCase().assertRaises(ReachedBootstrap),
+        ):
+            rc.main()
+        run.assert_called_once()
+        manifest = json.loads((root / rc.SPELLS_MANIFEST).read_bytes())
+        assert sorted(manifest) == ["catalog", "creatures", "items", "schema"], manifest
+        for key in ("creatures", "items"):
+            assert manifest[key]["sha256"] == sha(root, f"content/{manifest[key]['path']}")
+        assert git(root, "ls-files", "-u") == stages
+
+
 def test_no_stage_checks_binary_conflicts_without_decoding() -> None:
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
@@ -357,6 +467,61 @@ def test_no_stage_checks_binary_conflicts_without_decoding() -> None:
             assert rc.unresolved_worktree_paths() == ["quest.json"]
             compressed.unlink()
             assert rc.unresolved_worktree_paths() == ["dialogue.json.gz", "quest.json"]
+
+
+def test_quarry_recovery_preserves_conflict_resolutions_in_the_worktree() -> None:
+    class ReachedBootstrap(Exception):
+        pass
+
+    receipt = "tmp/drift-watch-quarry-recovery.json"
+    expected = [
+        "python3",
+        "tools/content-schema/world-authoring/drift_watch_quarry.py",
+        "--recover",
+    ]
+    for no_stage, conflict in ((True, SOURCES), (False, rc.WORLD_BASE_CAPTURE)):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            stopped_merge(root, [conflict])
+            marked = (root / conflict).read_bytes()
+            stages = git(root, "ls-files", "-u")
+            write(root, receipt, "pending Quarry publication")
+            resolved = {"items": ["already resolved in the worktree"]}
+            recovered = resolved if no_stage else {"items": ["recovered Quarry capture"]}
+            argv = ["regenerate_content.py", "--resolve"]
+            if no_stage:
+                argv.append("--no-stage")
+
+            def finish_quarry(
+                command,
+                target=root / conflict,
+                marker=root / receipt,
+                before=resolved,
+                after=recovered,
+            ):
+                assert command == expected
+                assert json.loads(target.read_bytes()) == before
+                target.write_text(json.dumps(after), encoding="utf-8")
+                marker.unlink()
+
+            with (
+                patch.multiple(
+                    rc, ROOT=root, PIN_TEST=root / rc.PIN_PATH, WORLD=root / "content/world"
+                ),
+                patch.object(sys, "argv", argv),
+                patch.object(rc, "run", side_effect=finish_quarry) as run,
+                patch.object(rc, "bootstrap_item_index", side_effect=ReachedBootstrap),
+            ):
+                with unittest.TestCase().assertRaisesRegex(SystemExit, "conflict-free worktree"):
+                    rc.main()
+                run.assert_not_called()
+                assert (root / conflict).read_bytes() == marked
+                write(root, conflict, resolved)
+                with unittest.TestCase().assertRaises(ReachedBootstrap):
+                    rc.main()
+                run.assert_called_once_with(expected)
+            assert json.loads((root / conflict).read_bytes()) == recovered
+            assert git(root, "ls-files", "-u") == stages
 
 
 def test_callback_proof_refresh_preserves_reviewed_snapshots() -> None:
@@ -386,6 +551,8 @@ def test_callback_proof_refresh_preserves_reviewed_snapshots() -> None:
             },
         }
         write(root, compiler, "# merged compiler\n")
+        guard = "tools/content-schema/quest-authoring/source_fix_guard.py"
+        write(root, guard, (rc.ROOT / guard).read_text(encoding="utf-8"))
         write(root, callback, {"schema": 1, "callbacks": []})
         write(root, directory + "source-fix-approval.json", approval)
         write(root, directory + "source-fix-receipt.json", receipt)
@@ -462,7 +629,8 @@ def test_source_cohort_extent_separates_npc_profiles_and_tracks_successors() -> 
         }
         write(root, "definitions/reference.json", {"records": records})
         write(root, "definitions/declarations.json", document)
-        write(root, "provenance/sources.json", {"sources": [{"key": "one"}]})
+        sources = {"sources": [{"key": "one"}], "source_identity_bindings": [{"target": creature}]}
+        write(root, "provenance/sources.json", sources)
         write(root, "provenance/imports.json", {"batches": [{"batch_id": "one"}]})
         write(root, "project.json", {"project_revision": "one"})
         assert rc.source_cohort_extent(root) == {
@@ -470,6 +638,7 @@ def test_source_cohort_extent_separates_npc_profiles_and_tracks_successors() -> 
             "sources": 1,
             "imports": 1,
             "creatures": 1,
+            "creature_bindings": 1,
             "creature_records": 1,
             "creature_profiles": 1,
             "npc_records": 2,
@@ -480,14 +649,17 @@ def test_source_cohort_extent_separates_npc_profiles_and_tracks_successors() -> 
         document["authoring_profiles"].append({"target": successor})
         write(root, "definitions/reference.json", {"records": records})
         write(root, "definitions/declarations.json", document)
+        sources["source_identity_bindings"].append({"target": successor})
+        write(root, "provenance/sources.json", sources)
         extent = rc.source_cohort_extent(root)
         assert (
             extent["references"],
             extent["creatures"],
+            extent["creature_bindings"],
             extent["creature_records"],
             extent["creature_profiles"],
             extent["npc_records"],
-        ) == (5, 2, 2, 2, 2)
+        ) == (5, 2, 2, 2, 2, 2)
         # Missing source profiles and duplicate identities cannot silently become
         # a larger accepted count merely because the file remains valid JSON.
         document["authoring_profiles"] = document["authoring_profiles"][1:]
@@ -614,7 +786,7 @@ def test_source_cohort_includes_installed_successors() -> None:
                 "definitions/declarations.json",
                 {"records": [], "authoring_profiles": []},
             )
-            write(world, "provenance/sources.json", {"sources": []})
+            write(world, "provenance/sources.json", {"sources": [], "source_identity_bindings": []})
             write(world, "provenance/imports.json", {"batches": batches})
             write(world, "project.json", {"project_revision": "fixture"})
 
@@ -979,7 +1151,7 @@ def test_reward_variant_packet_follows_final_claim_item_and_metadata_inputs() ->
             "tools/content-schema/reward-claim-authoring/reward_claim_authoring.py",
             "content",
         ),
-        ("python3", "tools/content-migration/register_spell_families.py"),
+        ("python3", "tools/content-migration/register_spell_families.py", "--finalise-items"),
         ("world-metadata",),
     )
 
@@ -1020,7 +1192,7 @@ def downstream_quest_commands():
 
 
 def test_callback_and_w01_witnesses_follow_final_provider_in_dependency_order() -> None:
-    native = ("python3", "tools/content-migration/register_spell_families.py")
+    native = ("python3", "tools/content-migration/register_spell_families.py", "--finalise-items")
     store = (
         "python3",
         "tools/content-schema/store-authoring/build_runtime_catalogue.py",
@@ -1115,7 +1287,7 @@ def test_callback_or_w01_witness_refusal_stops_later_generation() -> None:
 
 
 def test_rotten_death_witnesses_follow_final_native_provider_before_consumers() -> None:
-    native = ("python3", "tools/content-migration/register_spell_families.py")
+    native = ("python3", "tools/content-migration/register_spell_families.py", "--finalise-items")
     witness = (
         "python3",
         "tools/content-schema/native-gameplay/build_srx3_rotten_blood_witness.py",
@@ -1162,7 +1334,7 @@ def test_rotten_death_witnesses_follow_final_native_provider_before_consumers() 
 
 def test_rotten_death_witness_refusal_stops_every_later_consumer() -> None:
     chain = (
-        ("python3", "tools/content-migration/register_spell_families.py"),
+        ("python3", "tools/content-migration/register_spell_families.py", "--finalise-items"),
         (
             "python3",
             "tools/content-schema/native-gameplay/build_srx3_rotten_blood_witness.py",
@@ -1197,7 +1369,7 @@ def test_rotten_death_witness_refusal_stops_every_later_consumer() -> None:
 
 def test_downstream_quest_producers_follow_inputs_and_precede_consumers() -> None:
     commands = downstream_quest_commands()
-    native = ("python3", "tools/content-migration/register_spell_families.py")
+    native = ("python3", "tools/content-migration/register_spell_families.py", "--finalise-items")
     variant = (
         "python3",
         "tools/content-schema/reward-claim-authoring/reward_claim_variant_migration.py",
@@ -1241,7 +1413,7 @@ def test_downstream_quest_producers_follow_inputs_and_precede_consumers() -> Non
         < events.index(native)
     )
     quest_prefix = "tools/content-schema/quest-authoring/"
-    tree = next(
+    tree, final_tree = (
         index
         for index, command in enumerate(events)
         if command[:2] == ("python3", quest_prefix + "quest_tree_authoring.py")
@@ -1269,7 +1441,8 @@ def test_downstream_quest_producers_follow_inputs_and_precede_consumers() -> Non
         events.index(native), events.index(("world-metadata",)), events.index(variant)
     )
     indices = [events.index(command) for command in commands[2:]]
-    assert indices == sorted(indices) and final_inputs < indices[0]
+    assert indices == sorted(indices)
+    assert max(final_inputs, callback_runs[-1]) < final_tree < indices[0]
     assert indices[-1] < events.index(check), (
         "freshness checks must see all real producers"
     )
@@ -1394,7 +1567,7 @@ def test_item_bootstrap_precedes_materializer_and_refusal_stops_world_work() -> 
     )
     materializer = ("materialize-world",)
     tree = ("python3", "tools/content-migration/world_project_v2_to_tree.py")
-    native = ("python3", "tools/content-migration/register_spell_families.py")
+    native = ("python3", "tools/content-migration/register_spell_families.py", "--finalise-items")
     witness = (
         "python3",
         "tools/content-schema/native-gameplay/build_native_callback_witness.py",
@@ -1695,8 +1868,58 @@ def test_native_generation_refreshes_custody_census_before_first_pin() -> None:
                 assert bool(checked) == (not skip_checks)
 
 
+def test_full_regeneration_finalises_item_admissions_against_new_provider() -> None:
+    from copy import deepcopy
+
+    from world_project_v2_to_tree import finalise_item_admissions
+    from lower_global_item_admissions import NATIVE_PROVIDERS, apply_admissions
+
+    predecessor = "3823c8fa6b520a15f0f63ccbc8fc9e56746978f3"
+    manifest_path = "content/spells.manifest.json"
+
+    def predecessor_bytes(path):
+        return subprocess.check_output(["git", "show", f"{predecessor}:{path}"], cwd=rc.ROOT)
+
+    def providers(read):
+        manifest_raw = read(manifest_path)
+        manifest = json.loads(manifest_raw)
+        paths = [f"content/{manifest[field]['path']}" for field in NATIVE_PROVIDERS]
+        return {manifest_path: manifest_raw, **{path: read(path) for path in paths}}
+
+    keys = ("oteryn:item.tibia.i12519", "oteryn:item.tibia.i3086")
+    paths = (
+        "content/items/definitions/items-02500-02999.json",
+        "content/items/definitions/items-18000-18499.json",
+    )
+    authored = [
+        next(entry["definition"] for entry in json.loads(predecessor_bytes(path))["records"]
+             if entry["definition"]["identity"]["key"] == key)
+        for key, path in zip(keys, paths, strict=True)
+    ]
+    previous = providers(predecessor_bytes)
+    preliminary = deepcopy(authored)
+    assert apply_admissions(preliminary, rc.ROOT, native_outputs=previous)[0] == 0
+    assert all(not row["materializable"] for row in preliminary)
+    with unittest.TestCase().assertRaisesRegex(
+        ValueError, "CONDITION_RING_ITEM_NOT_ADMITTED:oteryn:item.tibia.i3086"
+    ):
+        finalise_item_admissions(rc.ROOT, previous, preliminary, deepcopy(authored))
+
+    fresh = providers(lambda locator: (rc.ROOT / locator).read_bytes())
+    assert finalise_item_admissions(rc.ROOT, fresh, preliminary, deepcopy(authored))
+    for row, key, path in zip(preliminary, keys, paths, strict=True):
+        expected = next(entry["definition"] for entry in
+                        json.loads((rc.ROOT / path).read_bytes())["records"]
+                        if entry["definition"]["identity"]["key"] == key)
+        assert row["identity"] == expected["identity"]
+        assert row["materializable"] and row["stack_class"] == "NonStackable"
+        for group in ("physical", "stack"):
+            assert row["semantics"][group] == expected["semantics"][group], (key, group)
+
+
 def main() -> None:
     tests = [
+        test_full_regeneration_finalises_item_admissions_against_new_provider,
         test_native_generation_refreshes_custody_census_before_first_pin,
         test_item_bootstrap_precedes_materializer_and_refusal_stops_world_work,
         test_normal_generation_orders_native_callback_producers,
@@ -1723,6 +1946,8 @@ def main() -> None:
         test_normal_repin_updates_raw_extent_without_rewriting_history_checks,
         test_source_cohort_extent_separates_npc_profiles_and_tracks_successors,
         test_no_stage_checks_binary_conflicts_without_decoding,
+        test_quarry_recovery_preserves_conflict_resolutions_in_the_worktree,
+        test_world_regeneration_stages_generated_closure_only,
         test_worker_conflict_scan_accepts_binary_and_rejects_unresolved_paths,
         test_import_conflict_fails_closed_and_keeps_both_sides,
         test_interactions_index_conflict_fails_closed,
@@ -1733,6 +1958,7 @@ def main() -> None:
         test_git_failure_while_enumerating_conflicts_fails_closed,
         test_spells_manifest_conflict_merges_keys_and_rehashes_pins,
         test_spells_manifest_conflict_on_one_key_fails_closed,
+        test_quarry_recovery_still_merges_the_spells_manifest,
         test_callback_proof_refresh_preserves_reviewed_snapshots,
         test_unstaged_binary_conflict_does_not_require_text_decoding,
     ]

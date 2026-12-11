@@ -15,6 +15,14 @@ pub struct Refresh {
 }
 
 impl Refresh {
+    pub fn ready(&self, panel: &PartyPanel, now: Instant) -> bool {
+        panel.selected
+            && panel.pending.is_none()
+            && !self.automatic_pending
+            && self.attempts_left > 0
+            && self.retry_at.is_none_or(|retry_at| now >= retry_at)
+    }
+
     pub fn automatic_pending(&self) -> bool {
         self.automatic_pending
     }
@@ -25,11 +33,14 @@ impl Refresh {
         self.newer_notice = false;
     }
 
-    /// Accounts for a query after a result or a confirmed send interrupted by a handoff.
-    pub fn finish_query(&mut self, accepted: bool, retry_from: Instant) {
+    /// Accounts for a result or a confirmed send interrupted by a handoff.
+    /// Returns whether the automatic retry budget expired on a refusal.
+    pub fn finish_query(&mut self, accepted: bool, retry_from: Instant) -> bool {
+        let mut exhausted = false;
         if self.automatic_pending {
             if !self.newer_notice {
                 self.attempts_left -= 1;
+                exhausted = self.attempts_left == 0 && !accepted;
             }
             self.retry_at = Some(retry_from + RETRY_DELAY);
         }
@@ -40,6 +51,7 @@ impl Refresh {
             }
         }
         self.cancel_query();
+        exhausted
     }
 }
 
@@ -61,11 +73,7 @@ pub fn take_refresh(panel: &PartyPanel, refresh: &mut Refresh, now: Instant) -> 
         *refresh = Refresh::default();
         return false;
     }
-    if panel.pending.is_some()
-        || refresh.automatic_pending
-        || refresh.attempts_left == 0
-        || refresh.retry_at.is_some_and(|retry_at| now < retry_at)
-    {
+    if !refresh.ready(panel, now) {
         return false;
     }
     refresh.automatic_pending = true;

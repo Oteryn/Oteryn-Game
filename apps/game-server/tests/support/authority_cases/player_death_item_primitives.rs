@@ -2094,8 +2094,7 @@ async fn carried_death_tree_at_item_count(
 type MaximumRetirementFunctionCosts = Vec<(i64, String, i64, i64, i64)>;
 
 async fn maximum_retirement_function_checkpoint(h: &Harness, enable: bool) -> TestResult<i32> {
-    h.root
-        .try_issue_semantic_pass()
+    (match h.root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy)), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })
         .map_err(debug)?
         .run(move |holder, _deadline| {
             Box::pin(async move {
@@ -2301,7 +2300,7 @@ async fn run_maximum_nested_death_reset(admin: String) -> TestResult {
         let retryable = matches!(
             &retired,
             Err(DecayRetireError::Unavailable(
-                DurabilityError::RootUnavailable
+                DurabilityError::RootNotReady
                     | DurabilityError::RootPassDeadlineExceeded
                     | DurabilityError::CommitTransactionTimeout
                     | DurabilityError::CommitOutcomeUnknown
@@ -4146,7 +4145,7 @@ fn player_death_nested_selected_extra_quiver_retires_with_ammunition() -> TestRe
     selected_quiver_death_case(10)
 }
 
-async fn run_death_ground_regression(admin: String, reset: bool) -> TestResult {
+async fn run_death_ground_regression(admin: String, reset: Option<super::gpo_9_confiscation::ItemCommitRole>) -> TestResult {
     use crate::durability::item_loop_move::{LoopDestination, LoopMoveRequest};
     use crate::durability::runtime_scope_assignment::{
         AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
@@ -4155,7 +4154,7 @@ async fn run_death_ground_regression(admin: String, reset: bool) -> TestResult {
     use crate::item_transfer_postgres_cases::scope;
     use oteryn_gameplay_durability::durability::world_reset::test_support as retiring_fixture;
 
-    let h = Harness::create(admin, if reset { "death_reset" } else { "death_pickup" }).await?;
+    let h = Harness::create(admin, if reset.is_some() { "death_reset" } else { "death_pickup" }).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let a = h
         .root
@@ -4189,7 +4188,7 @@ async fn run_death_ground_regression(admin: String, reset: bool) -> TestResult {
         .await
         .map_err(debug)?;
     let permit = SpellLanePermit::of_fresh_scope(f.runtime_scope).await?;
-    let dropped = if reset { backpack } else { child };
+    let dropped = if reset.is_some() { backpack } else { child };
     assert_eq!(
         h.root
             .commit_player_death_drop(
@@ -4207,7 +4206,7 @@ async fn run_death_ground_regression(admin: String, reset: bool) -> TestResult {
         PlayerDeathItemOutcome::Written
     );
     assert_eq!(h.count("game_item_ground_locations").await?, 1);
-    if reset {
+    if let Some(role) = reset {
         let world = WorldId::decode(&id(WORLD)).map_err(debug)?;
         retiring_fixture::seed_retiring(&h.pool, world).await?;
         let reset = h.root.retiring_world_reset(world).await?.ok_or("reset")?;
@@ -4259,6 +4258,8 @@ async fn run_death_ground_regression(admin: String, reset: bool) -> TestResult {
         for item in [backpack, child] {
             assert_eq!(h.item_state(item).await?, (0, 2));
         }
+        super::gpo_9_compensation::compensation_debits_one_native_loss_across_cases(&h.pool, child, role)
+            .await?;
     } else {
         let receipt = h
             .root
@@ -4293,7 +4294,7 @@ async fn run_death_ground_regression(admin: String, reset: bool) -> TestResult {
     h.cleanup().await
 }
 
-fn death_ground_case(reset: bool) -> TestResult {
+fn death_ground_case(reset: Option<super::gpo_9_confiscation::ItemCommitRole>) -> TestResult {
     let Some(admin) = configured_admin() else {
         return Ok(());
     };
@@ -4312,12 +4313,17 @@ fn death_ground_case(reset: bool) -> TestResult {
 
 #[test]
 fn player_death_ground_drop_can_be_picked_up_by_item_loop() -> TestResult {
-    death_ground_case(false)
+    death_ground_case(None)
 }
 
 #[test]
 fn player_death_ground_backpack_and_contents_retire_on_world_reset() -> TestResult {
-    death_ground_case(true)
+    death_ground_case(Some(super::gpo_9_confiscation::ItemCommitRole::Control))
+}
+
+#[test]
+fn player_death_ground_compensation_previews_and_commits_as_runtime() -> TestResult {
+    death_ground_case(Some(super::gpo_9_confiscation::ItemCommitRole::Runtime))
 }
 
 struct MissingDeepSlotWeight;

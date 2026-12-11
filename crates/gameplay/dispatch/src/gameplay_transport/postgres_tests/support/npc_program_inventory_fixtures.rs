@@ -299,11 +299,12 @@ pub(super) async fn exercise(
     );
     assert_ne!(topic(owner, admitted), Some(20));
     assert_eq!(progress(owner, admitted, authority, DEMERON).await?, 1);
-    // Crystal 201189f8 items.xml names the night harpy meal, but the active
-    // generation has no native profile for it. Keep the refusal proof on a real source Item.
+    // Use a real source Item with an unpublished revision. The current night harpy
+    // meal is now profiled, so the negative case must name an unadmitted definition.
     {
         let item = "oteryn:item.tibia.i52788";
         let occurrence = 5301;
+        let revision = "definition-unpublished";
         let fence = owner
             .current_quest_fence(admitted.game_session_id)
             .await
@@ -321,7 +322,7 @@ pub(super) async fn exercise(
         let definition = crate::durability::item_mint::TypedDefinitionRef {
             family: "Item".into(),
             production_key: item.into(),
-            revision_ref: "definition-r1".into(),
+            revision_ref: revision.into(),
         };
         assert_eq!(
             crate::gameplay_transport::item_ref_admission::generation_item_facts(
@@ -331,10 +332,22 @@ pub(super) async fn exercise(
             Err(oteryn_gameplay_items::pickup::PickupContentError::DefinitionNotFound),
         );
         let item_rows_before = item_storage_snapshot(h).await?;
-        let error = carry(owner, admitted, item, 1, occurrence)
-            .await
-            .err()
-            .ok_or("closed source input unexpectedly admitted")?;
+        let error = super::quest_world_callbacks_fixtures::input_item_with_revision(
+            owner,
+            fence.item_fence(),
+            &Offering {
+                item: item.into(),
+                count: 1,
+                position: Position { x: 33294, y: 31677, floor: -15 },
+            },
+            occurrence,
+            true,
+            super::quest_world_callbacks_fixtures::input_item_transfer_ordinal(occurrence),
+            revision,
+        )
+        .await
+        .err()
+        .ok_or("closed source input unexpectedly admitted")?;
         let message = error.to_string();
         let prefix = format!("input item n={occurrence} at line ");
         let source_line = message
@@ -397,7 +410,7 @@ pub(super) async fn exercise(
     assert_eq!(topic(owner, admitted), Some(20));
     assert_eq!(progress(owner, admitted, authority, DEMERON).await?, 1);
     eprintln!(
-        "NPC_INVENTORY_COVERAGE unsupported_source_profile=52788 demeron_live_partial_complete=true harlan_supported_live=true"
+        "NPC_INVENTORY_COVERAGE unsupported_source_revision=52788 demeron_live_partial_complete=true harlan_supported_live=true"
     );
 
     talk(owner, admitted, harlan, 53120, "hi").await?;

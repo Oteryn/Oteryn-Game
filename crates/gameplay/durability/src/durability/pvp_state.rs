@@ -17,7 +17,7 @@
 //! transaction (PVP-DEATH-1), not here.
 
 use crate::durability::db::commit_semantic_read;
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::character_authority::{CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence, current_gameplay_fence_in_transaction};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_session_fence,
 };
@@ -277,6 +277,41 @@ impl DurabilityRoot {
             .await
     }
 
+    /// Read current session authority and its PvP state in the same holder turn.
+    pub async fn read_session_pvp_state(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        session: crate::foundation::GameSessionId,
+        house_origin: Option<crate::foundation::ChannelId>,
+    ) -> Result<Option<(CurrentCharacterGameplayFence, Option<StoredPvpState>)>> {
+        let recovery = authority.record_for(self)
+            .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
+        let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
+        let node = node.clone();
+        let origin_channel = house_origin.map(|channel| *channel.as_bytes());
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            let fence = match current_gameplay_fence_in_transaction(&store, &mut tx, session, true).await {
+                Ok(Some(fence)) => fence,
+                Ok(None) => {
+                    commit_semantic_read(tx, deadline).await?;
+                    return Ok(Ok(None));
+                }
+                Err(CharacterAuthorityError::Unavailable(error)) => return Err(error),
+                Err(_) => return Ok(Err(CharacterProgressionError::AuthorityRejected)),
+            };
+            if let Err(error) = assert_pvp_read_fence(&mut tx, &node, fence, origin_channel).await? {
+                return Ok(Err(error));
+            }
+            let stored = load_pvp_state(&mut tx, fence.character_id).await?;
+            commit_semantic_read(tx, deadline).await?;
+            Ok(Ok(Some((fence, stored))))
+        })).await?
+    }
+
     async fn read_pvp_state_in_scope(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -301,21 +336,7 @@ impl DurabilityRoot {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
-                    if let Some(origin_channel) = origin_channel {
-                        if super::house_hireling::fence::assert_house_custody_fence(
-                            &mut tx,
-                            &node,
-                            &fence.item_fence(),
-                            origin_channel,
-                        )
-                        .await?
-                        .is_none()
-                        {
-                            return Ok(Err(CharacterProgressionError::AuthorityRejected));
-                        }
-                    } else if let Err(error) =
-                        assert_session_fence(&mut tx, &fence.item_fence(), &node).await?
-                    {
+                    if let Err(error) = assert_pvp_read_fence(&mut tx, &node, fence, origin_channel).await? {
                         return Ok(Err(error));
                     }
                     let stored = load_pvp_state(&mut tx, fence.character_id).await?;
@@ -324,6 +345,32 @@ impl DurabilityRoot {
                 })
             })
             .await?
+    }
+}
+
+async fn assert_pvp_read_fence(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    node: &NodeIncarnationProof,
+    fence: CurrentCharacterGameplayFence,
+    origin_channel: Option<[u8; 16]>,
+) -> std::result::Result<Result<()>, DurabilityError> {
+    if let Some(origin_channel) = origin_channel {
+        if super::house_hireling::fence::assert_house_custody_fence(
+            tx,
+            node,
+            &fence.item_fence(),
+            origin_channel,
+        )
+        .await?
+        .is_none()
+        {
+            return Ok(Err(CharacterProgressionError::AuthorityRejected));
+        }
+        Ok(Ok(()))
+    } else {
+        Ok(assert_session_fence(tx, &fence.item_fence(), node)
+            .await?
+            .map(|_| ()))
     }
 }
 

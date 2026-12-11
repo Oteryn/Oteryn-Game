@@ -114,7 +114,11 @@ fn scenario() -> TestResult {
         )?;
         assert_ne!(
             cells.scope().generation_digest,
-            deps.runtime.lock().await.content_pin().server_artifact_digest()
+            deps.runtime
+                .lock()
+                .await
+                .content_pin()
+                .server_artifact_digest()
         );
         // A loose coin makes spell semantics unknown without hiding the zone flags.
         for x in [1, 2] {
@@ -136,15 +140,20 @@ fn scenario() -> TestResult {
             .initialize_pinned_test_position(deps.actor, at(1, 0))
             .map_err(debug)?;
         track(&owner, &deps)?;
+        deps.bind_current_lease(&owner).await?;
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         prime_player_status_clock(&owner, admitted);
         let observer_session = GameSessionId::decode(&id(110)).map_err(debug)?;
         let observer = {
             let mut runtime = deps.runtime.lock().await;
-            let reserved = runtime.reserve_fresh_session(observer_session).map_err(debug)?;
+            let reserved = runtime
+                .reserve_fresh_session(observer_session)
+                .map_err(debug)?;
             let observer = runtime.commit_fresh_session(reserved).map_err(debug)?;
-            runtime.initialize_pinned_test_position(observer, at(7, 0)).map_err(debug)?;
+            runtime
+                .initialize_pinned_test_position(observer, at(7, 0))
+                .map_err(debug)?;
             observer
         };
         let status = owner
@@ -303,4 +312,478 @@ fn scenario() -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+mod refused_logout {
+    use super::*;
+    use crate::durability::item_transfer::CurrentCharacterItemFence;
+    use crate::foundation::{
+        CommandStatus, ConnectionGeneration, FoundationProtocolError, RuntimeScopeRefV1,
+        ScopeOwnershipGeneration,
+    };
+    use crate::gameplay_transport::activity_runtime::ActivityConnectionSwitch;
+    use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
+    use crate::gameplay_transport::connection::{
+        AdmissionRefusal, AdmittedSession, FreshAdmissionAttempt, LogoutReply, StepOutcome,
+    };
+    use crate::gameplay_transport::{
+        ReceiptOutcome, SessionContinuity, session_ingress::SessionCommands,
+    };
+    use oteryn_protocol_oteryn::activity_scope::{
+        ActivityScope, ActivityScopeSnapshot, encode_activity_scope,
+    };
+    use oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1;
+    use oteryn_protocol_oteryn::house_transfer::{
+        CAPABILITY_HOUSE_TRANSFER_V1, COMMAND_TYPE_HOUSE_TRANSFER,
+    };
+    use oteryn_protocol_oteryn::logout::{CAPABILITY_LOGOUT_V1, COMMAND_TYPE_LOGOUT_INTENT};
+    use oteryn_protocol_oteryn::world_spatial::{
+        ActorPosition, COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition,
+        WorldSpatialObservation, encode_step_intent,
+    };
+    use oteryn_protocol_oteryn::{ClientCommandValue, encode_client_command_for_session};
+    use std::{
+        cell::Cell,
+        io,
+        pin::Pin,
+        task::{Context, Poll},
+        time::Duration,
+    };
+    use tokio::{
+        io::{AsyncRead, DuplexStream, ReadBuf, ReadHalf},
+        sync::Notify,
+    };
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Extra {
+        Retained,
+        Pending,
+        OldSession,
+        Second,
+    }
+
+    struct Owner {
+        destination: AdmittedSession,
+        house: bool,
+        commands: SessionCommands,
+        logout_calls: Cell<usize>,
+        moves: Cell<usize>,
+        started: Notify,
+        release: Notify,
+        submitted: Cell<bool>,
+    }
+
+    fn observation() -> WorldSpatialObservation {
+        WorldSpatialObservation {
+            content_generation: [1; 32],
+            actor_position: ActorPosition {
+                x: 100,
+                y: 100,
+                floor: 7,
+            },
+        }
+    }
+
+    impl FreshAdmissionAuthority for Owner {
+        fn session_commands(&self) -> Option<&SessionCommands> {
+            Some(&self.commands)
+        }
+
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+
+        async fn observe(
+            &self,
+            _: crate::foundation::ExactActorRef,
+        ) -> Option<WorldSpatialObservation> {
+            Some(observation())
+        }
+
+        async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
+            Ok(Some((1, vec![1])))
+        }
+
+        async fn house_transfer(
+            &self,
+            _: AdmittedSession,
+            _: u64,
+            _: &[u8],
+        ) -> crate::gameplay_transport::house_transfer::TransferResult {
+            assert!(self.house);
+            ReceiptOutcome::Committed((Some(self.destination), vec![1]))
+        }
+
+        async fn pending_activity_switch(
+            &self,
+            source: AdmittedSession,
+        ) -> Result<Option<ActivityConnectionSwitch>, ()> {
+            if self.house || source.game_session_id == self.destination.game_session_id {
+                return Ok(None);
+            }
+            let destination = self.destination;
+            let payload = encode_activity_scope(&ActivityScopeSnapshot {
+                handoff: id(64),
+                source_session: *source.game_session_id.as_bytes(),
+                session: *destination.game_session_id.as_bytes(),
+                scope: ActivityScope::Channel {
+                    world: *destination.world_id.as_bytes(),
+                    channel: *destination.channel_id.as_bytes(),
+                },
+                scope_generation: 1,
+                connection_generation: 1,
+                lease_generation: 2,
+                requires_ack: false,
+                selection: destination
+                    .continuity
+                    .selected_capabilities
+                    .as_slice()
+                    .to_vec(),
+            })
+            .map_err(|_| ())?;
+            Ok(Some(ActivityConnectionSwitch {
+                source,
+                destination,
+                payload,
+                movement_effect_start: None,
+            }))
+        }
+
+        async fn paced_step(
+            &self,
+            _: crate::foundation::ExactActorRef,
+            _: GameSessionId,
+            _: StepDirection,
+        ) -> (StepOutcome, Option<Duration>) {
+            self.moves.set(self.moves.get() + 1);
+            let mut moved_to = observation();
+            moved_to.actor_position.x += self.moves.get() as i32;
+            (
+                StepOutcome {
+                    disposition: StepDisposition::Moved,
+                    moved_to: Some(moved_to),
+                },
+                Some(Duration::from_millis(450)),
+            )
+        }
+
+        async fn logout(&self, admitted: AdmittedSession) -> LogoutReply {
+            assert_eq!(admitted.game_session_id, self.destination.game_session_id);
+            self.logout_calls.set(self.logout_calls.get() + 1);
+            self.started.notify_one();
+            self.release.notified().await;
+            LogoutReply::Result(LogoutResult::Busy)
+        }
+    }
+
+    struct LogoutRead<'a>(ReadHalf<DuplexStream>, &'a Owner);
+
+    impl AsyncRead for LogoutRead<'_> {
+        fn poll_read(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            let read = Pin::new(&mut self.0).poll_read(cx, buf);
+            if read.is_pending() && self.1.logout_calls.get() != 0 && self.1.submitted.get() {
+                self.1.release.notify_one();
+            }
+            read
+        }
+    }
+
+    async fn scenario(house: bool, preheld: bool, extra: Extra) -> TestResult {
+        use CommandStatus::{Accepted, DuplicateReplay, Rejected};
+        let world_id = crate::foundation::WorldId::decode(&id(61)).map_err(debug)?;
+        let channel_id = crate::foundation::ChannelId::decode(&id(62)).map_err(debug)?;
+        let selected = SelectedCapabilities::select(
+            BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &[
+                CAPABILITY_LOGOUT_V1,
+                CAPABILITY_HOUSE_TRANSFER_V1,
+                CAPABILITY_BOSS_ENCOUNTER_V1,
+            ],
+        )
+        .ok_or("logout capabilities")?;
+        let source = AdmittedSession {
+            game_session_id: GameSessionId::decode(&id(65)).map_err(debug)?,
+            world_id,
+            channel_id,
+            runtime_actor: Some(crate::foundation::ExactActorRef::transport_fixture(
+                world_id, channel_id,
+            )),
+            first_entry: FirstEntryOutcome::Positioned,
+            controller: None,
+            continuity: SessionContinuity {
+                selected_capabilities: selected,
+                ..SessionContinuity::FRESH
+            },
+            item_fence: None,
+        };
+        let game_session_id = GameSessionId::decode(&id(66)).map_err(debug)?;
+        let owner = Owner {
+            destination: AdmittedSession {
+                game_session_id,
+                item_fence: if house {
+                    Some(CurrentCharacterItemFence {
+                        character_id: crate::domain::CharacterId::from_bytes(id(67))
+                            .map_err(debug)?,
+                        game_session_id,
+                        connection_generation: ConnectionGeneration::new(1).map_err(debug)?,
+                        character_lease_generation: 2,
+                        runtime_scope: RuntimeScopeRefV1::instance(world_id, id(68))
+                            .map_err(debug)?,
+                        scope_ownership_generation: ScopeOwnershipGeneration::new(1)
+                            .map_err(debug)?,
+                    })
+                } else {
+                    None
+                },
+                ..source
+            },
+            house,
+            commands: SessionCommands::default(),
+            logout_calls: Cell::new(0),
+            moves: Cell::new(0),
+            started: Notify::new(),
+            release: Notify::new(),
+            submitted: Cell::new(false),
+        };
+        let (server, mut client) = tokio::io::duplex(4096);
+        let (reader, writer) = tokio::io::split(server);
+        let mut server = tokio::io::join(LogoutRead(reader, &owner), writer);
+        let step = encode_step_intent(StepDirection::East);
+        let destination_frame = |command_id, command_type, payload| {
+            encode_client_command_for_session(
+                1,
+                &ClientCommandValue {
+                    command_id,
+                    command_type,
+                    payload,
+                },
+                game_session_id.as_bytes(),
+            )
+        };
+        let step_frame = |id| destination_frame(id, COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, &step);
+        let logout_frame = |id| destination_frame(id, COMMAND_TYPE_LOGOUT_INTENT, &[]);
+        let owner = &owner;
+        let peer = async move {
+            let mut snapshots = 0;
+            while snapshots < if house { 2 } else { 3 } {
+                let frame = read(&mut client).await?;
+                if decode_wire_envelope(&frame)?.message_type() == MessageType::SnapshotCommit {
+                    snapshots += 1;
+                    if house && snapshots == 1 {
+                        send(
+                            &mut client,
+                            1,
+                            COMMAND_TYPE_HOUSE_TRANSFER,
+                            &[0x12, 1, b'h'],
+                        )
+                        .await?;
+                        let reply = read(&mut client).await?;
+                        let envelope = decode_wire_envelope(&reply)?;
+                        assert_eq!(envelope.message_type(), MessageType::CommandResult);
+                        assert_eq!(decode_command_result(envelope.payload())?.status, Accepted);
+                    }
+                }
+            }
+            let logout = if preheld { 3 } else { 2 };
+            let extra_frame = match extra {
+                Extra::Retained => step_frame(logout - 1)?,
+                Extra::Pending => logout_frame(logout)?,
+                Extra::OldSession => encode_client_command_for_session(
+                    1,
+                    &ClientCommandValue {
+                        command_id: logout + 1,
+                        command_type: COMMAND_TYPE_LOGOUT_INTENT,
+                        payload: &[],
+                    },
+                    source.game_session_id.as_bytes(),
+                )?,
+                Extra::Second => logout_frame(logout + 1)?,
+            };
+            crate::gameplay_transport::tcp_tls::write_frame(&mut client, &step_frame(1)?).await?;
+            if preheld {
+                crate::gameplay_transport::tcp_tls::write_frame(&mut client, &step_frame(2)?)
+                    .await?;
+            }
+            crate::gameplay_transport::tcp_tls::write_frame(&mut client, &logout_frame(logout)?)
+                .await?;
+            if !preheld {
+                owner.started.notified().await;
+            }
+            crate::gameplay_transport::tcp_tls::write_frame(&mut client, &extra_frame).await?;
+            if !preheld && extra != Extra::Second {
+                crate::gameplay_transport::tcp_tls::write_frame(
+                    &mut client,
+                    &step_frame(logout + 1)?,
+                )
+                .await?;
+            }
+            owner.submitted.set(true);
+            let mut expected = vec![(1, Accepted)];
+            if preheld {
+                expected.push((2, Accepted));
+            }
+            if extra == Extra::Retained {
+                expected.push((logout - 1, DuplicateReplay));
+            }
+            expected.push((logout, Rejected));
+            if extra != Extra::Second {
+                expected.push((logout + 1, Accepted));
+            }
+            let mut sequence = 0;
+            for (command, status) in expected {
+                loop {
+                    let frame = read(&mut client).await?;
+                    let envelope = decode_wire_envelope(&frame)?;
+                    assert_ne!(
+                        envelope.message_type(),
+                        MessageType::ProtocolError,
+                        "unexpected protocol error"
+                    );
+                    if envelope.message_type() != MessageType::CommandResult {
+                        continue;
+                    }
+                    let result = decode_command_result(envelope.payload())?;
+                    assert_eq!((result.command_id, result.status), (command, status));
+                    assert!(envelope.server_sequence() > sequence);
+                    sequence = envelope.server_sequence();
+                    if command == logout {
+                        assert_eq!(
+                            decode_logout_result(result.payload).map_err(debug)?,
+                            LogoutResult::Busy
+                        );
+                        if preheld && extra != Extra::Second {
+                            crate::gameplay_transport::tcp_tls::write_frame(
+                                &mut client,
+                                &step_frame(logout + 1)?,
+                            )
+                            .await?;
+                        }
+                    }
+                    break;
+                }
+            }
+            if extra == Extra::Second {
+                let frame = read(&mut client).await?;
+                let envelope = decode_wire_envelope(&frame)?;
+                assert_eq!(envelope.message_type(), MessageType::ProtocolError);
+            }
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (end, outcome) = tokio::time::timeout(Duration::from_secs(3), async {
+            tokio::join!(
+                async {
+                    let end = serve_admitted(&mut server, source, owner, IDLE_LIVENESS).await;
+                    drop(server);
+                    end
+                },
+                peer
+            )
+        })
+        .await?;
+        outcome?;
+        if extra == Extra::Second {
+            assert!(matches!(
+                end,
+                ConnectionEnd::AdmittedThenClosed(
+                    _,
+                    FoundationProtocolError::TooManyOutstandingCommands
+                )
+            ));
+        } else {
+            assert!(
+                matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+                "{end:?}"
+            );
+        }
+        assert_eq!(owner.logout_calls.get(), 1);
+        assert_eq!(
+            owner.moves.get(),
+            1 + usize::from(preheld) + usize::from(extra != Extra::Second)
+        );
+        Ok(())
+    }
+
+    fn run_case(house: bool, preheld: bool, extra: Extra) -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .start_paused(true)
+                    .build()
+                    .map_err(|error| error.to_string())?
+                    .block_on(scenario(house, preheld, extra))
+                    .map_err(|error| error.to_string())
+            })?
+            .join()
+            .map_err(|_| "refused logout scenario panicked")??;
+        Ok(())
+    }
+
+    #[test]
+    fn house_retained_live() -> TestResult {
+        run_case(true, false, Extra::Retained)
+    }
+
+    #[test]
+    fn house_pending_live() -> TestResult {
+        run_case(true, false, Extra::Pending)
+    }
+
+    #[test]
+    fn house_pending_preheld() -> TestResult {
+        run_case(true, true, Extra::Pending)
+    }
+
+    #[test]
+    fn house_stale_live() -> TestResult {
+        run_case(true, false, Extra::OldSession)
+    }
+
+    #[test]
+    fn house_stale_preheld() -> TestResult {
+        run_case(true, true, Extra::OldSession)
+    }
+
+    #[test]
+    fn channel_retained_live() -> TestResult {
+        run_case(false, false, Extra::Retained)
+    }
+
+    #[test]
+    fn channel_pending_live() -> TestResult {
+        run_case(false, false, Extra::Pending)
+    }
+
+    #[test]
+    fn channel_pending_preheld() -> TestResult {
+        run_case(false, true, Extra::Pending)
+    }
+
+    #[test]
+    fn channel_stale_live() -> TestResult {
+        run_case(false, false, Extra::OldSession)
+    }
+
+    #[test]
+    fn channel_stale_preheld() -> TestResult {
+        run_case(false, true, Extra::OldSession)
+    }
+
+    #[test]
+    fn house_distinct_second() -> TestResult {
+        run_case(true, true, Extra::Second)
+    }
+
+    #[test]
+    fn channel_distinct_second() -> TestResult {
+        run_case(false, false, Extra::Second)
+    }
 }

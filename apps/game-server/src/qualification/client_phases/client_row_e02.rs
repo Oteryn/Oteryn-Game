@@ -187,7 +187,7 @@ async fn earn_gold(
             Ok(Ok(delta)) => delta,
             _ => continue,
         };
-        let window = wire::decode_npc_trade_window(&delta.payload)
+        let window = qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
             .map_err(|error| format!("step=earn-gold observed=malformed-trade-window:{error:?}"))?;
         let Some((_, revision)) = window.open else { continue };
         let carried: BTreeMap<_, _> = client.inventory()

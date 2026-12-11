@@ -4,7 +4,7 @@
     "race": "blood",
     "source": "opentibiabr/canary src/creatures/monsters/monsters.hpp MonsterInfo::race = RACE_BLOOD"
   },
-  "record_count": 1893,
+  "record_count": 2136,
   "records": [
     {
       "creature": {
@@ -61,6 +61,36 @@
         "repository": "opentibiabr/canary",
         "sha256": "d00c19a30fdb846510550bc73995c1c766ff1110d70a733ef8305331e0cde63c"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.abominable_servant",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.abominable_spawn",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.abomination_cultist",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -317,6 +347,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.albino_dragon",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.alchemist_container",
         "revision": "definition-r1"
       },
@@ -341,6 +381,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "a34aac863c998f2075234d2502c65c9eae0514818b2d7228aa667c8fd330b64f"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.amarie_creature",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -499,6 +549,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.ancient_ugly_monster",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.angry_adventurer",
         "revision": "definition-r1"
       },
@@ -527,6 +587,26 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.angry_elemental",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.angry_king_chuck",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.angry_orc_ancestor_spirit",
         "revision": "definition-r1"
       },
@@ -551,6 +631,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "1df2e1598d28430db3860c5dff9218def81e2b5415e48d80f3c9fa44747e882d"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.angry_plant_thing",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -779,6 +869,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.anmothra",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.annihilon",
         "revision": "definition-r1"
       },
@@ -789,6 +889,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "80392e5572cbd73cda0c7cc6bb983d2d3c53e26aeb585c9ed866ed440f1bf77e"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.annoying_dog",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -1073,6 +1183,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.atab",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.avalanche",
         "revision": "definition-r1"
       },
@@ -1185,6 +1305,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.baby_pet_of_chayenne",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.bad_dream",
         "revision": "definition-r1"
       },
@@ -1195,6 +1325,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "76f1a1a32af569a71c3e817f497b06705e8b20773906a2a263a724b984c856b3"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.bad_thought",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -1265,6 +1405,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "c2d06fedfd82903b9416d538e66bcf9449baebfb0893accb86c894c0bc2fb2f5"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.bane_lord",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -1507,6 +1657,36 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.bellicose_orger",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.benevolent_iks_spirit",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.berrypest",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.berserker_chicken",
         "revision": "definition-r1"
       },
@@ -1661,6 +1841,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.blasting_flame",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.blaze_of_burning_hatred",
         "revision": "definition-r1"
       },
@@ -1703,6 +1893,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.blight_bug",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.blight_mariner",
         "revision": "definition-r1"
       },
@@ -1713,6 +1913,16 @@
         "repository": "zimbadev/crystalserver",
         "sha256": "9e3c4463e741a7cd5dbe8c160a6bf368df5843455bd674cfc5171f8185fa011d"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.blight_spitter",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -1741,6 +1951,16 @@
         "repository": "zimbadev/crystalserver",
         "sha256": "f164f14856035b09278b1ce152611c14cd19c64c373e0f0bb00ded281b2aa770"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.blissful_times",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -1871,6 +2091,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.bloodjaw",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.bloodpaw",
         "revision": "definition-r1"
       },
@@ -1881,6 +2111,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "c83aa032dbd56ae2c2d834df7c97ad2ef85bf6615b4da021c805c6091e36bbec"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.bloom_of_doom",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -1909,6 +2149,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "128cd5a6f3431fbefa10473f084f235f59de6579d94ac3653a72115cbfbfa637"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.blue_soul_stealer",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -1979,6 +2229,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "b79182baa23cb3af48fb84fc47384358f6bc04002cb8e4239b2be623c90a88e8"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.bolfrim_creature",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -2193,6 +2453,26 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.bot_creature",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.bound_ape",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.bound_astral_power",
         "revision": "definition-r1"
       },
@@ -2203,6 +2483,26 @@
         "repository": "opentibiabr/canary",
         "sha256": "8686dc3091a6d5e92d12b9ce048cb21e32cf691d18a966c8977e30dac4e769d2"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.bound_cave_spider",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.bound_iks_aucar",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -2557,6 +2857,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.bruton",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.brutus_bloodbeard",
         "revision": "definition-r1"
       },
@@ -2679,6 +2989,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "5db0020230ff3aabb3c420b2c7d6e387f8eff3f201d89b51cfe4bf21a5317681"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.burster",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -2852,6 +3172,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.carnivorous_butterfly",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.carnivostrich",
         "revision": "definition-r1"
       },
@@ -2974,6 +3304,26 @@
         "repository": "opentibiabr/canary",
         "sha256": "6bc95e9087fdc04b6c2a918439f7aeeff76e4e6ec9cab5fc0823ad24c50c9d21"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.celebrating_orger",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.cellar_rat",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -3118,6 +3468,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.charged_imp",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.charger",
         "revision": "definition-r1"
       },
@@ -3170,6 +3530,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "11c7573eae6aa87dc6f86dde3536979bcff74e91b24351b6b64c0c0e05a186e4"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.cheeky_sugar_cube",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -3254,6 +3624,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "cf7b011585a6a68c2ad301f2c64a5f8e911179fc4db5d1d1728a16689bbaf15c"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.chopper",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -3478,6 +3858,16 @@
         "repository": "zimbadev/crystalserver",
         "sha256": "ab7c5fb1ecf12e80d5f9bfab3d5929c64f2e631d8cb38d42c2cceb8d30921115"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.community_manager_creature",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -3804,6 +4194,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.count_tofifti_creature",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.count_vlarkorth",
         "revision": "definition-r1"
       },
@@ -3860,6 +4260,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.cow",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.crab",
         "revision": "definition-r1"
       },
@@ -3870,6 +4280,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "9ff7e0f3cb2136b2189a13b057480aba58d45857d91597c57372733ce92a0cae"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.craban_creature",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -4066,6 +4486,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "7ba86832621053fccdddee042a123f25d8389cd520cedcee4a3c35f8e02730db"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.crultor",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -4962,6 +5392,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.death_reaper",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.deathbine",
         "revision": "definition-r1"
       },
@@ -5270,6 +5710,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.delany_creature",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.demodras",
         "revision": "definition-r1"
       },
@@ -5396,6 +5846,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.denson_larika_creature",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.depolarized_crackler",
         "revision": "definition-r1"
       },
@@ -5462,6 +5922,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "721801bbaf538def36c9e132f7055574433f8d895e53c9efc21247e83a1d1527"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.despor",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -5616,6 +6086,26 @@
         "repository": "opentibiabr/canary",
         "sha256": "86223d2438da8358cd78053e64ad553701bad3ae62257cdc119095e2642bfffd"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.devovorga",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.devovorga_invincible",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -5882,6 +6372,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "ee90eada2b6c276e07a5609d60e62a606a7ccc8026bf2b26fcce1927554969c6"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.domestikion",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -6376,6 +6876,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.drowned_deck_hand",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.druid_familiar",
         "revision": "definition-r1"
       },
@@ -6670,6 +7180,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.eating_dog",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.echo_of_chagorz",
         "revision": "definition-r1"
       },
@@ -6806,6 +7326,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "278751fb532c411710b34d97cfd1a556effe33d852612553c60fc9d9fa819b6c"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.elder_forest_fury",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -7174,6 +7704,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.empty",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.energetic_book",
         "revision": "definition-r1"
       },
@@ -7380,6 +7920,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "eb9f5fac4448695c41a6bd548555284e6886e8c9f0c88ce560c902ec663c5cd6"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.enraged_morshabaal",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -7860,6 +8410,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.fat_porker",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.fatal_bug",
         "revision": "definition-r1"
       },
@@ -7912,6 +8472,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "3b2325c4d76d42700195f57890aec52f6b2cb6722b05bed5fd98429815931d00"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.fear",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -8238,6 +8808,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.fireling",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.firestarter",
         "revision": "definition-r1"
       },
@@ -8322,6 +8902,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.flamecaller_zazrak",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.flamethrower",
         "revision": "definition-r1"
       },
@@ -8360,6 +8950,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "b957b4e212606538b39525c3f68ed728b32e0b7be8fdae73d3cca27b5ef8a9ac"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.fleeting_thought",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -8486,6 +9086,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "f383011eafb28f7337ec91e2e08a8fab9f7d1557ed197570dc6f37aeacba4d5b"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.food_wagon",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -8630,6 +9240,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.frenzied_plant_thing",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.frenzy",
         "revision": "definition-r1"
       },
@@ -8738,6 +9358,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "976fb5cc67c3972a739d8aadcd59786ff5b2ec49262cff47dd122435d627d25b"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.frost_spider",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -8854,6 +9484,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.furious_fire_elemental",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.furious_jaracal",
         "revision": "definition-r1"
       },
@@ -8864,6 +9504,16 @@
         "repository": "zimbadev/crystalserver",
         "sha256": "5d3c6cf0075d6ca806bcdbf9b423879d029598122e734f0e78be73d06bb18e44"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.furious_morshabaal",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -9120,6 +9770,26 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.ghost_of_a_planegazer",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.ghost_rat",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.ghost_wolf",
         "revision": "definition-r1"
       },
@@ -9130,6 +9800,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "a7cec74e0b0a20ca9b8a3fb8b9417283c613b683b678308b7cb1b939c6b66657"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.ghostly_apparition",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -9214,6 +9894,156 @@
         "repository": "opentibiabr/canary",
         "sha256": "394e129f797216508272529756051b9ea02a360e7dcaed38edec7e4cb2c9ed07"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.giant_spider_7_4",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.giant_spider_7_6",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.giant_spider_8_1",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.giant_spider_brood_7_4",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.giant_spider_brood_7_6",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.giant_spider_brood_8_1",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.giant_spider_drone_7_4",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.giant_spider_drone_7_6",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.giant_spider_drone_8_1",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.giant_spider_hatchling_7_4",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.giant_spider_hatchling_7_6",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.giant_spider_hatchling_8_1",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.giant_spider_warrior_7_4",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.giant_spider_warrior_7_6",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.giant_spider_warrior_8_1",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -9312,6 +10142,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "5938019ca633770ec140268bfa9ea7744c24383b5de9e8f41b79d917c9f5a705"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.gloombringer",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -10100,6 +10940,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.great_timedisplaced_anomaly",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.greater_canopic_jar",
         "revision": "definition-r1"
       },
@@ -10156,6 +11006,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.greed_worm",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.greedbeast",
         "revision": "definition-r1"
       },
@@ -10166,6 +11026,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "c2500e72847896d8db62eda89a2674e4a7443cd9b4db9a98d35b46443477d158"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.greedok",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -10194,6 +11064,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "46946b78aa6290f2cfd3e4ddd9d2fe2359254c2ddb7852c2b3a3da8bec20fdb1"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.green_soul_stealer",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -10268,6 +11148,26 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.grimrat",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.grims_little_hamster",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.groam",
         "revision": "definition-r1"
       },
@@ -10278,6 +11178,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "c7574161c6bc971c312c5ed7e8b41de38256458b65614cb809b1008464f24a09"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.grodrik_creature",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -10348,6 +11258,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "ab3098d78c00f0e110c1a4df6c7646341771f7cf7edf1299f0cbac6f4b138525"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.guardian_golem",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -10436,6 +11356,26 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.harbinger_of_darkness",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.hard_times",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.hardened_usurper_archer",
         "revision": "definition-r1"
       },
@@ -10488,6 +11428,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "d3ecb89edf7d029be7c146ae427f6215247069b73ba7eb4ecfd46ea654a76442"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.hatebreeder",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -10572,6 +11522,16 @@
         "repository": "zimbadev/crystalserver",
         "sha256": "1ff165cc4f6d6e6295c223bb52828a4bc889aa5c0442ba7b80bd71bebe5b6825"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.hazard_golem",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -10926,6 +11886,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.holy_bog_frog",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.honey_elemental",
         "revision": "definition-r1"
       },
@@ -10950,6 +11920,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "6dddafb6c75d41b13e95323950e57befae716e9a19636b7eabb89b46a66457ac"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.hoodinion",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -10992,6 +11972,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "373fe5de8f3b8fc434f6e22f7d24e8cdeec4271760c1e08293038c0a871b1ad8"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.horror",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -11090,6 +12080,26 @@
         "repository": "opentibiabr/canary",
         "sha256": "b5c744b6f0c7c97ce4c579ac8cec7ccde48b4809b3769ef4094b09dedcf89777"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.hunger_worm",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.hungry_menace",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -11416,6 +12426,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.imp_warden",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.imperial",
         "revision": "definition-r1"
       },
@@ -11654,6 +12674,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.innocent_soul",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.insane_siren",
         "revision": "definition-r1"
       },
@@ -11724,6 +12754,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.instable_lavaling",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.instable_sparkion",
         "revision": "definition-r1"
       },
@@ -11748,6 +12788,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "f29cc908256252237c10923c5b307d1daa13290b6118cd1c6c5b146ecc4c22fc"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.irahsae",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -12088,6 +13138,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.king_chuck",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.king_zelos",
         "revision": "definition-r1"
       },
@@ -12270,6 +13330,26 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.kusuma",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.lab_assistant",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.lacewing_moth",
         "revision": "definition-r1"
       },
@@ -12308,6 +13388,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "9b75da0aafb440e87daa6eda35e7a21558b98a35f2550c003a613c9ccc7ec756"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.lagatos",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -12462,6 +13552,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "528106cdc17f806a53a8b5f7999b2660ab123bc27036aab09bda31cdd8cd5733"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.lavaling",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -12732,6 +13832,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.lionet",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.liquor_spirit",
         "revision": "definition-r1"
       },
@@ -12840,6 +13950,16 @@
         "repository": "zimbadev/crystalserver",
         "sha256": "423d1bec6a61cecb76c6f20c37661fe845229a165cb265eb7f67b633d68489e3"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.lizard_gate_guardian",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -13082,6 +14202,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.loricate_orger",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.lost_basher",
         "revision": "definition-r1"
       },
@@ -13120,6 +14250,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "c881f3860507f967dfcbdeed66291f870e9bc67ec4184564767e975f91645828"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.lost_ghost_of_a_planegazer",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -13320,6 +14460,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.lucky_dragon",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.lumbering_carnivor",
         "revision": "definition-r1"
       },
@@ -13330,6 +14480,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "f273817b891e25d2e3b4a7d47a9d4682a5ac9aa72e44dec8be9a368854433d20"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.lyxoph",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -13474,6 +14634,26 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.magma_fiend",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.magmaoid",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.magnor_mournbringer",
         "revision": "definition-r1"
       },
@@ -13484,6 +14664,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "3f3af83a9a17b03b1c037c4c081c6cf4f4cf14623be5191ff0ed354599de5b4a"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.mahatheb",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -13526,6 +14716,46 @@
         "repository": "zimbadev/crystalserver",
         "sha256": "c9c1d0d12efe2ab6b0a13cd0540942305b54a10f9ef73a14fee015c2dedc8114"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.major_bug",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.major_timedisplaced_anomaly_fiehonja",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.major_timedisplaced_anomaly_issavi",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.major_timedisplaced_anomaly_rascacoon",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -13586,6 +14816,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.maliz",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.malkhar_deathbringer",
         "revision": "definition-r1"
       },
@@ -13638,6 +14878,16 @@
         "repository": "zimbadev/crystalserver",
         "sha256": "bf6b22cddceed5ea91943808110bf99aa4ce5b68202ed401da936fd8a0d3844b"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.mamma_longlegs",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -13838,6 +15088,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.massive_magmaoid",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.massive_water_elemental",
         "revision": "definition-r1"
       },
@@ -13848,6 +15108,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "b252f52079ab352ca8388ebd4a367fd972eef71dee6f1325afd8d0561618a840"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.maw",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -13964,6 +15234,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.mean_termite",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.meandering_mushroom",
         "revision": "definition-r1"
       },
@@ -13974,6 +15254,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "88f16e1e5eb9d33c2fcd6f0badc245a69f7c55a12fcbdc0ff499f9787cfd9572"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.mearidion",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -14016,6 +15306,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "d17fdf7688b2a1f40c2154141ae2c8c17a6ed77d478293098cc06e67e2953865"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.megasylvan_sapling_creature",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -14412,6 +15712,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.mental_nexus",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.mephiles",
         "revision": "definition-r1"
       },
@@ -14664,6 +15974,26 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.mindmasher",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.mindmasher_weak",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.minion_of_gaz_haragoth",
         "revision": "definition-r1"
       },
@@ -14674,6 +16004,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "1cf8d61b1cfaf5f19bc22b70bbc751cd6bc2bf34f4b8ff6cb921327992a121a7"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.minion_of_skyrr",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -14702,6 +16042,46 @@
         "repository": "opentibiabr/canary",
         "sha256": "538abf3b248c9861305f51854281f73c454eb8efdd6a6732c8df57391998acea"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.minor_bug",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.minor_timedisplaced_anomaly_ankrahmun",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.minor_timedisplaced_anomaly_greenshore",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.minor_timedisplaced_anomaly_rookgaard",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -14912,6 +16292,26 @@
         "repository": "opentibiabr/canary",
         "sha256": "60591d11f4ffda82adbf83cb6fc0c6f0b47cc9176f66651c7491a2b60a269a33"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.mint_drop",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.mirade",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -15178,6 +16578,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "af495e0229250a9b2b9545cd4b5e1b524098879e1d708cef019443d2991499f8"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.moohtant_wallbreaker",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -15616,6 +17026,56 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.murderous_ghost",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.murmillion",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.muse_of_penciljack",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.museum_stone_golem",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.museum_stone_rhino",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.mushroom",
         "revision": "definition-r1"
       },
@@ -15742,6 +17202,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.mystic_jaguar",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.myzareth_s_soulcage",
         "revision": "definition-r1"
       },
@@ -15836,6 +17306,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "0061170183b67a110dcfd66bf2035dcd3e6dc88f287a881a2896eaaef9fa3c59"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.necromantic_energy",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -16050,6 +17530,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.nightslayer",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.nightstalker",
         "revision": "definition-r1"
       },
@@ -16074,6 +17564,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "92d41dbec3f97d16aeb31da285595206bce61c3d5c46864d2d2846d8a648ffb8"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.noble_pet_of_chayenne",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -16666,6 +18166,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.orc_cook",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.orc_cult_fanatic",
         "revision": "definition-r1"
       },
@@ -16974,6 +18484,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.orger",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.orshabaal",
         "revision": "definition-r1"
       },
@@ -17068,6 +18588,16 @@
         "repository": "zimbadev/crystalserver",
         "sha256": "574d9a87f55ba7796a9780f9b1581209eb6597c52c0b28314fdff778d4f40491"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.owin",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -17198,6 +18728,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.penciljack",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.penguin",
         "revision": "definition-r1"
       },
@@ -17296,6 +18836,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.phobia",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.phosphorus",
         "revision": "definition-r1"
       },
@@ -17320,6 +18870,16 @@
         "repository": "zimbadev/crystalserver",
         "sha256": "23511b2488d62dd81b597552bb270479020f81b7ad61c5b7d4e7539a0ac1b9d4"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.phrodomo",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -17520,6 +19080,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.pirat_guard",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.pirat_mate",
         "revision": "definition-r1"
       },
@@ -17530,6 +19100,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "536db5e914116e3d5f51707337175b60929d6750c2d6d759e7e0d52b3fc79939"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.pirat_patrol",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -17754,6 +19334,26 @@
         "repository": "opentibiabr/canary",
         "sha256": "4a998bafcd41aaeb9002d10fa9540f413f3c8527ed0cbcc04a0e2ee2c2845168"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.planedweller",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.planestrider",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -18276,6 +19876,66 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.quara_saboteur",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.queen_nostalgia_1",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.queen_nostalgia_2",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.queen_nostalgia_3",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.queen_nostalgia_4",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.queen_nostalgia_5",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.rabbit",
         "revision": "definition-r1"
       },
@@ -18286,6 +19946,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "cdfac4e0a190c6500916711215915bbbe104cd139b61e2e00de1a0d6bf60ed7a"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.rabid_wolf",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -18402,6 +20072,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.ragged_rabid_wolf",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.ragiaz",
         "revision": "definition-r1"
       },
@@ -18482,6 +20162,16 @@
         "repository": "zimbadev/crystalserver",
         "sha256": "eaa0c4c38a68422e12dd16059061767e129b1cfd071a4b5c659e065f0f24bab6"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.rampaging_beer_elemental",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -18682,6 +20372,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.red_soul_stealer",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.redeemed_soul",
         "revision": "definition-r1"
       },
@@ -18734,6 +20434,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "cd0985efb1192d0d8df640397f07ce9ea82e9bfc3892b212a47ff0dfcf759f1f"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.rejana",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -19130,6 +20840,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.roast_pork",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.robby_the_reckless",
         "revision": "definition-r1"
       },
@@ -19298,6 +21018,56 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.rotrender",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.rotrender_hexed_horror",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.rotrender_hexed_scourge",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.rotrender_scourge_of_azzilon",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.rotspit",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.rotten_golem",
         "revision": "definition-r1"
       },
@@ -19322,6 +21092,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "e899d76fb5f54f896c66974166348178a11e82c3f5c34b9ec15e2cd73a3ff4df"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.rotten_plant_thing",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -19522,6 +21302,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.samael",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.sand_brood",
         "revision": "definition-r1"
       },
@@ -19672,6 +21462,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "c5c0c28dae152d07f5b880b591d299f1334f29a45a01599795d9c50e10cdf13b"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.scissorion",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -19956,6 +21756,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.shadowstalker",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.shaper_matriarch",
         "revision": "definition-r1"
       },
@@ -20082,6 +21892,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.shimmying_butterfly",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.shiversleep",
         "revision": "definition-r1"
       },
@@ -20092,6 +21912,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "1ff711dc4a877acb9dccdcab0b8e49d716f76a690578e4603a55162bc8f84fca"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.shlorg",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -20320,6 +22150,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.siramal",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.sister_hetai",
         "revision": "definition-r1"
       },
@@ -20390,6 +22230,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.skyrr",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.slick_water_elemental",
         "revision": "definition-r1"
       },
@@ -20428,6 +22278,36 @@
         "repository": "opentibiabr/canary",
         "sha256": "4f7a27ab7e28e89bf8e48ce3420eae42db435cf10dfce396f7db10993e07afe2"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.slime_puddle",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.slippery_northern_pike",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.sloth_wraith",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -20558,6 +22438,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.solitary_frost_dragon",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.somewhat_beatable",
         "revision": "definition-r1"
       },
@@ -20568,6 +22458,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "c10419d34b6b3a3e1194a88d7108ca0efb66f845c7f0c9c876035422a1b51fc8"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.somewhat_beatable_dragon",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -20726,6 +22626,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.soul_spark",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.soul_sphere",
         "revision": "definition-r1"
       },
@@ -20838,6 +22748,26 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.spawn_of_despair",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.spawn_of_devovorga",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.spawn_of_havoc",
         "revision": "definition-r1"
       },
@@ -20848,6 +22778,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "6fe8c888dcdb40e9470f71e9ebab82046c9442ae44e258eba3d6892765c74025"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.spawn_of_the_schnitzel",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -21062,6 +23002,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.spirit_of_light",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.spirit_of_water",
         "revision": "definition-r1"
       },
@@ -21156,6 +23106,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "ba2959e2500b1e45dacb580fd05af278d287586d8c81d33f63e6bbd58f9c0d7d"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.spoiler",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -21566,6 +23526,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.strange_rat",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.strange_slime",
         "revision": "definition-r1"
       },
@@ -21702,6 +23672,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "b63d416d3f1e13b7dd9529ddcf54468770df5ce9008c786462b052897d67baa6"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.sulphur_menace",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -21944,6 +23924,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.tamru_the_black",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.tanjis",
         "revision": "definition-r1"
       },
@@ -22038,6 +24028,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "088a9fba4bc9a62a86a98a0761427c4e4e62d894a809f3b565d7888c4ab573c8"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.teneshpar",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -22281,6 +24281,16 @@
       "creature": {
         "family": "Creature",
         "key": "oteryn:creature.thaian",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.thaian_s_ghost",
         "revision": "definition-r1"
       },
       "disposition": "no_monster_file",
@@ -22794,6 +24804,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.the_fettered_shatterer",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.the_fire_empowered_duke",
         "revision": "definition-r1"
       },
@@ -22888,6 +24908,16 @@
         "repository": "zimbadev/crystalserver",
         "sha256": "b5eb528f4c9063c3c3c3b0675483a8ef655ced83f53fc133c655d43ec55bb1ac"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.the_great_schnitzel",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -22990,6 +25020,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.the_hungerer",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.the_hungry_baron_from_below",
         "revision": "definition-r1"
       },
@@ -23074,6 +25114,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.the_manhunter",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.the_many",
         "revision": "definition-r1"
       },
@@ -23102,6 +25152,26 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.the_mean_masher",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.the_mega_magmaoid",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.the_monster",
         "revision": "definition-r1"
       },
@@ -23112,6 +25182,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "6ba70706fc7b5525c6bcca63a0cae5bbcea1e675e3c2a2f2c7cd234fd7d3208f"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.the_moonlight_aster",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -23182,6 +25262,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "14e1c4b4cb07d40d0295c2bdd7edebb69197c659be5d54f3efa369dc0c969dc3"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.the_old_whopper",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -23606,6 +25696,26 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.the_winter_bloom",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.thief",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.thieving_squirrel",
         "revision": "definition-r1"
       },
@@ -23616,6 +25726,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "bddd026c353d1b6584e344e916238b1184ec9956702366a816c4d4246c66c625"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.thorn_lily",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -23732,6 +25852,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.time_travelling_tourist",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.time_waster",
         "revision": "definition-r1"
       },
@@ -23746,6 +25876,36 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.timedisplaced_anomaly_banuta",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.timedisplaced_anomaly_chazorai",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.timedisplaced_anomaly_warzone",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.timira_the_many_headed",
         "revision": "definition-r1"
       },
@@ -23756,6 +25916,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "a5fb21f031b35d5d8cfebbbe567c26500b0700873c749b330abe36ad9c73413e"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.tin_lizzard_of_lyxoph",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -23784,6 +25954,26 @@
         "repository": "opentibiabr/canary",
         "sha256": "93b09bc2b18a9bcd9a6cac02faefe968c3c557f58fc9dbc0f44c5b91e9b4c6c4"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.titano_dragon",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.tjured_creature",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -23854,6 +26044,26 @@
         "repository": "opentibiabr/canary",
         "sha256": "b1e780c84617342cf391b787e859883782ab2c67a7a12869a23d011f66daa261"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.toxic_swarm",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.toxic_tibia_troll",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -24040,6 +26250,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.trollwut",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.tromphonyte",
         "revision": "definition-r1"
       },
@@ -24152,6 +26372,26 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.truffle_worker",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.tunnel_devourer",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.tunnel_tyrant",
         "revision": "definition-r1"
       },
@@ -24246,6 +26486,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "533b984f023eabc92cc803a035cf94992873666960962b8d7b1cc601967bc9e8"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.tzumrah_the_dazzler",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -24418,6 +26668,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.undead_jester",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.undead_mine_worker",
         "revision": "definition-r1"
       },
@@ -24442,6 +26702,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "0bb37c466381da34b7fe9275b16f86709a8f122980bd7c502ecf97e1e69babac"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.undead_pet_of_chayenne",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -24474,6 +26744,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.unexpected",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.ungreez",
         "revision": "definition-r1"
       },
@@ -24484,6 +26764,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "5badfae69449342b8b19c752ef557ba8f1cca096c32df084305c9b8ccd3aa7c0"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.uninvited",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -24516,6 +26806,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.unsolicited",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.unstable_spark",
         "revision": "definition-r1"
       },
@@ -24526,6 +26826,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "d277de1aedc53cb011699d00d3fa0f3f6ec7b2eac7d6ecd67d22190d3e8fe8b7"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.unwanted",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -24568,6 +26878,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "037202f9878d4126dd8065df37cb0dbfa0396604228bbb706a01fb91c7927fbc"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.used_food_wagon",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -24838,6 +27158,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.venerable_foam_stalker",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.venerable_girtablilu",
         "revision": "definition-r1"
       },
@@ -24848,6 +27178,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "8cf6588e8f87c672fb6687f4146c587a45bc7936726d4bdc02ce5cf43fe8ee6d"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.vengar",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -24936,6 +27276,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.vicious_lich",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.vicious_manbat",
         "revision": "definition-r1"
       },
@@ -24964,6 +27314,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.vile_destroyer",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.vile_grandmaster",
         "revision": "definition-r1"
       },
@@ -24974,6 +27334,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "8acbb6b1634d11d979435127184414ebb3c303797a277953f6d5655777348768"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.vilear",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -25048,6 +27418,26 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.vulnerable_cocoon",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.wafer_paper_butterfly",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.wailing_widow",
         "revision": "definition-r1"
       },
@@ -25114,6 +27504,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "bfc1b356cfb759a03d1982f0b2381789e01fe64ce2b6ebd41695849c4b65efef"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.wandering_prospector",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -25972,6 +28372,16 @@
     {
       "creature": {
         "family": "Creature",
+        "key": "oteryn:creature.worker_imp",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
+    },
+    {
+      "creature": {
+        "family": "Creature",
         "key": "oteryn:creature.world_devourer",
         "revision": "definition-r1"
       },
@@ -26010,6 +28420,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "c8660a987988456ad352465d2d6417211e7b489894297e19b3a157de08de2d6f"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.wounded_cave_draptor",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {
@@ -26164,6 +28584,16 @@
         "repository": "opentibiabr/canary",
         "sha256": "4bd974bcb7fbf2a9f3a33b29455d675a45359ec12794a2719a1a92d649cdc18f"
       }
+    },
+    {
+      "creature": {
+        "family": "Creature",
+        "key": "oteryn:creature.yellow_toilet_paper_man",
+        "revision": "definition-r1"
+      },
+      "disposition": "no_monster_file",
+      "race": "blood",
+      "source": null
     },
     {
       "creature": {

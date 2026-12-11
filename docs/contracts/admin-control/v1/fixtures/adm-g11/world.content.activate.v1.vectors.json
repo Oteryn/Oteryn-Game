@@ -1,0 +1,519 @@
+{
+  "platform_public_key": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+  "agent_public_key": "E5j2LG0aRXxRumpLXz29L2n8qTIWIY3ImX5Ba9F9k8o",
+  "preview_digest_input": {
+    "operation": "world.content.activate",
+    "operation_version": 1,
+    "environment": "test",
+    "actor_id": "fixture-admin",
+    "permission": "game.world.config",
+    "world_id": "019a5620-0000-7000-8004-000000000001",
+    "params": {
+      "channel_id": "019a5620-0000-7000-8005-000000000001",
+      "activation_sequence": "9007199254740993",
+      "previous_sequence": "9007199254740992",
+      "server_artifact_digest": "92f2445116270eba485f70578be5047e8cdf90193efc097dd1b0257fdf790bda",
+      "client_artifact_digest": "bfbf8b117b575d49d9cf61f8a697ff161235b0f3bdd2af8a133b6f6c4f304c9d",
+      "frame_binding_digest": "89de4b90f4d15a2c3023c448a039d03ff029dbdc566eaf1009c246a094df432f"
+    },
+    "effects": [
+      {
+        "aggregate": "channel_content_activation",
+        "id": "019a5620-0000-7000-8005-000000000001",
+        "before_revision": "9007199254740992",
+        "after_revision": "9007199254740993"
+      }
+    ],
+    "facts": {
+      "topology_revision": "17",
+      "world_reset_epoch": "0",
+      "staged_manifest_digest": "ed895a29dfcbf5a6e303ecaad8177ea22c98c74875846359fdfc79e570b5c640"
+    }
+  },
+  "stale_topology_revision": "18",
+  "requests": {
+    "preview": {
+      "contract": "oteryn.admin-control.v1",
+      "request_id": "019a5620-0000-7000-8000-000000000001",
+      "admin_operation_id": "019a5620-0000-7000-8001-000000000001",
+      "operation": "world.content.activate",
+      "operation_version": 1,
+      "kind": "command",
+      "target": {
+        "world_id": "019a5620-0000-7000-8004-000000000001",
+        "node_id": null,
+        "character_id": null,
+        "account_ref": null
+      },
+      "params": {
+        "channel_id": "019a5620-0000-7000-8005-000000000001",
+        "activation_sequence": "9007199254740993",
+        "previous_sequence": "9007199254740992",
+        "server_artifact_digest": "92f2445116270eba485f70578be5047e8cdf90193efc097dd1b0257fdf790bda",
+        "client_artifact_digest": "bfbf8b117b575d49d9cf61f8a697ff161235b0f3bdd2af8a133b6f6c4f304c9d",
+        "frame_binding_digest": "89de4b90f4d15a2c3023c448a039d03ff029dbdc566eaf1009c246a094df432f"
+      },
+      "dry_run": true,
+      "actor": {
+        "admin_id": "fixture-admin",
+        "roles": [
+          "game_operator"
+        ],
+        "permission": "game.world.config",
+        "mfa_at": "2026-11-05T11:59:00Z",
+        "step_up_at": "2026-11-05T11:59:50Z",
+        "ip_hash": "fixture-ip-hash",
+        "session_ref": "fixture-admin-session"
+      },
+      "reason": {
+        "code": "CONTENT_RELEASE",
+        "text": "Stage the qualified native entry content.",
+        "ticket_ref": "CHANGE-935"
+      },
+      "approvals": [],
+      "risk_class": "R3",
+      "issued_at": "2026-11-05T12:00:00Z",
+      "expires_at": "2026-11-05T12:01:00Z",
+      "nonce": "AAAAAAAAAAAAAAAAAAAAAQ",
+      "signer_key_id": "adm-g11-platform-fixture",
+      "signature": "tckho9yUIXNTEEP51WQroO5aPlAZyRFbxYVmaRH-7Bx3hmFqiIvWjda3j48_1QCSqY-7mps6s7Cd29_dJTFvDw"
+    },
+    "execute": {
+      "contract": "oteryn.admin-control.v1",
+      "request_id": "019a5620-0000-7000-8000-000000000002",
+      "admin_operation_id": "019a5620-0000-7000-8001-000000000002",
+      "operation": "world.content.activate",
+      "operation_version": 1,
+      "kind": "command",
+      "target": {
+        "world_id": "019a5620-0000-7000-8004-000000000001",
+        "node_id": null,
+        "character_id": null,
+        "account_ref": null
+      },
+      "params": {
+        "channel_id": "019a5620-0000-7000-8005-000000000001",
+        "activation_sequence": "9007199254740993",
+        "previous_sequence": "9007199254740992",
+        "server_artifact_digest": "92f2445116270eba485f70578be5047e8cdf90193efc097dd1b0257fdf790bda",
+        "client_artifact_digest": "bfbf8b117b575d49d9cf61f8a697ff161235b0f3bdd2af8a133b6f6c4f304c9d",
+        "frame_binding_digest": "89de4b90f4d15a2c3023c448a039d03ff029dbdc566eaf1009c246a094df432f",
+        "preview_digest": "k9TPo8DLr-0SqoReughRzoZxAAj01E8faND4dHpXaRA"
+      },
+      "dry_run": false,
+      "actor": {
+        "admin_id": "fixture-admin",
+        "roles": [
+          "game_operator"
+        ],
+        "permission": "game.world.config",
+        "mfa_at": "2026-11-05T11:59:00Z",
+        "step_up_at": "2026-11-05T11:59:50Z",
+        "ip_hash": "fixture-ip-hash",
+        "session_ref": "fixture-admin-session"
+      },
+      "reason": {
+        "code": "CONTENT_RELEASE",
+        "text": "Stage the qualified native entry content.",
+        "ticket_ref": "CHANGE-935"
+      },
+      "approvals": [],
+      "risk_class": "R3",
+      "issued_at": "2026-11-05T12:00:00Z",
+      "expires_at": "2026-11-05T12:01:00Z",
+      "nonce": "AAAAAAAAAAAAAAAAAAAAAg",
+      "signer_key_id": "adm-g11-platform-fixture",
+      "signature": "MzeV1zWNXHV4wmP9NXtlXYPs7ZAuSXCvonuo00dutng2gBrYVkN7N_WlK3HKvOel-sjtrChYGoNPgrI2AejcCg"
+    },
+    "bad_input": {
+      "contract": "oteryn.admin-control.v1",
+      "request_id": "019a5620-0000-7000-8000-000000000003",
+      "admin_operation_id": "019a5620-0000-7000-8001-000000000003",
+      "operation": "world.content.activate",
+      "operation_version": 1,
+      "kind": "command",
+      "target": {
+        "world_id": "019a5620-0000-7000-8004-000000000001",
+        "node_id": null,
+        "character_id": null,
+        "account_ref": null
+      },
+      "params": {
+        "channel_id": "019a5620-0000-7000-8005-000000000001",
+        "activation_sequence": "9007199254740993",
+        "previous_sequence": "9007199254740992",
+        "server_artifact_digest": "92f2445116270eba485f70578be5047e8cdf90193efc097dd1b0257fdf790bda",
+        "client_artifact_digest": "bfbf8b117b575d49d9cf61f8a697ff161235b0f3bdd2af8a133b6f6c4f304c9d",
+        "frame_binding_digest": "89de4b90f4d15a2c3023c448a039d03ff029dbdc566eaf1009c246a094df432f",
+        "world_id": "019a5620-0000-7000-8004-000000000001"
+      },
+      "dry_run": false,
+      "actor": {
+        "admin_id": "fixture-admin",
+        "roles": [
+          "game_operator"
+        ],
+        "permission": "game.world.config",
+        "mfa_at": "2026-11-05T11:59:00Z",
+        "step_up_at": "2026-11-05T11:59:50Z",
+        "ip_hash": "fixture-ip-hash",
+        "session_ref": "fixture-admin-session"
+      },
+      "reason": {
+        "code": "CONTENT_RELEASE",
+        "text": "Stage the qualified native entry content.",
+        "ticket_ref": "CHANGE-935"
+      },
+      "approvals": [],
+      "risk_class": "R3",
+      "issued_at": "2026-11-05T12:00:00Z",
+      "expires_at": "2026-11-05T12:01:00Z",
+      "nonce": "AAAAAAAAAAAAAAAAAAAAAw",
+      "signer_key_id": "adm-g11-platform-fixture",
+      "signature": "6SyBNdphazmPsJEwR14BS24QL3tAkG2BgVC2V-2QrxqSMnx7wV6Aj6L9KKU1TyCts1lyTb4MYA2bnH9xVPnjAw"
+    },
+    "conflicting_reuse": {
+      "contract": "oteryn.admin-control.v1",
+      "request_id": "019a5620-0000-7000-8000-000000000004",
+      "admin_operation_id": "019a5620-0000-7000-8001-000000000002",
+      "operation": "world.content.activate",
+      "operation_version": 1,
+      "kind": "command",
+      "target": {
+        "world_id": "019a5620-0000-7000-8004-000000000001",
+        "node_id": null,
+        "character_id": null,
+        "account_ref": null
+      },
+      "params": {
+        "channel_id": "019a5620-0000-7000-8005-000000000001",
+        "activation_sequence": "9007199254740994",
+        "previous_sequence": "9007199254740992",
+        "server_artifact_digest": "92f2445116270eba485f70578be5047e8cdf90193efc097dd1b0257fdf790bda",
+        "client_artifact_digest": "bfbf8b117b575d49d9cf61f8a697ff161235b0f3bdd2af8a133b6f6c4f304c9d",
+        "frame_binding_digest": "89de4b90f4d15a2c3023c448a039d03ff029dbdc566eaf1009c246a094df432f"
+      },
+      "dry_run": false,
+      "actor": {
+        "admin_id": "fixture-admin",
+        "roles": [
+          "game_operator"
+        ],
+        "permission": "game.world.config",
+        "mfa_at": "2026-11-05T11:59:00Z",
+        "step_up_at": "2026-11-05T11:59:50Z",
+        "ip_hash": "fixture-ip-hash",
+        "session_ref": "fixture-admin-session"
+      },
+      "reason": {
+        "code": "CONTENT_RELEASE",
+        "text": "Stage the qualified native entry content.",
+        "ticket_ref": "CHANGE-935"
+      },
+      "approvals": [],
+      "risk_class": "R3",
+      "issued_at": "2026-11-05T12:00:00Z",
+      "expires_at": "2026-11-05T12:01:00Z",
+      "nonce": "AAAAAAAAAAAAAAAAAAAABA",
+      "signer_key_id": "adm-g11-platform-fixture",
+      "signature": "5nmBvMtoqsPRBsYKR5Dd264jP0yPXvxmhvKutJBXGk9-Psc4OIhQKLN53qoSefELuuZcd1JP1_Y6vu0rQGwfCg"
+    },
+    "first_issuance": {
+      "contract": "oteryn.admin-control.v1",
+      "request_id": "019a5620-0000-7000-8000-000000000005",
+      "admin_operation_id": "019a5620-0000-7000-8001-000000000005",
+      "operation": "world.content.activate",
+      "operation_version": 1,
+      "kind": "command",
+      "target": {
+        "world_id": "019a5620-0000-7000-8004-000000000001",
+        "node_id": null,
+        "character_id": null,
+        "account_ref": null
+      },
+      "params": {
+        "channel_id": "019a5620-0000-7000-8005-000000000001",
+        "activation_sequence": "1",
+        "previous_sequence": null,
+        "server_artifact_digest": "92f2445116270eba485f70578be5047e8cdf90193efc097dd1b0257fdf790bda",
+        "client_artifact_digest": "bfbf8b117b575d49d9cf61f8a697ff161235b0f3bdd2af8a133b6f6c4f304c9d",
+        "frame_binding_digest": "89de4b90f4d15a2c3023c448a039d03ff029dbdc566eaf1009c246a094df432f"
+      },
+      "dry_run": false,
+      "actor": {
+        "admin_id": "fixture-admin",
+        "roles": [
+          "game_operator"
+        ],
+        "permission": "game.world.config",
+        "mfa_at": "2026-11-05T11:59:00Z",
+        "step_up_at": "2026-11-05T11:59:50Z",
+        "ip_hash": "fixture-ip-hash",
+        "session_ref": "fixture-admin-session"
+      },
+      "reason": {
+        "code": "CONTENT_RELEASE",
+        "text": "Stage the qualified native entry content.",
+        "ticket_ref": "CHANGE-935"
+      },
+      "approvals": [],
+      "risk_class": "R3",
+      "issued_at": "2026-11-05T12:00:00Z",
+      "expires_at": "2026-11-05T12:01:00Z",
+      "nonce": "AAAAAAAAAAAAAAAAAAAABQ",
+      "signer_key_id": "adm-g11-platform-fixture",
+      "signature": "yicx2_gpurxARNQAzMJPZhdc9NBVeljX6sQGVYgiGOWlTeciF5zoHUD4UE2DBQSP5ZGMyUw2L-vlyEa30iTjCQ"
+    }
+  },
+  "responses": {
+    "preview": {
+      "request_id": "019a5620-0000-7000-8000-000000000001",
+      "admin_operation_id": "019a5620-0000-7000-8001-000000000001",
+      "status": "succeeded",
+      "error": null,
+      "result": null,
+      "dry_run_preview": {
+        "effects": [
+          {
+            "aggregate": "channel_content_activation",
+            "id": "019a5620-0000-7000-8005-000000000001",
+            "before_revision": "9007199254740992",
+            "after_revision": "9007199254740993"
+          }
+        ],
+        "digest": "k9TPo8DLr-0SqoReughRzoZxAAj01E8faND4dHpXaRA"
+      },
+      "game_ledger_id": null,
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2026-11-05T12:00:02Z",
+      "agent_id": "adm-g11-game-fixture",
+      "agent_build": "ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "TEzkrI2p3AV6ZD-wYe75NKBFUY00xkrFx0fFlkrwfewoprNd2TiNU1wRY3GhTgsZ2G8SWDWAe7tjXFxlQ-g_Dw"
+    },
+    "committed": {
+      "request_id": "019a5620-0000-7000-8000-000000000002",
+      "admin_operation_id": "019a5620-0000-7000-8001-000000000002",
+      "status": "succeeded",
+      "error": null,
+      "result": {
+        "channel_id": "019a5620-0000-7000-8005-000000000001",
+        "activation_sequence": "9007199254740993",
+        "previous_sequence": "9007199254740992",
+        "server_artifact_digest": "92f2445116270eba485f70578be5047e8cdf90193efc097dd1b0257fdf790bda",
+        "client_artifact_digest": "bfbf8b117b575d49d9cf61f8a697ff161235b0f3bdd2af8a133b6f6c4f304c9d",
+        "frame_binding_digest": "89de4b90f4d15a2c3023c448a039d03ff029dbdc566eaf1009c246a094df432f",
+        "activation": "next_boot"
+      },
+      "dry_run_preview": null,
+      "game_ledger_id": "019a5620-0000-7000-8002-000000000002",
+      "audit_event_ids": [],
+      "effective_revision": "9007199254740993",
+      "progress": null,
+      "completed_at": "2026-11-05T12:00:02Z",
+      "agent_id": "adm-g11-game-fixture",
+      "agent_build": "ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "IhXGMs63IDiBtP8AWz17FjMhOwMHZ7imIUugLa_eX0ItGeLQeQ-mtW4J2d51kMSy7u6gZIGRZLqcot0Wsa20Dw"
+    },
+    "first_issuance": {
+      "request_id": "019a5620-0000-7000-8000-000000000005",
+      "admin_operation_id": "019a5620-0000-7000-8001-000000000005",
+      "status": "succeeded",
+      "error": null,
+      "result": {
+        "channel_id": "019a5620-0000-7000-8005-000000000001",
+        "activation_sequence": "1",
+        "previous_sequence": null,
+        "server_artifact_digest": "92f2445116270eba485f70578be5047e8cdf90193efc097dd1b0257fdf790bda",
+        "client_artifact_digest": "bfbf8b117b575d49d9cf61f8a697ff161235b0f3bdd2af8a133b6f6c4f304c9d",
+        "frame_binding_digest": "89de4b90f4d15a2c3023c448a039d03ff029dbdc566eaf1009c246a094df432f",
+        "activation": "next_boot"
+      },
+      "dry_run_preview": null,
+      "game_ledger_id": "019a5620-0000-7000-8002-000000000009",
+      "audit_event_ids": [],
+      "effective_revision": "1",
+      "progress": null,
+      "completed_at": "2026-11-05T12:00:02Z",
+      "agent_id": "adm-g11-game-fixture",
+      "agent_build": "ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "spwnGDUPGz_2__P8qeoDIaaAEvJfJVzR5anHUQxphdVQvpLmsZgZ-qbG3EJaM1IHiN5cBevU_myH0gct7o_VDA"
+    },
+    "scope_denied": {
+      "request_id": "019a5620-0000-7000-8000-000000000002",
+      "admin_operation_id": "019a5620-0000-7000-8001-000000000002",
+      "status": "rejected",
+      "error": {
+        "code": "ADM_FORBIDDEN",
+        "message": "Scope denied.",
+        "retryable": false
+      },
+      "result": null,
+      "dry_run_preview": null,
+      "game_ledger_id": null,
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2026-11-05T12:00:02Z",
+      "agent_id": "adm-g11-game-fixture",
+      "agent_build": "ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "ehEO0cEzy7a2RsBVgPBGzfZ5blkJwpQxeNkExYdB00x1DVQ8UweFyM9CBBPzPoVEd2AOINhpc2PZn5-RizUUBA"
+    },
+    "bad_input": {
+      "request_id": "019a5620-0000-7000-8000-000000000003",
+      "admin_operation_id": "019a5620-0000-7000-8001-000000000003",
+      "status": "rejected",
+      "error": {
+        "code": "ADM_INVALID_PARAMS",
+        "message": "Invalid operation parameters.",
+        "retryable": false
+      },
+      "result": null,
+      "dry_run_preview": null,
+      "game_ledger_id": null,
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2026-11-05T12:00:02Z",
+      "agent_id": "adm-g11-game-fixture",
+      "agent_build": "ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "96FYKmnbL_AOBWYoXzlNraUPPIFTgp9BaJky1nOicDA5ZzlmOSfye6b7h9ZE0FC-fpPqvDZUKCsmHz4p1qYSBA"
+    },
+    "conflicting_reuse": {
+      "request_id": "019a5620-0000-7000-8000-000000000004",
+      "admin_operation_id": "019a5620-0000-7000-8001-000000000002",
+      "status": "rejected",
+      "error": {
+        "code": "ADM_IDEMPOTENCY_CONFLICT",
+        "message": "Operation binding differs.",
+        "retryable": false
+      },
+      "result": null,
+      "dry_run_preview": null,
+      "game_ledger_id": null,
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2026-11-05T12:00:02Z",
+      "agent_id": "adm-g11-game-fixture",
+      "agent_build": "ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "YJqmAjaNoeiwHX3i_F5hijUb5PO-Sd5zzcohX4CVXB2jpEfaO9gV-U1BUvp22a6M04CgBN7Jf0N3rf2BbeVNDA"
+    },
+    "expired": {
+      "request_id": "019a5620-0000-7000-8000-000000000002",
+      "admin_operation_id": "019a5620-0000-7000-8001-000000000002",
+      "status": "expired",
+      "error": {
+        "code": "ADM_EXPIRED",
+        "message": "Execution window expired.",
+        "retryable": false
+      },
+      "result": null,
+      "dry_run_preview": null,
+      "game_ledger_id": null,
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2026-11-05T12:01:00Z",
+      "agent_id": "adm-g11-game-fixture",
+      "agent_build": "ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "Cgg4v7dtGhN7zFqf0aQFWuhnvUPXGorr6s4SR9F5X68lYTs7CFyTpKW9q5ZTF9i65_IgIHsncL6KAZyILQ7KAQ"
+    },
+    "stale_preview": {
+      "request_id": "019a5620-0000-7000-8000-000000000002",
+      "admin_operation_id": "019a5620-0000-7000-8001-000000000002",
+      "status": "rejected",
+      "error": {
+        "code": "ADM_PREVIEW_STALE",
+        "message": "Preview no longer matches.",
+        "retryable": false
+      },
+      "result": null,
+      "dry_run_preview": null,
+      "game_ledger_id": null,
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2026-11-05T12:00:02Z",
+      "agent_id": "adm-g11-game-fixture",
+      "agent_build": "ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "J4cWXGORSSMzh0mdMAiTDELmNweKSgq2_wEUa3Vem6B9oiBudeTbnDzd8Q91jDkVFOGrbQ-7F4ueBFOPK3LaBw"
+    },
+    "captured_envelope": {
+      "request_id": "019a5620-0000-7000-8000-000000000002",
+      "admin_operation_id": "019a5620-0000-7000-8001-000000000002",
+      "status": "rejected",
+      "error": {
+        "code": "ADM_REPLAY",
+        "message": "Nonce already seen.",
+        "retryable": false
+      },
+      "result": null,
+      "dry_run_preview": null,
+      "game_ledger_id": null,
+      "audit_event_ids": [],
+      "effective_revision": null,
+      "progress": null,
+      "completed_at": "2026-11-05T12:00:02Z",
+      "agent_id": "adm-g11-game-fixture",
+      "agent_build": "ac52c0586270e526d53253754d965a860103e9bf",
+      "signature": "nEdjci0wLTMyebgQgybryUK9aRhmb0xAQMGn-1Go_YyY5_2A_9Ca6ekNHBANgoVAM4d9jsZXV767-glsGLS3Bg"
+    }
+  },
+  "cases": [
+    {
+      "name": "preview",
+      "request": "preview",
+      "expected": "preview"
+    },
+    {
+      "name": "success",
+      "request": "execute",
+      "expected": "committed"
+    },
+    {
+      "name": "first_issuance",
+      "request": "first_issuance",
+      "expected": "first_issuance"
+    },
+    {
+      "name": "missing_current_scope",
+      "request": "execute",
+      "expected": "scope_denied"
+    },
+    {
+      "name": "unknown_param",
+      "request": "bad_input",
+      "expected": "bad_input"
+    },
+    {
+      "name": "exact_receipt_readback",
+      "original_request": "execute",
+      "expected": "committed"
+    },
+    {
+      "name": "captured_envelope",
+      "request": "execute",
+      "expected": "captured_envelope"
+    },
+    {
+      "name": "conflicting_reuse",
+      "request": "conflicting_reuse",
+      "retained_binding_from_request": "execute",
+      "expected": "conflicting_reuse"
+    },
+    {
+      "name": "expired_window",
+      "request": "execute",
+      "clock": "2026-11-05T12:01:00Z",
+      "expected": "expired"
+    },
+    {
+      "name": "stale_preview",
+      "request": "execute",
+      "topology_revision": "18",
+      "expected": "stale_preview"
+    }
+  ]
+}

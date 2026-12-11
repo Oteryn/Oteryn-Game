@@ -10,6 +10,21 @@ pub enum Intent {
     SellAll(npc_shop::NpcShopIntent),
 }
 
+/// Owns pending Look and Sell All actions directly and Buy and Sell through [`LiveShop`].
+///
+/// | Event | Next state |
+/// | --- | --- |
+/// | Submit Buy, Sell, Look or Sell All | Set the action's pending flag and reserve its request ID |
+/// | Another submit while pending or against a retired quote | Keep the current owner and send nothing |
+/// | Presentation dismissal or an unrelated open catalogue update | Keep the current owner |
+/// | OK without a balance follow-up | Released when the reply is applied |
+/// | OK with a balance follow-up | Pending until inventory and balances are published |
+/// | Stale | Pending until the refreshed catalogue or refresh refusal is applied |
+/// | Any other refusal | Released with feedback |
+/// | Queue send fails | Clear the request and show session-ended feedback |
+/// | Exchange fails | Clear the request if it still owns the action |
+/// | Server closes the shop, changes NPC, or resets the session or activity | Retire the request and clear the pending flags and packed option |
+/// | A retired command or reply arrives | Keep the current owner |
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NpcShopPanel {
     pub live: LiveShop,
@@ -17,12 +32,48 @@ pub struct NpcShopPanel {
     pub selected: bool,
     pub open: bool,
     pub pending: bool,
+    pub request_id: Option<u64>,
     pub result: Option<npc_shop::NpcShopResult>,
     pub feedback: Option<&'static str>,
 }
 
+impl NpcShopPanel {
+    pub fn is_pending(&self) -> bool {
+        self.pending || self.live.is_pending()
+    }
+
+    pub fn apply_window(&mut self, window: npc_service::NpcTradeWindow) {
+        if window.open.is_none()
+            || self
+                .live
+                .window
+                .open
+                .zip(window.open)
+                .is_some_and(|((previous, _), (next, _))| previous != next)
+        {
+            self.finish_request();
+        }
+        crate::trade_details::apply_window(&mut self.live, window);
+    }
+
+    /// Identifies a queued action across catalogue changes and mailbox resets.
+    pub fn reserve_request(&mut self) -> u64 {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT_REQUEST: AtomicU64 = AtomicU64::new(0);
+        let request_id = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
+        self.request_id = Some(request_id);
+        request_id
+    }
+
+    pub fn finish_request(&mut self) {
+        self.request_id = None;
+        self.pending = false;
+        self.live.finish_trade();
+    }
+}
+
 pub fn request(panel: &mut NpcShopPanel, intent: Intent) -> Option<NpcShopCommand> {
-    if !panel.selected || panel.pending {
+    if !panel.selected || panel.is_pending() {
         return None;
     }
     let mut value = match intent {
@@ -46,12 +97,14 @@ pub fn request(panel: &mut NpcShopPanel, intent: Intent) -> Option<NpcShopComman
     };
     npc_shop::encode_npc_shop_intent(&value).ok()?;
     panel.pending = true;
+    panel.result = None;
     panel.feedback = None;
     Some(NpcShopCommand(value))
 }
 
+/// Applies the terminal reply after any follow-up has completed.
 pub fn apply_result(panel: &mut NpcShopPanel, response: &NpcShopResponse) {
-    panel.pending = false;
+    panel.finish_request();
     let Some(result) = response.result.clone() else {
         panel.feedback = Some(tr!("NPC shop request refused by the command gate"));
         return;
@@ -62,6 +115,8 @@ pub fn apply_result(panel: &mut NpcShopPanel, response: &NpcShopResponse) {
         NpcIntentDisposition::NoConversation => Some(tr!("NPC shop refused: no open conversation")),
         NpcIntentDisposition::RateLimited => Some(tr!("NPC shop refused: rate limited")),
         NpcIntentDisposition::Stale => Some(tr!("NPC shop refused: stale catalogue or price")),
+        NpcIntentDisposition::InsufficientFunds => Some(tr!("Insufficient funds")),
+        NpcIntentDisposition::InsufficientCapacity => Some(tr!("Capacity")),
         NpcIntentDisposition::Rejected => Some(tr!("NPC shop request rejected")),
     };
     panel.result = Some(result);
@@ -122,7 +177,20 @@ pub fn apply_conversation(panel: &mut NpcServicePanel, payload: &[u8]) -> bool {
 }
 
 pub fn apply_window(panel: &mut NpcServicePanel, payload: &[u8]) -> bool {
-    let Ok(window) = npc_service::decode_npc_trade_window(payload) else {
+    apply_window_selected(panel, payload, &[])
+}
+
+pub fn apply_window_selected(
+    panel: &mut NpcServicePanel,
+    payload: &[u8],
+    selected: &[u32],
+) -> bool {
+    use npc_service::{CAPABILITY_NPC_PACKED_QUOTES_V1, CAPABILITY_TRADE_DETAILS_V1};
+    let Ok(window) = npc_service::decode_npc_trade_window_selected(
+        payload,
+        selected.contains(&CAPABILITY_TRADE_DETAILS_V1),
+        selected.contains(&CAPABILITY_NPC_PACKED_QUOTES_V1),
+    ) else {
         return false;
     };
     panel.window = Some(window);

@@ -1,0 +1,356 @@
+{
+  "wiki_title": "Quara Saboteur",
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.quara_saboteur",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.quara_saboteur",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.quara_saboteur",
+        "revision": "definition-r1"
+      },
+      "display_name": "quara saboteur",
+      "name_forms": {
+        "article": "a"
+      },
+      "inspection": {
+        "description": "a quara saboteur"
+      },
+      "stats": {
+        "max_health": 7000,
+        "experience": 0,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0,
+        "initial_health": 7000
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "immunities": {
+        "damage_types": [
+          "fire",
+          "ice"
+        ],
+        "conditions": [
+          "invisible"
+        ]
+      },
+      "resistances": [
+        {
+          "damage_type": "energy",
+          "reduction_percent": {
+            "numerator": -25,
+            "denominator": 1
+          }
+        }
+      ],
+      "loot": {
+        "family": "Loot",
+        "key": "oteryn:loot.creature.quara_saboteur",
+        "revision": "definition-r1"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": []
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.quara_saboteur",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        },
+        "can_walk": true,
+        "pass_through": false,
+        "pushable": true,
+        "push_items": false,
+        "push_creatures": false
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "flee_health": 0,
+        "hostile": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95
+      },
+      "attacks": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "oteryn:ability.creature.quara_saboteur.ability-1",
+            "revision": "definition-r1"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100
+        }
+      ],
+      "defenses": [],
+      "event_bindings": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.quara_saboteur",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "selection": "invisible",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "oteryn:loot.creature.quara_saboteur",
+        "revision": "definition-r1"
+      },
+      "algorithm": "IndependentBernoulli",
+      "entries": []
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.quara_saboteur.ability-1",
+          "revision": "definition-r1"
+        },
+        "kind": "melee",
+        "needs_target": true,
+        "needs_direction": false,
+        "range_tiles": 1,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "oteryn:effect.creature.quara_saboteur.ability-1",
+            "revision": "definition-r1"
+          }
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.quara_saboteur.ability-1",
+          "revision": "definition-r1"
+        },
+        "operation": "damage",
+        "damage_type": "physical",
+        "formula": {
+          "family": "Formula",
+          "key": "oteryn:formula.creature.quara_saboteur.ability-1",
+          "revision": "definition-r1"
+        },
+        "mitigated_by": [
+          "armor",
+          "shield"
+        ]
+      }
+    ],
+    "formulas": [
+      {
+        "identity": {
+          "key": "oteryn:formula.creature.quara_saboteur.ability-1",
+          "revision": "definition-r1"
+        },
+        "kind": "range",
+        "magnitude": {
+          "minimum": 0,
+          "maximum": 0
+        }
+      }
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [],
+    "assets": []
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Quara Saboteur", "page_id": 93201, "revision_id": 1116601, "content_sha256": "2428433a2285ae577e89a9d9b0efd3518f7669becbdf90a043d84fb2be37cc27"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "resolution": "Fandom name provenance."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "metadata_only", "resolution": "Fandom name provenance."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 36, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /implemented."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 12, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /creatureclass."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 13, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /primarytype."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 15, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /boss."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 42, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "CTGAP-WIKICRE audit location in the lane report."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/article", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 38, "source_field": "description", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "D44 label convention. Combine the separately cited article, when present, and selected name."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 7, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 11, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 9, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 10, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 26, "source_field": "earthDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Uncertain modifier retained for review."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 27, "source_field": "fireDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 27, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/0", "resolution": "A stated 0% damage-taken modifier proves immunity."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 29, "source_field": "energyDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 29, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/0", "resolution": "Reduction is 100 minus damage-taken percentage points."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 31, "source_field": "iceDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 31, "source_field": "iceDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/1", "resolution": "A stated 0% damage-taken modifier proves immunity."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 24, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 39, "source_field": "runsat", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 22, "source_field": "walksthrough", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /walksthrough."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 21, "source_field": "walksaround", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /walksaround."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 22, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 22, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 22, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/0."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2661, "source_field": "melee geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Existing melee targeting and adjacency rule."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Known ability kind and melee targeting convention."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2658, "source_field": "mitigated_by", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0/mitigated_by", "resolution": "Use the repository physical melee mitigation rule."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2657, "source_field": "magnitude", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0/magnitude", "resolution": "Authoring fallback. No certain numerical damage range. Use the importer zero-range default and retain any reported bound in source evidence."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Stated damage or healing type."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/interval_ms", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0", "resolution": "Observed ability and exact numeric observation, where available. Timings and chances are absent."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 43, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Wiki lists an empty loot table."},
+      {"source_index": 0, "source_file": "Quara Saboteur", "source_line": 43, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries", "resolution": "Explicit empty source table. Algorithm has no effect for an empty table."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "armor", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defense", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 50, "source_field": "initial_health", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "D44 uses the same authored base HP for initial and maximum health."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "health_hidden", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "is_familiar", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1213, "source_field": "conditions", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Derive the invisible condition entry from the known sense-invisible flag."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "can_walk", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_items", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_creatures", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "hostile", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "defenses", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1132, "source_field": "selection", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/selection", "resolution": "Authoring fallback. Use the absent-outfit default until the observed sprite can be bound. This does not assert Global invisibility."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1144, "source_field": "palette_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1144, "source_field": "attachment_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1144, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "light", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "audio", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."}
+    ]
+  },
+  "source_evidence": {
+    "wiki_actualname": "quara saboteur",
+    "wiki_infobox_name": "Quara Saboteur",
+    "client_2026_12_01": null,
+    "client_15_30": null,
+    "implemented": "12.60.10463",
+    "creatureclass": "Amphibians",
+    "primarytype": "Quara",
+    "boss": false,
+    "uncertain_modifiers": {
+      "earth": "110%?"
+    },
+    "damage_taken_percent": {
+      "fire": {
+        "numerator": 0,
+        "denominator": 1
+      },
+      "energy": {
+        "numerator": 125,
+        "denominator": 1
+      },
+      "ice": {
+        "numerator": 0,
+        "denominator": 1
+      }
+    },
+    "walksthrough": "Fire, Energy, Poison",
+    "walksaround": "None",
+    "abilities": [
+      {
+        "kind": "melee",
+        "name": "Melee",
+        "line": 16,
+        "observed_magnitude_or_effect": "?",
+        "element": "physical",
+        "observed_initial_poison_damage_per_tick": 7
+      }
+    ],
+    "loot_disposition": "Wiki lists an empty loot table."
+  },
+  "authoring_fallbacks": [
+    "/dependencies/formulas/0/magnitude",
+    "/monster/behavior/attacks/0/interval_ms",
+    "/monster/behavior/attacks/0/chance_percent",
+    "/monster/creature/stats/speed",
+    "/monster/creature/stats/armor",
+    "/monster/creature/stats/defense",
+    "/monster/creature/stats/critical_chance_percent",
+    "/monster/creature/flags/attackable",
+    "/monster/creature/flags/health_hidden",
+    "/monster/creature/summoning/is_familiar",
+    "/monster/creature/damage_reflection",
+    "/monster/creature/healing_from_damage",
+    "/monster/behavior/movement/can_walk",
+    "/monster/behavior/movement/pass_through",
+    "/monster/behavior/movement/pushable",
+    "/monster/behavior/movement/push_items",
+    "/monster/behavior/movement/push_creatures",
+    "/monster/behavior/targeting/hostile",
+    "/monster/behavior/targeting/can_target",
+    "/monster/behavior/targeting/target_distance_tiles",
+    "/monster/behavior/targeting/static_attack_chance_percent",
+    "/monster/behavior/defenses",
+    "/monster/behavior/event_bindings",
+    "/monster/presentation/appearance/selection",
+    "/monster/presentation/appearance/palette_bindings",
+    "/monster/presentation/appearance/attachment_bindings",
+    "/monster/presentation/appearance/visual_effect_bindings",
+    "/monster/presentation/light",
+    "/monster/presentation/audio"
+  ],
+  "global_evidence_gaps": [
+    "race ID",
+    "speed",
+    "armor",
+    "mitigation",
+    "paralysis immunity",
+    "modifiers for physical, earth, death, holy, life drain, drowning, mana drain, healing",
+    "pushable",
+    "push items",
+    "look type/outfit",
+    "ability timing, chance and unquantified mechanics"
+  ]
+}

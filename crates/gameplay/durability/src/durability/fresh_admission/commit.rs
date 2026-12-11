@@ -15,6 +15,18 @@ impl FreshAdmissionStore {
         generation: u64,
         check: &CurrentCapabilityCheck,
     ) -> Result<bool> {
+        Ok(self
+            .current_runtime_policy(tx, scope, generation)
+            .await?
+            .is_some_and(|policy| check(scope, generation, &policy)))
+    }
+
+    pub(super) async fn current_runtime_policy(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        scope: RuntimeScopeRefV1,
+        generation: u64,
+    ) -> Result<Option<String>> {
         let runtime = self
             .guards
             .load_locked(tx, &AdmissionAuthorityGuardKeyV1::Runtime(scope))
@@ -24,12 +36,11 @@ impl FreshAdmissionStore {
             ready: true,
             world_policy_revision,
             ..
-        }) = runtime.as_ref().map(|row| &row.state)
+        }) = runtime.map(|row| row.state)
         else {
-            return Ok(false);
+            return Ok(None);
         };
-        Ok(*ownership_generation == generation
-            && check(scope, *ownership_generation, world_policy_revision))
+        Ok((ownership_generation == generation).then_some(world_policy_revision))
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -45,7 +56,7 @@ impl FreshAdmissionStore {
         }
         let root = super::DurabilityRoot::connect_test_runtime(url)?;
         if !root.maintain_ready_once().await? {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
         Ok(Self::from_root(root))
     }
@@ -184,6 +195,7 @@ impl FreshAdmissionStore {
             departed_activity: None,
             staff_loss: None,
             security_revocation_freshness_required: false,
+            recovered_command: None,
             offline_activity_mismatch: None,
         }
     }
@@ -193,9 +205,40 @@ impl FreshAdmissionStore {
         tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         replay: &[u8],
     ) -> Result<Option<FreshAdmissionCommitReceiptV1>> {
+        self.read_receipt_locked(tx, replay, None).await
+    }
+
+    /// Limit the pre-fence read to this exact socket. A conflicting receipt can
+    /// be read only after current owner validation.
+    async fn exact_retry_receipt_locked(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        operation: &FreshAdmissionOperationV1,
+    ) -> Result<Option<FreshAdmissionCommitReceiptV1>> {
+        let binding = &operation.authorization;
+        Ok(self
+            .read_receipt_locked(tx, &binding.facts.replay_key().to_bytes(), Some(binding))
+            .await?
+            .filter(|receipt| receipt.operation() == operation))
+    }
+
+    async fn read_receipt_locked(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        replay: &[u8],
+        socket: Option<&FreshAdmissionAuditBindingV1>,
+    ) -> Result<Option<FreshAdmissionCommitReceiptV1>> {
         use sqlx::Row;
-        let row = sqlx::query("SELECT CASE WHEN octet_length(operation_json) <= $2 AND octet_length(to_jsonb(r)::text) <= $3 THEN operation_json END AS payload, CASE WHEN octet_length(to_jsonb(r)::text) <= $3 THEN to_jsonb(r) - 'operation_json' END AS mirrors FROM game_durability_fresh_admission_receipts r WHERE replay_key = $1")
-            .bind(replay).bind(checked(i64::try_from(self.maximum_operation_bytes))?).bind(super::MAX_ADMISSION_ROW_BYTES).fetch_optional(&mut **tx).await?;
+        let session = socket.map(|binding| binding.candidate_session.as_bytes().as_slice());
+        let transport = socket.map(|binding| binding.transport.to_bytes());
+        let row = sqlx::query("SELECT CASE WHEN octet_length(operation_json) <= $2 AND octet_length(to_jsonb(r)::text) <= $3 THEN operation_json END AS payload, CASE WHEN octet_length(to_jsonb(r)::text) <= $3 THEN to_jsonb(r) - 'operation_json' END AS mirrors FROM game_durability_fresh_admission_receipts r WHERE replay_key = $1 AND ($4::bytea IS NULL OR (game_session_id = encode($4, 'hex')::uuid AND transport_ref = $5))")
+            .bind(replay)
+            .bind(checked(i64::try_from(self.maximum_operation_bytes))?)
+            .bind(super::MAX_ADMISSION_ROW_BYTES)
+            .bind(session)
+            .bind(transport.as_ref().map(|reference| reference.as_slice()))
+            .fetch_optional(&mut **tx)
+            .await?;
         let Some(row) = row else {
             return Ok(None);
         };
@@ -248,16 +291,15 @@ impl FreshAdmissionStore {
         &self,
         request: &FreshAdmissionCommitRequestV1,
     ) -> Result<FreshAdmissionDurableOutcomeV1> {
-        self.commit_revalidated(request, None).await
+        self.commit_revalidated::<bool>(request, None).await
     }
 
     /// Commit with an optional owner revalidation that runs inside the commit
-    /// transaction, after relation locks and exact-replay reconciliation. A
-    /// `false` result rejects the attempt as stale authority.
-    pub async fn commit_revalidated(
+    /// transaction, after relation locks and exact-replay reconciliation.
+    pub async fn commit_revalidated<D: Into<FreshAdmissionDecision> + Send + 'static>(
         &self,
         request: &FreshAdmissionCommitRequestV1,
-        revalidate: Option<OwnerRevalidation>,
+        revalidate: Option<OwnerRevalidation<D>>,
     ) -> Result<FreshAdmissionDurableOutcomeV1> {
         let store = (*self).clone();
         let request = (*request).clone();
@@ -277,18 +319,26 @@ impl FreshAdmissionStore {
         let replay = b.facts.replay_key().to_bytes();
         let mut tx = super::admission_journal::begin_pass_transaction(holder, deadline).await?;
         lock_admission_portfolio(&mut tx, &b.account_id).await?;
-        if let Some(receipt) = store.receipt_locked(&mut tx, &replay).await? {
-            let outcome = receipt.classify_retry(operation);
+        if let Some(receipt) = store.exact_retry_receipt_locked(&mut tx, operation).await? {
             super::admission_journal::commit_pass_transaction(tx, deadline).await?;
-            return Ok(outcome);
+            return Ok(FreshAdmissionDurableOutcomeV1::ExistingCommitted(receipt));
         }
         let service_blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid AND lifecycle IN(3,4))")
             .bind(checked(b.initial_commit())?.character_id().as_bytes().as_slice()).fetch_one(&mut *tx).await?;
         if service_blocked { return Ok(FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority); }
-        if let Some(revalidate) = revalidate
-            && !revalidate(&mut tx).await?
-        {
-            return Ok(FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority);
+        if let Some(revalidate) = revalidate {
+            match revalidate(&mut tx).await?.into() {
+                FreshAdmissionDecision::Allowed => {}
+                FreshAdmissionDecision::StaleAuthority => {
+                    return Ok(FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority);
+                }
+                FreshAdmissionDecision::PremiumRequired(trigger) => {
+                    return Ok(FreshAdmissionDurableOutcomeV1::RejectedPremiumRequired(trigger));
+                }
+            }
+        }
+        if store.receipt_locked(&mut tx, &replay).await?.is_some() {
+            return Ok(FreshAdmissionDurableOutcomeV1::RejectedReplayConflict);
         }
         let initial = checked(b.initial_commit())?;
         let use_state = session_use_state(&mut tx, initial.character_id()).await?;
@@ -369,6 +419,7 @@ impl FreshAdmissionStore {
             operation.clone(),
             decided_at,
         ))?;
+        recovery_locator::stage(&mut tx, b.candidate_session, true).await?;
         // An acknowledgement error is uncertain; caller reconciles this original
         // operation rather than assuming rollback or manufacturing another key.
         if super::admission_journal::commit_pass_transaction(tx, deadline).await.is_err() {

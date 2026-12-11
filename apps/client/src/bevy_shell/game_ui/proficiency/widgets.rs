@@ -89,6 +89,7 @@ pub(super) fn render(
     key: Key,
     panel: &WeaponProficiencyPanel,
     filters: &filters::Filters,
+    recovery_notice: Option<&str>,
 ) {
     let previous = widgets.content;
     let window = commands
@@ -201,10 +202,18 @@ pub(super) fn render(
         status.push("Weapon proficiency is unavailable in this session");
     }
     if panel.pending {
-        status.push("Waiting for the server…");
+        status.push(tr!("Waiting for the server…"));
     }
     if let Some(feedback) = panel.feedback {
         status.push(feedback);
+    }
+    if let Some(guidance) = panel.recovery_guidance {
+        status.push(guidance);
+    }
+    if let Some(notice) = recovery_notice
+        && panel.feedback != Some(notice)
+    {
+        status.push(notice);
     }
     if let Some(result) = &panel.result {
         status.push(result);
@@ -214,7 +223,11 @@ pub(super) fn render(
         .spawn(Node {
             width: percent(100.),
             display: Display::Grid,
-            grid_template_columns: vec![RepeatedGridTrack::flex(2, 1.)],
+            grid_template_columns: vec![RepeatedGridTrack::flex(
+                2 + u16::from(recovery_notice.is_some())
+                    + u16::from(panel.recovery_guidance.is_some()),
+                1.,
+            )],
             column_gap: px(8.),
             ..default()
         })
@@ -228,7 +241,7 @@ pub(super) fn render(
             key,
             kind: Kind::Refresh,
         },
-        "Refresh",
+        tr!("Refresh"),
         panel.selected && !panel.pending,
     );
     button(
@@ -239,9 +252,35 @@ pub(super) fn render(
             key,
             kind: Kind::Close,
         },
-        "Close",
+        tr!("Close"),
         true,
     );
+    if recovery_notice.is_some() {
+        button(
+            commands,
+            skin,
+            footer,
+            Control {
+                key,
+                kind: Kind::AcknowledgeNotice,
+            },
+            tr!("Dismiss"),
+            true,
+        );
+    }
+    if panel.recovery_guidance.is_some() {
+        button(
+            commands,
+            skin,
+            footer,
+            Control {
+                key,
+                kind: Kind::LogoutToReconnect,
+            },
+            tr!("Logout"),
+            true,
+        );
+    }
     if let Some(previous) = previous {
         // Polls update text, progress and action fences without replacing pane/control identities.
         commands.queue(move |world: &mut World| {
@@ -269,7 +308,7 @@ fn shaping(
                 commands,
                 skin,
                 parent,
-                "Shaping: waiting for the committed slot state",
+                tr!("Shaping: waiting for the committed slot state"),
             );
         }
         return;
@@ -363,9 +402,12 @@ fn shaping(
         }
     }
     let shaped = enabled && current.is_some();
+    // The projection carries one dust cost per rank increase from rank zero.
+    let can_rank_up =
+        enabled && current.is_some_and(|slot| usize::from(slot.rank) < state.rank_dust.len());
     for (intent, caption, allowed) in [
-        (Intent::RankUp, "Rank up", shaped),
-        (Intent::OrbRank, "Rank up with orb", shaped),
+        (Intent::RankUp, "Rank up", can_rank_up),
+        (Intent::OrbRank, "Rank up with orb", can_rank_up),
         (Intent::ReshapeOffer, "Request reshape offers", shaped),
         (
             Intent::ReshapeChoose,
@@ -511,6 +553,8 @@ fn control_identity(control: &Control) -> (u8, usize, usize) {
         Kind::Shape(intent) => (12, intent as usize, 0),
         Kind::ResetCommitted => (13, 0, 0),
         Kind::Filter(change) => (14, change as usize, 0),
+        Kind::AcknowledgeNotice => (15, 0, 0),
+        Kind::LogoutToReconnect => (16, 0, 0),
     }
 }
 fn same_role(world: &World, target: Entity, source: Entity) -> bool {

@@ -63,7 +63,7 @@ impl RottenDeathAction {
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         action: &PreparedSourceDeathAction,
-    ) -> Result<(), ()> {
+    ) -> Result<(), super::KillDrainError> {
         let runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.try_lock().map_err(|_| ())?;
         let attack = owner.states.attack.try_lock().map_err(|_| ())?;
@@ -81,14 +81,14 @@ impl RottenDeathAction {
                         .is_err()
                 })
         {
-            return Err(());
+            return Err(super::KillDrainError::local(()));
         }
         let native = owner
             .active_generation
             .and_then(|active| active.native_gameplay())
             .ok_or(())?;
         if !native.qualifies_rotten_blood_callbacks(self.begin.content_digest()) {
-            return Err(());
+            return Err(super::KillDrainError::local(()));
         }
         if let Some(source) = &self.loot {
             let credited = attack.kills().retain_bakragore_source_loot(
@@ -106,7 +106,7 @@ impl RottenDeathAction {
                 if self.begin.has_reward_damage_credit()
                     || self.begin.uncredited_corpse_item_key().is_none()
                 {
-                    return Err(());
+                    return Err(super::KillDrainError::local(()));
                 }
                 states.rotten_blood_callbacks.retain_bakragore_death_loot(
                     &runtime,

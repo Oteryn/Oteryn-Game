@@ -1,0 +1,15 @@
+{
+  "id": 675,
+  "name": "FORGE_WORLD_OPEN_V1",
+  "owner_decision": "b46-g05",
+  "owner": "Exaltation Forge",
+  "requires": [
+    152
+  ],
+  "command_types": [
+    6391
+  ],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES; requires ITEM_FORGE_V1."
+}

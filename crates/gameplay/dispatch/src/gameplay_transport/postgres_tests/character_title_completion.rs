@@ -162,6 +162,7 @@ fn scenario() -> TestResult {
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(current.item_fence());
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             &crate::gameplay_transport::character_info::offered(&[], true),
             &[97],
@@ -188,12 +189,12 @@ fn scenario() -> TestResult {
                 // then close it; a holder that never returns is already retired.
                 let settle = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
                 loop {
-                    match h.root.try_acquire_ready() {
+                    match crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()) {
                         Ok(holder) => {
                             holder.close().await?;
                             break;
                         }
-                        Err(crate::durability::DurabilityError::RootUnavailable)
+                        Err(crate::durability::DurabilityError::RootNotReady)
                             if tokio::time::Instant::now() < settle =>
                         {
                             let now = tokio::time::Instant::now();
@@ -201,7 +202,7 @@ fn scenario() -> TestResult {
                                 .wait_holder_retry(now, now + std::time::Duration::from_millis(100))
                                 .await;
                         }
-                        Err(crate::durability::DurabilityError::RootUnavailable) => break,
+                        Err(crate::durability::DurabilityError::RootNotReady) => break,
                         Err(error) => return Err(debug(error)),
                     }
                 }

@@ -1,7 +1,8 @@
 use crate::play::feature_0115_mail::protocol::accepted;
 use oteryn_client_runtime::{
     party_skull as wire,
-    raw_feature::{FeatureCommand, GatedCommandResult},
+    boss_encounter::COMMAND_BUSY_REFUSAL,
+    raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult},
 };
 use oteryn_client_ui::party_skull::{Intent, Panel};
 pub(in crate::play) fn command(_: &Panel, intent: Intent) -> Result<FeatureCommand, String> {
@@ -15,30 +16,69 @@ pub(in crate::play) fn command(_: &Panel, intent: Intent) -> Result<FeatureComma
         },
     })
 }
-pub(in crate::play) fn apply(
-    panel: &mut Panel,
+pub(in crate::play) fn apply_to_mailbox(
+    mailbox: &mut crate::play::mailbox::Mailbox,
     command: &FeatureCommand,
     result: &GatedCommandResult,
 ) {
-    if !panel.pending || panel.pending_kind != command.kind {
+    let panel = &mut mailbox.properties.party_skull;
+    if !apply(panel, command, result, &mailbox.entities_wire) {
         return;
+    }
+    super::view::pvp_status::show_incoming_attackers(panel, &mailbox.entities_wire);
+    if let Some(reports) = &mut mailbox.capture_pvp_reports
+        && std::mem::take(&mut reports.requested)
+        && let Some(incoming) = &panel.incoming_ids
+    {
+        reports
+            .ids
+            .extend(incoming.iter().chain(&panel.outgoing_ids).copied());
+    }
+}
+
+pub(super) fn apply(
+    panel: &mut Panel,
+    command: &FeatureCommand,
+    result: &GatedCommandResult,
+    entities: &[oteryn_session::WorldSpatialEntity],
+) -> bool {
+    if !panel.pending || panel.pending_kind != command.kind {
+        return false;
     }
     panel.pending = false;
 
+    let busy = matches!(
+        result.status,
+        CommandStatus::Rejected | CommandStatus::DuplicateReplay
+    ) && result.payload == COMMAND_BUSY_REFUSAL;
     if command.payload == [8, 1] {
-        super::view::pvp_status::apply(panel, result);
-        return;
+        super::view::pvp_status::apply(panel, result, entities);
+        if busy {
+            panel.feedback = oteryn_client_ui::localization::tr("The server is busy. Try again shortly.").into();
+        }
+        return panel.situation_attacker;
+    }
+    if busy {
+        set_icon_query_error(panel, tr!("The server is busy. Party icons will retry shortly."));
+        return false;
     }
     if !accepted(result) {
-        panel.feedback = tr!("The server refused the request").into();
-        return;
+        set_icon_query_error(panel, tr!("The server refused the party icon request."));
+        return false;
     }
     let Ok(icons) = wire::decode_party_icons(&result.payload) else {
-        panel.feedback = tr!("Invalid party icons reply").into();
-        return;
+        set_icon_query_error(panel, tr!("Invalid party icons reply"));
+        return false;
     };
+    panel.icon_query_error = None;
     show_icons(panel, &icons);
+    false
 }
+fn set_icon_query_error(panel: &mut Panel, message: &'static str) {
+    panel.icon_query_error = Some(message);
+    panel.feedback = message.into();
+}
+
 fn show_icons(panel: &mut Panel, icons: &[wire::PartyIcon]) {
     panel.icons = icons.to_vec();
     panel.summary = if icons.is_empty() {

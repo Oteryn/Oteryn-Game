@@ -1,0 +1,73 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.dreamer_s_challenge_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.u7_9.dreamers_challenge.bplong_sword",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/u7_9/dreamers_challenge/bplong_sword"
+      },
+      "recipe_digest": "sha256:3d3d09ef8b600e2f53b280a6fdb4bf2dc382af816f56a8095c26d18be9fa9e63",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.quest.u7_9.dreamers_challenge.bplong_sword"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.u7_9.dreamers_challenge.bplong_sword"
+      },
+      "pg_case": "quest_container_chests_authored_book_text_survives_replay",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chest_book",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/u7_9/dreamers_challenge/chest_book"
+      },
+      "recipe_digest": "sha256:3d3d09ef8b600e2f53b280a6fdb4bf2dc382af816f56a8095c26d18be9fa9e63",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chest_book"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chest_book"
+      },
+      "pg_case": "quest_catalogue_chests_dark_trails_dreamer_druid_ferumbras_knowledge_use_replay_and_refusal",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chests_wine",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/u7_9/dreamers_challenge/chests_wine"
+      },
+      "recipe_digest": "sha256:3d3d09ef8b600e2f53b280a6fdb4bf2dc382af816f56a8095c26d18be9fa9e63",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chests_wine"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.u7_9.dreamers_challenge.chests_wine"
+      },
+      "pg_case": "quest_catalogue_chests_exact_fluid_subtypes_use_replay_and_refusal",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

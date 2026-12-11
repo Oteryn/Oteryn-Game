@@ -1,12 +1,16 @@
 // ZONES-NOLOGOUT-1: capability 92, domain 57. Reuses TutorialNoticeV1 status_text bytes.
 // Snapshot: empty=1 or the once-per-login configured MOTD (status_text).
-// Delta: exactly one status_text, raid warning, raid advance, or boss_defeated.
+// Delta: exactly one status_text, raid warning, raid advance, boss_defeated, or leader_monster_killed.
 // Capability 615 requires 92. Only a live selected killing player's connection
 // receives a boss_defeated event, including for bosses outside its trackers.
 // Field 5 carries the authoritative creature definition key (1..255 UTF-8 bytes).
 // The event is advisory and transient. Join/resume snapshots never replay it,
 // and older clients retain the existing delta shape. The client may use the
 // event and its domain revision to trigger a boss-defeated screenshot.
+// Capability 748 requires 92 and adds field 7 for the first Echo Warden kill
+// per creature species and character. It identifies the underlying creature
+// and the Charm Points awarded in that commit. Only the selected recipient's
+// live connection receives it. Snapshots and settlement replays omit it.
 // Capability 575 adds optional category as field 6. Omission means default.
 // Category does not change presentation kind or sequencing. Snapshots omit it.
 // Staff broadcasts are GLOBAL and raid announcements are RAID. Clients selecting
@@ -30,6 +34,11 @@ message ServerMessageV1 {
     string warning = 3; // Crystal MESSAGE_GAME_HIGHLIGHT raid announcement.
     string advance = 4; // Crystal MESSAGE_EVENT_ADVANCE, including XML type=event.
     string boss_defeated = 5;
+    LeaderMonsterKilledV1 leader_monster_killed = 7;
   }
   Category category = 6;
+}
+message LeaderMonsterKilledV1 {
+  string creature = 1; // Canonical oteryn:creature.<name> key, up to 128 bytes.
+  uint32 charm_points = 2;
 }

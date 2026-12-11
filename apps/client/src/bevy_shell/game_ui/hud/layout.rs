@@ -87,7 +87,9 @@ pub(super) fn setup(
         commands.entity(regions.vitals).add_child(line);
     }
     let monk = row(&mut commands);
-    commands.entity(monk).insert(MonkRow);
+    commands
+        .entity(monk)
+        .insert((MonkRow, crate::bevy_shell::hints::LensHudTarget::Monk));
     commands
         .entity(monk)
         .entry::<Node>()
@@ -113,7 +115,9 @@ pub(super) fn setup(
         top_bar::setup(&mut commands, &skins, bar.0)
     });
     status_icons::setup(&mut commands, conditions, regions.world);
+    status_icons::setup_live_feedback(&mut commands, &skins, regions.vitals);
     combat_column(&mut commands, &skins, regions.equipment);
+    death_report::spawn(&mut commands, &skins, regions.world);
     if overlay.0 {
         let status = commands
             .spawn((

@@ -57,3 +57,100 @@ fn no_next_page_does_not_repeat_the_first_page() {
     assert!(panel.roster.is_empty());
     assert!(!panel_text(&panel).contains("Alice"));
 }
+
+#[test]
+fn own_guild_rank_name_resolves_by_one_based_level() -> Result<(), Box<dyn std::error::Error>> {
+    let mut panel = GuildPanel {
+        selected: true,
+        ..Default::default()
+    };
+    let mut guild_id = [1; 16];
+    guild_id[6] = 0x70;
+    guild_id[8] = 0x80;
+    let mut displayed = Vec::new();
+    for own_rank in [1, 3] {
+        assert_eq!(
+            request(&mut panel, Intent::RefreshOwn),
+            Some(GuildCommand::Query(guild::GuildQuery::Own))
+        );
+        let bytes = guild::encode_guild_query_result(&guild::GuildQueryResult::Own(Some(
+            guild::GuildSummary {
+                guild: guild_id,
+                name: "Knights".into(),
+                state: 1,
+                revision: 3,
+                own_rank,
+                title: String::new(),
+                message: String::new(),
+                ranks: vec!["Leader".into(), "Vice Leader".into(), "Member".into()],
+            },
+        )))
+        .map_err(|error| format!("{error:?}"))?;
+        apply_result(
+            &mut panel,
+            &GuildReply::Query {
+                status: oteryn_client_runtime::guild::CommandStatus::Accepted,
+                result: Some(
+                    guild::decode_guild_query_result(&bytes)
+                        .map_err(|error| format!("{error:?}"))?,
+                ),
+            },
+        );
+        displayed.push(
+            panel_text(&panel)
+                .lines()
+                .find_map(|line| line.strip_prefix("Rank: "))
+                .ok_or("guild rank missing from panel")?
+                .to_owned(),
+        );
+    }
+    assert_eq!(displayed, ["Leader", "Member"]);
+    Ok(())
+}
+
+#[test]
+fn guild_semantic_refusals_show_the_server_reason() {
+    use oteryn_client_runtime::guild::CommandStatus;
+
+    for (code, reason) in [
+        (2, "You cannot perform this guild action"),
+        (3, "You are already in a guild"),
+        (4, "The guild is full"),
+        (5, "You have not been invited to this guild"),
+        (6, "The guild has reached its invitation limit"),
+        (7, "The guild is disbanding"),
+        (8, "The guild deadline has passed"),
+        (9, "That guild name is already taken"),
+        (10, "This account already holds a guild position"),
+        (11, "Premium Time is required for this guild action"),
+        (
+            12,
+            "Characters on the starter island cannot hold this guild position",
+        ),
+        (13, "The guild has changed. Refresh and try again"),
+        (14, "Enter a valid guild name"),
+    ] {
+        let mut panel = GuildPanel {
+            selected: true,
+            ..GuildPanel::default()
+        };
+        assert!(request(&mut panel, Intent::Found("Knights".into())).is_some());
+        apply_result(
+            &mut panel,
+            &GuildReply::Intent {
+                status: CommandStatus::Accepted,
+                result: Some(guild::GuildIntentResult {
+                    code,
+                    guild: [1; 16],
+                    revision: None,
+                }),
+            },
+        );
+        assert!(!panel.pending);
+        assert!(
+            panel_text(&panel).ends_with(reason),
+            "code {code}: {:?}",
+            panel.feedback
+        );
+    }
+}

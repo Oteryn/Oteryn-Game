@@ -49,7 +49,7 @@ fn resume_keeps_bounded_holder_preference_and_releases_it_postgres() -> TestResu
             supported_capabilities: &[],
         };
 
-        let held = owner.root.try_issue_background_semantic_pass()?;
+        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass())?;
         let mut resuming = Box::pin(owner.resume(attempt()));
         assert!(
             poll_fn(|cx| Poll::Ready(resuming.as_mut().poll(cx)))
@@ -64,18 +64,16 @@ fn resume_keeps_bounded_holder_preference_and_releases_it_postgres() -> TestResu
         // resume_session_for_scope, must already own foreground preference.
         for _ in 0..16 {
             assert!(matches!(
-                owner.root.try_issue_background_semantic_pass(),
-                Err(DurabilityError::RootUnavailable)
+                crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass()),
+                Err(DurabilityError::RootNotReady)
             ));
         }
         assert!(matches!(resuming.await, Err(AdmissionRefusal::Rejected)));
-        owner
-            .root
-            .try_issue_background_semantic_pass()?
+        crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass())?
             .run(|_, _| Box::pin(async { Ok(()) }))
             .await?;
 
-        let held = owner.root.try_issue_semantic_pass()?;
+        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
         let mut cancelled = Box::pin(owner.resume(attempt()));
         assert!(
             poll_fn(|cx| Poll::Ready(cancelled.as_mut().poll(cx)))
@@ -85,19 +83,17 @@ fn resume_keeps_bounded_holder_preference_and_releases_it_postgres() -> TestResu
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
         assert!(owner.root.is_ready());
         assert!(matches!(
-            owner.root.try_issue_background_semantic_pass(),
-            Err(DurabilityError::RootUnavailable)
+            crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass()),
+            Err(DurabilityError::RootNotReady)
         ));
         drop(cancelled);
-        owner
-            .root
-            .try_issue_background_semantic_pass()?
+        crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass())?
             .run(|_, _| Box::pin(async { Ok(()) }))
             .await?;
 
         // An unavailable first routing read consumes the original root budget;
         // it cannot renew that budget by entering another resume retry round.
-        let held = owner.root.try_acquire_ready()?;
+        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())?;
         let started = tokio::time::Instant::now();
         let result = tokio::time::timeout(
             ROOT_RECOVERY_WINDOW + Duration::from_secs(1),
@@ -112,9 +108,7 @@ fn resume_keeps_bounded_holder_preference_and_releases_it_postgres() -> TestResu
         );
         drop(held);
         owner.root.await_ready().await?;
-        owner
-            .root
-            .try_issue_background_semantic_pass()?
+        crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass())?
             .run(|_, _| Box::pin(async { Ok(()) }))
             .await?;
 

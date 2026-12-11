@@ -63,9 +63,10 @@ fn conflict(
     matches!((values.get(&source), values.get(&destination)), (Some(before), Some(after)) if before != after)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #![allow(clippy::expect_used, reason = "native session identity fixtures")]
+    use super::super::PromotionSnapshot;
     use super::*;
 
     fn session(n: u8) -> GameSessionId {
@@ -81,7 +82,10 @@ mod tests {
         assert!(owner.transfer_session([1; 16], session(1), session(2)));
         assert_eq!(owner.account_of(session(1)), None);
         assert_eq!(owner.account_of(session(2)), Some([1; 16]));
-        assert!(owner.promoted(session(2)));
+        assert_eq!(
+            owner.promotion_snapshot(session(2)),
+            PromotionSnapshot::Known(true)
+        );
         assert_eq!(owner.1.get(&session(2)), Some(&true));
         assert!(!owner.release([1; 16], session(1)));
         assert!(owner.transfer_session([1; 16], session(1), session(2)));
@@ -93,6 +97,10 @@ mod tests {
         let mut owner = PremiumSessions::default();
         owner.admit([1; 16], session(1));
         owner.admit([2; 16], session(2));
+        assert_eq!(
+            owner.promotion_snapshot(session(1)),
+            PromotionSnapshot::Unknown
+        );
         assert!(!owner.transfer_session([1; 16], session(1), session(2)));
         assert_eq!(owner.account_of(session(1)), Some([1; 16]));
         assert_eq!(owner.account_of(session(2)), Some([2; 16]));
@@ -100,7 +108,13 @@ mod tests {
         assert!(owner.restore_promotion_snapshot([1; 16], session(1), true, true));
         assert!(owner.restore_promotion_snapshot([1; 16], session(3), false, false));
         assert!(!owner.transfer_session([1; 16], session(1), session(3)));
-        assert!(owner.promoted(session(1)));
-        assert!(!owner.promoted(session(3)));
+        assert_eq!(
+            owner.promotion_snapshot(session(1)),
+            PromotionSnapshot::Known(true)
+        );
+        assert_eq!(
+            owner.promotion_snapshot(session(3)),
+            PromotionSnapshot::Known(false)
+        );
     }
 }

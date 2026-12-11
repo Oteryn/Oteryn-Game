@@ -330,20 +330,29 @@ fn pem_der(path: &str, label: &str) -> TestResult<Vec<u8>> {
 }
 
 fn producer_descriptor(authority: &str, cert: &str, key: &str) -> TestResult<ProducerDescriptor> {
+    producer_descriptor_with_leaf(authority, cert, key).map(|(descriptor, _)| descriptor)
+}
+
+fn producer_descriptor_with_leaf(
+    authority: &str,
+    cert: &str,
+    key: &str,
+) -> TestResult<(ProducerDescriptor, CertificateDer<'static>)> {
     let port = required("WP5_S3A_PORT")?.parse::<u16>()?;
     let ca = pem_der(&required("WP5_S3A_CA_CERT")?, "CERTIFICATE")?;
-    let client = pem_der(&required(cert)?, "CERTIFICATE")?;
+    let client = CertificateDer::from(pem_der(&required(cert)?, "CERTIFICATE")?);
     let key = pem_der(&required(key)?, "PRIVATE KEY")?;
     let server_name = env::var("WP5_S3A_SERVER_NAME").unwrap_or_else(|_| "source.test".into());
-    Ok(ProducerDescriptor::new(
+    let descriptor = ProducerDescriptor::new(
         authority.into(),
         ("127.0.0.1".into(), port),
         server_name.clone(),
         server_name,
         vec![CertificateDer::from(ca)],
-        vec![CertificateDer::from(client)],
+        vec![client.clone()],
         PrivateKeyDer::try_from(key)?,
-    )?)
+    )?;
+    Ok((descriptor, client))
 }
 
 fn hex32(text: &str) -> TestResult<[u8; 32]> {
@@ -888,8 +897,20 @@ async fn exchange_must_close(
     address: SocketAddr,
     connector: &TlsConnector,
     raw: &[u8],
-) -> TestResult<Reply> {
-    exchange_must_close_paced(address, connector, &[(0, raw.to_vec())]).await
+) -> Exchange {
+    exchange_must_close_paced(
+        address,
+        connector,
+        &[(0, raw.to_vec())],
+        Duration::from_secs(20),
+    )
+    .await
+}
+
+#[derive(Debug)]
+struct Exchange {
+    accepted_session: Option<[u8; 16]>,
+    outcome: TestResult<Reply>,
 }
 
 /// SPEED-1: more than a player step duration (550 ms at level 1 on default ground), so a step
@@ -921,74 +942,94 @@ async fn exchange_must_close_paced(
     address: SocketAddr,
     connector: &TlsConnector,
     segments: &[(usize, Vec<u8>)],
-) -> TestResult<Reply> {
-    let tcp = TcpStream::connect(address).await?;
-    let mut stream = tokio::time::timeout(
-        Duration::from_secs(30),
-        connector.connect(ServerName::try_from("localhost")?, tcp),
-    )
-    .await
-    .map_err(|_| "TLS connect did not complete")??;
-    let mut output = Vec::new();
-    for (after, segment) in segments {
-        if *after > 0 {
-            let mut chunk = [0_u8; 4096];
-            while complete_frames(&output) < *after {
-                // A close (or reset) here ends the stream as `read_to_end` below treats it, so
-                // the caller's frame assertion reports what the server sent before closing.
-                let read =
-                    match tokio::time::timeout(Duration::from_secs(20), stream.read(&mut chunk))
-                        .await
-                        .map_err(|_| "server did not answer a paced segment")?
+    close_deadline: Duration,
+) -> Exchange {
+    let mut accepted_session = None;
+    let outcome = async {
+        let tcp = TcpStream::connect(address).await?;
+        let mut stream = tokio::time::timeout(
+            Duration::from_secs(30),
+            connector.connect(ServerName::try_from("localhost")?, tcp),
+        )
+        .await
+        .map_err(|_| "TLS connect did not complete")??;
+        let mut output = Vec::new();
+        for (after, segment) in segments {
+            if *after > 0 {
+                let mut chunk = [0_u8; 4096];
+                while complete_frames(&output) < *after {
+                    // A close (or reset) here ends the stream as `read_to_end` below treats it, so
+                    // the caller's frame assertion reports what the server sent before closing.
+                    let read = match tokio::time::timeout(
+                        Duration::from_secs(20),
+                        stream.read(&mut chunk),
+                    )
+                    .await
                     {
-                        Ok(read) => read,
-                        Err(error)
-                            if matches!(
-                                error.kind(),
-                                io::ErrorKind::UnexpectedEof
-                                    | io::ErrorKind::ConnectionReset
-                                    | io::ErrorKind::BrokenPipe
-                            ) =>
-                        {
-                            0
-                        }
-                        Err(error) => return Err(error.into()),
+                        Err(_) => break,
+                        Ok(result) => match result {
+                            Ok(read) => read,
+                            Err(error)
+                                if matches!(
+                                    error.kind(),
+                                    io::ErrorKind::UnexpectedEof
+                                        | io::ErrorKind::ConnectionReset
+                                        | io::ErrorKind::BrokenPipe
+                                ) =>
+                            {
+                                0
+                            }
+                            Err(error) => return Err(error.into()),
+                        },
                     };
-                if read == 0 {
+                    if read == 0 {
+                        break;
+                    }
+                    output.extend_from_slice(&chunk[..read]);
+                    accepted_session = accepted_session.or_else(|| accepted_session_bytes(&output));
+                }
+                if complete_frames(&output) < *after {
                     break;
                 }
-                output.extend_from_slice(&chunk[..read]);
+                tokio::time::sleep(STEP_PACE).await;
             }
-            if complete_frames(&output) < *after {
-                break;
-            }
-            tokio::time::sleep(STEP_PACE).await;
+            stream.write_all(segment).await?;
+            stream.flush().await?;
         }
-        stream.write_all(segment).await?;
-        stream.flush().await?;
+        let close = tokio::time::timeout(close_deadline, stream.read_to_end(&mut output)).await;
+        accepted_session = accepted_session.or_else(|| accepted_session_bytes(&output));
+        match close {
+            Ok(Ok(_)) => {}
+            Ok(Err(error))
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::UnexpectedEof
+                        | io::ErrorKind::ConnectionReset
+                        | io::ErrorKind::BrokenPipe
+                ) => {}
+            Ok(Err(error)) => return Err(error.into()),
+            Err(_) => return Err(server_close_timeout(&output)),
+        }
+        let reply = frames(&output);
+        let complete_bytes = match &reply {
+            Reply::Closed => 0,
+            Reply::Frames(frames) => frames.iter().map(|frame| frame.len() + 4).sum(),
+            Reply::TlsRefused => return Err("TLS refusal after a completed handshake".into()),
+        };
+        if complete_bytes != output.len() {
+            return Err("partial or trailing server frame".into());
+        }
+        Ok(reply)
     }
-    match tokio::time::timeout(Duration::from_secs(20), stream.read_to_end(&mut output)).await {
-        Ok(Ok(_)) => {}
-        Ok(Err(error))
-            if matches!(
-                error.kind(),
-                io::ErrorKind::UnexpectedEof
-                    | io::ErrorKind::ConnectionReset
-                    | io::ErrorKind::BrokenPipe
-            ) => {}
-        Ok(Err(error)) => return Err(error.into()),
-        Err(_) => return Err("server did not close the connection".into()),
+    .await;
+    Exchange {
+        accepted_session,
+        outcome,
     }
-    let reply = frames(&output);
-    let complete_bytes = match &reply {
-        Reply::Closed => 0,
-        Reply::Frames(frames) => frames.iter().map(|frame| frame.len() + 4).sum(),
-        Reply::TlsRefused => return Err("TLS refusal after a completed handshake".into()),
-    };
-    if complete_bytes != output.len() {
-        return Err("partial or trailing server frame".into());
-    }
-    Ok(reply)
+}
+
+fn server_close_timeout(output: &[u8]) -> Box<dyn std::error::Error> {
+    format!("server did not close: {:?}", frames(output)).into()
 }
 
 fn frames(output: &[u8]) -> Reply {
@@ -1131,6 +1172,7 @@ fn vocationless_vitals_payload() -> TestResult<Vec<u8>> {
         soul: 100,
         harmony: 0,
         serene: false,
+        death_occurrence_id: None,
     })
     .map_err(|_| "encode vocationless vitals snapshot")?)
 }
@@ -1279,6 +1321,52 @@ fn accepted_session(reply: &Reply) -> Option<[u8; 16]> {
             .game_session_id
             .as_bytes(),
     )
+}
+
+fn accepted_session_bytes(output: &[u8]) -> Option<[u8; 16]> {
+    accepted_session(&frames(output))
+}
+
+#[cfg(test)]
+mod accepted_session_bytes_tests {
+    use super::*;
+
+    fn accepted_frame(session: [u8; 16]) -> TestResult<Vec<u8>> {
+        Ok(oteryn_protocol_oteryn::encode_server_accepted(
+            &oteryn_protocol_oteryn::ServerAcceptedValue {
+                game_session_id: oteryn_protocol_oteryn::GameSessionId::decode(&session)?,
+                world_id: WorldId::decode(&v7(11, 2))?,
+                channel_id: ChannelId::decode(&v7(11, 3))?,
+                connection_generation: 1,
+                current_server_sequence: 0,
+                next_command_id: 1,
+                schema_revision: 1,
+                selected_capabilities: &[],
+            },
+        )?)
+    }
+
+    #[test]
+    fn accepted_session_bytes_parses_server_accepted_from_frame_stream() -> TestResult {
+        let session = v7(11, 1);
+        let mut stream = framed(&accepted_frame(session)?);
+        stream.extend_from_slice(&framed(&encode_protocol_error(
+            FoundationProtocolError::MalformedEnvelope,
+            0,
+        )?));
+        assert_eq!(accepted_session_bytes(&stream), Some(session));
+        Ok(())
+    }
+
+    #[test]
+    fn accepted_session_bytes_returns_none_without_server_accepted() -> TestResult {
+        let stream = framed(&encode_protocol_error(
+            FoundationProtocolError::MalformedEnvelope,
+            0,
+        )?);
+        assert_eq!(accepted_session_bytes(&stream), None);
+        Ok(())
+    }
 }
 
 async fn join<A, B>(a: impl Future<Output = A>, b: impl Future<Output = B>) -> (A, B) {
@@ -1656,7 +1744,7 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
             )
         })
         .transpose()?;
-    let descriptor = producer_descriptor(
+    let (descriptor, evidence_leaf) = producer_descriptor_with_leaf(
         &source_authority(),
         "WP5_S3A_CLIENT_CERT",
         "WP5_S3A_CLIENT_KEY",
@@ -1948,7 +2036,7 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
         .fetch_one(&mut operator)
         .await?;
     operator.close().await?;
-    let intents = producer_descriptor(
+    let (intents, intent_leaf) = producer_descriptor_with_leaf(
         native_admission_source::CHARACTER_BOOTSTRAP_INTENT_ISSUER,
         "WP5_S3B_INTENT_CLIENT_CERT",
         "WP5_S3B_INTENT_CLIENT_KEY",
@@ -1975,11 +2063,17 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
 
     // D4: let every pre-seeded observation age past the five-second bound, so
     // an admission can only succeed on evidence fetched for that attempt.
-    let fresh_evidence = crate::FreshEvidenceSource::new(producer_descriptor(
+    let (fresh_descriptor, fresh_evidence_leaf) = producer_descriptor_with_leaf(
         &source_authority(),
         "WP5_S3A_CLIENT_CERT",
         "WP5_S3A_CLIENT_KEY",
-    )?);
+    )?;
+    let fresh_evidence = crate::FreshEvidenceSource::new(fresh_descriptor);
+    let (premium_client, stream_pullers) = crate::node::serve::prepare_platform_stream_clients(
+        |key| env::var_os(key),
+        [&evidence_leaf, &intent_leaf, &fresh_evidence_leaf],
+    )
+    .map_err(|error| error.to_string())?;
     tokio::time::sleep(Duration::from_secs(6)).await;
     evidence("evidence=on_demand pre_seeded_age_seconds>5");
 
@@ -2007,9 +2101,10 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
             entry_deadline: Duration::from_secs(20),
         },
         GameplaySeamOwners {
+            premium_client,
             platform_enforcement_enabled: false,
             soulpit_template: None,
-        cast: None,
+            cast: None,
             gameplay_idle_policy: Default::default(),
             store_purchases: Default::default(),
             store: None,
@@ -2108,6 +2203,7 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
     let mut serve = pin!(serve);
     let mut clients = pin!(clients);
     let mut client_result = None;
+    let platform_streams = crate::gameplay_transport::spawn_platform_streams(&root, stream_pullers);
     let served = poll_fn(|context| {
         if client_result.is_none()
             && let Poll::Ready(result) = clients.as_mut().poll(context)
@@ -2123,6 +2219,7 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
         }
     })
     .await;
+    drop(platform_streams);
     match client_result {
         Some(result) => result?,
         None => return Err(format!("listener ended before the client cases: {served:?}").into()),
@@ -2167,6 +2264,27 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
     }
     evidence("grace_expiry runtime_released_actors=2 marks_left=0");
     evidence("shutdown=drained FORMAL_ADR0007_QA_TIER1_TIER2=NOT_EVALUATED");
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn physical_seam_keeps_prepared_streams_until_listener_drains() -> TestResult {
+    let (_, seam) = include_str!("qualification.rs")
+        .split_once("async fn seam_flow(")
+        .ok_or("physical seam entry")?;
+    let preparation = seam
+        .find("prepare_platform_stream_clients(")
+        .ok_or("shared client preparation")?;
+    let spawn = seam
+        .find("spawn_platform_streams(&root, stream_pullers)")
+        .ok_or("prepared streams are started")?;
+    let poll = seam.find("let served = poll_fn(").ok_or("listener poll")?;
+    let drain = seam.find("shutdown.cancel()").ok_or("listener drain")?;
+    let stop = seam
+        .find("drop(platform_streams)")
+        .ok_or("stream shutdown")?;
+    assert!(preparation < spawn && spawn < poll && poll < drain && drain < stop);
     Ok(())
 }
 
@@ -3033,10 +3151,36 @@ async fn seam_clients(clients: SeamClients<'_>) -> TestResult {
             .await?;
     client_recovery::resume_session(&clients, &exact, session).await?;
     client_recovery::resumed_loss_and_expiry(&clients, &exact, session, concurrent).await?;
-    client_use_wire::use_wire(&clients, &exact, &mut next_grant).await?;
-    client_dev_client::dev_client(&clients, &mut next_grant).await?;
-    client_readmission::readmit_after_release(&clients, &exact, &mut next_grant).await?;
-    Ok(())
+    // The last three phases form a prerequisite chain. Keep reporting after a failure, but do
+    // not run a dependent phase against a lease or admission state its prerequisite did not make.
+    let mut results = client_dev_client::MechanicResults::default();
+    let use_wire = client_use_wire::use_wire(&clients, &exact, &mut next_grant).await;
+    let mut blocked_by = client_dev_client::keep_going(&mut results, "use_wire", None, use_wire)
+        .then_some("use_wire");
+    if let Some(prerequisite) = blocked_by {
+        client_dev_client::keep_going(&mut results, "dev_client", Some(prerequisite), Ok(()));
+    } else {
+        match client_dev_client::dev_client(&clients, &mut next_grant).await {
+            Ok(outcome) => {
+                client_dev_client::keep_going(&mut results, "dev_client", None, outcome.mechanics);
+            }
+            Err(error) => {
+                client_dev_client::keep_going(&mut results, "dev_client", None, Err(error));
+                blocked_by = Some("dev_client");
+            }
+        }
+    }
+    if let Some(prerequisite) = blocked_by {
+        client_dev_client::keep_going(&mut results, "readmission", Some(prerequisite), Ok(()));
+    } else {
+        client_dev_client::keep_going(
+            &mut results,
+            "readmission",
+            None,
+            client_readmission::readmit_after_release(&clients, &exact, &mut next_grant).await,
+        );
+    }
+    client_dev_client::mechanics_failed(results)
 }
 
 /// One exact-equality expectation of the `dev_client` stage.

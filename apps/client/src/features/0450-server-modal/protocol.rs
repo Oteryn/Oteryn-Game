@@ -1,14 +1,20 @@
 //! Session-owned modal transport; the window never owns or blocks the socket.
+#[cfg(test)]
 use crate::play::Stepper;
-use oteryn_client_ui::server_modal::{self as ui, Answer, Panel};
+#[cfg(test)]
+use oteryn_client_ui::server_modal as ui;
+use oteryn_client_ui::server_modal::{Answer, Panel};
 use oteryn_client_ui::server_modal_input::Entry;
+#[cfg(test)]
 use oteryn_session::SessionError;
+#[cfg(test)]
 use std::sync::{Arc, Mutex, PoisonError};
-use tokio::{
-    sync::{mpsc, oneshot},
-    time::{Duration, Instant},
-};
+#[cfg(test)]
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::{Duration, Instant};
+#[cfg(test)]
 pub(super) type Submission = (Answer, oneshot::Sender<bool>);
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::play) enum Completion {
     Answered(Answer),
@@ -17,15 +23,19 @@ pub(in crate::play) enum Completion {
 pub(in crate::play) struct Driver {
     shared: Option<crate::play::mailbox::SharedMailbox>,
     panel: Panel,
+    #[cfg(test)]
     answers: mpsc::Receiver<Submission>,
+    #[cfg(test)]
     sender: mpsc::Sender<Submission>,
     next_query: Instant,
     shown: Option<u32>,
     /// What the dialog window collected next to the answer (capability 490).
+    #[cfg(test)]
     entry: Arc<Mutex<Entry>>,
 }
 impl Driver {
     pub(in crate::play) fn new(selected: bool) -> Self {
+        #[cfg(test)]
         let (sender, answers) = mpsc::channel(1);
         Self {
             shared: None,
@@ -33,10 +43,13 @@ impl Driver {
                 selected,
                 ..Panel::default()
             },
+            #[cfg(test)]
             answers,
+            #[cfg(test)]
             sender,
             next_query: Instant::now(),
             shown: None,
+            #[cfg(test)]
             entry: Arc::default(),
         }
     }
@@ -57,10 +70,20 @@ impl Driver {
         self.panel.defaults = selected;
         self
     }
+    #[cfg(test)]
     pub(in crate::play) async fn poll<T: Stepper>(
         &mut self,
         session: &mut T,
     ) -> Result<Option<Completion>, SessionError> {
+        if let Some(shared) = self.shared.clone()
+            && let Some(completion) = bridge::fixture_answer(&shared, session).await?
+        {
+            self.panel = crate::play::mailbox::lock(&shared)
+                .server_modal
+                .panel
+                .clone();
+            return Ok(completion);
+        }
         if !self.panel.selected {
             return Ok(None);
         }
@@ -91,14 +114,6 @@ impl Driver {
         }
         if let Some(dialog) = &self.panel.active {
             if self.shown != Some(dialog.id) {
-                if !self.shared_frontend() {
-                    super::view::open(
-                        dialog.clone(),
-                        self.panel.active_input.clone(),
-                        self.panel.input,
-                        (self.sender.clone(), self.entry.clone()),
-                    );
-                }
                 self.shown = Some(dialog.id);
             }
         } else {
@@ -119,7 +134,7 @@ mod bridge_tests;
 #[path = "protocol/bridge.rs"]
 mod bridge;
 pub use bridge::ServerModalPanel;
-pub(in crate::play) use bridge::SharedModal;
+pub(in crate::play) use bridge::{BedAnswerReceipt, SharedModal};
 
 #[cfg(all(test, bevy_shell))]
 pub(crate) use bridge::BevyServerModalFixture;

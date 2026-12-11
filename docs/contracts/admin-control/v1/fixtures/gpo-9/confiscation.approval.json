@@ -1,0 +1,12 @@
+{
+  "approval_id": "67020304-0506-7008-800a-0b0c0d0e0f67",
+  "approval_revision": 1,
+  "approved_at": "2026-11-28T12:00:04Z",
+  "approver": "gm-915",
+  "approver_step_up_at": "2026-11-28T11:59:30Z",
+  "authority_revision": 1,
+  "contract": "oteryn.admin-effect-approval.v1",
+  "operation_id": "66020304-0506-7008-800a-0b0c0d0e0f66",
+  "preview_digest": "UEcbd99rvwVOGgEh-UvVUnoa_Lq2ko4Ctc03E8mYmFE",
+  "requester": "gm-894"
+}

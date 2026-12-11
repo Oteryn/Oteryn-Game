@@ -6,6 +6,12 @@ impl PlayLink {
         lock(&self.mailbox).store.gift_open = true;
     }
 
+    #[cfg(bevy_shell)]
+    pub(crate) fn store_inbox_snapshot(&self) -> (oteryn_client_ui::store::StorePanel, u64) {
+        let mailbox = lock(&self.mailbox);
+        (mailbox.store.clone(), mailbox.store_inbox_list_revision)
+    }
+
     #[must_use]
     pub fn store_panel(&self) -> oteryn_client_ui::store::StorePanel {
         lock(&self.mailbox).store.clone()

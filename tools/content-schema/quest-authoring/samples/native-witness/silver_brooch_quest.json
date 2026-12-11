@@ -1,0 +1,29 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.silver_brooch_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.kv.silverbrooch",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/kv/silverbrooch"
+      },
+      "recipe_digest": "sha256:1040858e57134acfbe93462f2abff73960d66b2aa5433fb2d3e54b3ff127eaf9",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.kv.silverbrooch"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.kv.silverbrooch"
+      },
+      "pg_case": "r4_c02_silver_brooch_quest_source_claims_refuse_and_replay",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

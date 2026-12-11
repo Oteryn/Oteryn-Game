@@ -1,0 +1,192 @@
+{
+  "dry_run_request": {
+    "contract": "oteryn.admin-control.v1",
+    "request_id": "01a22207-b460-7000-8000-000000000009",
+    "admin_operation_id": "01a22207-b460-7000-8001-000000000009",
+    "operation": "db.restore",
+    "operation_version": 1,
+    "kind": "command",
+    "target": {
+      "world_id": null,
+      "node_id": null,
+      "character_id": null,
+      "account_ref": null
+    },
+    "params": {
+      "database_id": "game-eu1",
+      "maintenance_window_id": "eu1-weekly-20261128",
+      "source": {
+        "kind": "backup",
+        "backup_manifest_digest": "9001aace7244a4fa747b53c36fd7fc71b192ad474bc4f91780cabff6cf33ac67"
+      }
+    },
+    "dry_run": true,
+    "actor": {
+      "admin_id": "staff-recovery",
+      "roles": [
+        "operator"
+      ],
+      "permission": "game.db.admin",
+      "mfa_at": "2026-11-28T12:00:00Z",
+      "step_up_at": "2026-11-28T12:01:00Z",
+      "ip_hash": "conformance",
+      "session_ref": "restore-conformance"
+    },
+    "reason": {
+      "code": "RECOVERY_DRILL",
+      "text": "Apply the recovery drill plan.",
+      "ticket_ref": "recovery-drill-20261128"
+    },
+    "approvals": [],
+    "risk_class": "R4",
+    "issued_at": "2026-11-28T12:01:00Z",
+    "expires_at": "2026-11-28T12:06:00Z",
+    "nonce": "EREREREREREREREREREREQ",
+    "signer_key_id": "adm-g18-conformance-platform",
+    "signature": "lUV7wYIcPh9jxuSGRKDfLLExpIyJagxCE4XGzydm0fg5a9EXypfU2qF5pauTj-u178FJt4k9ZnMAE8AOwbFwAg"
+  },
+  "dry_run_response": {
+    "request_id": "01a22207-b460-7000-8000-000000000009",
+    "admin_operation_id": "01a22207-b460-7000-8001-000000000009",
+    "status": "succeeded",
+    "error": null,
+    "result": null,
+    "dry_run_preview": {
+      "effects": [
+        {
+          "aggregate": "database_recovery",
+          "id": "game-eu1",
+          "before_revision": "8",
+          "after_revision": "9"
+        },
+        {
+          "aggregate": "restore_reconciliation",
+          "id": "game-eu1",
+          "before_revision": "8",
+          "after_revision": "9"
+        }
+      ],
+      "digest": "LO0JDr5mgzEdJDgD2HjAivlSYBsgh_rmrWEwaa8-5nA"
+    },
+    "game_ledger_id": "01a22207-b848-7000-8002-000000000009",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:01:01Z",
+    "agent_id": "game-eu1-admin",
+    "agent_build": "adm-g18-conformance",
+    "signature": "Chq3WXWQwZcRPSHui-MJmbipMVMESoDjF6xgSnON5BicgJfsxbtCVs7MiJWqoYF4ZiEAy60eoBIexpgIWhlfAg"
+  },
+  "execute_request": {
+    "contract": "oteryn.admin-control.v1",
+    "request_id": "01a22208-a2a8-7000-8000-00000000000a",
+    "admin_operation_id": "01a22208-a2a8-7000-8001-00000000000a",
+    "operation": "db.restore",
+    "operation_version": 1,
+    "kind": "command",
+    "target": {
+      "world_id": null,
+      "node_id": null,
+      "character_id": null,
+      "account_ref": null
+    },
+    "params": {
+      "database_id": "game-eu1",
+      "maintenance_window_id": "eu1-weekly-20261128",
+      "source": {
+        "kind": "backup",
+        "backup_manifest_digest": "9001aace7244a4fa747b53c36fd7fc71b192ad474bc4f91780cabff6cf33ac67"
+      },
+      "preview_digest": "LO0JDr5mgzEdJDgD2HjAivlSYBsgh_rmrWEwaa8-5nA"
+    },
+    "dry_run": false,
+    "actor": {
+      "admin_id": "staff-recovery",
+      "roles": [
+        "operator"
+      ],
+      "permission": "game.db.admin",
+      "mfa_at": "2026-11-28T12:00:00Z",
+      "step_up_at": "2026-11-28T12:01:00Z",
+      "ip_hash": "conformance",
+      "session_ref": "restore-conformance"
+    },
+    "reason": {
+      "code": "RECOVERY_DRILL",
+      "text": "Apply the recovery drill plan.",
+      "ticket_ref": "recovery-drill-20261128"
+    },
+    "approvals": [
+      {
+        "admin_id": "staff-approver",
+        "approved_at": "2026-11-28T12:02:00Z",
+        "approval_id": "drill-second-approval"
+      }
+    ],
+    "risk_class": "R4",
+    "issued_at": "2026-11-28T12:02:01Z",
+    "expires_at": "2026-11-28T12:06:00Z",
+    "nonce": "EhISEhISEhISEhISEhISEg",
+    "signer_key_id": "adm-g18-conformance-platform",
+    "signature": "iTSTMl-BS7Up8XdIuFWK9f9ijZnzL18NNPBOZzD_3D9mqoI-R3Fx8y6vK1eqkVy5NYXMYHHX9jdt2Dm7uZS4AQ"
+  },
+  "committed_response": {
+    "request_id": "01a22208-a2a8-7000-8000-00000000000a",
+    "admin_operation_id": "01a22208-a2a8-7000-8001-00000000000a",
+    "status": "succeeded",
+    "error": null,
+    "result": {
+      "restore_event_id": "01a22209-13f0-7000-8003-000000000001",
+      "new_recovery_generation": "9"
+    },
+    "dry_run_preview": null,
+    "game_ledger_id": "01a22209-8920-7000-8002-00000000000a",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:03:00Z",
+    "agent_id": "game-eu1-admin",
+    "agent_build": "adm-g18-conformance",
+    "signature": "vzPWpIWZvRiqWSVVV5q4SnlztNZ5vdJ1t8d1rlICOV8EsDRah6LJ6uimG4wNTi--BqGvlpFQX_CNJVg4SRjkAw"
+  },
+  "invalid_params": [
+    {
+      "database_id": "game-eu1",
+      "maintenance_window_id": "eu1-weekly-20261128",
+      "source": {
+        "kind": "backup",
+        "backup_manifest_digest": "9001aace7244a4fa747b53c36fd7fc71b192ad474bc4f91780cabff6cf33ac67",
+        "path": "/var/lib/postgresql"
+      },
+      "preview_digest": "LO0JDr5mgzEdJDgD2HjAivlSYBsgh_rmrWEwaa8-5nA"
+    },
+    {
+      "database_id": "game-eu1",
+      "maintenance_window_id": "eu1-weekly-20261128",
+      "source": {
+        "kind": "backup",
+        "backup_manifest_digest": "9001aace7244a4fa747b53c36fd7fc71b192ad474bc4f91780cabff6cf33ac67",
+        "restore_point": "1764000000"
+      },
+      "preview_digest": "LO0JDr5mgzEdJDgD2HjAivlSYBsgh_rmrWEwaa8-5nA"
+    },
+    {
+      "database_id": "game-eu1",
+      "maintenance_window_id": "eu1-weekly-20261128",
+      "source": {
+        "kind": "backup",
+        "backup_manifest_digest": "9001aace7244a4fa747b53c36fd7fc71b192ad474bc4f91780cabff6cf33ac67"
+      },
+      "preview_digest": "LO0JDr5mgzEdJDgD2HjAivlSYBsgh_rmrWEwaa8-5nB"
+    }
+  ],
+  "point_in_time_params": {
+    "database_id": "game-eu1",
+    "maintenance_window_id": "eu1-weekly-20261128",
+    "source": {
+      "kind": "point_in_time",
+      "backup_manifest_digest": "9001aace7244a4fa747b53c36fd7fc71b192ad474bc4f91780cabff6cf33ac67",
+      "restore_point": "1795867200"
+    }
+  }
+}

@@ -1,5 +1,27 @@
 use super::*;
 
+/// A cancelled release gives up its kill mark's slot while preserving the
+/// mark and parked entries for the next owner to reconcile.
+struct ReleaseKillAcknowledgement {
+    queue: kill_reward::KillSettlementQueue,
+    mark: Option<KillReleaseMark>,
+}
+
+impl ReleaseKillAcknowledgement {
+    async fn settle(&mut self, owner: &ComposedFreshAdmission<'_, '_, '_>, end: ReleaseEnd) {
+        owner.settle_kill_release(self.mark, end).await;
+        self.mark = None;
+    }
+}
+
+impl Drop for ReleaseKillAcknowledgement {
+    fn drop(&mut self) {
+        if let Some(mark) = self.mark {
+            mark.settle(&self.queue, ReleaseEnd::Unknown);
+        }
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn release_terminal(
         &self,
@@ -183,7 +205,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return ReleaseAttempt::Retry;
         }
         // Settle committed item successors while this owner still holds its live lease.
-        if !self.reconcile_pending_item_effects(actor, session).await {
+        if !self.reconcile_pending_item_effects(actor, session).await
+            || !self.settle_pending_world_use_before_release(admitted).await
+        {
             return ReleaseAttempt::Retry;
         }
         match self
@@ -229,21 +253,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return ReleaseAttempt::Retry;
         }
         // KILL-REWARD-COMP-1 §1.3: the session's own kills settle before it ends.
+        let queue = self.states.attack.lock().await.kills().clone();
         *kills = match self.seal_kill_rewards(session).await {
             KillRelease::Send(mark) => mark,
             KillRelease::Deferred => return ReleaseAttempt::Retry,
         };
         let kills = *kills;
-        // The familiar's actor-end snapshot is the last save before the durable release, so no
-        // retryable step can follow a committed logout snapshot and leave the session running
-        // on it (#2127 Codex P1 4279636456).
-        if self
+        let mut kill_acknowledgement = ReleaseKillAcknowledgement { queue, mark: kills };
+        // Once a clean end is committed or its write is in doubt, this
+        // token belongs to terminal completion. Its actor must not resume.
+        use actor_spell::FamiliarLogoutSave::{CheckoutBusy, Saved, Unknown};
+        let familiar = self
             .save_familiar_at_actor_end(actor, session, logout)
-            .await
-            == actor_spell::FamiliarLogoutSave::Unknown
-        {
-            self.settle_kill_release(kills, ReleaseEnd::Retryable).await;
-            return ReleaseAttempt::Retry;
+            .await;
+        if let Some((transport, attempt)) = logout {
+            hold.finish_logout |= familiar == Saved
+                || (familiar == Unknown
+                    && self
+                        .states
+                        .spell_states
+                        .lock()
+                        .await
+                        .pending_familiar_logouts
+                        .iter()
+                        .any(|pending| {
+                            pending.belongs_to(
+                                actor,
+                                session,
+                                actor_spell::FamiliarActorEnd::Logout(transport, attempt),
+                            )
+                        }));
+        }
+        if hold.finish_logout {
+            self.states.fence_holders.keep(hold.clone());
+        }
+        if matches!(familiar, CheckoutBusy | Unknown) {
+            kill_acknowledgement
+                .settle(self, ReleaseEnd::Retryable)
+                .await;
+            return if hold.finish_logout {
+                ReleaseAttempt::Unknown
+            } else {
+                ReleaseAttempt::Retry
+            };
         }
         // CHAR-POSITION-0 §3.2 "At logout": the release writes the fenced actor's cell.
         let releasing = self.final_position_store(store, session, actor).await;
@@ -251,8 +303,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .training_release_store(releasing, admitted, logout.is_some())
             .await
         else {
-            self.settle_kill_release(kills, ReleaseEnd::Retryable).await;
-            return ReleaseAttempt::Retry;
+            kill_acknowledgement
+                .settle(self, ReleaseEnd::Retryable)
+                .await;
+            return if hold.finish_logout {
+                ReleaseAttempt::Unknown
+            } else {
+                ReleaseAttempt::Retry
+            };
         };
         let releasing = self.journal_logout_store(releasing, admitted.world_id);
         let outcome = AdmissionRetryBudget::for_command(self.root)
@@ -286,33 +344,55 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         match outcome {
             Ok(ExpiredLossReleaseV1::NotApplicable | ExpiredLossReleaseV1::NotExpired { .. }) => {
+                if hold.finish_logout {
+                    kill_acknowledgement.settle(self, ReleaseEnd::Unknown).await;
+                    return ReleaseAttempt::Unknown;
+                }
                 match self.settle_unended(store, actor, hold).await {
                     UnendedSettle::Lifted => {
-                        self.settle_kill_release(kills, ReleaseEnd::Retryable).await;
+                        kill_acknowledgement
+                            .settle(self, ReleaseEnd::Retryable)
+                            .await;
                         ReleaseAttempt::Done(GraceExpiryResult::NotApplicable)
                     }
                     UnendedSettle::Terminal => {
-                        self.settle_kill_release(kills, ReleaseEnd::Committed).await;
+                        kill_acknowledgement
+                            .settle(self, ReleaseEnd::Committed)
+                            .await;
                         let result = self.retire_reconciled(account, session, actor).await;
                         self.forget_kill_release(kills).await;
                         ReleaseAttempt::Done(result)
                     }
                     UnendedSettle::Unknown => {
-                        self.settle_kill_release(kills, ReleaseEnd::Unknown).await;
+                        kill_acknowledgement.settle(self, ReleaseEnd::Unknown).await;
                         ReleaseAttempt::Unknown
                     }
                 }
             }
             Ok(ExpiredLossReleaseV1::Released { .. } | ExpiredLossReleaseV1::Terminal) => {
-                self.settle_kill_release(kills, ReleaseEnd::Committed).await;
+                kill_acknowledgement
+                    .settle(self, ReleaseEnd::Committed)
+                    .await;
                 let result = self.retire(session, actor).await;
                 self.forget_kill_release(kills).await;
                 ReleaseAttempt::Done(result)
             }
+            // The release never obtained a holder. Keep the same transition
+            // owner and retry from the existing fenced release path.
+            Err(error) if error.is_holder_unavailable() => {
+                kill_acknowledgement
+                    .settle(self, ReleaseEnd::Retryable)
+                    .await;
+                if hold.finish_logout {
+                    ReleaseAttempt::Unknown
+                } else {
+                    ReleaseAttempt::Retry
+                }
+            }
             // Unknown outcome: keep the fence and the kill mark; the retry reconciles from
             // the durable row.
             Err(_) => {
-                self.settle_kill_release(kills, ReleaseEnd::Unknown).await;
+                kill_acknowledgement.settle(self, ReleaseEnd::Unknown).await;
                 ReleaseAttempt::Unknown
             }
         }

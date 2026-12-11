@@ -224,6 +224,27 @@ fn pc04_house_move_out_scenario() -> Result<(), Error> {
                         assert!(link.house_move_out_panel().feedback.contains(message));
                         assert_eq!(link.house_move_out_panel().summary, summary);
                     }
+                    let other_house = "oteryn:content.house.other";
+                    link.house_move_out_edit(0, other_house.into());
+                    send(
+                        &link,
+                        &exchanges,
+                        Intent::Query,
+                        wire::COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY,
+                        wire::encode_house_move_out_request(&wire::HouseMoveOutRequest {
+                            house: other_house.into(),
+                            action: 0,
+                            due_at_unix_ms: 0,
+                        })
+                        .checked()?,
+                        CommandStatus::Rejected,
+                        vec![],
+                    )
+                    .await
+                    .checked()?;
+                    assert!(link.house_move_out_panel().summary.is_empty());
+                    assert!(link.house_move_out_panel().feedback.contains("refused"));
+
                     link.house_move_out_edit(0, "invalid".into());
                     link.house_move_out_request(intent);
                     assert!(!link.house_move_out_panel().pending);
@@ -236,12 +257,7 @@ fn pc04_house_move_out_scenario() -> Result<(), Error> {
                     assert!(!ended.pending && !ended.selected && !ended.open);
                     assert!(ended.summary.is_empty() && ended.fields.iter().all(String::is_empty));
                     assert!(ended.feedback.contains("ended"));
-                    let (commands, receiver) = tokio::sync::mpsc::unbounded_channel();
-                    let reconnected = PlayLink {
-                        owns_session: true,
-                        commands,
-                        mailbox: Arc::clone(&link.mailbox),
-                    };
+                    let (reconnected, receiver, outbox) = play_channel();
                     let reconnect = tokio::spawn(run_session(
                         Peer {
                             exchanges: Arc::clone(&exchanges),

@@ -107,3 +107,36 @@ fn imbuement_live_picker_and_material_reply_reach_run_session() -> Result<(), Er
         .join()
         .map_err(|_| "Imbuement live route test thread panicked")?
 }
+
+#[test]
+fn imbuement_picker_excludes_equipped_handles_and_clears_selection_on_equip() -> Result<(), Error> {
+    use crate::play::mailbox::lock;
+    use oteryn_client_runtime::equipment::{EquipmentSlot, EquippedItem, ItemEntry};
+    let (link, mut commands, outbox) = play_channel();
+    outbox.imbue_initialize(true);
+    let item = ItemEntry {
+        appearance_id: 1,
+        handle: NonZeroU64::MIN,
+        item_definition_ref: std::num::NonZeroU32::MIN,
+        count: std::num::NonZeroU32::MIN,
+        sub_type: 0,
+    };
+    lock(&link.mailbox).depot.items.inventory.entries.push(item);
+    assert_eq!(link.imbue_carried_items(), vec![item]);
+    assert!(link.imbue_carried_item(item.handle));
+    assert!(outbox.fixture_imbue_request(commands.try_recv()?).is_some());
+    {
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.depot.items.inventory.entries.clear();
+        mailbox.depot.items.inventory.equipment.push(EquippedItem {
+            slot: EquipmentSlot::Head,
+            item,
+        });
+    }
+    outbox.imbue_items_changed();
+    assert!(link.imbue_carried_items().is_empty());
+    assert!(link.imbue_panel().item.is_none());
+    assert!(!link.imbue_carried_item(item.handle));
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}

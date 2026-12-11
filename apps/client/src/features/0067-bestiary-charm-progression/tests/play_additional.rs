@@ -136,11 +136,14 @@ fn pc01_charm_progression_scenario() -> Result<(), Error> {
                         )
                         .await
                         .checked()?;
-                        assert!(
-                            link.charm_progression_panel()
-                                .feedback
-                                .contains("Completed")
-                        );
+                        let expected = match intent {
+                            Intent::Unlock => "Charm unlocked.",
+                            Intent::Assign => "Charm assigned.",
+                            Intent::Remove => "Charm assignment removed. Paid 100 gold.",
+                            Intent::ResetAll => "All charm assignments reset. Paid 100 gold.",
+                            Intent::Query => return Err("unexpected mutation".into()),
+                        };
+                        assert_eq!(link.charm_progression_panel().feedback, expected);
                     }
                     let intent = Intent::ResetAll;
                     let payload = wire::encode_charm_progression_request(
@@ -164,11 +167,9 @@ fn pc01_charm_progression_scenario() -> Result<(), Error> {
                     )
                     .await
                     .checked()?;
-                    assert!(
-                        link.charm_progression_panel()
-                            .feedback
-                            .to_lowercase()
-                            .contains("refused")
+                    assert_eq!(
+                        link.charm_progression_panel().feedback,
+                        "You do not have enough gold to pay the charm assignment fee.",
                     );
                     send(
                         &link,
@@ -214,21 +215,21 @@ fn pc01_charm_progression_scenario() -> Result<(), Error> {
                     assert!(ended.summary.is_empty());
                     assert!(ended.fields.iter().all(String::is_empty));
                     assert!(ended.feedback.contains("ended"));
-                    // Re-admit on this mailbox with a fresh peer. No old selection/confirmation survives.
-                    let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+                    // Start a new play lifetime. No old selection or confirmation survives.
+                    let (link, receiver, outbox) = play_channel();
                     let reconnect = tokio::spawn(run_session(
                         Peer {
                             exchanges: Arc::clone(&exchanges),
                             snapshot: bytes,
                         },
                         receiver,
-                        outbox.clone(),
+                        outbox,
                     ));
                     ready(&link).await.checked()?;
                     assert!(!link.charm_progression_panel().open);
                     assert!(!link.charm_progression_panel().pending);
                     assert!(link.charm_progression_panel().reply.is_none());
-                    drop(sender);
+                    drop(link);
                     reconnect.await.checked()?;
                     Ok::<(), Error>(())
                 })
@@ -339,7 +340,10 @@ fn srx2_charm_consumers_server_reply_reaches_native_panel() -> Result<(), Error>
                     for charm in &reply.charms.charms {
                         assert!(native_text.contains(&format!("Charm {}:", charm.charm)));
                     }
-                    assert_eq!(native_text.matches("active true").count(), names.len());
+                    assert_eq!(
+                        native_text.lines().filter(|line| line.ends_with(", active")).count(),
+                        names.len(),
+                    );
                     assert_eq!(native_text.matches("stage 3").count(), names.len());
                     drop(link);
                     task.await.checked()?;

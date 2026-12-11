@@ -32,7 +32,7 @@ fn stale_or_incomplete_live_queries_never_partially_replace_the_view() -> Result
         &wheel,
         &atelier,
     )?;
-    incomplete.atelier = Some(vec![255]);
+    incomplete.atelier = Some(Ok(vec![255]));
     assert!(!apply_result(&mut panel, &incomplete));
     assert_eq!(
         (&panel.confirmed_wheel, &panel.confirmed_atelier),
@@ -94,9 +94,7 @@ fn panel_displays_server_quotes_and_the_matching_modifier_grade() {
     let text = panel_text(&panel);
     assert!(text.contains("123458 gold"));
     assert!(
-        text.contains(
-            "Removing points or resetting is blocked while you are in a fight (PZ lock)."
-        )
+        text.contains("A combat lock blocks point removal and resets outside protection zones.")
     );
     assert!(!text.contains("654321 gold"), "no domain switch price");
     assert!(text.contains("9–11 supreme fragments"));

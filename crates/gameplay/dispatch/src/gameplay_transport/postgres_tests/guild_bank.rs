@@ -745,8 +745,7 @@ fn scenario() -> TestResult {
             Some("23514")
         );
         assert_eq!(bank_seed::financial_snapshot(&h).await?, snapshot);
-        // The reconnect Bank prelude independently disconnects an already stale socket. Its
-        // reserved original then ends that GameSession's command stream, so this goes last.
+        // The lease mismatch reaches the Bank owner and produces a sequenced refusal.
         let mut stale = member;
         stale
             .item_fence
@@ -754,13 +753,30 @@ fn scenario() -> TestResult {
             .ok_or("fence")?
             .character_lease_generation += 1;
         let stale_id = stale.continuity.next_command_id;
+        let deposit_wire = encode_guild_bank_intent(&deposit).map_err(debug)?;
+        assert_eq!(
+            exchange(
+                &owner,
+                &mut stale,
+                stale_id,
+                COMMAND_TYPE_GUILD_BANK_INTENT,
+                &deposit_wire,
+            )
+            .await?,
+            (CommandStatus::Rejected, Vec::new()),
+        );
+        // An inconsistent transport generation is rejected before the Bank route.
+        stale.item_fence.as_mut().ok_or("stale Bank fence")?.connection_generation =
+            crate::foundation::ConnectionGeneration::new(stale.continuity.connection_generation + 1)
+                .map_err(debug)?;
+        let stale_id = stale.continuity.next_command_id;
         assert!(
             exchange(
                 &owner,
                 &mut stale,
                 stale_id,
                 COMMAND_TYPE_GUILD_BANK_INTENT,
-                &encode_guild_bank_intent(&deposit).map_err(debug)?
+                &deposit_wire,
             )
             .await
             .is_err()
@@ -771,4 +787,10 @@ fn scenario() -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+#[test]
+fn guild_bank_query_distinguishes_actor_and_war() -> TestResult {
+    use super::guild_war_fixtures::{WireCase, threaded_wire_scenario};
+    threaded_wire_scenario(WireCase::Bank)
 }

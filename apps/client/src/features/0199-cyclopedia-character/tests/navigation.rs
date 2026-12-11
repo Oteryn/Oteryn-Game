@@ -25,7 +25,7 @@ fn native_character_navigation_and_input_gates() -> Result<(), &'static str> {
     p.pending = false;
     assert!(native_controls::submit(&mut p, 101, ["0", "0", ""]).is_none());
     assert!(!p.pending);
-    assert!(p.feedback.is_some());
+    assert!(p.feedback.is_none());
     assert!(native_controls::submit(&mut p, 111, ["bad", "bad", "bad"]).is_none());
     let command = native_controls::submit(&mut p, 111, ["bad", "bad", ""]);
     assert_eq!(command.map(|c| (c.kind, c.payload)), Some((388, vec![132])));

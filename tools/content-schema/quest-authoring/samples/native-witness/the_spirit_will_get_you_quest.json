@@ -1,0 +1,28 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.the_spirit_will_get_you_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.the_spirit_will_get_you_quest",
+        "revision": "quest-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:8b7bbf69850fd25e6d6280f314a427d0f12cdb4e46e214e3e5d8952976cfea8e",
+      "native": {
+        "path": "content/quests/npc-callbacks/l6-stories.json",
+        "entry": "oteryn:quest-reward/l6-spirit-confession"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-reward/l6-spirit-confession"
+      },
+      "pg_case": "r4_d08_the_spirit_will_get_you_quest_journey_and_reload",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

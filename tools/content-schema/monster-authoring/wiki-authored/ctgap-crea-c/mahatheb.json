@@ -1,0 +1,976 @@
+{
+  "wiki_title": "Mahatheb",
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.mahatheb",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.mahatheb",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.mahatheb",
+        "revision": "definition-r1"
+      },
+      "display_name": "Mahatheb",
+      "inspection": {
+        "description": "Mahatheb"
+      },
+      "stats": {
+        "max_health": 650,
+        "experience": 600,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0,
+        "initial_health": 650
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "immunities": {
+        "conditions": [
+          "paralyze",
+          "invisible"
+        ],
+        "damage_types": []
+      },
+      "bosstiary": {
+        "category": "nemesis",
+        "prowess_kills": 1,
+        "expertise_kills": 3,
+        "mastery_kills": 5,
+        "prowess_points": 10,
+        "expertise_points": 30,
+        "mastery_points": 60
+      },
+      "loot": {
+        "family": "Loot",
+        "key": "oteryn:loot.creature.mahatheb",
+        "revision": "definition-r1"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "resistances": []
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.mahatheb",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "can_walk": true,
+        "pass_through": false,
+        "push_creatures": false,
+        "field_permissions": {
+          "energy": false,
+          "fire": false,
+          "poison": true
+        }
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "hostile": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "flee_health": 0
+      },
+      "attacks": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "oteryn:ability.creature.mahatheb.ability-1",
+            "revision": "definition-r1"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100
+        },
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "oteryn:ability.creature.mahatheb.ability-3",
+            "revision": "definition-r1"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100
+        },
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "oteryn:ability.creature.mahatheb.ability-4",
+            "revision": "definition-r1"
+          },
+          "magnitude": {
+            "minimum": 47,
+            "maximum": 47
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100
+        }
+      ],
+      "defenses": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "oteryn:ability.creature.mahatheb.ability-6",
+            "revision": "definition-r1"
+          },
+          "magnitude": {
+            "minimum": 50,
+            "maximum": 80
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100
+        }
+      ],
+      "event_bindings": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.mahatheb",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/65",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "oteryn:loot.creature.mahatheb",
+        "revision": "definition-r1"
+      },
+      "entries": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3031",
+            "revision": "definition-r1"
+          },
+          "min_count": 7,
+          "probability_percent": 85.7143,
+          "max_count": 100,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i11466",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i9649",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3046",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3492",
+            "revision": "definition-r1"
+          },
+          "min_count": 0,
+          "max_count": 3,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3045",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3017",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3007",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3299",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        }
+      ],
+      "algorithm": "IndependentBernoulli"
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.mahatheb.ability-1",
+          "revision": "definition-r1"
+        },
+        "kind": "melee",
+        "needs_target": true,
+        "needs_direction": false,
+        "range_tiles": 1,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "oteryn:effect.creature.mahatheb.ability-1",
+            "revision": "definition-r1"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.mahatheb.ability-3",
+          "revision": "definition-r1"
+        },
+        "kind": "spell",
+        "needs_target": true,
+        "range_tiles": 0,
+        "needs_direction": false,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "oteryn:effect.creature.mahatheb.ability-3",
+            "revision": "definition-r1"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.mahatheb.ability-4",
+          "revision": "definition-r1"
+        },
+        "kind": "spell",
+        "needs_target": false,
+        "range_tiles": 0,
+        "needs_direction": false,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "oteryn:effect.creature.mahatheb.ability-4",
+            "revision": "definition-r1"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.mahatheb.ability-6",
+          "revision": "definition-r1"
+        },
+        "kind": "spell",
+        "needs_target": false,
+        "range_tiles": 0,
+        "needs_direction": false,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "oteryn:effect.creature.mahatheb.ability-6",
+            "revision": "definition-r1"
+          }
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.mahatheb.ability-1",
+          "revision": "definition-r1"
+        },
+        "operation": "damage",
+        "damage_type": "physical",
+        "formula": {
+          "family": "Formula",
+          "key": "oteryn:formula.creature.mahatheb.ability-1",
+          "revision": "definition-r1"
+        },
+        "mitigated_by": [
+          "armor",
+          "shield"
+        ]
+      },
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.mahatheb.ability-3",
+          "revision": "definition-r1"
+        },
+        "operation": "damage",
+        "damage_type": "death",
+        "formula": {
+          "family": "Formula",
+          "key": "oteryn:formula.creature.mahatheb.ability-3",
+          "revision": "definition-r1"
+        }
+      },
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.mahatheb.ability-4",
+          "revision": "definition-r1"
+        },
+        "operation": "damage",
+        "damage_type": "life_drain",
+        "formula": {
+          "family": "Formula",
+          "key": "oteryn:formula.creature.mahatheb.ability-4",
+          "revision": "definition-r1"
+        }
+      },
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.mahatheb.ability-6",
+          "revision": "definition-r1"
+        },
+        "operation": "heal",
+        "damage_type": "healing",
+        "formula": {
+          "family": "Formula",
+          "key": "oteryn:formula.creature.mahatheb.ability-6",
+          "revision": "definition-r1"
+        }
+      }
+    ],
+    "formulas": [
+      {
+        "identity": {
+          "key": "oteryn:formula.creature.mahatheb.ability-1",
+          "revision": "definition-r1"
+        },
+        "kind": "range",
+        "magnitude": {
+          "minimum": 0,
+          "maximum": 0
+        }
+      },
+      {
+        "identity": {
+          "key": "oteryn:formula.creature.mahatheb.ability-3",
+          "revision": "definition-r1"
+        },
+        "kind": "range",
+        "magnitude": {
+          "minimum": 0,
+          "maximum": 0
+        }
+      },
+      {
+        "identity": {
+          "key": "oteryn:formula.creature.mahatheb.ability-4",
+          "revision": "definition-r1"
+        },
+        "kind": "caster_magnitude"
+      },
+      {
+        "identity": {
+          "key": "oteryn:formula.creature.mahatheb.ability-6",
+          "revision": "definition-r1"
+        },
+        "kind": "caster_magnitude"
+      }
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3031",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i11466",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i9649",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3046",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3492",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3045",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3017",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3007",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3299",
+        "revision": "definition-r1"
+      }
+    ],
+    "assets": [
+      "canary.appearance:outfit/65"
+    ]
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Mahatheb", "page_id": 75413, "revision_id": 1181533, "content_sha256": "027102a9050b71a42dec65a1c13905947379ed58809c2e4da978441f17e887bc"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Bosstiary/Categories", "page_id": 98544, "revision_id": 943607, "content_sha256": "392654797892784d26cee9d01ed95fa315849e453915c12a0ee7ad9556e24acd"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Template:Summon", "page_id": 94534, "revision_id": 1084270, "content_sha256": "a7b2f0861a5e2cb12162a3732330d1355f2e074bf49dbf9b4d15bc49156425d3"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Loot Statistics:Mahatheb", "page_id": 84140, "revision_id": 1179136, "content_sha256": "6dd5f613c75daa8419203140061177a9111a2a90700ecacfbe961984ba2739bb"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Gold Coin", "page_id": 2119, "revision_id": 1175624, "content_sha256": "e6991816b95fe9eb461a0ab384e40242eafe0aea3e83dd3659ab06f25325051e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Flask of Embalming Fluid", "page_id": 46215, "revision_id": 1100589, "content_sha256": "52faf0cef7b846335d7d4d08acdf336cbfa17cb5fc50547c9d63578fd467bb53"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Gauze Bandage", "page_id": 41910, "revision_id": 1202965, "content_sha256": "03b41c3a616d6ff7b1e28bd6c1434213653e03358d17328c8ffc8c7d8f5aa997"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Magic Light Wand", "page_id": 1671, "revision_id": 1147150, "content_sha256": "75ba858fdfcecd138be95a4b9000ffe1e9aba098cdf6bc8be6e75edafd85faba"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Worm", "page_id": 3363, "revision_id": 1113950, "content_sha256": "2cbed77a171818d046b016faf71df2b6c394f893c4884c80e770c7968ce1af87"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Strange Talisman", "page_id": 2474, "revision_id": 1194278, "content_sha256": "fef040d6e84d78c51f0e4305bdbd7c5de6f03d8265e79f7f2faf9dccbf8e106b"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Silver Brooch", "page_id": 3644, "revision_id": 1113961, "content_sha256": "54a67301ff179c14a9b7f04adf79bbd882d4dcc85b8445bf13a27d0702f88d44"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Crystal Ring", "page_id": 2188, "revision_id": 1194078, "content_sha256": "1bb560830d29546db55e456e85245532baba14163088236dcbccfa4c3e75e6c7"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Poison Dagger", "page_id": 1511, "revision_id": 1147234, "content_sha256": "9d926bd537fd9ce26c73c8744665d8281d9e8e6868d07ed60d903433eca6766b"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "resolution": "Fandom name provenance."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 3, "source_field": "actualname", "kind": "field", "status": "metadata_only", "resolution": "Fandom name provenance."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=1133].source_id/name/look", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /client_2026_12_01."},
+      {"source_index": 2, "source_file": "imports/cipsoft-staticdata/bosses/bosses-00000-00249.json", "source_line": 1, "source_field": "records[source_id=1133]", "kind": "field", "status": "metadata_only", "resolution": "Retained in source evidence."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 41, "source_field": "race_id", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /wiki_race_id."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=1133].source_id", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /race_id."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 40, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /implemented."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 10, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /creatureclass."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 11, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /primarytype."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 13, "source_field": "spawntype", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /spawntype."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 22, "source_field": "maxdmg", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /maxdmg."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 12, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /boss."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 46, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "CTGAP-WIKICRE audit location in the lane report."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=1133].name", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 38, "source_field": "description", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "D44 label convention. Combine the separately cited article, when present, and selected name."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 4, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 5, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 9, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 7, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 8, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 27, "source_field": "paraimmune", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /paralysis_immune."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 27, "source_field": "paraimmune", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Known paralysis disposition. Other unobserved conditions remain open."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 23, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 24, "source_field": "pushobjects", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 28, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 25, "source_field": "walksaround", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /walksaround."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=1133].look", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /client_outfit."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=1133].look.1", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 2, "source_file": "imports/cipsoft-appearances/outfits/outfits-00000-00149.json", "source_line": 1, "source_field": "records[source_id=65]", "kind": "field", "status": "metadata_only", "resolution": "The look type exists in the retained appearance catalogue."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=1133].look.2", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=1133].look.3", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 57, "source_field": "bosstiaryclass", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/category", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 40, "source_field": "Nemesis Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_kills", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 40, "source_field": "Nemesis Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_kills", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 40, "source_field": "Nemesis Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_kills", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 40, "source_field": "Nemesis Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_points", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 40, "source_field": "Nemesis Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_points", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 40, "source_field": "Nemesis Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_points", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/0."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2661, "source_field": "melee geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Existing melee targeting and adjacency rule."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Known ability kind and melee targeting convention."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2658, "source_field": "mitigated_by", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0/mitigated_by", "resolution": "Use the repository physical melee mitigation rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2657, "source_field": "magnitude", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0/magnitude", "resolution": "Authoring fallback. No certain numerical damage range. Use the importer zero-range default and retain any reported bound in source evidence."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Stated damage or healing type."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/interval_ms", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0", "resolution": "Observed ability and exact numeric observation, where available. Timings and chances are absent."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/1."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 17, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/2."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 17, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/needs_target", "resolution": "Named target-directed effect from the Wiki."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2694, "source_field": "range_tiles", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/range_tiles", "resolution": "Authoring fallback. Default range for a cast with unstated range."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2693, "source_field": "needs_direction", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/needs_direction", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 17, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Known ability kind and melee targeting convention."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2676, "source_field": "magnitude", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/1/magnitude", "resolution": "Authoring fallback. No certain numerical damage range. Use the importer zero-range default and retain any reported bound in source evidence."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 17, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1", "resolution": "Stated damage or healing type."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/interval_ms", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 17, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1", "resolution": "Observed ability and exact numeric observation, where available. Timings and chances are absent."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 18, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/3."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 18, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/needs_target", "resolution": "Source identifies a self or caster-centred effect."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2694, "source_field": "range_tiles", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/range_tiles", "resolution": "Authoring fallback. Default range for a cast with unstated range."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2693, "source_field": "needs_direction", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/needs_direction", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 18, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2", "resolution": "Known ability kind and melee targeting convention."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 18, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/2", "resolution": "The cast magnitude is supplied by this creature’s stated damage or healing observation."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 18, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/2", "resolution": "Stated damage or healing type."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/interval_ms", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 18, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2", "resolution": "Observed ability and exact numeric observation, where available. Timings and chances are absent."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 19, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/4."},
+      {"source_index": 4, "source_file": "Template:Summon", "source_line": 1, "source_field": "amount", "kind": "field", "status": "metadata_only", "resolution": "Template renders the stated summon amount as an upper bound, not an exact number per cast."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 20, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/5."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 20, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3/needs_target", "resolution": "Source identifies a self or caster-centred effect."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2694, "source_field": "range_tiles", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3/range_tiles", "resolution": "Authoring fallback. Default range for a cast with unstated range."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2693, "source_field": "needs_direction", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3/needs_direction", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 20, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3", "resolution": "Known ability kind and melee targeting convention."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 20, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/3", "resolution": "The cast magnitude is supplied by this creature’s stated damage or healing observation."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 20, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/3", "resolution": "Stated damage or healing type."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/interval_ms", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 20, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0", "resolution": "Observed ability and exact numeric observation, where available. Timings and chances are absent."},
+      {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 4, "source_field": "version", "kind": "field", "status": "metadata_only", "resolution": "Retained in source evidence."},
+      {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 5, "source_field": "kills", "kind": "field", "status": "metadata_only", "resolution": "Retained in source evidence."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 48, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Gold Coin."},
+      {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 7, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Gold Coin."},
+      {"source_index": 6, "source_file": "Gold Coin", "source_line": 5, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3031 for Gold Coin."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3031 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 48, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 7, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 7, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 49, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Flask of Embalming Fluid."},
+      {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 10, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Flask of Embalming Fluid."},
+      {"source_index": 7, "source_file": "Flask of Embalming Fluid", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 11466 for Flask of Embalming Fluid."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-01000-01499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 11466 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 49, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 50, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Gauze Bandage."},
+      {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 8, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Gauze Bandage."},
+      {"source_index": 8, "source_file": "Gauze Bandage", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 9649 for Gauze Bandage."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-33500-33999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 9649 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 50, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 51, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Magic Light Wand."},
+      {"source_index": 9, "source_file": "Magic Light Wand", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3046 for Magic Light Wand."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3046 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 51, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 52, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Worm."},
+      {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 9, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Worm."},
+      {"source_index": 10, "source_file": "Worm", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3492 for Worm."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-21000-21499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3492 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 52, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 53, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Strange Talisman."},
+      {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 14, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Strange Talisman."},
+      {"source_index": 11, "source_file": "Strange Talisman", "source_line": 5, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3045 for Strange Talisman."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3045 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 53, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 54, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Silver Brooch."},
+      {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 13, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Silver Brooch."},
+      {"source_index": 12, "source_file": "Silver Brooch", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3017 for Silver Brooch."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3017 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 54, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 55, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Crystal Ring."},
+      {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 11, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Crystal Ring."},
+      {"source_index": 13, "source_file": "Crystal Ring", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3007 for Crystal Ring."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3007 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 55, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 5, "source_file": "Loot Statistics:Mahatheb", "source_line": 12, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Poison Dagger."},
+      {"source_index": 14, "source_file": "Poison Dagger", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3299 for Poison Dagger."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-20000-20499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3299 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1174, "source_field": "algorithm", "kind": "field", "status": "mapped", "destination": "/monster/loot/algorithm", "resolution": "Authoring fallback. Use the standard base loot table authoring algorithm."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "armor", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defense", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 50, "source_field": "initial_health", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "D44 uses the same authored base HP for initial and maximum health."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "health_hidden", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "is_familiar", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "resistances", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1213, "source_field": "conditions", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Derive the invisible condition entry from the known sense-invisible flag."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "damage_types", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "can_walk", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_creatures", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 25, "source_field": "walksaround", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Wiki explicitly lists this field among those it walks around."},
+      {"source_index": 0, "source_file": "Mahatheb", "source_line": 25, "source_field": "walksaround", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Wiki explicitly lists this field among those it walks around."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1050, "source_field": "poison", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "hostile", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1055, "source_field": "flee_health", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1144, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "light", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "audio", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."}
+    ]
+  },
+  "source_evidence": {
+    "wiki_actualname": "Mahatheb",
+    "wiki_infobox_name": "Mahatheb",
+    "client_2026_12_01": {
+      "table": "bosses",
+      "source_index": 228,
+      "source_id": 1133,
+      "name": "Mahatheb",
+      "record_sha256": "2946cb7a68f8d1d39455e5da6c0b14f3bf33eebf20936acd434c11bdd82ceeed",
+      "look_hex": "0841120808001000180020001800"
+    },
+    "client_15_30": {
+      "file": "imports/cipsoft-staticdata/bosses/bosses-00000-00249.json",
+      "source_id": 1133,
+      "name": "Mahatheb",
+      "record_sha256": "2946cb7a68f8d1d39455e5da6c0b14f3bf33eebf20936acd434c11bdd82ceeed"
+    },
+    "wiki_race_id": 1133,
+    "race_id": 1133,
+    "implemented": "10.80",
+    "creatureclass": "The Undead",
+    "primarytype": "Undead Humanoids",
+    "spawntype": "Unblockable",
+    "maxdmg": "?",
+    "boss": true,
+    "paralysis_immune": true,
+    "walksaround": "Fire, Energy",
+    "client_outfit": {
+      "look_type": 65,
+      "palette": {
+        "head": 0,
+        "body": 0,
+        "legs": 0,
+        "feet": 0
+      },
+      "addons": 0
+    },
+    "abilities": [
+      {
+        "kind": "melee",
+        "name": "Melee",
+        "line": 15,
+        "observed_magnitude_or_effect": "?",
+        "element": "physical",
+        "observed_initial_poison_damage_per_tick": null
+      },
+      {
+        "kind": "ability",
+        "name": "Paralysis",
+        "line": 16,
+        "condition": "slowed"
+      },
+      {
+        "kind": "ability",
+        "name": "Death Strike",
+        "line": 17,
+        "observed_magnitude_or_effect": "80-100?",
+        "element": "death",
+        "wiki_scene": {
+          "spell": "2sqmstrike",
+          "caster": "Mahatheb",
+          "effect_on_target": "Cloud Effect",
+          "missile": "Death Missile",
+          "missile_direction": "south-east",
+          "missile_distance": "2/2"
+        }
+      },
+      {
+        "kind": "ability",
+        "name": "Blood ball (on himself)",
+        "line": 18,
+        "observed_magnitude_or_effect": "47",
+        "element": "life drain",
+        "wiki_scene": {
+          "spell": "2sqmballself",
+          "effect": "Blood Effect",
+          "caster": "Mahatheb",
+          "casting_effect": "Blood Effect"
+        }
+      },
+      {
+        "kind": "summon",
+        "name": "Blue Djinn",
+        "line": 19,
+        "element": "summon",
+        "reported_summon_count_upper_bound": 9,
+        "reported_frequency": "very rare"
+      },
+      {
+        "kind": "healing",
+        "name": "Self Healing",
+        "line": 20,
+        "observed_magnitude_or_effect": "50-80",
+        "element": "healing"
+      }
+    ],
+    "loot_sample": {
+      "kills": 14,
+      "version_label": "10.8",
+      "table_template": "Loot2",
+      "source_index": 5
+    },
+    "loot_observations": [
+      {
+        "name": "Gold Coin",
+        "infobox_line": 48,
+        "wiki_quantity": "0-?",
+        "sample_drops": 12,
+        "sample_quantity": "7-100",
+        "sample_line": 7,
+        "item_ids": [
+          3031
+        ]
+      },
+      {
+        "name": "Flask of Embalming Fluid",
+        "infobox_line": 49,
+        "sample_drops": 2,
+        "sample_quantity": "1",
+        "sample_line": 10,
+        "item_ids": [
+          11466
+        ]
+      },
+      {
+        "name": "Gauze Bandage",
+        "infobox_line": 50,
+        "sample_drops": 5,
+        "sample_quantity": "1",
+        "sample_line": 8,
+        "item_ids": [
+          9649
+        ]
+      },
+      {
+        "name": "Magic Light Wand",
+        "infobox_line": 51,
+        "item_ids": [
+          3046
+        ]
+      },
+      {
+        "name": "Worm",
+        "infobox_line": 52,
+        "wiki_quantity": "0-3",
+        "sample_drops": 4,
+        "sample_quantity": "1-3",
+        "sample_line": 9,
+        "item_ids": [
+          3492
+        ]
+      },
+      {
+        "name": "Strange Talisman",
+        "infobox_line": 53,
+        "sample_drops": 1,
+        "sample_quantity": "1",
+        "sample_line": 14,
+        "item_ids": [
+          3045
+        ]
+      },
+      {
+        "name": "Silver Brooch",
+        "infobox_line": 54,
+        "sample_drops": 1,
+        "sample_quantity": "1",
+        "sample_line": 13,
+        "item_ids": [
+          3017
+        ]
+      },
+      {
+        "name": "Crystal Ring",
+        "infobox_line": 55,
+        "sample_drops": 1,
+        "sample_quantity": "1",
+        "sample_line": 11,
+        "item_ids": [
+          3007
+        ]
+      },
+      {
+        "name": "Poison Dagger",
+        "sample_drops": 1,
+        "sample_quantity": "1",
+        "sample_line": 12,
+        "item_ids": [
+          3299
+        ]
+      }
+    ]
+  },
+  "authoring_fallbacks": [
+    "/dependencies/formulas/0/magnitude",
+    "/monster/behavior/attacks/0/interval_ms",
+    "/monster/behavior/attacks/0/chance_percent",
+    "/dependencies/abilities/1/range_tiles",
+    "/dependencies/abilities/1/needs_direction",
+    "/dependencies/formulas/1/magnitude",
+    "/monster/behavior/attacks/1/interval_ms",
+    "/monster/behavior/attacks/1/chance_percent",
+    "/dependencies/abilities/2/range_tiles",
+    "/dependencies/abilities/2/needs_direction",
+    "/monster/behavior/attacks/2/interval_ms",
+    "/monster/behavior/attacks/2/chance_percent",
+    "/dependencies/abilities/3/range_tiles",
+    "/dependencies/abilities/3/needs_direction",
+    "/monster/behavior/defenses/0/interval_ms",
+    "/monster/behavior/defenses/0/chance_percent",
+    "/monster/loot/entries/0/skip_later_same_item_after_success",
+    "/monster/loot/entries/1/min_count",
+    "/monster/loot/entries/1/max_count",
+    "/monster/loot/entries/1/probability_percent",
+    "/monster/loot/entries/1/skip_later_same_item_after_success",
+    "/monster/loot/entries/2/min_count",
+    "/monster/loot/entries/2/max_count",
+    "/monster/loot/entries/2/probability_percent",
+    "/monster/loot/entries/2/skip_later_same_item_after_success",
+    "/monster/loot/entries/3/min_count",
+    "/monster/loot/entries/3/max_count",
+    "/monster/loot/entries/3/probability_percent",
+    "/monster/loot/entries/3/skip_later_same_item_after_success",
+    "/monster/loot/entries/4/probability_percent",
+    "/monster/loot/entries/4/skip_later_same_item_after_success",
+    "/monster/loot/entries/5/min_count",
+    "/monster/loot/entries/5/max_count",
+    "/monster/loot/entries/5/probability_percent",
+    "/monster/loot/entries/5/skip_later_same_item_after_success",
+    "/monster/loot/entries/6/min_count",
+    "/monster/loot/entries/6/max_count",
+    "/monster/loot/entries/6/probability_percent",
+    "/monster/loot/entries/6/skip_later_same_item_after_success",
+    "/monster/loot/entries/7/min_count",
+    "/monster/loot/entries/7/max_count",
+    "/monster/loot/entries/7/probability_percent",
+    "/monster/loot/entries/7/skip_later_same_item_after_success",
+    "/monster/loot/entries/8/min_count",
+    "/monster/loot/entries/8/max_count",
+    "/monster/loot/entries/8/probability_percent",
+    "/monster/loot/entries/8/skip_later_same_item_after_success",
+    "/monster/loot/algorithm",
+    "/monster/creature/stats/speed",
+    "/monster/creature/stats/armor",
+    "/monster/creature/stats/defense",
+    "/monster/creature/stats/critical_chance_percent",
+    "/monster/creature/flags/attackable",
+    "/monster/creature/flags/health_hidden",
+    "/monster/creature/summoning/is_familiar",
+    "/monster/creature/damage_reflection",
+    "/monster/creature/healing_from_damage",
+    "/monster/creature/resistances",
+    "/monster/creature/immunities/damage_types",
+    "/monster/behavior/movement/can_walk",
+    "/monster/behavior/movement/pass_through",
+    "/monster/behavior/movement/push_creatures",
+    "/monster/behavior/movement/field_permissions/poison",
+    "/monster/behavior/targeting/hostile",
+    "/monster/behavior/targeting/can_target",
+    "/monster/behavior/targeting/target_distance_tiles",
+    "/monster/behavior/targeting/static_attack_chance_percent",
+    "/monster/behavior/targeting/flee_health",
+    "/monster/behavior/event_bindings",
+    "/monster/presentation/appearance/visual_effect_bindings",
+    "/monster/presentation/light",
+    "/monster/presentation/audio"
+  ],
+  "global_evidence_gaps": [
+    "speed",
+    "armor",
+    "mitigation",
+    "modifiers for physical, earth, fire, death, energy, holy, ice, life drain, drowning, mana drain, healing",
+    "field passage for energy, fire, poison",
+    "Blue Djinn summon timing and chance",
+    "ability timing, chance and unquantified mechanics",
+    "loot algorithm, configured chances, and incomplete quantities"
+  ]
+}

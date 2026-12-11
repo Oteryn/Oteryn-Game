@@ -32,12 +32,20 @@ fn account_deletion_dispatch_kicks_retires_and_quarantines() -> TestResult {
         let d = Dependencies::new()?;
         let owner = d.owner(&h, &authority);
         d.initialize(&owner).await;
-        owner
-            .runtime
-            .lock()
+        let session = d.admitted.game_session_id;
+        let current = FreshAdmissionStore::from_root(h.root.clone())
+            .current_session(session)
             .await
-            .initialize_first_entry_position(d.actor)
             .map_err(debug)?;
+        {
+            let mut runtime = owner.runtime.lock().await;
+            runtime
+                .initialize_first_entry_position(d.actor)
+                .map_err(debug)?;
+            runtime
+                .bind_attacker_lease(d.actor, session, current.current_character_lease())
+                .map_err(debug)?;
+        }
         track(&owner, &d)?;
         let account = crate::gameplay_transport::canonical_uuid(
             &d.admitted

@@ -67,7 +67,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         Some(
             tokio::time::timeout(std::time::Duration::from_secs(10), async {
-                let Some(_permit) = self.spell_lane_permit().await else {
+                let Some(_permit) = self.optional_spell_lane_permit().await else {
                     return outcome(UseDisposition::Rejected);
                 };
                 let requests = {
@@ -188,22 +188,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Ok(requests) = requests.try_into() else {
                     return outcome(UseDisposition::Rejected);
                 };
-                match self
-                    .root
-                    .claim_falcon_chest(
-                        self.character,
-                        self.holder,
-                        fence,
-                        requests,
-                        &NativeItemWeights(native).with_wheel(self.premium_coordinator),
-                    )
-                    .await
-                {
-                    Ok(mint) => UseOutcome {
-                        reward_granted: Some(super::bundle_chest::reward_occurrence(mint)),
-                        ..outcome(UseDisposition::Committed)
-                    },
-                    Err(error) => falcon_refusal(error),
+                self.mark_use_receipt(
+                    command,
+                    Some(super::session_ingress::UseReceipt::RewardMint),
+                );
+                let weights = NativeItemWeights(native).for_admission(self);
+                let writer = self.root.claim_falcon_chest(
+                    self.character,
+                    self.holder,
+                    fence,
+                    requests,
+                    &weights,
+                );
+                #[cfg(test)]
+                let writer = super::command_write::test_use_writer(writer);
+                match writer.await {
+                    Ok(mint) => {
+                        self.complete_consumable(command, UseDisposition::Committed);
+                        UseOutcome {
+                            reward_granted: Some(super::bundle_chest::reward_occurrence(mint)),
+                            ..outcome(UseDisposition::Committed)
+                        }
+                    }
+                    Err(error) => {
+                        let unresolved = self.reward_use_unresolved(&error);
+                        let outcome = falcon_refusal(error);
+                        if !unresolved {
+                            self.complete_consumable(command, outcome.disposition);
+                        }
+                        outcome
+                    }
                 }
             })
             .await

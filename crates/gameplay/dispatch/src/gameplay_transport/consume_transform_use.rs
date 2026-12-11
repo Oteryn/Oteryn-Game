@@ -9,6 +9,11 @@ use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
 const RUST_REMOVER: &str = "oteryn:item.tibia.i9016";
 const LOTTERY_TICKET: &str = "oteryn:item.tibia.i5957";
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static CONSUME_TRANSFORM_LOST_ACK: ();
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn use_consume_transform(
         &self,
@@ -17,22 +22,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: UseIntent,
         source: Option<ItemKey>,
         target: Option<ItemKey>,
-    ) -> Option<UseOutcome> {
-        let native = self.active_generation?.native_gameplay()?;
-        let fence = command.item_fence?;
-        let command_id = CommandId::new(command.command_id).ok()?;
-        let permit = self.spell_lane_permit().await?;
+    ) -> Result<Option<UseOutcome>, ()> {
+        let Some(native) = self
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+        else {
+            return Ok(None);
+        };
+        let Some(fence) = command.item_fence else {
+            return Ok(None);
+        };
+        let Some(command_id) = CommandId::new(command.command_id).ok() else {
+            return Ok(None);
+        };
+        let Some(permit) = self.optional_spell_lane_permit().await else {
+            super::command_write::record_read_failed();
+            return Ok(Some(UseOutcome::rejected()));
+        };
         let mut request = ConsumeTransformRequest {
             command: CommandRef::new(command.game_session_id, command_id),
             source: [0; 16],
             target: None,
-            intent: oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent).ok()?,
+            intent: match oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent) {
+                Ok(intent) => intent,
+                Err(_) => return Ok(None),
+            },
         };
+        self.mark_use_receipt(
+            command,
+            Some(super::session_ingress::UseReceipt::ConsumeTransform(
+                request.intent.clone(),
+            )),
+        );
         let outcome = |disposition| UseOutcome {
             disposition,
             ..UseOutcome::rejected()
         };
-        let content = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let content = NativeItemWeights(native).for_admission(self);
         match self
             .root
             .consume_transform(
@@ -47,31 +73,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
         {
-            Ok(Some(result)) => return Some(outcome(result)),
-            Ok(None) => {}
-            Err(_) => return None,
+            Ok(Some(result)) => {
+                self.complete_consumable(command, result);
+                return Ok(Some(outcome(result)));
+            }
+            Ok(None) => self.mark_use_receipt(command, None),
+            Err(_) => {
+                self.mark_use_receipt(command, None);
+                super::command_write::record_read_failed();
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
         }
         // A receipt outlives both input instances and their session view handles.
-        let (ItemKey::Instance(source_id), ItemKey::Instance(target_id)) = (source?, target?)
+        let (Some(ItemKey::Instance(source_id)), Some(ItemKey::Instance(target_id))) =
+            (source, target)
         else {
-            return None;
+            return Ok(None);
         };
-        let inventory = self
+        let Ok(inventory) = self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
             .await
-            .ok()?;
-        let backpack = inventory.backpack.as_ref()?;
+        else {
+            // The history probe above returned a definite miss and cleared its
+            // speculative owner.  No writer has run for this fresh request, so
+            // an inventory read failure is a terminal refusal, not an
+            // acknowledgement-ambiguous mutation.
+            super::command_write::record_read_failed();
+            return Ok(Some(outcome(UseDisposition::Rejected)));
+        };
+        let Some(backpack) = inventory.backpack.as_ref() else {
+            return Ok(None);
+        };
         let direct = backpack
             .entries
             .iter()
             .find(|entry| entry.item.item_instance_id == source_id);
-        let source_entry = direct.or_else(|| {
+        let Some(source_entry) = direct.or_else(|| {
             inventory
                 .nested
                 .iter()
                 .find_map(|(_, entry)| (entry.item.item_instance_id == source_id).then_some(entry))
-        })?;
+        }) else {
+            return Ok(None);
+        };
         let key = &source_entry.item.definition.production_key;
         if oteryn_gameplay_items::item_cosmetics::rule(key)
             .is_some_and(|rule| rule.target_item_id.is_some())
@@ -82,14 +127,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             request.source = target_id;
             request.target = Some(source_id);
         } else {
-            return None;
+            return Ok(None);
         }
         {
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;
             if states.is_dead(actor) || !states.spell_idle(&runtime, actor, command.game_session_id)
             {
-                return Some(outcome(UseDisposition::Rejected));
+                return Ok(Some(outcome(UseDisposition::Rejected)));
             }
         }
         if !self
@@ -101,22 +146,46 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .player_trades
                 .physical(command.game_session_id, Some(target_id))
         {
-            return Some(outcome(UseDisposition::Rejected));
+            return Ok(Some(outcome(UseDisposition::Rejected)));
         }
-        let result = self
-            .root
-            .consume_transform_detailed(
-                &permit,
-                self.character,
-                self.holder,
-                fence,
-                request,
-                native,
-                &content,
-                false,
-            )
-            .await
-            .ok()??;
+        self.mark_use_receipt(
+            command,
+            Some(super::session_ingress::UseReceipt::ConsumeTransform(
+                request.intent.clone(),
+            )),
+        );
+        let result = self.root.consume_transform_detailed(
+            &permit,
+            self.character,
+            self.holder,
+            fence,
+            request,
+            native,
+            &content,
+            false,
+        );
+        #[cfg(test)]
+        let result = super::command_write::test_use_writer(result);
+        let result = match result.await {
+            Ok(Some(result)) => result,
+            Ok(None) => {
+                self.complete_consumable(command, UseDisposition::Rejected);
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            Err(error) => {
+                if super::command_write::record_use_error(&error) {
+                    return Err(());
+                }
+                self.complete_consumable(command, UseDisposition::Rejected);
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+        };
+        #[cfg(test)]
+        if result.fresh && CONSUME_TRANSFORM_LOST_ACK.try_with(|()| ()).is_ok() {
+            super::command_write::record_unresolved();
+            return Err(());
+        }
+        self.complete_consumable(command, result.disposition);
         if result.fresh
             && result.disposition == UseDisposition::Committed
             && let Some(feedback) = result
@@ -129,7 +198,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .chat
                 .push_quest_feedback(command.game_session_id, feedback);
         }
-        Some(outcome(result.disposition))
+        Ok(Some(outcome(result.disposition)))
     }
 
     pub(super) async fn use_lottery_ticket(
@@ -161,20 +230,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let outcome = |disposition| {
+            self.complete_consumable(command, disposition);
             Some(Some(UseOutcome {
                 disposition,
                 ..UseOutcome::rejected()
             }))
         };
         let command_id = CommandId::new(command.command_id).ok()?;
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let request = ConsumeTransformRequest {
             command: CommandRef::new(command.game_session_id, command_id),
             source: id,
             target: None,
             intent: [b"oteryn:lottery-ticket-use:v1".as_slice(), id.as_slice()].concat(),
         };
-        let content = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        self.mark_use_receipt(
+            command,
+            Some(super::session_ingress::UseReceipt::ConsumeTransform(
+                request.intent.clone(),
+            )),
+        );
+        let content = NativeItemWeights(native).for_admission(self);
         match self
             .root
             .consume_transform(
@@ -190,9 +266,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(Some(result)) => return outcome(result),
-            Ok(None) if carried.is_none() => return None,
+            Ok(None) if carried.is_none() => {
+                self.mark_use_receipt(command, None);
+                return None;
+            }
             Ok(None) => {}
-            Err(_) => return Some(None),
+            Err(_) => {
+                self.mark_use_receipt(command, None);
+                super::command_write::record_read_failed();
+                return outcome(UseDisposition::Rejected);
+            }
         }
         {
             let runtime = self.runtime.lock().await;
@@ -224,6 +307,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(Some(result)) => {
+                #[cfg(test)]
+                if result.fresh && CONSUME_TRANSFORM_LOST_ACK.try_with(|()| ()).is_ok() {
+                    super::command_write::record_unresolved();
+                    return Some(None);
+                }
+                // Publish before demonic-blood presentation can await actor locks.
+                let terminal = outcome(result.disposition);
                 if result.fresh
                     && result.recipe.as_deref() == Some("oteryn:potion.demonic-blood.v1")
                 {
@@ -242,9 +332,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         );
                     }
                 }
-                outcome(result.disposition)
+                terminal
             }
-            _ => Some(None),
+            Ok(None) => outcome(UseDisposition::Rejected),
+            Err(error) => {
+                if super::command_write::record_use_error(&error) {
+                    Some(None)
+                } else {
+                    outcome(UseDisposition::Rejected)
+                }
+            }
         }
     }
 }

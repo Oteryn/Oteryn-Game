@@ -9,7 +9,7 @@ pub(super) async fn check(
     use crate::durability::spell_item_transaction::{
         assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
     };
-    let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
     let runtime = owner.runtime.lock().await;
     let mut states = owner.states.spell_states.lock().await;
     for (index, session) in admitted.iter().enumerate() {
@@ -26,7 +26,7 @@ pub(super) async fn check(
             )
             .ok_or("initialize player state")?;
     }
-    let pass = owner.root.try_issue_semantic_pass().map_err(debug)?;
+    let pass = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()).map_err(debug)?;
     let mut context = (owner, &runtime, &states, &permit, admitted);
     pass.run_with_context(&mut context, |holder, deadline, context| {
         Box::pin(async move {

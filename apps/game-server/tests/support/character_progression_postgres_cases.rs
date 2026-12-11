@@ -822,11 +822,11 @@ fn rollback_concurrency_and_ended_node_preserve_single_revision() -> TestResult 
                 (
                     Ok(ExperienceCommitOutcome::Committed(_)),
                     Err(CharacterProgressionError::Unavailable(
-                        DurabilityError::RootUnavailable
+                        DurabilityError::RootNotReady
                     ))
                 ) | (
                     Err(CharacterProgressionError::Unavailable(
-                        DurabilityError::RootUnavailable
+                        DurabilityError::RootNotReady
                     )),
                     Ok(ExperienceCommitOutcome::Committed(_))
                 )
@@ -951,10 +951,10 @@ fn distinct_occurrences_with_one_predecessor_cannot_both_commit() -> TestResult 
             let losing_request = match (first, second) {
                 (
                     Ok(ExperienceCommitOutcome::Committed(_)),
-                    Err(CharacterProgressionError::Unavailable(DurabilityError::RootUnavailable)),
+                    Err(CharacterProgressionError::Unavailable(DurabilityError::RootNotReady)),
                 ) => second_request,
                 (
-                    Err(CharacterProgressionError::Unavailable(DurabilityError::RootUnavailable)),
+                    Err(CharacterProgressionError::Unavailable(DurabilityError::RootNotReady)),
                     Ok(ExperienceCommitOutcome::Committed(_)),
                 ) => first_request,
                 outcomes => {

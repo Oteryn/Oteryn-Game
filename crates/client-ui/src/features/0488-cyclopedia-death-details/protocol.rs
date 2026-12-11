@@ -45,6 +45,27 @@ pub fn history_label(row: &HistoryRow) -> String {
     )
 }
 
+pub fn kill_credit_label(
+    credit: &oteryn_client_runtime::cyclopedia_character::kill_credits::PlayerKillCredit,
+) -> String {
+    let hex = |id: &[u8; 16]| {
+        id.iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    };
+    let victim = hex(&credit.victim);
+    let occurrence = hex(&credit.occurrence);
+    let role = if credit.final_blow {
+        tr!("Final blow")
+    } else {
+        tr!("Assist")
+    };
+    format!(
+        "{} (server Unix ms) | {role} | Victim {victim} | Occurrence {occurrence}",
+        credit.at_unix_ms
+    )
+}
+
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;

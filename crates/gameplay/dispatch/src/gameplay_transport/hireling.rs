@@ -37,11 +37,12 @@ pub(super) async fn execute(owner:&ComposedFreshAdmission<'_,'_,'_>,admitted:Adm
     if !resolve_pending_lamp(owner,actor,admitted.game_session_id).await{return None}
     let house=owner.runtime.lock().await.house_actor_state(actor,admitted.game_session_id).ok()?.house;
     let use_command=UseCommand{game_session_id:admitted.game_session_id,command_id:command,item_fence:Some(fence)};
+    owner.mark_house_command(reference(use_command)?, fence, super::use_receipt_recovery::HouseCommandReceipt::Hireling(request));
     match request {
         wire::Request::Query=>{
             let reply=owner.root.query_legacy_hireling(owner.character,owner.holder,fence,*owner.channel_id.as_bytes(),command).await.ok()?;
             refresh(owner,actor,use_command).await?;
-            return Some(matches!(reply,Reply::State(entries) if !entries.is_empty()));
+            Some(matches!(reply,Reply::State(entries) if !entries.is_empty()))
         }
         wire::Request::Summon{x,y,floor}=>{
             let input=HirelingLampInput::LegacySummon{x,y,floor: -floor};
@@ -54,6 +55,8 @@ pub(super) async fn execute(owner:&ComposedFreshAdmission<'_,'_,'_>,admitted:Adm
             let Some(h)=owned.next() else{record_refusal(owner,use_command,input.binding(),Refusal::NotActive).await?;return Some(false)};
             if owned.next().is_some(){record_refusal(owner,use_command,input.binding(),Refusal::Conflict).await?;return Some(false)}
             if use_lamp(owner,actor,use_command,h.lamp?,input).await?!=UseDisposition::Committed{return Some(false)}
+            refresh(owner,actor,use_command).await?;
+            Some(true)
         }
         wire::Request::Dismiss=>{
             let input=HirelingReturnInput::LegacyDismiss;
@@ -62,27 +65,91 @@ pub(super) async fn execute(owner:&ComposedFreshAdmission<'_,'_,'_>,admitted:Adm
             let Some(h)=owned.next() else{record_refusal(owner,use_command,input.binding([0;16]),Refusal::NotActive).await?;return Some(false)};
             if owned.next().is_some(){record_refusal(owner,use_command,input.binding([0;16]),Refusal::Conflict).await?;return Some(true)}
             let reply=return_to_lamp_input(owner,actor,use_command,h.id,input).await?;
-            return Some(reply!=Reply::Committed);
+            Some(reply!=Reply::Committed)
         }
     }
-    let current=refresh(owner,actor,use_command).await?;
-    Some(current)
 }
 
-pub(super) async fn refresh(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:ExactActorRef,command:UseCommand)->Option<bool>{
-    let fence=command.item_fence?;
-    // Keep the actual owner lock through the bounded DB read and publication:
-    // a slower old refresh must never overwrite a newer placement projection.
-    let mut runtime=owner.runtime.lock().await;
-    let state=runtime.house_actor_state(actor,command.game_session_id).ok()?;
-    if state.scope!=fence.runtime_scope||state.generation!=fence.scope_ownership_generation{return None}
-    let snapshots=owner.root.read_house_hirelings(owner.character,owner.holder,fence,*owner.channel_id.as_bytes()).await.ok()?;
-    let projections=snapshots.into_iter().map(|h|{
-        let (x,y,floor)=h.position?;
-        Some(crate::foundation::HirelingProjection{key:h.npc_key(),name:h.name,placement:NpcPlacement{x,y,floor,direction:MovementFacing::South},look_type:h.look_type,colors:h.colors})
-    }).collect::<Option<Vec<_>>>()?;
-    runtime.reconcile_house_hirelings(actor,command.game_session_id,&projections).ok()?;
-    Some(!projections.is_empty())
+pub(super) async fn refresh(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+) -> Option<bool> {
+    use crate::durability::DurabilityError;
+    let fence = command.item_fence?;
+    let session = command.game_session_id;
+    let expected = owner
+        .runtime
+        .lock()
+        .await
+        .read_house_movement(actor, session)
+        .ok()?;
+    let state = expected.state();
+    if state.scope != fence.runtime_scope
+        || state.generation != fence.scope_ownership_generation
+        || state.lease.generation() != fence.character_lease_generation
+        || state.lease.character_id().as_bytes() != fence.character_id.as_bytes()
+    {
+        return None;
+    }
+    let retry = super::AdmissionRetryBudget::for_command(owner.root);
+    retry
+        .retry_durability("house_hirelings", async || {
+            owner
+                .root
+                .with_house_hireling_read(
+                    owner.character,
+                    owner.holder,
+                    fence,
+                    *owner.channel_id.as_bytes(),
+                    |snapshots| {
+                        let mut runtime = owner
+                            .runtime
+                            .try_lock()
+                            .map_err(|_| DurabilityError::RootNotReady)?;
+                        let states = owner
+                            .states
+                            .spell_states
+                            .try_lock()
+                            .map_err(|_| DurabilityError::RootNotReady)?;
+                        if runtime.read_house_movement(actor, session).as_ref() != Ok(&expected)
+                            || !states.current_cooldown_transport(
+                                actor,
+                                session,
+                                fence.connection_generation.get(),
+                            )
+                        {
+                            return Err(DurabilityError::CommitRejected);
+                        }
+                        let projections = snapshots
+                            .into_iter()
+                            .map(|h| {
+                                let (x, y, floor) = h.position?;
+                                Some(crate::foundation::HirelingProjection {
+                                    key: h.npc_key(),
+                                    name: h.name,
+                                    placement: NpcPlacement {
+                                        x,
+                                        y,
+                                        floor,
+                                        direction: MovementFacing::South,
+                                    },
+                                    look_type: h.look_type,
+                                    colors: h.colors,
+                                })
+                            })
+                            .collect::<Option<Vec<_>>>()
+                            .ok_or(DurabilityError::InvalidStoredState)?;
+                        runtime
+                            .reconcile_house_hirelings(actor, session, &projections)
+                            .map_err(|_| DurabilityError::CommitRejected)?;
+                        Ok(!projections.is_empty())
+                    },
+                )
+                .await
+        })
+        .await
+        .ok()
 }
 
 pub(super) async fn refresh_if_house(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:ExactActorRef,command:UseCommand)->Option<bool>{
@@ -93,7 +160,12 @@ pub(super) async fn refresh_if_house(owner:&ComposedFreshAdmission<'_,'_,'_>,act
 }
 
 async fn record_refusal(owner:&ComposedFreshAdmission<'_,'_,'_>,command:UseCommand,binding:[u8;32],reason:Refusal)->Option<Reply>{
-    owner.root.record_hireling_refusal(owner.character,owner.holder,command.item_fence?,*owner.channel_id.as_bytes(),command.command_id,crate::durability::house_hireling::HirelingRefusal{binding,reason}).await.ok()
+    let reply=owner.root.record_hireling_refusal(owner.character,owner.holder,command.item_fence?,*owner.channel_id.as_bytes(),command.command_id,crate::durability::house_hireling::HirelingRefusal{binding,reason}).await.ok()?;
+    // The refusal pass returned, so its receipt is durable (fresh or replayed). Settle the
+    // House ordinal issuance it raised, as a found bound receipt does in return_to_lamp_input;
+    // otherwise a definitive USE refusal is misread as an uncertain write and recovered.
+    if super::current_write().has_issued_write(){super::record_committed();}
+    Some(reply)
 }
 
 fn reference(command:UseCommand)->Option<CommandRef>{Some(CommandRef::new(command.game_session_id,CommandId::new(command.command_id).ok()?))}
@@ -107,11 +179,11 @@ async fn lamp_definition(owner:&ComposedFreshAdmission<'_,'_,'_>)->Option<TypedD
 /// USE resolves the physical Inbox item inside the native item owner, never a fabricated bag.
 pub(super) async fn use_lamp(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:ExactActorRef,command:UseCommand,lamp:[u8;16],input:HirelingLampInput)->Option<UseDisposition>{
     if !resolve_pending_lamp(owner,actor,command.game_session_id).await{return None}
-    // Serialize the real position predecessor, lamp commit and projection with
-    // native House STEP. Recovery callers acquire no nested lane in refresh.
-    let _lane=owner.spell_lane_permit().await?;
     let fence=command.item_fence?;
-    if let Some(reply)=pending::replay(owner,actor,command,input).await.ok()? {return Some(reply)}
+    {
+        let _lane=owner.optional_spell_lane_permit().await?;
+        if let Some(reply)=pending::replay(owner,actor,command,input).await.ok()? {return Some(reply)}
+    }
     if let Some(refused)=super::item_use::hireling_refusal(&*owner.states.spell_states.lock().await,actor,command.game_session_id,command.command_id){return Some(refused)}
     let Some(hireling)=owner.root.hireling_lamp_identity(owner.character,fence,lamp).await.ok()? else {
         record_refusal(owner,command,input.binding(),Refusal::NotOwner).await?;
@@ -121,11 +193,12 @@ pub(super) async fn use_lamp(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:Exact
         record_refusal(owner,command,input.binding(),Refusal::Conflict).await?;
         return Some(UseDisposition::Rejected)
     }
-    let state=owner.runtime.lock().await.house_actor_state(actor,command.game_session_id).ok();
-    let Some(state)=state else {
+    let expected=owner.runtime.lock().await.read_house_movement(actor,command.game_session_id).ok();
+    let Some(expected)=expected else {
         record_refusal(owner,command,input.binding(),Refusal::NotInHouse).await?;
         return Some(UseDisposition::Rejected)
     };
+    let state = expected.state();
     let (x,y,z)=(u16::try_from(state.position.x).ok()?,u16::try_from(state.position.y).ok()?,i8::try_from(state.position.floor).ok()?);
     let floor=z.checked_neg()?;
     // Crystal hireling_lamp.lua:7-24: the exact player's House tile, never a door tile.
@@ -146,18 +219,31 @@ pub(super) async fn use_lamp(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:Exact
         content_revision:inventory.content_revision,ruleset_revision:inventory.ruleset_revision,sim_revision:crate::interaction_chest_use::entry_chest::SIM_REVISION.into(),
         transaction_id:command_identity(reference,b"lamp-place"),event_id:command_identity(reference,b"lamp-place-event"),occurred_at_unix_ms,
         server_build_id:crate::durability::character_authority::SERVER_BUILD_ID.into(),source_item_instance_id:lamp,source_definition:definition,source_quantity_before:1,flask:ItemUseFlaskPlan::None};
-    let plan=HirelingLampPlacement{hireling,input,house:state.house,origin_channel:*owner.channel_id.as_bytes(),position:(x,y,floor),item_use:request};
+    let plan=HirelingLampPlacement{hireling,input,house:state.house.clone(),origin_channel:*owner.channel_id.as_bytes(),position:(x,y,floor),item_use:request};
     let pending=PendingLampUse::prepared(actor,command,plan)?;
-    {let runtime=owner.runtime.lock().await;
-        runtime.house_actor_state(actor,command.game_session_id).ok()?;
-        if !pending.park(&mut *owner.states.spell_states.lock().await){return None}}
-    pending::run_parked(owner,actor,command.game_session_id).await?.disposition()
+    let _lane = owner.optional_spell_lane_permit().await?;
+    {
+        let (runtime, mut states) = owner.runtime_with_spell_states().await;
+        let session = command.game_session_id;
+        if runtime.read_house_movement(actor, session).as_ref() != Ok(&expected)
+            || !states.current_cooldown_transport(actor, session, fence.connection_generation.get())
+            || state.scope != fence.runtime_scope
+            || state.generation != fence.scope_ownership_generation
+            || state.lease.generation() != fence.character_lease_generation
+            || state.lease.character_id().as_bytes() != fence.character_id.as_bytes()
+            || runtime.house_player_writes_fenced(actor, session).ok()?
+            || !pending.park(&mut states)
+        {
+            return None;
+        }
+    }
+    pending::run_parked(owner,actor,command.game_session_id).await
 }
 
 pub(super) async fn replay_lamp(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:ExactActorRef,
     command:UseCommand,input:HirelingLampInput)->Result<Option<UseDisposition>,()> {
     if !resolve_pending_lamp(owner,actor,command.game_session_id).await{return Err(())}
-    let _lane=owner.spell_lane_permit().await.ok_or(())?;
+    let _lane=owner.optional_spell_lane_permit().await.ok_or(())?;
     pending::replay(owner,actor,command,input).await
 }
 
@@ -168,14 +254,14 @@ async fn return_to_lamp_input(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:Exac
     use crate::durability::character_inbox::{RewardClaimInboxPlan,RewardClaimInboxMintRequest,RewardClaimInboxMintOutput};
     let fence=command.item_fence?;
     if let Some(reply)=owner.root.read_hireling_bound_receipt(owner.character,fence,command.command_id,input.binding(hireling)).await.ok()?{
+        super::record_committed();
         refresh_if_house(owner,actor,command).await?;return Some(reply)
     }
     if owner.runtime.lock().await.house_actor_state(actor,command.game_session_id).is_err(){
         return record_refusal(owner,command,input.binding(hireling),Refusal::NotInHouse).await
     }
     tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
-    let _lane=owner.spell_lane_permit().await?;
-    owner.runtime.lock().await.house_actor_state(actor,command.game_session_id).ok()?;
+    super::with_fresh_command_window(async {
     let definition=lamp_definition(owner).await?;
     let native=owner.active_generation?.native_gameplay()?;
     let item=super::item_ref_admission::generation_inbox_item_facts(native,&definition).ok()?;
@@ -185,8 +271,30 @@ async fn return_to_lamp_input(owner:&ComposedFreshAdmission<'_,'_,'_>,actor:Exac
         transaction_id:command_identity(reference,b"lamp-return"),source_binding:input.binding(hireling),item_instance_ids:vec![command_identity(reference,b"lamp-return-item")]};
     let mint=RewardClaimInboxMintRequest{claim:definition,content_revision:inventory.content_revision,ruleset_revision:inventory.ruleset_revision,
         sim_revision:crate::interaction_chest_use::entry_chest::SIM_REVISION.into(),outputs:vec![RewardClaimInboxMintOutput{source_line:0,item,quantity:1,key_number:None}]};
-    let reply=owner.root.return_hireling_to_lamp(owner.character,owner.holder,fence,HirelingLampReturn{hireling,input,source,mint},&super::item_ref_admission::NativeInboxItemWeights(native,owner.premium_coordinator)).await.ok()?;
+    {
+        let _lane = owner.optional_spell_lane_permit().await?;
+        let (runtime, states) = owner.runtime_with_spell_states().await;
+        let session = command.game_session_id;
+        let house = runtime.house_actor_state(actor, session).ok()?;
+        if house.scope != fence.runtime_scope
+            || house.generation != fence.scope_ownership_generation
+            || house.lease.generation() != fence.character_lease_generation
+            || house.lease.character_id().as_bytes() != fence.character_id.as_bytes()
+            || !states.current_cooldown_transport(actor, session, fence.connection_generation.get())
+            || runtime.house_player_writes_fenced(actor, session).ok()?
+        {
+            return None;
+        }
+    }
+    // The return removes an NPC under the durable House lock. Its item
+    // transaction does not consume the player's position within that House.
+    let reply = match owner.root.return_hireling_to_lamp(owner.character,owner.holder,fence,HirelingLampReturn{hireling,input,source,mint},&super::item_ref_admission::NativeInboxItemWeights::new(native, owner)).await {
+        Ok(reply) => reply,
+        Err(crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected) => return Some(Reply::Refused(Refusal::Conflict)),
+        Err(_) => return None,
+    };
     refresh(owner,actor,command).await?;Some(reply)
+    }).await
 }
 
 /// Runs on the existing House disposition/recovery pass, including while the former owner is offline.

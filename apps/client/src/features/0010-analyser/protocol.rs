@@ -17,25 +17,138 @@ impl Outbox {
         command: &oteryn_client_runtime::raw_feature::FeatureCommand,
         result: &oteryn_session::GatedCommandResult,
     ) {
+        use oteryn_session::{
+            analyser_catalogue::COMMAND_TYPE_ANALYSER_NPC_PRICES, analyser_party::*,
+        };
         match command.kind {
             734 => self.analyser_catalogue_result(result),
-            735 => oteryn_client_ui::analyser::party::result(&mut lock(&self.0).analyser, result),
+            COMMAND_TYPE_ANALYSER_PARTY_QUERY => {
+                oteryn_client_ui::analyser::party::result(&mut lock(&self.0).analyser, result)
+            }
+            COMMAND_TYPE_ANALYSER_PARTY_RESET
+            | COMMAND_TYPE_ANALYSER_PARTY_INTERVAL
+            | COMMAND_TYPE_ANALYSER_PARTY_VALUATION => {
+                oteryn_client_ui::analyser::party::interval_result(
+                    &mut lock(&self.0).analyser,
+                    result,
+                )
+            }
+            COMMAND_TYPE_ANALYSER_NPC_PRICES => {
+                oteryn_client_ui::analyser::protocol::npc_prices_result(
+                    &mut lock(&self.0).analyser,
+                    result,
+                );
+            }
             _ => {}
         }
     }
 
-    pub(in crate::play) fn analyser_catalogue_result(
+    pub(in crate::play) async fn exchange_party_hunt_reset(
+        &self,
+        session: &mut impl crate::play::Stepper,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+    ) -> Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+        use crate::play::mailbox::outcome_notices::{Attempt, Receipt};
+        use oteryn_session::{
+            CommandStatus, ResumeReceipt, SessionError, analyser_party::HuntInterval,
+        };
+
+        let kind = ResumeReceipt::PartyHuntReset;
+        let Some(key) = session
+            .receipt_resume_available(kind)
+            .then(|| session.next_receipt_key())
+            .flatten()
+        else {
+            return session.feature(command).await;
+        };
+        let progress = lock(&self.0).receipt_progress();
+        let mut attempt = Attempt::new(&self.0, Receipt::PartyHuntReset, key, progress.clone());
+        let error = match session.feature_exchange(command, None, &progress).await {
+            Ok(reply)
+                if reply.status == CommandStatus::Rejected
+                    || reply.status == CommandStatus::Accepted
+                        && HuntInterval::decode(&reply.payload).is_ok() =>
+            {
+                attempt.settle();
+                return Ok(reply);
+            }
+            Ok(_) => SessionError::SessionUnusable,
+            Err(error) => error,
+        };
+        if progress.command_id() == Some(key.original_command_id.get())
+            && let Ok(Some(reply)) = session.recover_receipt(kind, key).await
+        {
+            use oteryn_session::refusal_detail::{
+                CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1,
+            };
+            let detail = (session.feature_selected(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1)
+                && session.feature_selected(CAPABILITY_REFUSAL_DETAIL_V1))
+                .then(|| oteryn_client_ui::analyser::protocol::refusal_feedback(reply.status, &reply.payload))
+                .flatten();
+            let message = if let Some(detail) = detail {
+                Some(detail)
+            } else if reply.payload.is_empty() {
+                Some(tr!("The party hunt reset did not complete."))
+            } else if HuntInterval::decode(&reply.payload).is_ok() {
+                self.analyser_result(command, &reply);
+                Some(tr!("Party hunt reset confirmed."))
+            } else {
+                None
+            };
+            if let Some(message) = message {
+                let mut mailbox = lock(&self.0);
+                attempt.settle_in(&mut mailbox);
+                Receipt::report(&mut mailbox, message);
+            }
+        }
+        Err(error)
+    }
+
+    pub(crate) fn analyser_catalogue_result(
         &self,
         result: &oteryn_session::GatedCommandResult,
     ) {
         oteryn_client_ui::analyser::protocol::catalogue_result(&mut lock(&self.0).analyser, result);
     }
 
+    pub(in crate::play) fn analyser_initialize_for_session(
+        &self,
+        session: &impl crate::play::Stepper,
+    ) {
+        use oteryn_session::{
+            analyser_catalogue::CAPABILITY_ANALYSER_NPC_PRICES_V1,
+            analyser_party::{
+                CAPABILITY_ANALYSER_PARTY_INTERVAL_V1, CAPABILITY_ANALYSER_PARTY_VALUATION_V1,
+            },
+        };
+        self.analyser_initialize_with(
+            session.feature_selected(10),
+            oteryn_client_ui::analyser::Capabilities {
+                party_interval: session.feature_selected(CAPABILITY_ANALYSER_PARTY_INTERVAL_V1),
+                party_valuation: session.feature_selected(CAPABILITY_ANALYSER_PARTY_VALUATION_V1),
+                npc_prices: session.feature_selected(CAPABILITY_ANALYSER_NPC_PRICES_V1),
+            },
+        );
+    }
+
+    #[cfg(test)]
     pub(in crate::play) fn analyser_initialize(&self, selected: bool) {
-        lock(&self.0).analyser = oteryn_client_ui::analyser::Panel {
+        self.analyser_initialize_with(selected, Default::default());
+    }
+
+    fn analyser_initialize_with(
+        &self,
+        selected: bool,
+        capabilities: oteryn_client_ui::analyser::Capabilities,
+    ) {
+        let mut mailbox = lock(&self.0);
+        mailbox.analyser = oteryn_client_ui::analyser::Panel {
             selected,
+            capabilities,
             ..Default::default()
         };
+        #[cfg(bevy_shell)]
+        mailbox.bind_analyser_dismissals();
     }
 }
 
@@ -50,7 +163,7 @@ pub(in crate::play) fn reduce(
                 for fact in &delta.value {
                     mailbox.combat_capture.observe(
                         fact,
-                        &mut mailbox.capture_attackers,
+                        &mut mailbox.capture_player_hits,
                         None,
                     );
                 }
@@ -60,7 +173,7 @@ pub(in crate::play) fn reduce(
                 for fact in &delta.value {
                     mailbox.combat_capture.observe(
                         &fact.fact,
-                        &mut mailbox.capture_attackers,
+                        &mut mailbox.capture_player_hits,
                         fact.attacker,
                     );
                 }

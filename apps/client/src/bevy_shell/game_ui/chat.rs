@@ -23,6 +23,9 @@ mod submission;
 mod tests;
 mod widgets;
 
+#[cfg(test)]
+pub(in crate::bevy_shell) use widgets::fixture_transcript_text;
+
 #[derive(Resource)]
 struct ChatState {
     generation: Option<u64>,
@@ -33,11 +36,12 @@ struct ChatState {
     value: String,
     pending: Option<submission::Pending>,
     history: SentHistory,
-    history_pending: Option<(u64, Option<String>)>,
+    awaiting: Option<submission::Awaiting>,
     rows: Vec<widgets::RenderedRow>,
     row_entities: Vec<Entity>,
     selection: Option<Entity>,
     source: Option<(u64, ConsoleTab, Option<oteryn_client_ui::chat::ChannelTab>)>,
+    npc_target: Option<oteryn_session::EntityRef>,
     menu: Option<Entity>,
 }
 impl Default for ChatState {
@@ -51,11 +55,12 @@ impl Default for ChatState {
             value: String::new(),
             pending: None,
             history: default(),
-            history_pending: None,
+            awaiting: None,
             rows: Vec::new(),
             row_entities: Vec::new(),
             selection: None,
             source: None,
+            npc_target: None,
             menu: None,
         }
     }
@@ -104,30 +109,13 @@ impl SentHistory {
         }
     }
 }
-fn request(
-    owner: &HostOwner,
-    state: &mut ChatState,
-    entity: Entity,
-    field: Field,
-    text: &mut EditableText,
-    focus: bool,
-) -> bool {
-    let value = text.value().to_string();
-    let sent = submission::request(owner, state, entity, field, text, focus);
-    if field == Field::Message {
-        if sent {
-            state.history.sent(value);
-        } else if state.pending.is_some() {
-            state.history_pending = Some((owner.generation(), None));
-        }
-    }
-    sent
-}
-use submission::install_history;
+use submission::{install_history, request};
 #[derive(Component)]
 struct ChatRoot;
 #[derive(Component)]
 struct Tabs;
+#[derive(Component)]
+struct UnreadTab;
 /// The tab bar: scroll buttons, the tabs, and the channel list and close buttons.
 #[derive(Component)]
 struct TabRow;
@@ -186,6 +174,7 @@ pub(super) fn install(app: &mut App) {
                 mirror,
                 widgets::tab_colors,
                 widgets::placeholder,
+                widgets::typing_status,
                 widgets::auto_release,
             )
                 .chain(),
@@ -193,8 +182,11 @@ pub(super) fn install(app: &mut App) {
         .add_systems(
             PostUpdate,
             submission::finish.after(bevy::text::EditableTextSystems),
-        );
+        )
+        // Update arrow captions after UI layout and the shared button caption styling.
+        .add_systems(Last, widgets::overflow_colors);
     widgets::copy_link::install(app);
+    widgets::messages::install(app);
     install_history(app);
     channels::install(app);
 }
@@ -249,7 +241,6 @@ fn keyboard(
         match key.key_code {
             KeyCode::Escape => {
                 state.pending = None;
-                state.history_pending = None;
                 if focused.is_some_and(|entity| fields.get(entity).is_ok()) {
                     focus.clear();
                 }
@@ -282,6 +273,7 @@ fn keyboard(
                 }) =>
             {
                 if state.pending.is_none()
+                    && state.awaiting.is_none()
                     && let Some(entity) = focused
                     && let Ok((_, Field::Message, mut text)) = fields.get_mut(entity)
                     && text.pending_paste.is_none()
@@ -358,7 +350,7 @@ fn project(
     chat_mode_buttons: Query<&Children, With<ChatModeButton>>,
     guard: ModalGuard,
     tabs: Query<Entity, With<Tabs>>,
-    controls: Query<(Entity, &Control)>,
+    controls: Query<(Entity, &Control, Has<UnreadTab>)>,
     mut scroll: Query<(&ComputedNode, &mut ScrollPosition), With<HistoryScroll>>,
 ) {
     let Some(play) = &owner.play else {
@@ -375,7 +367,7 @@ fn project(
             }
             state.value.clear();
             state.history = default();
-            state.history_pending = None;
+            state.awaiting = None;
             state.focus = false;
         }
         return;
@@ -387,7 +379,7 @@ fn project(
         state.focus = false;
         state.value.clear();
         state.history = default();
-        state.history_pending = None;
+        state.awaiting = None;
         state.tabs.clear();
         state.rows.clear();
         if let Some(menu) = state.menu.take() {
@@ -405,7 +397,8 @@ fn project(
             owner.settings.preferences.console.local_channels,
         );
     }
-    let panel = play.link.chat_panel();
+    let (panel, npc_target) = play.link.chat_transcript();
+    state.npc_target = npc_target;
     let mut changed = false;
     // Cache only the last projection; all edits and commands still belong to PlayLink.
     let selection_ended = state.selection.is_some()
@@ -494,6 +487,10 @@ fn project(
         commands::Tab::Fixed(tab) => panel.console.current.is_none() && panel.console.tab == *tab,
         commands::Tab::Channel(tab) => panel.console.current.as_ref() == Some(tab),
     };
+    let unread = |tab: &commands::Tab| match tab {
+        commands::Tab::Fixed(_) => panel.console.tab_unread(None),
+        commands::Tab::Channel(tab) => panel.console.tab_unread(Some(tab)),
+    };
     let rebuilding = state.tabs != current_tabs || state.labels != labels;
     if rebuilding {
         for parent in &tabs {
@@ -514,6 +511,9 @@ fn project(
                 if selected(tab) {
                     commands.entity(button).insert(bevy::ui::Checked);
                 }
+                if unread(tab) {
+                    commands.entity(button).insert(UnreadTab);
+                }
                 commands.entity(parent).add_child(button);
             }
         }
@@ -522,12 +522,21 @@ fn project(
     }
     if !rebuilding {
         // Old tab entities are already queued for deletion when the channel list changes.
-        for (entity, control) in &controls {
+        for (entity, control, was_unread) in &controls {
             if let Action::Tab(tab) = &control.action {
                 if selected(tab) {
                     commands.entity(entity).insert(bevy::ui::Checked);
                 } else {
                     commands.entity(entity).remove::<bevy::ui::Checked>();
+                }
+                match (unread(tab), was_unread) {
+                    (true, false) => {
+                        commands.entity(entity).insert(UnreadTab);
+                    }
+                    (false, true) => {
+                        commands.entity(entity).remove::<UnreadTab>();
+                    }
+                    _ => continue,
                 }
             }
         }

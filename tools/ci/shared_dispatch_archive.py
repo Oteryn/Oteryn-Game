@@ -45,10 +45,10 @@ class Unavailable(RuntimeError):
 
 
 def recipe(role):
-    if not re.fullmatch(r"dispatch-[123]", role):
+    if not re.fullmatch(r"dispatch-[1-6]", role):
         raise ValueError("invalid Dispatch archive role")
-    return {"version": 2, "toolchain": "1.100.0", "nextest": "0.9.146", "mold": "2.42.1",
-            "cargo_args": list(CARGO_ARGS), "shard": f"{role[-1]}/3", "mode": "dedicated",
+    return {"version": 2, "toolchain": "1.100.1", "nextest": "0.9.146", "mold": "2.42.1",
+            "cargo_args": list(CARGO_ARGS), "shard": f"{role[-1]}/6", "mode": "dedicated",
             "jobs": 2, "incremental": False, "linker_proof": "archived-elf-comment-mold-2.42.1"}
 
 
@@ -121,7 +121,7 @@ def build_environment(env, role, root):
              "CARGO_BUILD_JOBS": "2", "CARGO_INCREMENTAL": "0"}
     if any(env.get(name, value) != value for name, value in fixed.items()):
         raise ValueError("conflicting canonical build configuration")
-    if env.get("RUSTUP_TOOLCHAIN", "1.100.0") not in ("1.100.0", "1.100.0-x86_64-unknown-linux-gnu"):
+    if env.get("RUSTUP_TOOLCHAIN", "1.100.1") not in ("1.100.1", "1.100.1-x86_64-unknown-linux-gnu"):
         raise ValueError("conflicting toolchain configuration")
     target = Path(env.get("CARGO_TARGET_DIR", "target"))
     if not target.is_absolute():
@@ -239,12 +239,12 @@ def build(directory, role, *, root=ROOT, env=None):
         raise ValueError("pinned mold is required")
     directory.mkdir(parents=True, exist_ok=True)
     archive = directory / "unit-tests.tar.zst"
-    subprocess.run(["cargo", "+1.100.0", *CARGO_ARGS, "--archive-file", str(archive)],
+    subprocess.run(["cargo", "+1.100.1", *CARGO_ARGS, "--archive-file", str(archive)],
                    cwd=root, env=child_env, stdin=subprocess.DEVNULL, check=True)
     with tempfile.TemporaryDirectory(prefix="shared-dispatch-linker-") as temporary:
         extracted = Path(temporary)
         listing = subprocess.check_output(
-            ["cargo", "+1.100.0", "nextest", "list", "--archive-file", str(archive),
+            ["cargo", "+1.100.1", "nextest", "list", "--archive-file", str(archive),
              "--workspace-remap", str(root), "--extract-to", str(extracted), "--message-format", "json"],
             cwd=root, env=child_env, stdin=subprocess.DEVNULL,
         )
@@ -504,8 +504,7 @@ def extract(bundle, directory, role):
                 shutil.copyfileobj(source, target, 1 << 20)
 
 
-PRODUCER_DEPENDENCIES = ("Merge gate / scope", "Merge gate / trusted-base risk lanes",
-                         "Merge gate / Molehill runner routing")
+PRODUCER_DEPENDENCIES = ("Merge gate / scope", "Merge gate / Molehill runner routing")
 
 
 def dependencies_concluded(jobs):
@@ -554,8 +553,8 @@ def restore(role, output, *, root=ROOT, env=None, api=None, clock=time.monotonic
                                       head_sha=identity["source"]["head"], max_attempt=attempt)
         if job is None or job.get("status") == "queued":
             if run.get("status") in ("queued", "in_progress") and clock() < discovery_deadline:
-                # merge-gate.yml rust_fast_build `needs: [scope, lanes, runner_route]`: once
-                # all three concluded, a missing producer job will never be scheduled, so
+                # merge-gate.yml rust_fast_build `needs: [scope, runner_route]`: once
+                # both concluded, a missing producer job will never be scheduled, so
                 # stop waiting (seen on two polls, so a lagging jobs listing cannot bail early).
                 if job is None and dependencies_concluded(jobs):
                     concluded_since = clock() if concluded_since is None else concluded_since

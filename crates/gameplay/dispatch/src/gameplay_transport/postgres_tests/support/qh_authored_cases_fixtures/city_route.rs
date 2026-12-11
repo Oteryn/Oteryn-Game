@@ -6,6 +6,7 @@ use super::{
 use crate::content::{CollisionClass, LogicalCell};
 use crate::map::floor::{BundleDoors, Cell, CellBlocker, Ground, resolve_landing, table_of};
 use crate::map::overlay::TilePos;
+use crate::map::view::MapFacts;
 use crate::movement::CardinalStep;
 use oteryn_gameplay_quests::quest::top_of_the_city::JIMMY_DOOR as JIMMY_DOOR_POSITION;
 use oteryn_protocol_oteryn::world_object::{
@@ -195,7 +196,11 @@ pub(super) async fn assert_door_does_not_hold_runtime(
         .ok_or("open door revision")?;
     let reply = super::while_spell_state_is_busy(
         owner,
-        owner.use_bundle_door(actor, admitted.game_session_id, map, &stale),
+        owner.use_bundle_door(actor, crate::gameplay_transport::connection::UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: admitted.continuity.next_command_id,
+            item_fence: admitted.item_fence,
+        }, map, &stale),
     )
     .await?;
     assert_eq!(reply.disposition, UseDisposition::StaleState);
@@ -251,6 +256,80 @@ pub(super) async fn enter_jimmy(
     .await?;
     walk_to(owner, admitted, cell(JIMMY_STOP), deadline).await?;
     Ok(JIMMY_STOP)
+}
+
+pub(super) async fn rope_out_of_tunnel(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    deadline: Instant,
+) -> TestResult {
+    use super::super::quest_world_callbacks_fixtures::{input_item, wire};
+    use oteryn_gameplay_quests::quest::world_callbacks::Offering;
+    use oteryn_protocol_oteryn::world_object::{
+        MapUseTarget, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
+    };
+
+    const ROPE: &str = "oteryn:item.tibia.i3003";
+    // The source rope spot in the authored binding's cellar route.
+    const SPOT: Position = Position {
+        x: 32810,
+        y: 31253,
+        floor: super::TUNNEL.floor,
+    };
+    walk_to(owner, admitted, cell(SPOT), deadline).await?;
+    let item_fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "rope fence")?
+        .ok_or("rope fence")?
+        .item_fence();
+    input_item(
+        owner,
+        item_fence,
+        &Offering {
+            position: SPOT,
+            item: ROPE.into(),
+            count: 1,
+        },
+        953,
+        true,
+    )
+    .await?;
+
+    let map = owner.bundle_map().ok_or("rope map")?;
+    let appearances = super::super::engitem_seal_paint_fixtures::source_appearances(map, SPOT)?;
+    let ordinal = appearances
+        .iter()
+        .position(|&appearance| appearance == 386)
+        .ok_or("source rope spot")?;
+    let placement_key = crate::map::view::placement_key(super::tile(SPOT), u8::try_from(ordinal)?)
+        .ok_or("rope spot placement")?;
+    let mut placement = map.overlay.base().digest().to_vec();
+    placement.extend_from_slice(&placement_key.to_be_bytes());
+    let reference = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|index| index.definition_ref("Item", ROPE, "definition-r1"))
+        .ok_or("rope definition")?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(reference),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
+            placement,
+            expected_revision: map.facts.object_revision(placement_key),
+        })),
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let command = admitted.continuity.next_command_id;
+    let response = wire(owner, admitted, command, COMMAND_TYPE_USE_INTENT, payload).await?;
+    assert_eq!(
+        decode_use_result(&response).map_err(debug)?,
+        UseDisposition::Committed
+    );
+    assert_eq!(actor_cell(owner, admitted).await?.2, cell(super::CELLAR).2);
+    walk_to(owner, admitted, cell(super::CELLAR), deadline).await
 }
 
 pub(super) async fn assert_guest_blocked(

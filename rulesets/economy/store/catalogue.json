@@ -29,6 +29,24 @@
   },
   "offers": [
     {
+      "key": "store:character-name-change",
+      "category": "extras.extra-services",
+      "title": "Character Name Change",
+      "price": 250,
+      "currency": "TIBIA_COIN",
+      "offer_order": 740,
+      "source_line": 8
+    },
+    {
+      "key": "store:character-sex-change",
+      "category": "extras.extra-services",
+      "title": "Character Sex Change",
+      "price": 120,
+      "currency": "TIBIA_COIN",
+      "offer_order": 733,
+      "source_line": 16
+    },
+    {
       "key": "store:charm-expansion",
       "category": "useful-things.charms",
       "title": "Charm Expansion",
@@ -439,6 +457,16 @@
         "charges": 500
       },
       "source_line": 615
+    },
+    {
+      "key": "store:permanent-prey-slot",
+      "category": "useful-things.prey",
+      "title": "Permanent Prey Slot",
+      "price": 900,
+      "enabled": true,
+      "currency": "TIBIA_COIN",
+      "unlock_key": "permanent-prey-slot",
+      "source_line": 0
     },
     {
       "key": "store:prey-list-expansion",

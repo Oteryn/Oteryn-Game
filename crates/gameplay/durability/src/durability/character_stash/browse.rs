@@ -1,5 +1,6 @@
 //! Global view selection happens before LIMIT/OFFSET under the Character read fence.
 use super::*;
+use std::collections::BTreeSet;
 
 #[derive(Debug, serde::Serialize)]
 pub struct StashCatalogueEntry {
@@ -7,6 +8,13 @@ pub struct StashCatalogueEntry {
     pub revision: String,
     pub name: String,
     pub matched: bool,
+}
+
+/// Browse metadata and key-level exclusions resolved by dispatch.
+pub struct StashBrowseCatalogue<'a> {
+    pub entries: Vec<StashCatalogueEntry>,
+    pub excluded_keys: BTreeSet<&'a str>,
+    pub key_fallback: bool,
 }
 
 impl DurabilityRoot {
@@ -17,7 +25,7 @@ impl DurabilityRoot {
         page: u32,
         native: &NativeGameplayState,
         filter: &StashFilter,
-        catalogue: &[StashCatalogueEntry],
+        catalogue: &StashBrowseCatalogue<'_>,
     ) -> Result<(Vec<StashRow>, bool), DurabilityError> {
         if page > MAX_STASH_PAGE {
             return Err(DurabilityError::InvalidStoredState);
@@ -26,12 +34,13 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let metadata =
-            serde_json::to_value(catalogue).map_err(|_| DurabilityError::InvalidStoredState)?;
+            serde_json::to_value(&catalogue.entries).map_err(|_| DurabilityError::InvalidStoredState)?;
         let restrictive = !filter.search.trim().is_empty()
             || !filter.category.trim().is_empty()
             || !filter.trader.trim().is_empty();
         let stock = filter.stock_order;
-        let key_fallback = filter.category.trim().is_empty() && filter.trader.trim().is_empty();
+        let key_fallback = catalogue.key_fallback;
+        let excluded_keys: Vec<_> = catalogue.excluded_keys.iter().map(|&key| key.to_owned()).collect();
         let search = filter.search.trim().to_lowercase();
         let mut context = native;
         self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, native| Box::pin(async move {
@@ -42,21 +51,14 @@ impl DurabilityRoot {
                 SELECT uuid_send(b.last_entry_id) AS handle,b.definition_key,b.definition_revision,b.quantity
                 FROM game_character_stash_balances b JOIN game_character_roots r USING(character_id,world_id)
                 LEFT JOIN metadata m ON m.key=b.definition_key AND m.revision=b.definition_revision
-                WHERE b.character_id=encode($1,'hex')::uuid AND b.quantity>0 AND r.lifecycle=1 AND (NOT $4 OR m.matched OR (m.key IS NULL AND $6 AND strpos(lower(b.definition_key),$7)>0))
+                WHERE b.character_id=encode($1,'hex')::uuid AND b.quantity>0 AND r.lifecycle=1 AND NOT (b.definition_key = ANY($8))
+                    AND (NOT $4 OR m.matched OR (m.key IS NULL AND $6 AND strpos(lower(b.definition_key),$7)>0))
                 ORDER BY CASE WHEN $5 THEN b.quantity END DESC,coalesce(m.name,b.definition_key) COLLATE "C",b.definition_key COLLATE "C",b.definition_revision COLLATE "C"
                 LIMIT 33 OFFSET $2
-            "#).bind(character.as_bytes().as_slice()).bind(i64::from(page)*32).bind(metadata).bind(restrictive).bind(stock).bind(key_fallback).bind(search).fetch_all(&mut *tx).await?;
+            "#).bind(character.as_bytes().as_slice()).bind(i64::from(page)*32).bind(metadata).bind(restrictive).bind(stock).bind(key_fallback).bind(search).bind(excluded_keys).fetch_all(&mut *tx).await?;
             let more = rows.len() > 32;
-            let rows = rows.into_iter().take(32).map(|row| {
-                let definition = definition(&row)?;
-                Ok(StashRow {
-                    handle: row.try_get::<Vec<u8>, _>("handle")?.try_into().map_err(|_| DurabilityError::InvalidStoredState)?,
-                    migration_required: !stowable(native, &definition),
-                    definition_key: definition.production_key, definition_revision: definition.revision_ref,
-                    quantity: u32::try_from(row.try_get::<i64,_>("quantity")?).map_err(|_| DurabilityError::InvalidStoredState)?,
-                })
-            }).collect::<Result<Vec<_>, DurabilityError>>()?;
-            super::super::db::commit_semantic_read(tx, deadline).await?;
+            let rows = rows.into_iter().take(32).map(|row| stash_row(native, row)).collect::<Result<Vec<_>, DurabilityError>>()?;
+            super::super::command_replay::finish_receipt_read(tx, deadline).await?;
             Ok((rows, more))
         })).await
     }

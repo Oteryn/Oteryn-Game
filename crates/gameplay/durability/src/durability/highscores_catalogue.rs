@@ -1,5 +1,6 @@
 //! A public projection of current, independently validated World policies, never inferred types.
 use super::admission_authority_guards::{AdmissionGuardStore, Reader, read_scope};
+use super::highscore_snapshot::reply::HighscoresReply;
 use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1,
@@ -9,6 +10,7 @@ use oteryn_protocol_oteryn::highscores::HighscoresQuery;
 use oteryn_protocol_oteryn::highscores_catalogue::{
     self as wire, BattlEyeEntry, BattlEyeStatus, Entry, WorldType,
 };
+use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 use sqlx::Row;
 use std::collections::BTreeMap;
 const SCOPES_SQL: &str = "SELECT scope_key FROM game_durability_admission_runtime_guards WHERE scope_key > $1 ORDER BY scope_key LIMIT 128";
@@ -85,6 +87,8 @@ impl DurabilityRoot {
                                 1 => WorldType::Optional,
                                 2 => WorldType::Open,
                                 3 => WorldType::Hardcore,
+                                4 => WorldType::RetroOpen,
+                                5 => WorldType::RetroHardcore,
                                 _ => return Err(DurabilityError::InvalidStoredState),
                             };
                             let status = if include_battleye {
@@ -134,59 +138,120 @@ pub async fn answer_session(
     session: GameSessionId,
     query: Option<(HighscoresQuery, Option<WorldType>)>,
     include_battleye: bool,
-) -> super::highscore_snapshot::reply::HighscoresReply {
-    use super::highscore_snapshot::reply::{HighscoresReply, answer_highscores};
+) -> HighscoresReply {
+    answer_session_inner(
+        root,
+        served_world,
+        world,
+        session,
+        query,
+        include_battleye,
+        false,
+    )
+    .await
+}
+
+pub async fn answer_session_loyalty_v2(
+    root: &DurabilityRoot,
+    served_world: WorldId,
+    world: WorldId,
+    session: GameSessionId,
+    query: HighscoresQuery,
+    kind: Option<WorldType>,
+) -> HighscoresReply {
+    answer_session_inner(
+        root,
+        served_world,
+        world,
+        session,
+        Some((query, kind)),
+        false,
+        true,
+    )
+    .await
+}
+
+async fn answer_session_inner(
+    root: &DurabilityRoot,
+    served_world: WorldId,
+    world: WorldId,
+    session: GameSessionId,
+    query: Option<(HighscoresQuery, Option<WorldType>)>,
+    include_battleye: bool,
+    loyalty_v2: bool,
+) -> HighscoresReply {
+    use super::highscore_snapshot::reply::{answer_highscores, answer_loyalty_v2};
     if served_world != world {
-        return HighscoresReply::Rejected;
+        return HighscoresReply::Refused(RefusalDetail::AuthorityChanged);
     }
     let store = super::fresh_admission::FreshAdmissionStore::from_root(root.clone());
-    let Ok(pass) = root.try_issue_semantic_pass() else {
-        return HighscoresReply::Rejected;
+    let pass = match root.try_issue_semantic_pass() {
+        Ok(pass) => pass,
+        Err(error) => return read_refusal(error),
     };
-    let Ok(current) = pass
+    let current = match pass
         .run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = super::db::begin_observation_transaction(holder, deadline).await?;
-                let current = store
-                    .current_session_in_transaction(&mut tx, session)
-                    .await?;
+                let current = match store.current_session_in_transaction(&mut tx, session).await {
+                    Ok(current) => Some(current),
+                    Err(DurabilityError::Unavailable) => None,
+                    Err(error) => return Err(error),
+                };
                 super::db::commit_semantic_read(tx, deadline).await?;
                 Ok(current)
             })
         })
         .await
-    else {
-        return HighscoresReply::Rejected;
+    {
+        Ok(Some(current)) => current,
+        Ok(None) => return HighscoresReply::Refused(RefusalDetail::AuthorityChanged),
+        Err(error) => return read_refusal(error),
     };
     if current.session_state() == GameSessionState::Terminal || current.commit().world_id() != world
     {
-        return HighscoresReply::Rejected;
+        return HighscoresReply::Refused(RefusalDetail::AuthorityChanged);
     }
+    let unavailable = HighscoresReply::Refused(RefusalDetail::Unavailable);
     if include_battleye {
         return match root.read_world_catalogue(true).await {
             Ok(entries) => wire::encode_battleye_catalogue(&entries)
-                .map_or(HighscoresReply::Rejected, HighscoresReply::Result),
-            Err(_) => HighscoresReply::Rejected,
+                .map_or(unavailable, HighscoresReply::Result),
+            Err(error) => read_refusal(error),
         };
     }
     let Some((query, kind)) = query else {
         return match root.read_highscores_world_catalogue().await {
-            Ok(entries) => wire::encode_catalogue(&entries)
-                .map_or(HighscoresReply::Rejected, HighscoresReply::Result),
-            Err(_) => HighscoresReply::Rejected,
+            Ok(entries) => {
+                wire::encode_catalogue(&entries).map_or(unavailable, HighscoresReply::Result)
+            }
+            Err(error) => read_refusal(error),
         };
     };
     if let Some(kind) = kind {
-        let Ok(entries) = root.read_highscores_world_catalogue().await else {
-            return HighscoresReply::Rejected;
+        let entries = match root.read_highscores_world_catalogue().await {
+            Ok(entries) => entries,
+            Err(error) => return read_refusal(error),
         };
         let target = query.world.unwrap_or(world);
         if !entries
             .iter()
             .any(|entry| entry.world.as_bytes() == target.as_bytes() && entry.world_type == kind)
         {
-            return HighscoresReply::Rejected;
+            return HighscoresReply::Refused(RefusalDetail::InvalidRequest);
         }
     }
-    answer_highscores(root, world, current.commit().character_id(), query).await
+    if loyalty_v2 {
+        answer_loyalty_v2(root, world, session, query).await
+    } else {
+        answer_highscores(root, world, current.commit().character_id(), query).await
+    }
+}
+
+fn read_refusal(error: DurabilityError) -> HighscoresReply {
+    HighscoresReply::Refused(if error.is_holder_unavailable() {
+        RefusalDetail::Busy
+    } else {
+        RefusalDetail::Unavailable
+    })
 }

@@ -4,21 +4,22 @@
 //! step commits a `vocation_trial` build receipt and installs the converted live build; the
 //! current vocation's tile and level 20 refuse without a receipt.
 use super::fixture::{Harness, debug, id, run};
-use super::tutorial_vitals_fixture::admit;
+use super::tutorial_vitals_fixture::{admit, publish_native_activation};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::character_progression::{
     ExperienceAwardRequest, ExperienceRewardOccurrence,
 };
 use crate::foundation::{ChannelContentPin, ExactActorRef, GameSessionId, MovementLocalPosition};
-use crate::gameplay_transport::ComposedFreshAdmission;
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use crate::gameplay_transport::{
+    AdmissionRetryBudget, ComposedFreshAdmission, detect_parked_command, within_operation,
+};
+use crate::gameplay_transport::connection::{AdmissionRefusal, FreshAdmissionAuthority};
 use crate::map::boot::{BootPins, boot};
 use crate::map::overlay::TilePos;
 use crate::spell::Vocation;
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 use oteryn_simulation_determinism::ExactI64;
 use oteryn_world_bundle::writer::*;
-use std::time::Duration;
 
 #[test]
 fn dawnport_trial_tiles_switch_all_five_vocations_and_back_and_refuse_level_twenty_postgres()
@@ -33,6 +34,16 @@ fn dawnport_trial_tiles_switch_all_five_vocations_and_back_and_refuse_level_twen
         started.elapsed().as_millis()
     );
     Ok(())
+}
+
+#[test]
+fn dawnport_trial_retries_unresolved_training_after_committed_step_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("dawnport-training-retry", || {
+        trial_scenario(true)
+    })
 }
 
 /// Ground at x 0..=7; x 2..=6 carry the trial action ids 25008, 25005, 25000, 25006, 25007.
@@ -125,21 +136,26 @@ fn trial_row() -> TestResult<(Vec<u8>, crate::map::BundlePins)> {
     ))
 }
 
-/// One production paced step onto `x`, then the owner clock moves past its pacing window.
-/// Returns the live vocation and the durable build vocation after the step.
-async fn step(
+/// Move once through the paced STEP owner, retrying only a parked checkout.
+async fn move_to_trial_tile(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    h: &Harness,
     actor: ExactActorRef,
     session: GameSessionId,
     direction: StepDirection,
     x: i32,
-) -> TestResult<(Vocation, String)> {
-    let (step, _) = owner.paced_step(actor, session, direction).await;
+) -> TestResult {
+    let (step, pacing) = AdmissionRetryBudget::for_root(&session, owner.root)
+        .retry_unavailable(async || {
+            detect_parked_command(owner.paced_step(actor, session, direction))
+                .await
+                .map_err(|_| AdmissionRefusal::Unavailable)
+        })
+        .await
+        .map_err(debug)?;
     assert_eq!(step.disposition, StepDisposition::Moved, "step to x {x}");
     owner.clock_origin = owner
         .clock_origin
-        .checked_sub(Duration::from_secs(2))
+        .checked_sub(pacing.ok_or("moved step pacing")?)
         .ok_or("clock")?;
     let runtime = owner.runtime.lock().await;
     assert_eq!(
@@ -149,17 +165,47 @@ async fn step(
             .position(),
         MovementLocalPosition { x, y: 0, floor: 7 }
     );
+    Ok(())
+}
+
+async fn trial_vocations(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    actor: ExactActorRef,
+    session: GameSessionId,
+) -> TestResult<(Vocation, String)> {
+    let runtime = owner.runtime.lock().await;
     let states = owner.states.spell_states.lock().await;
     let state = states.get(&runtime, actor, session).ok_or("spell state")?;
     let vitals = state.vitals();
     assert!(vitals.health <= vitals.max_health && vitals.mana <= vitals.max_mana);
     let live = state.character_facts().vocation;
+    drop(states);
+    drop(runtime);
     // No build row is the seeded vocationless build.
     let durable: String = sqlx::query_scalar("SELECT vocation FROM game_character_build_state")
         .fetch_optional(&h.pool)
         .await?
         .unwrap_or_else(|| "none".into());
     Ok((live, durable))
+}
+
+async fn step(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    direction: StepDirection,
+    x: i32,
+) -> TestResult<(Vocation, String)> {
+    move_to_trial_tile(owner, actor, session, direction, x).await?;
+    // STEP can acknowledge the translation while its callback is still pending.
+    let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+    assert!(
+        within_operation(deadline, owner.settle_step_publications(actor, session)).await?,
+        "committed STEP publication settles at x {x}"
+    );
+    trial_vocations(owner, h, actor, session).await
 }
 
 async fn receipts(h: &Harness) -> TestResult<i64> {
@@ -171,7 +217,11 @@ async fn receipts(h: &Harness) -> TestResult<i64> {
 }
 
 fn scenario() -> TestResult {
-    run(async |admin| {
+    trial_scenario(false)
+}
+
+fn trial_scenario(unresolved_training: bool) -> TestResult {
+    run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "dawnport_trial", false, false).await?;
         let request = prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -243,6 +293,17 @@ fn scenario() -> TestResult {
             .await
             .map_err(|()| "fence read")?
             .ok_or("fence")?;
+        publish_native_activation(&h, &pin).await?;
+        h.root
+            .initialize_admission_equipment(
+                &authority,
+                &h.node,
+                &fence.item_fence(),
+                pin.identity().server_artifact_digest(),
+                request.operation(),
+            )
+            .await
+            .map_err(debug)?;
         assert!(owner.track_restored(
             session,
             actor,
@@ -264,6 +325,59 @@ fn scenario() -> TestResult {
             );
         }
         use StepDirection::{East, West};
+        if unresolved_training {
+            use crate::gameplay_transport::{
+                dawnport_trial::TRIAL_TRAINING_UNRESOLVED,
+                paced_movement::STEP_SPITE_RESOLUTION_FAULT,
+            };
+            let (_, durable) = STEP_SPITE_RESOLUTION_FAULT
+                .scope((actor, session, std::cell::Cell::new(false)), async {
+                    move_to_trial_tile(&mut owner, actor, session, East, 2).await?;
+                    assert!(STEP_SPITE_RESOLUTION_FAULT.with(|(_, _, fired)| fired.get()));
+                    trial_vocations(&owner, &h, actor, session).await
+                })
+                .await?;
+            let publication = TRIAL_TRAINING_UNRESOLVED
+                .scope(std::cell::Cell::new(true), async {
+                    let result = owner.drain_step_publication(actor, session).await;
+                    assert!(!TRIAL_TRAINING_UNRESOLVED.with(std::cell::Cell::get));
+                    result
+                })
+                .await;
+            assert_eq!(
+                publication.err(),
+                Some(crate::gameplay_transport::paced_movement::StepDrainError::Unavailable)
+            );
+            assert_eq!(durable, "none");
+            assert_eq!(receipts(&h).await?, 0);
+            assert!(
+                owner.states.step_publications.contains(actor, session),
+                "Unknown training must retain the Dawnport callback on the committed STEP"
+            );
+            assert!(
+                owner
+                    .drain_step_publication(actor, session)
+                    .await
+                    .is_ok_and(|at| at.is_some())
+            );
+            assert_eq!(receipts(&h).await?, 1);
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            assert_eq!(
+                states
+                    .get(&runtime, actor, session)
+                    .ok_or("spell state")?
+                    .character_facts()
+                    .vocation,
+                Vocation::Knight
+            );
+            drop(states);
+            drop(runtime);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         // The first step needs no vocation (Crystal tileStep's first-step branch).
         let mut expected = 0;
         for (x, vocation, key) in [

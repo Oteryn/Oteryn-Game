@@ -1,22 +1,22 @@
 {
   "authority": "SOURCE_OBSERVATIONS_ONLY; no Oteryn ProductionKeys or gameplay promotion",
-  "client_version": "15.30",
+  "client_version": "Global client 2026-12-01",
   "family": "Achievement",
   "files": [
     {
-      "path": "achievements-00000-00367.json",
-      "records": 368,
-      "sha256": "517061404f4c5448c9c5aea76e2ef87f76643986c6664179eb72f030ff387862"
+      "path": "achievements-00000-00379.json",
+      "records": 380,
+      "sha256": "7e19dc4cececb9cf0a5d62c81d9a5d3b102e630bbafa36b0629ab9f34db43614"
     }
   ],
   "identity_namespace": "cipsoft/staticdata/achievement_id",
   "inputs": {
     "staticdata": {
-      "file": "content/assets/files/staticdata-62d3f5f761a4c8cab02c89bd1a351770aca3504a74f1b34f457f0a0451dcd128.dat",
-      "sha256": "62d3f5f761a4c8cab02c89bd1a351770aca3504a74f1b34f457f0a0451dcd128"
+      "file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "sha256": "174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8"
     }
   },
-  "record_count": 368,
+  "record_count": 380,
   "schema": "OTERYN_CIPSOFT_STATICDATA_ACHIEVEMENT_SOURCE_MANIFEST/v1",
   "source": "CIPSOFT_CLIENT_STATICDATA"
 }

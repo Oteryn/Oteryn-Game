@@ -157,7 +157,7 @@ impl DurabilityRoot {
             return Ok(Err(LoopMoveRefusal::Rejected));
         }
         self.commit_loop_with_depot(
-            permit,
+            Some(permit),
             recovery,
             node,
             fence,
@@ -172,6 +172,9 @@ impl DurabilityRoot {
             Some(access),
             None,
             slot.filter(|_| access.deposit),
+            &[],
+            None,
+            None,
         )
         .await
     }

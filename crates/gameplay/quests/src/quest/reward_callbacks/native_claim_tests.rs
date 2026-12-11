@@ -41,7 +41,9 @@ fn native_claim_reward_refuses_npc_routing_and_unbound_identity() -> Result<(), 
 #[test]
 fn native_claim_production_allocations_are_complete_and_gated() -> Result<(), String> {
     let callbacks = load()?;
-    let native: Vec<_> = callbacks
+    let shared = embedded_document(&[], &[])?;
+    assert!(callbacks.starts_with(&shared.callbacks));
+    let native: Vec<_> = callbacks[..shared.callbacks.len()]
         .iter()
         .filter(|c| c.world_claim.is_some())
         .collect();

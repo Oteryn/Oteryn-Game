@@ -14,7 +14,7 @@ type Fixture = (
     tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
     crate::play::Outbox,
 );
-fn editor_app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
+pub(super) fn editor_app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
     let (host, commands, outbox) = fixture()?;
     let mut app = App::new();
     app.add_plugins((
@@ -199,7 +199,7 @@ fn buy_while_server_request_is_pending_cannot_arm_a_late_clipboard_replay() -> R
         &clipboard,
     )));
     app.world_mut().trigger(Activate { entity: buy });
-    // A real refreshed shop window completes the first request without changing its quote.
+    // An open catalogue can arrive while the first request still owns the shop.
     publish(&outbox, 7, 12);
     *clipboard.lock().map_err(|_| "clipboard lock")? = Some(Ok("5".into()));
     app.update();

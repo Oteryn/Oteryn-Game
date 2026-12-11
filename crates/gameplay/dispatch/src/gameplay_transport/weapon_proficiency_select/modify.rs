@@ -70,18 +70,24 @@ fn reply(outcome: &ProficiencyModificationOutcome) -> ModificationReply {
     let slot = match outcome {
         ProficiencyModificationOutcome::Committed(committed)
         | ProficiencyModificationOutcome::AlreadyCommitted(committed) => {
-            committed.after.as_ref().map(|after| ModifiedSlot {
-                level: after.level,
-                entry_index: after.entry_index,
-                rank: after.rank,
-                pending_offer: after.pending_offer,
-            })
+            committed.after.as_ref().map(modified_slot)
         }
         _ => None,
     };
     ModificationReply {
         result: result(outcome.result()),
         slot,
+    }
+}
+
+pub(in crate::gameplay_transport) fn modified_slot(
+    after: &oteryn_gameplay_domain::domain::weapon_proficiency::ProficiencyModifiedPerk,
+) -> ModifiedSlot {
+    ModifiedSlot {
+        level: after.level,
+        entry_index: after.entry_index,
+        rank: after.rank,
+        pending_offer: after.pending_offer,
     }
 }
 
@@ -129,40 +135,6 @@ const fn refused(result: ModificationResult) -> Option<ModificationReply> {
     Some(ModificationReply { result, slot: None })
 }
 
-/// A UUIDv7-shaped identity of one modification, bound to its CommandRef and actor (1B §6.1).
-fn derived(
-    label: &[u8],
-    actor: ExactActorRef,
-    session: GameSessionId,
-    command_id: u64,
-) -> [u8; 16] {
-    let digest = Sha256::new()
-        .chain_update(label)
-        .chain_update(actor.placement_identity())
-        .chain_update(session.as_bytes())
-        .chain_update(command_id.to_be_bytes())
-        .finalize();
-    let mut bytes = [0_u8; 16];
-    bytes.copy_from_slice(&digest[..16]);
-    bytes[6] = (bytes[6] & 15) | 0x70;
-    bytes[8] = (bytes[8] & 63) | 0x80;
-    bytes
-}
-
-fn occurrence(
-    actor: ExactActorRef,
-    session: GameSessionId,
-    command_id: u64,
-) -> Option<ProficiencyOccurrence> {
-    ProficiencyOccurrence::from_bytes(derived(
-        b"oteryn:proficiency-modification-occurrence:v1",
-        actor,
-        session,
-        command_id,
-    ))
-    .ok()
-}
-
 /// The burn of the first carried orb not in a trade, or `None` when the Character carries none.
 async fn reserve_orb(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -202,7 +174,7 @@ async fn reserve_orb(
         transaction_id: *occurrence.as_bytes(),
         event_id: derived(
             b"oteryn:proficiency-orb-event:v1",
-            actor,
+            actor.placement_identity(),
             session,
             command.command_id,
         ),
@@ -249,7 +221,12 @@ pub(in crate::gameplay_transport) async fn execute(
         return refused(ModificationResult::NotAdmitted);
     };
     let modification = ProficiencyModificationCommand::new(
-        occurrence(actor, session, command.command_id)?,
+        submission_occurrence(
+            Submission::Modify,
+            actor.placement_identity(),
+            session,
+            command.command_id,
+        )?,
         &resolved.canonical_item_key,
         request.slot,
         kind(request.operation),
@@ -380,7 +357,7 @@ pub(in crate::gameplay_transport) async fn execute(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used, reason = "unit fixtures construct valid values")]
 mod tests {
     use super::*;

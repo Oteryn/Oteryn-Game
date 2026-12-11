@@ -7,8 +7,8 @@ use crate::charm_wire::{
 #[path = "house/acl_read.rs"]
 mod acl_read;
 pub use acl_read::{
-    HouseAclRead, HouseAclSelector, HouseAclSnapshot, decode_house_acl_snapshot,
-    encode_house_acl_read_query, encode_house_acl_snapshot,
+    HouseAclRead, HouseAclSelector, HouseAclSnapshot, decode_house_acl_reply,
+    decode_house_acl_snapshot, encode_house_acl_read_query, encode_house_acl_snapshot,
 };
 
 pub const CAPABILITY_HOUSE_V1: u32 = 49;
@@ -16,6 +16,7 @@ pub const CAPABILITY_GUILDHALL_V1: u32 = 99;
 pub const CAPABILITY_HOUSE_GUILD_ACL_V1: u32 = 515;
 pub const COMMAND_TYPE_HOUSE_INTENT: u32 = 56;
 pub const CAPABILITY_HOUSE_AUCTION_ORDER_V1: u32 = 614;
+pub const CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1: u32 = 752;
 pub const COMMAND_TYPE_HOUSE_AUCTION_LIST: u32 = 6390;
 pub const COMMAND_TYPE_HOUSE_QUERY: u32 = 57;
 pub const COMMAND_TYPE_GUILDHALL_LEADERSHIP: u32 = 115;
@@ -24,6 +25,8 @@ pub const MAX_INTENT_BYTES: usize = 4168;
 pub const MAX_QUERY_BYTES: usize = 1056;
 pub const MAX_RESULT_BYTES: usize = 32768;
 pub const MAX_MEMBERS: usize = 200;
+const MAX_GUILD_SELECTORS: usize = 100;
+pub const MAX_GUILD_SELECTOR_BYTES: usize = 100;
 pub const PAGE_SIZE: usize = 20;
 type Result<T> = std::result::Result<T, Error>;
 
@@ -198,11 +201,23 @@ fn list(body: &[u8], door: bool) -> Result<HouseAction> {
 }
 
 fn guild_selector(rules: &mut Vec<String>, raw: &[u8]) -> Result<()> {
-    if rules.len() >= 100 || raw.len() > 100 {
+    if rules.len() >= MAX_GUILD_SELECTORS || raw.len() > MAX_GUILD_SELECTOR_BYTES {
         return Err(Error::LimitExceeded);
     }
     rules.push(text(raw)?);
     Ok(())
+}
+
+fn decode_guild_selectors(body: &[u8]) -> Result<Vec<String>> {
+    let mut cursor = 0;
+    let mut rules = Vec::new();
+    while cursor < body.len() {
+        if read_varint(body, &mut cursor)? != 10 {
+            return Err(Error::Malformed);
+        }
+        guild_selector(&mut rules, read_bytes(body, &mut cursor)?)?;
+    }
+    Ok(rules)
 }
 
 fn list_selected(body: &[u8], door: bool, allow_guild: bool) -> Result<HouseAction> {
@@ -250,16 +265,10 @@ fn list_selected(body: &[u8], door: bool, allow_guild: bool) -> Result<HouseActi
                 members.push(id);
             }
             34 if door && allow_guild => {
-                let selectors = read_bytes(body, &mut c)?;
-                let mut cursor = 0;
-                let mut rules = Vec::new();
-                while cursor < selectors.len() {
-                    if read_varint(selectors, &mut cursor)? != 10 {
-                        return Err(Error::Malformed);
-                    }
-                    guild_selector(&mut rules, read_bytes(selectors, &mut cursor)?)?;
-                }
-                set_once(&mut guild_selectors, rules)?;
+                set_once(
+                    &mut guild_selectors,
+                    decode_guild_selectors(read_bytes(body, &mut c)?)?,
+                )?;
             }
             _ => return Err(Error::Malformed),
         }
@@ -333,6 +342,38 @@ pub fn decode_house_intent_selected(body: &[u8], allow_guild: bool) -> Result<Ho
         action: action.ok_or(Error::Malformed)?,
     })
 }
+pub fn encode_house_guild_acl(
+    world: [u8; 16],
+    house: &str,
+    subowners: bool,
+    revision: u64,
+    rules: &[&str],
+) -> Result<Vec<u8>> {
+    uuid(&world)?;
+    if house.is_empty() || house.len() > 512 || rules.len() > MAX_GUILD_SELECTORS {
+        return Err(Error::LimitExceeded);
+    }
+    let mut binding = Vec::new();
+    bytes(&mut binding, 1, &world);
+    bytes(&mut binding, 2, house.as_bytes());
+    let mut replacement = Vec::new();
+    scalar(&mut replacement, 1, 1 + u64::from(subowners));
+    scalar(&mut replacement, 2, revision);
+    for rule in rules {
+        if rule.is_empty() || rule.len() > MAX_GUILD_SELECTOR_BYTES {
+            return Err(Error::LimitExceeded);
+        }
+        bytes(&mut replacement, 3, rule.as_bytes());
+    }
+    let mut out = Vec::new();
+    bytes(&mut out, 8, &binding);
+    bytes(&mut out, 4, &replacement);
+    if out.len() > MAX_INTENT_BYTES {
+        return Err(Error::LimitExceeded);
+    }
+    Ok(out)
+}
+
 /// Command 6252 uses the House target envelope and its own list replacement payload.
 pub fn decode_house_guild_acl(body: &[u8]) -> Result<HouseIntent> {
     if body.len() > MAX_INTENT_BYTES {

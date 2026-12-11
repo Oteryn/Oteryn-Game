@@ -50,24 +50,22 @@ pub(super) async fn execute(
     }
     let fence = admitted.item_fence?;
     let content = owner.active_generation?.native_gameplay()?;
-    let permit = owner.spell_lane_permit().await?;
+    let permit = super::flag_lane_checkout(owner.try_spell_lane_permit().await.checkout_outcome())?;
     let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
-    // A background read can own the single ready holder. Retry only checkout;
-    // once a transaction starts, its unknown outcome must never be re-executed.
-    let retry = super::AdmissionRetryBudget::for_command(owner.root);
-    let pass = retry
-        .retry_unavailable(async || {
-            owner
-                .root
-                .try_issue_semantic_pass()
-                .map_err(|_| super::connection::AdmissionRefusal::Unavailable)
-        })
-        .await
-        .ok()?;
+    let pass = super::flag_lane_checkout(owner.root.checkout_semantic_pass().checkout_outcome())?;
     let mut context = owner;
     let outcome = pass.run_with_context(&mut context, move |holder, deadline, owner| {
         Box::pin(async move {
             let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+            if matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Channel { .. })
+                && let Some(receipt) = team_finder::read_leader_receipt(&mut tx, fence.character_id, command, listing).await.map_err(|_| DurabilityError::Unavailable)?
+            {
+                permit.check_scope(fence.runtime_scope).map_err(|_| DurabilityError::Unavailable)?;
+                item_tx::observe_spell_item_replay(&mut tx, owner.root, owner.character, owner.holder, &fence, command)
+                    .await.map_err(|_| DurabilityError::Unavailable)?;
+                crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
+                return Ok(receipt);
+            }
             let authority = item_tx::assert_spell_item_authority_in_transaction(
                 &mut tx,
                 &permit,

@@ -1,0 +1,59 @@
+{
+  "contract_id": "client-directory-v1",
+  "vector_set": "client-directory-v1-channels",
+  "base_contract_vectors": "docs/contracts/fixtures/client-directory-v1",
+  "note": "Game-side request sequence for client-directory-v1. The empty registry follows the populated directory and has epoch 8. The Platform empty vector is an independent snapshot.",
+  "files": [
+    {
+      "file": "directory-empty.json",
+      "bytes": 23,
+      "sha256": "effe409290ebb575f8b7e78f31e0c1ffec94ce5c5d40ff0778c67cf1eb5b8f57"
+    },
+    {
+      "file": "directory-three-channels.json",
+      "bytes": 441,
+      "sha256": "3623f27e207a8929c1c9e42e10d391ad790b48458d079e3132ba96a007d2e8a2"
+    }
+  ],
+  "cases": [
+    {
+      "case": "directory-empty",
+      "setup": "registry is available and contains no worlds; served after directory-three-channels, so its epoch is higher",
+      "method": "GET",
+      "path": "/v1/client/directory",
+      "headers": {},
+      "request": null,
+      "status": 200,
+      "response_headers": {
+        "cache-control": "no-store, private",
+        "pragma": "no-cache",
+        "content-type": "application/json",
+        "vary": "authorization"
+      },
+      "response": "directory-empty.json",
+      "client_outcome": "accept"
+    },
+    {
+      "case": "directory-three-channels",
+      "setup": "anonymous testing/pre-production directory with one world and the three requested channel names, encoded in the schema parsed by the pinned Game consumer",
+      "method": "GET",
+      "path": "/v1/client/directory",
+      "headers": {},
+      "request": null,
+      "status": 200,
+      "response_headers": {
+        "cache-control": "no-store, private",
+        "pragma": "no-cache",
+        "content-type": "application/json",
+        "vary": "authorization"
+      },
+      "response": "directory-three-channels.json",
+      "client_outcome": "accept"
+    }
+  ],
+  "staging_consumer": {
+    "repository": "Oteryn/Oteryn-Game",
+    "commit": "4e62e5f176276bd62a5dd43b5dbc1f07f7ef85b3",
+    "path": "crates/platform-client/src/lib.rs"
+  }
+}

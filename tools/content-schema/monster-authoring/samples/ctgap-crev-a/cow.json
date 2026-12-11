@@ -1,0 +1,564 @@
+{
+  "status": "authored",
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.cow",
+        "revision": "definition-r1"
+      },
+      "display_name": "cow",
+      "name_forms": {
+        "article": "a",
+        "plural": "cows"
+      },
+      "inspection": {
+        "description": "a cow"
+      },
+      "stats": {
+        "max_health": 700,
+        "experience": 400,
+        "speed": 95,
+        "armor": 28,
+        "mitigation_percent": {
+          "numerator": 61,
+          "denominator": 50
+        },
+        "defense": 0,
+        "critical_chance_percent": 0,
+        "initial_health": 700
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.cow",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.cow",
+        "revision": "definition-r1"
+      },
+      "flags": {
+        "illusionable": true,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": true,
+        "mana_cost": 300,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "resistances": [
+        {"damage_type": "physical", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "earth", "reduction_percent": {"numerator": -10, "denominator": 1}},
+        {"damage_type": "fire", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "death", "reduction_percent": {"numerator": -10, "denominator": 1}},
+        {"damage_type": "energy", "reduction_percent": {"numerator": 0, "denominator": 1}},
+        {"damage_type": "holy", "reduction_percent": {"numerator": 10, "denominator": 1}},
+        {"damage_type": "ice", "reduction_percent": {"numerator": 0, "denominator": 1}}
+      ],
+      "loot": {
+        "family": "Loot",
+        "key": "oteryn:loot.creature.cow",
+        "revision": "definition-r1"
+      },
+      "immunities": {
+        "damage_types": [],
+        "conditions": []
+      },
+      "damage_reflection": [],
+      "healing_from_damage": []
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.cow",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": true,
+        "push_items": false,
+        "field_permissions": {
+          "fire": false,
+          "energy": false,
+          "poison": false
+        },
+        "can_walk": true,
+        "pass_through": false,
+        "push_creatures": false
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "flee_health": 15,
+        "hostile": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95
+      },
+      "event_bindings": [],
+      "attacks": [],
+      "defenses": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.cow",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/1253",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "oteryn:loot.creature.cow",
+        "revision": "definition-r1"
+      },
+      "entries": [
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i3577", "revision": "definition-r1"}, "min_count": 1, "max_count": 22, "probability_percent": 17.1651, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i32009", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 4.9415, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i32010", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 1.1487, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i32011", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0.5527, "skip_later_same_item_after_success": false},
+        {"item": {"family": "Item", "key": "oteryn:item.tibia.i32012", "revision": "definition-r1"}, "min_count": 1, "max_count": 1, "probability_percent": 0.2926, "skip_later_same_item_after_success": false}
+      ],
+      "algorithm": "IndependentBernoulli"
+    }
+  },
+  "dependencies": {
+    "abilities": [],
+    "effects": [],
+    "formulas": [],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [
+      {"family": "Item", "key": "oteryn:item.tibia.i32009", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i32010", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i32011", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i32012", "revision": "definition-r1"},
+      {"family": "Item", "key": "oteryn:item.tibia.i3577", "revision": "definition-r1"}
+    ],
+    "assets": [
+      "canary.appearance:outfit/1253"
+    ]
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Cow", "page_id": 89574, "revision_id": 1192105, "content_sha256": "a052a93069582e9a4e2a8890485a04d530c72b435d405cd25c96cc1e0b53743a"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Orcsoberfest", "page_id": 89535, "revision_id": 1041563, "content_sha256": "216ef514994c011d535f33626ee6689859d60d36dfc8cde588a6a3ccb594f4cb"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Meat", "page_id": 1208, "revision_id": 1113663, "content_sha256": "91ff4418a65cc061e96f5b2257999358b05177de52ac2132812e5046b65d6c0e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Loot Statistics:Cow", "page_id": 89594, "revision_id": 1209642, "content_sha256": "e5ae42698f8ac57b2c60f2e84142422926d64244bf91bf2fd3f12e24841a1af3"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Veal", "page_id": 89631, "revision_id": 1136238, "content_sha256": "83d0ca02d9a75fb318c2b89cb50dd41174ebeae8a7cbc43115f6861ad45db9f4"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Meat Hammer", "page_id": 89635, "revision_id": 1136242, "content_sha256": "fe9171e5ad7ff5e8ae9ceaed7ee1287b3808a2823e9935146c0ffc0c87c11f41"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Milk Churn", "page_id": 89632, "revision_id": 1013868, "content_sha256": "a975b87ede1b29217a5554b106478b50355884386e6aec2e8e26af22eb79f4c3"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Cow Bell", "page_id": 89599, "revision_id": 1135926, "content_sha256": "0d16f6db13e6219619535aab825e466af7384b8e41ca8b16ebb72f2ecf33aa20"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"}
+    ],
+    "entries": [
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "protobuf field 1 creatures[source_id=1856].name", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/article", "resolution": "Source-backed authoring value."},
+      {
+        "source_index": 1,
+        "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+        "source_line": 1,
+        "source_field": "protobuf field 1 creatures[source_id=1856].name",
+        "kind": "field",
+        "status": "mapped",
+        "destination": "/monster/creature/inspection/description",
+        "resolution": "Source-backed authoring value."
+      },
+      {"source_index": 0, "source_file": "Cow", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 5, "source_field": "plural", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/plural", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 7, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 44, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 8, "source_field": "armor", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 9, "source_field": "mitigation", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/mitigation_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 12, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 10, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 10, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/mana_cost", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 11, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 29, "source_field": "physicalDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/0/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 29, "source_field": "physicalDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/0/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 30, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/1/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 30, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/1/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 31, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/2/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 31, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/2/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 32, "source_field": "deathDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/3/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 32, "source_field": "deathDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/3/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 33, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/4/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 33, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/4/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 34, "source_field": "holyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/5/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 34, "source_field": "holyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/5/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 35, "source_field": "iceDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/6/damage_type", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 35, "source_field": "iceDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/6/reduction_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 23, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 24, "source_field": "pushobjects", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 28, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 43, "source_field": "runsat", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 25, "source_field": "walksaround", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 25, "source_field": "walksaround", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 25, "source_field": "walksaround", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 47, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/item", "resolution": "Source-backed authoring value."},
+      {"source_index": 3, "source_file": "Meat", "source_line": 5, "source_field": "itemid", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/item", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 47, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/min_count", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 47, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/max_count", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 48, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/item", "resolution": "Source-backed authoring value."},
+      {"source_index": 5, "source_file": "Veal", "source_line": 5, "source_field": "itemid", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/item", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 49, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/item", "resolution": "Source-backed authoring value."},
+      {"source_index": 6, "source_file": "Meat Hammer", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/item", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 50, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/item", "resolution": "Source-backed authoring value."},
+      {"source_index": 7, "source_file": "Milk Churn", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/item", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 51, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/item", "resolution": "Source-backed authoring value."},
+      {"source_index": 8, "source_file": "Cow Bell", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/item", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · defense", "source_line": 922, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · critical_chance_percent", "source_line": 923, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 0, "source_file": "Cow", "source_line": 6, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "crates/gameplay/content/src/content/project/v2.rs", "source_field": "spawn health defaults to max health", "source_line": 719, "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · damage_types", "source_line": 924, "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · conditions", "source_line": 924, "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · damage_reflection", "source_line": 931, "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · healing_from_damage", "source_line": 931, "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · attackable", "source_line": 925, "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · health_hidden", "source_line": 926, "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · is_familiar", "source_line": 928, "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · can_walk", "source_line": 1048, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · pass_through", "source_line": 1048, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · push_creatures", "source_line": 1049, "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · hostile", "source_line": 1052, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · can_target", "source_line": 1052, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · target_distance_tiles", "source_line": 1053, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · static_attack_chance_percent", "source_line": 1054, "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · event_bindings", "source_line": 1056, "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Source-backed authoring value."},
+      {
+        "source_index": 1,
+        "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+        "source_line": 1,
+        "source_field": "protobuf field 1 creatures[source_id=1856].look",
+        "kind": "field",
+        "status": "mapped",
+        "destination": "/monster/presentation/appearance/asset_binding",
+        "resolution": "Source-backed authoring value."
+      },
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · numeric outfit asset binding", "source_line": 1137, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Source-backed authoring value."},
+      {
+        "source_index": 1,
+        "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+        "source_line": 1,
+        "source_field": "protobuf field 1 creatures[source_id=1856].look",
+        "kind": "field",
+        "status": "mapped",
+        "destination": "/monster/presentation/appearance/palette_bindings",
+        "resolution": "Source-backed authoring value."
+      },
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · palette binding", "source_line": 1138, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · attachment_bindings", "source_line": 1145, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · visual_effect_bindings", "source_line": 1145, "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · level", "source_line": 1146, "kind": "field", "status": "mapped", "destination": "/monster/presentation/light/level", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · event_bindings", "source_line": 1146, "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio/event_bindings", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · attacks", "source_line": 1056, "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · defenses", "source_line": 1056, "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · base loot algorithm", "source_line": 1174, "kind": "field", "status": "mapped", "destination": "/monster/loot/algorithm", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "Loot Statistics:Cow", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "docs/architecture/OTERYN_MONSTER_AUTHORING_SCHEMA_V1.md", "source_field": "D15 drops/kills estimate", "source_line": 82, "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · skip_later_same_item_after_success", "source_line": 891, "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/skip_later_same_item_after_success", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "Loot Statistics:Cow", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/min_count", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "Loot Statistics:Cow", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/max_count", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "Loot Statistics:Cow", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "docs/architecture/OTERYN_MONSTER_AUTHORING_SCHEMA_V1.md", "source_field": "D15 drops/kills estimate", "source_line": 82, "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · skip_later_same_item_after_success", "source_line": 891, "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/skip_later_same_item_after_success", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "Loot Statistics:Cow", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/min_count", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "Loot Statistics:Cow", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/max_count", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "Loot Statistics:Cow", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "docs/architecture/OTERYN_MONSTER_AUTHORING_SCHEMA_V1.md", "source_field": "D15 drops/kills estimate", "source_line": 82, "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · skip_later_same_item_after_success", "source_line": 891, "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/skip_later_same_item_after_success", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "Loot Statistics:Cow", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/min_count", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "Loot Statistics:Cow", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/max_count", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "Loot Statistics:Cow", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "docs/architecture/OTERYN_MONSTER_AUTHORING_SCHEMA_V1.md", "source_field": "D15 drops/kills estimate", "source_line": 82, "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · skip_later_same_item_after_success", "source_line": 891, "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/skip_later_same_item_after_success", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "Loot Statistics:Cow", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/min_count", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "Loot Statistics:Cow", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/max_count", "resolution": "Source-backed authoring value."},
+      {"source_index": 4, "source_file": "Loot Statistics:Cow", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "docs/architecture/OTERYN_MONSTER_AUTHORING_SCHEMA_V1.md", "source_field": "D15 drops/kills estimate", "source_line": 82, "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "Source-backed authoring value."},
+      {"source_index": 9, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_field": "Authoring fallback · skip_later_same_item_after_success", "source_line": 891, "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/skip_later_same_item_after_success", "resolution": "Source-backed authoring value."}
+    ]
+  },
+  "source_observations": {
+    "wiki_title": {
+      "value": "Cow",
+      "sources": [
+        {"source_index": 0, "source_file": "Cow", "source_line": 2, "source_field": "name"}
+      ]
+    },
+    "actualname": {
+      "value": "cow",
+      "sources": [
+        {"source_index": 0, "source_file": "Cow", "source_line": 4, "source_field": "actualname"}
+      ]
+    },
+    "implemented": {
+      "value": "12.20.9066",
+      "sources": [
+        {"source_index": 0, "source_file": "Cow", "source_line": 40, "source_field": "implemented"}
+      ]
+    },
+    "creatureclass": {
+      "value": "Mammals",
+      "sources": [
+        {"source_index": 0, "source_file": "Cow", "source_line": 13, "source_field": "creatureclass"}
+      ]
+    },
+    "primarytype": {
+      "value": "Ungulates",
+      "sources": [
+        {"source_index": 0, "source_file": "Cow", "source_line": 14, "source_field": "primarytype"}
+      ]
+    },
+    "status": {
+      "value": "event",
+      "sources": [
+        {"source_index": 0, "source_file": "Cow", "source_line": 53, "source_field": "status"}
+      ]
+    },
+    "spawntype": {
+      "value": "Regular, Unblockable",
+      "sources": [
+        {"source_index": 0, "source_file": "Cow", "source_line": 18, "source_field": "spawntype"}
+      ]
+    },
+    "isboss": {
+      "value": false,
+      "sources": [
+        {"source_index": 0, "source_file": "Cow", "source_line": 19, "source_field": "isboss"}
+      ]
+    },
+    "attacktype": {
+      "value": "Melee",
+      "sources": [
+        {"source_index": 0, "source_file": "Cow", "source_line": 55, "source_field": "attacktype"}
+      ]
+    },
+    "usespells": {
+      "value": true,
+      "sources": [
+        {"source_index": 0, "source_file": "Cow", "source_line": 54, "source_field": "usespells"}
+      ]
+    },
+    "usedelements": {
+      "value": "Physical, Earth",
+      "sources": [
+        {"source_index": 0, "source_file": "Cow", "source_line": 21, "source_field": "usedelements"}
+      ]
+    },
+    "maxdmg": {
+      "value": 195,
+      "sources": [
+        {"source_index": 0, "source_file": "Cow", "source_line": 22, "source_field": "maxdmg"}
+      ]
+    },
+    "race_id": {
+      "value": 1856,
+      "sources": [
+        {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "protobuf field 1 creatures[source_id=1856].source_id"}
+      ]
+    },
+    "healing_received_percent": {
+      "value": 100,
+      "sources": [
+        {"source_index": 0, "source_file": "Cow", "source_line": 38, "source_field": "healMod"}
+      ]
+    },
+    "paralysis_immune": {
+      "value": false,
+      "sources": [
+        {"source_index": 0, "source_file": "Cow", "source_line": 27, "source_field": "paraimmune"}
+      ]
+    },
+    "outfit": {
+      "value": {
+        "look_type": 1253,
+        "head": 0,
+        "body": 0,
+        "legs": 0,
+        "feet": 0,
+        "addons": 0
+      },
+      "sources": [
+        {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "protobuf field 1 creatures[source_id=1856].look"}
+      ]
+    },
+    "attacks_and_spells": {
+      "value": [
+        {"template": "Melee", "parameters": ["0-60+"]},
+        {"template": "Ability", "parameters": ["Earth Smoke Ball on herself", "0-135+", "element=earth"]},
+        {"template": "Haste", "parameters": []}
+      ],
+      "sources": [
+        {"source_index": 0, "source_file": "Cow", "source_line": 20, "source_field": "abilities"}
+      ]
+    },
+    "event": {
+      "value": "Orcsoberfest. Second to third Friday of March and October, plus the following reward weekend.",
+      "sources": [
+        {"source_index": 2, "source_file": "Orcsoberfest", "source_line": 5, "source_field": "event name and timing"}
+      ]
+    },
+    "loot_table": {
+      "value": {
+        "entries": [
+          {
+            "name": "Meat",
+            "sources": [
+              {"source_index": 0, "source_file": "Cow", "source_line": 47, "source_field": "loot"},
+              {"source_index": 3, "source_file": "Meat", "source_line": 5, "source_field": "itemid"}
+            ],
+            "item_id": 3577,
+            "item": {
+              "family": "Item",
+              "key": "oteryn:item.tibia.i3577",
+              "revision": "definition-r1"
+            },
+            "catalog_file": "content/items/definitions/items-21000-21499.json",
+            "quantity_as_stated": "1-22",
+            "quantity": {
+              "minimum": 1,
+              "maximum": 22
+            },
+            "rarity_as_stated": "uncommon",
+            "drop_samples": [
+              {"version": "12.20.9066", "cohort": "corpse", "kills": 9228, "drops": 1584, "observed_rate_ppm": 171651, "low_confidence": false, "total": "3327", "sources": [{"source_index": 4, "source_file": "Loot Statistics:Cow", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "additional_lines": [4, 5, 8]}]}
+            ]
+          },
+          {
+            "name": "Veal",
+            "sources": [
+              {"source_index": 0, "source_file": "Cow", "source_line": 48, "source_field": "loot"},
+              {"source_index": 5, "source_file": "Veal", "source_line": 5, "source_field": "itemid"}
+            ],
+            "item_id": 32009,
+            "item": {
+              "family": "Item",
+              "key": "oteryn:item.tibia.i32009",
+              "revision": "definition-r1"
+            },
+            "catalog_file": "content/items/definitions/items-19000-19499.json",
+            "rarity_as_stated": "semi-rare",
+            "drop_samples": [
+              {"version": "12.20.9066", "cohort": "corpse", "kills": 9228, "drops": 456, "observed_rate_ppm": 49415, "low_confidence": false, "amount": "1", "total": "456", "sources": [{"source_index": 4, "source_file": "Loot Statistics:Cow", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "additional_lines": [4, 5, 9]}]}
+            ],
+            "observed_drop_quantity": 1
+          },
+          {
+            "name": "Meat Hammer",
+            "sources": [
+              {"source_index": 0, "source_file": "Cow", "source_line": 49, "source_field": "loot"},
+              {"source_index": 6, "source_file": "Meat Hammer", "source_line": 6, "source_field": "itemid"}
+            ],
+            "item_id": 32010,
+            "item": {
+              "family": "Item",
+              "key": "oteryn:item.tibia.i32010",
+              "revision": "definition-r1"
+            },
+            "catalog_file": "content/items/definitions/items-19000-19499.json",
+            "rarity_as_stated": "rare",
+            "drop_samples": [
+              {"version": "12.20.9066", "cohort": "corpse", "kills": 9228, "drops": 106, "observed_rate_ppm": 11487, "low_confidence": false, "amount": "1", "total": "106", "sources": [{"source_index": 4, "source_file": "Loot Statistics:Cow", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "additional_lines": [4, 5, 10]}]}
+            ],
+            "observed_drop_quantity": 1
+          },
+          {
+            "name": "Milk Churn",
+            "sources": [
+              {"source_index": 0, "source_file": "Cow", "source_line": 50, "source_field": "loot"},
+              {"source_index": 7, "source_file": "Milk Churn", "source_line": 6, "source_field": "itemid"}
+            ],
+            "item_id": 32011,
+            "item": {
+              "family": "Item",
+              "key": "oteryn:item.tibia.i32011",
+              "revision": "definition-r1"
+            },
+            "catalog_file": "content/items/definitions/items-19000-19499.json",
+            "rarity_as_stated": "rare",
+            "drop_samples": [
+              {"version": "12.20.9066", "cohort": "corpse", "kills": 9228, "drops": 51, "observed_rate_ppm": 5527, "low_confidence": false, "amount": "1", "total": "51", "sources": [{"source_index": 4, "source_file": "Loot Statistics:Cow", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "additional_lines": [4, 5, 11]}]}
+            ],
+            "observed_drop_quantity": 1
+          },
+          {
+            "name": "Cow Bell",
+            "sources": [
+              {"source_index": 0, "source_file": "Cow", "source_line": 51, "source_field": "loot"},
+              {"source_index": 8, "source_file": "Cow Bell", "source_line": 6, "source_field": "itemid"}
+            ],
+            "item_id": 32012,
+            "item": {
+              "family": "Item",
+              "key": "oteryn:item.tibia.i32012",
+              "revision": "definition-r1"
+            },
+            "catalog_file": "content/items/definitions/items-19000-19499.json",
+            "rarity_as_stated": "very rare",
+            "drop_samples": [
+              {"version": "12.20.9066", "cohort": "corpse", "kills": 9228, "drops": 27, "observed_rate_ppm": 2926, "low_confidence": false, "amount": "1", "total": "27", "sources": [{"source_index": 4, "source_file": "Loot Statistics:Cow", "source_line": 3, "source_field": "Loot Statistics drop count / kill count", "additional_lines": [4, 5, 12]}]}
+            ],
+            "observed_drop_quantity": 1
+          }
+        ]
+      },
+      "sources": [
+        {"source_index": 0, "source_file": "Cow", "source_line": 46, "source_field": "loot"}
+      ]
+    },
+    "wiki_voice_line_count": {
+      "value": 0,
+      "sources": [
+        {"source_index": 0, "source_file": "Cow", "source_line": 39, "source_field": "sounds"}
+      ]
+    }
+  },
+  "client_lookup": {
+    "current": {
+      "table": "creatures",
+      "file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_id": 1856,
+      "name": "cow",
+      "record_sha256": "db5952f12314576b8175baf362475fe16e96378d20ba2b4f4a176cc9eddd0215"
+    },
+    "15.30": {
+      "table": "creatures",
+      "file": "imports/cipsoft-staticdata/creatures/creatures-00500-00749.json",
+      "source_id": 1856,
+      "name": "cow",
+      "record_sha256": "db5952f12314576b8175baf362475fe16e96378d20ba2b4f4a176cc9eddd0215"
+    }
+  },
+  "crystal_lookup": {
+    "commit": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "file": null
+  },
+  "tibiadata_lookup": {
+    "url": "https://api.tibiadata.com/v4/creatures",
+    "captured": "2026-12-02",
+    "sha256": "cb203836c0421f077100e9a977ec184e830239f901a22fd79b67040273aa3162",
+    "matching_races": []
+  },
+  "source_gaps": [
+    {"field": "element modifiers", "reason": "Exact damage received is unknown for life_drain, drowning, mana_drain.", "sources": [{"source_index": 0, "source_file": "Cow", "source_line": 36, "source_field": "hpDrainDmgMod"}, {"source_index": 0, "source_file": "Cow", "source_line": 37, "source_field": "drownDmgMod"}]},
+    {"field": "runtime presentation binding", "reason": "The authored numeric outfit alias needs runtime admission."},
+    {"field": "attack and spell schedules", "reason": "Source abilities are retained. Timing, chance and complete targeting or effect bindings are unknown.", "sources": [{"source_index": 0, "source_file": "Cow", "source_line": 20, "source_field": "abilities"}]},
+    {"field": "loot distribution", "reason": "Item observations and available samples are recorded. The sources do not establish a complete executable loot table.", "sources": [{"source_index": 0, "source_file": "Cow", "source_line": 46, "source_field": "loot"}]}
+  ]
+}

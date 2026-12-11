@@ -281,6 +281,7 @@ fn replay_party_shields_and_skulls(replay: &Replay) -> Result<(), Error> {
             &mut applied,
             &query,
             &result(CommandStatus::Accepted, bytes),
+            &[],
         );
         assert!(!applied.pending);
         assert_eq!(applied.feedback, "Party icons updated");
@@ -298,6 +299,7 @@ fn replay_party_shields_and_skulls(replay: &Replay) -> Result<(), Error> {
         &mut shown,
         &query,
         &result(CommandStatus::Accepted, &replay.member),
+        &[],
     );
     let before = (shown.icons.clone(), shown.summary.clone());
     shown.pending = true;
@@ -306,8 +308,9 @@ fn replay_party_shields_and_skulls(replay: &Replay) -> Result<(), Error> {
         &mut shown,
         &query,
         &result(CommandStatus::Rejected, &replay.invited),
+        &[],
     );
-    assert_eq!(shown.feedback, "The server refused the request");
+    assert_eq!(shown.feedback, "The server refused the party icon request.");
     assert_eq!((shown.icons.clone(), shown.summary.clone()), before);
     shown.pending = true;
     apply(
@@ -317,6 +320,7 @@ fn replay_party_shields_and_skulls(replay: &Replay) -> Result<(), Error> {
             CommandStatus::Accepted,
             &replay.invited[..replay.invited.len() - 1],
         ),
+        &[],
     );
     assert_eq!(shown.feedback, "Invalid party icons reply");
     assert_eq!((shown.icons, shown.summary), before);

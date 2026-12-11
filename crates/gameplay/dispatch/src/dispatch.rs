@@ -1,3 +1,5 @@
+mod r4_entries;
+
 #[allow(unused_imports)]
 use oteryn_gameplay_admission_evidence as admission_evidence;
 #[allow(unused_imports)]
@@ -145,118 +147,118 @@ use oteryn_gameplay_weather as world_weather;
 #[path = "lifted_tests/durability_world_party_tests.rs"]
 mod world_party_runtime_postgres_cases;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/content_npc_service_tests.rs"]
 mod content_npc_service_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/movement_speed_runtime_tests.rs"]
 mod movement_speed_runtime_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/creature_area_heal_tests.rs"]
 mod creature_area_heal_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/creature_auto_attack_tests.rs"]
 mod creature_auto_attack_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/creature_defense_presentation_tests.rs"]
 mod creature_defense_presentation_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/creature_damage_spell_tests.rs"]
 mod creature_damage_spell_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/creature_damage_spell_defense_variant_tests.rs"]
 mod creature_damage_spell_defense_variant_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/creature_damage_spell_appearance_execution_tests.rs"]
 mod creature_damage_spell_appearance_execution_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/creature_damage_spell_composed_tests.rs"]
 mod creature_damage_spell_composed_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/creature_encounter_refusals_tests.rs"]
 mod creature_encounter_refusals_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/spell_house_execution_tests.rs"]
 mod spell_house_execution_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/spell_owned_cast_facts_tests.rs"]
 mod spell_owned_cast_facts_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/spell_field_history_tests.rs"]
 mod spell_field_history_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/spell_companion_lifecycle_direct_acquisition_owner_tests.rs"]
 mod spell_companion_lifecycle_direct_acquisition_owner_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/spell_actor_execution_tests.rs"]
 mod spell_actor_execution_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/spell_magnitude_owner_tests.rs"]
 mod spell_magnitude_owner_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/spell_native_cast_commit_tests.rs"]
 mod spell_native_cast_commit_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/spell_delayed_execution_tests.rs"]
 mod spell_delayed_execution_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "../../encounters/src/bosses/source_callbacks/spell_callback_speech_tests.rs"]
 mod spell_callback_speech_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/source_callback_cast_tests.rs"]
 mod source_callback_cast_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/source_callback_spawn_tests.rs"]
 mod source_callback_spawn_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/source_encounter_seven_tests.rs"]
 mod source_encounter_seven_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/source_threshold_heal_tests.rs"]
 mod source_threshold_heal_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/monster_owner_cycle_tests.rs"]
 mod monster_owner_cycle_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "../../encounters/src/bosses/smelly_cheese/smelly_damage_tests.rs"]
 mod smelly_damage_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "../../encounters/src/bosses/rotten_blood/dispatch_tests.rs"]
 mod rotten_blood_dispatch_tests;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "../../encounters/src/bosses/smelly_cheese/smelly_encounter_dispatch_tests.rs"]
 mod smelly_encounter_dispatch_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/monster_combat_lane_tests.rs"]
 mod monster_combat_lane_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/monster_combat_lane_defense_composition_tests.rs"]
 mod monster_combat_lane_defense_composition_tests;
 
@@ -264,11 +266,11 @@ mod monster_combat_lane_defense_composition_tests;
 #[path = "lifted_tests/monster_combat_lane_defense_speed_test.rs"]
 mod monster_combat_lane_defense_speed_test;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/monster_combat_lane_source_summon_composition_tests.rs"]
 mod monster_combat_lane_source_summon_composition_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod canonical_monster_successor_tests;
 
 #[cfg(test)]
@@ -276,7 +278,7 @@ mod canonical_monster_successor_tests;
 #[path = "../../../../apps/game-server/tests/support/bestiary_postgres_harness.rs"]
 mod bestiary_postgres_harness;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "lifted_tests/source_time_profile_bundle_tests.rs"]
 mod source_time_profile_bundle_tests;
 

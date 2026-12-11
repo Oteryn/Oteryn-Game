@@ -1,0 +1,30 @@
+[
+ {
+  "id": "L12-229",
+  "test": "apps/client/src/features/0049-house/tests/play.rs::stale_acl_edit_after_owner_handoff_is_refused_and_new_owner_acl_is_read_back_observed_defect_l12_229",
+  "observed": "Activity cancellation invalidates the pending ACL mutation, and the delayed encoded Conflict result is silently ignored; the later encoded ACL snapshot does contain and display the new owner ACL.",
+  "expected": "The stale revision receives a visible conflict/refusal after reconnect, followed by a readback containing the new owner ACL.",
+  "result": "reducer"
+ },
+ {
+  "id": "L01-003",
+  "test": "apps/client/src/features/0023-presentation/tests/visual_sprites.rs::floor_scope_handoff_discards_reordered_old_cues_and_anchors_new_visible_cues_observed_defect_l01_003",
+  "observed": "An encoded old-scope magic effect and positional sound already queued when activity cancellation runs are both consumed and projected after the handoff, alongside the new-scope cues.",
+  "expected": "Old-epoch native effects and local-speech sound cues are discarded; only current-floor, visible destination cues are projected.",
+  "result": "reducer"
+ },
+ {
+  "id": "L11-023",
+  "test": "apps/client/src/play/tests_audit_resources.rs::negotiated_resources_handoff_discards_delayed_old_generation_condition_observed_defect_l11_023",
+  "observed": "A delayed old-generation condition result is accepted after handoff and replaces the two-condition new-generation snapshot.",
+  "expected": "Every negotiated current-generation resource is rendered once and the delayed old-generation condition is absent.",
+  "result": "reducer"
+ },
+ {
+  "id": "L01-001",
+  "test": "apps/client/src/features/0015-item-use/tests/play.rs::field_rune_placement_refusal_replacement_and_expiry_follow_authoritative_map_frames_observed_defect_l01_001",
+  "observed": "Distinct authoritative field appearance IDs 100 and 101 both render the same fallback sprite pixels, although refusal preserves pixels and authoritative expiry removes the target.",
+  "expected": "Every legal field rune renders its authored sprite at the correct stack level, replacement visibly leaves only the new field, refusal preserves pixels, and expiry removes the field.",
+  "result": "reducer"
+ }
+]

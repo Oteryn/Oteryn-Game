@@ -4,6 +4,8 @@
 //! the category, and shrine use independently requires quest and Premium checks.
 //! The reference content tier enum (Two/Three/Ten) is not a runtime tier codec.
 
+use oteryn_gameplay_content::content::item_abilities::AbilitySkill;
+
 /// Twenty hours of eligible equipped time, never wall-clock/offline time.
 /// Reference: `docs/reference/tibia-manual/characters.md` §5.1.8.
 pub const IMBUEMENT_DURATION_MS: u64 = 72_000_000;
@@ -17,8 +19,42 @@ pub const IMBUEMENT_CHECKPOINT_INTERVAL_MS: u64 = 60_000;
 /// Paralysis deflection keeps pinned Canary's non-aggressive classification
 /// (47dfd51f, imbuements.xml category 19); not verified against Global.
 pub fn consumes_elapsed(category: u8, in_combat: bool) -> bool {
-    matches!(category, 8 | 9 | 12 | 25) || in_combat
+    matches!(category, FEATHERWEIGHT_CATEGORY | 9 | 12 | 25) || in_combat
 }
+
+/// Zero-based durable category for native family 9.
+pub const FEATHERWEIGHT_CATEGORY: u8 = 8;
+
+/// Additive effects of the native catalogue's stored categories (family minus one).
+#[derive(Clone, Copy)]
+pub enum ImbuementBonus {
+    Skill { skill: AbilitySkill, points: u32 },
+    Speed(i32),
+    CapacityPercent(u8),
+}
+
+pub fn imbuement_bonus(category: u8, tier: u8) -> Option<ImbuementBonus> {
+    let tier = usize::from(tier.checked_sub(1)?);
+    let skill = match category {
+        FEATHERWEIGHT_CATEGORY => {
+            return Some(ImbuementBonus::CapacityPercent(*[3, 8, 15].get(tier)?));
+        }
+        9 => return Some(ImbuementBonus::Speed(*[10, 15, 30].get(tier)?)),
+        13 => AbilitySkill::Axe,
+        14 => AbilitySkill::Club,
+        15 => AbilitySkill::Distance,
+        16 => AbilitySkill::Fist,
+        17 => AbilitySkill::MagicLevel,
+        18 => AbilitySkill::Shield,
+        19 => AbilitySkill::Sword,
+        _ => return None,
+    };
+    Some(ImbuementBonus::Skill {
+        skill,
+        points: *[1, 2, 4].get(tier)?,
+    })
+}
+
 // Single-slot shrine removal; the 30,000-gold cleansing item in news 8396 is separate.
 // Reference: imports/canary/imbuements-xml/imbuements.xml (47dfd51f).
 pub const IMBUEMENT_CLEAR_GOLD: u64 = 15_000;
@@ -40,6 +76,8 @@ pub struct ImbuementScroll {
 }
 
 /// All 24 Powerful and 24 Intricate scrolls available for shrine inscription.
+/// Basic scrolls exist as items from Soulpit and Echo and are not inscribed at the shrine.
+/// Crystal 201189f8: src/creatures/players/imbuements/imbuements.cpp:420.
 /// IDs are from pinned Canary items.xml.
 /// Ordered by (family, tier), as required by the shrine wire window.
 pub const IMBUEMENT_SCROLLS: [ImbuementScroll; 48] = [

@@ -28,6 +28,22 @@ fn run() -> Result<(), String> {
         println!("cargo:rerun-if-changed={}", root.join(path).display());
     }
     let (entries, coverage) = client_fragments::scan(&root)?;
+    for entry in entries
+        .iter()
+        .filter(|entry| entry["entry_owner"] == "native")
+    {
+        for field in ["entry", "reducer", "test"] {
+            if let Some((file, _)) = entry[field]
+                .as_str()
+                .and_then(|symbol| symbol.split_once("::"))
+            {
+                println!(
+                    "cargo:rerun-if-changed={}",
+                    root.join("apps/client/src").join(file).display()
+                );
+            }
+        }
+    }
     let (rust, report) = client_fragments::render(&entries, &coverage)?;
     std::fs::write(Path::new(&out).join("client_registrations.rs"), rust)
         .map_err(|e| e.to_string())?;

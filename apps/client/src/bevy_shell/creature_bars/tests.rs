@@ -156,3 +156,58 @@ fn otc_textmsg_health_colour_thresholds() {
         assert_eq!(super::health_rgb(percent), expected, "{percent}%");
     }
 }
+
+#[test]
+fn reused_actor_id_after_reconnect_keeps_only_new_generation_marks_and_bar()
+-> Result<(), Box<dyn std::error::Error>> {
+    // audit row L12-186
+    let (link, _commands, outbox) = play_channel();
+    let actor = |generation, health| -> Result<WorldSpatialEntity, Box<dyn std::error::Error>> {
+        Ok(WorldSpatialEntity {
+            entity: EntityRef {
+                identity: [7; 16],
+                generation,
+            },
+            position: ActorPosition {
+                x: 100,
+                y: 100,
+                floor: 7,
+            },
+            kind: EntityKind::Creature,
+            motion: None,
+            display_name: Some(
+                oteryn_session::EntityDisplayName::new(if generation == 1 {
+                    "Old actor"
+                } else {
+                    "New actor"
+                })
+                .map_err(|e| format!("{e:?}"))?,
+            ),
+            detail: EntityDetail::Actor {
+                direction: StepDirection::South,
+                appearance_ref: generation as u32,
+                health_percent: health,
+            },
+        })
+    };
+    let old = actor(1, 10)?;
+    let new = actor(2, 90)?;
+    outbox.battle_publish(None, Some(7), std::slice::from_ref(&old));
+    outbox.battle_publish(None, Some(7), std::slice::from_ref(&new));
+    outbox.battle_marks_fixture(old.entity);
+    let rows = link.battle_panel().rows;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].entity, new.entity);
+    assert_eq!(
+        rows[0].display_name.as_ref().map(|name| name.as_str()),
+        Some(Ok("New actor"))
+    );
+    assert!(matches!(
+        rows[0].detail,
+        EntityDetail::Actor {
+            health_percent: 90,
+            ..
+        }
+    ));
+    Ok(())
+}

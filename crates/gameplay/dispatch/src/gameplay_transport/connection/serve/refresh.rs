@@ -39,13 +39,17 @@ where
         .observe_vitals(session.actor, session.admitted.game_session_id)
         .await;
     cooldowns::refresh(stream, authority, session).await?;
-    let Some((to, value)) = current
-        .filter(|(observed_revision, _)| {
-            *observed_revision > session.admitted.continuity.vitals_revision
-        })
-        .or(changed.filter(|(observed_revision, _)| {
-            *observed_revision > session.admitted.continuity.vitals_revision
-        }))
+    let selected = session.death_occurrence_selected();
+    let newer = |(revision, _): &(u64, ActorVitals)| {
+        *revision > session.admitted.continuity.vitals_revision
+    };
+    let changed = changed.filter(newer);
+    let Some((to, value)) = changed
+        .filter(|(_, vitals)| selected && vitals.health == 0 && vitals.max_health > 0)
+        .or(current
+            .filter(newer)
+            .filter(|(_, vitals)| vitals_delta_publishable(vitals, selected)))
+        .or(changed)
     else {
         return Ok(());
     };
@@ -63,6 +67,7 @@ where
         session.admitted.continuity.vitals_revision,
         to,
         &value,
+        selected,
     ) else {
         return Err(ServeEnd::Disconnected);
     };
@@ -97,23 +102,33 @@ where
             state.version(),
         )
         .await;
+    let progressed = state.progressed(&observation);
     let Ok(changed) = state.refresh(&mut session.admitted.continuity.quest_log, observation) else {
         return Err(ServeEnd::Disconnected);
     };
-    let Some(domain) = changed else {
-        return Ok(());
-    };
-    let Some((delta_sequence, frame)) =
-        quest_log_delta(session.generation, session.sequence, &domain)
-    else {
-        return Err(ServeEnd::Disconnected);
-    };
-    session.sequence = delta_sequence;
-    session.admitted.continuity.server_sequence = session.sequence;
-    if write_frame(stream, &frame).await.is_err() {
-        return Err(ServeEnd::Disconnected);
+    if let Some(domain) = changed {
+        let (delta_sequence, frame) =
+            quest_log_delta(session.generation, session.sequence, &domain)
+                .ok_or(ServeEnd::Disconnected)?;
+        session.sequence = delta_sequence;
+        session.admitted.continuity.server_sequence = session.sequence;
+        write_frame(stream, &frame)
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
     }
-    Ok(())
+    if !progressed {
+        return Ok(());
+    }
+    zones_nologout_transport::emit_message(
+        stream,
+        &mut session.admitted,
+        &mut session.sequence,
+        &oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(
+            "Your questlog has been updated.".into(),
+        ),
+    )
+    .await
+    .ok_or(ServeEnd::Disconnected)
 }
 
 pub(super) async fn chat<S, A>(
@@ -459,11 +474,11 @@ where
     A: FreshAdmissionAuthority,
 {
     // ATTACK-1b: due swings run; a changed domain 10 state sends a delta.
-    pvp_expert::refresh(stream, authority, session).await?;
-    let Some(state) = authority
+    let state = authority
         .tick_combat(session.actor, session.admitted.game_session_id)
-        .await
-    else {
+        .await;
+    pvp_expert::refresh(stream, authority, session).await?;
+    let Some(state) = state else {
         return Ok(());
     };
     sounds(stream, authority, session).await?;
@@ -495,6 +510,26 @@ where
 }
 
 pub(super) async fn chase<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    let deadline = crate::gameplay_transport::operation_deadline(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+    );
+    crate::gameplay_transport::within_operation(
+        deadline,
+        Box::pin(chase_with_deadline(stream, authority, session)),
+    )
+    .await
+    .map_err(|_| ServeEnd::Disconnected)?
+}
+
+async fn chase_with_deadline<S, A>(
     stream: &mut S,
     authority: &A,
     session: &mut ServeState,
@@ -594,11 +629,20 @@ where
     A: FreshAdmissionAuthority,
 {
     let mut step = "sounds";
-    let result =
+    // Storage owners budget their own reads. Give the ordered wire turn the
+    // transport's liveness window so a slow refresh can finish before due probes.
+    let liveness_window = session
+        .policy
+        .interval
+        .saturating_mul(session.policy.missed_limit.max(1));
+    let result = tokio::time::timeout(
+        liveness_window,
         crate::durability::DurabilityRoot::with_background_holder(authority.background_operation(
             Box::pin(visibility_inner(stream, authority, session, &mut step)),
-        ))
-        .await;
+        )),
+    )
+    .await
+    .unwrap_or(Err(ServeEnd::Disconnected));
     // A return can retire the source during its map read. Release the
     // background grant before settling that handoff and let the serve loop
     // write the barrier for the exact pending successor.
@@ -635,12 +679,19 @@ where
     *step = "inventory_pending";
     let item_deadline_epoch = authority.item_deadline_epoch();
     let inventory_refresh_pending = session.item_view.as_ref().is_some_and(|view| {
-        view.inventory_refresh_pending || view.item_deadline_epoch != item_deadline_epoch
+        view.inventory_refresh_pending
+            || view.corpse_refresh_pending
+            || view.item_deadline_epoch != item_deadline_epoch
     });
     super::native_cues::refresh(stream, authority, session).await?;
     if let Some(view) = session.item_view.as_mut()
         && inventory_refresh_pending
     {
+        if view.item_deadline_epoch != item_deadline_epoch
+            && view.continuity().open_corpse.is_some()
+        {
+            view.corpse_refresh_pending = true;
+        }
         item_use_view_refresh::refresh(
             stream,
             authority,
@@ -725,7 +776,7 @@ where
                 &channel,
                 session.item_view.as_mut(),
                 (session.sequence, session.revision),
-                false,
+                (false, true),
             ))
             .await
         }
@@ -776,7 +827,11 @@ where
         // cursor. Independent clock/weather deltas below still get their turn.
         // A pending respawn fences the dead Character's appearance only until its
         // placement; the next refresh observes it again.
-        Err(ObservationError::HolderBusy | ObservationError::RespawnPending) => {}
+        Err(
+            ObservationError::HolderBusy
+            | ObservationError::Changed { .. }
+            | ObservationError::RespawnPending,
+        ) => {}
         Err(ObservationError::Unavailable) => return Err(ServeEnd::Disconnected),
     }
     *step = "world_clock";

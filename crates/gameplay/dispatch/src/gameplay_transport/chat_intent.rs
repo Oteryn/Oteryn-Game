@@ -330,7 +330,7 @@ impl ChatRuntime {
     }
 
     /// Records the level `session`'s Character had at admission.
-    fn admit_level(&self, session: GameSessionId, level: u32) {
+    pub(super) fn admit_level(&self, session: GameSessionId, level: u32) {
         if let Ok(mut sessions) = self.sessions.lock()
             && let Some(entry) = sessions.get_mut(&session)
         {
@@ -660,9 +660,15 @@ impl ChatRuntime {
         &self,
         session: GameSessionId,
         system_messages: bool,
+        candidate: Option<&ChatLine>,
     ) -> Option<ChatLine> {
         let mut sessions = self.sessions.lock().ok()?;
-        match sessions.get_mut(&session)?.egress.next_for_write()? {
+        let egress = &mut sessions.get_mut(&session)?.egress;
+        // Another reader may have taken the candidate after the caller classified it.
+        if candidate.is_some_and(|line| egress.peek() != Some(line)) {
+            return None;
+        }
+        match egress.next_for_write()? {
             ChatLine::System { text } if !system_messages => Some(ChatLine::Private {
                 speaker_name: "Game".into(),
                 text,
@@ -673,7 +679,7 @@ impl ChatRuntime {
 
     #[cfg(test)]
     pub(super) fn next(&self, session: GameSessionId) -> Option<ChatLine> {
-        self.next_line(session, false)
+        self.next_line(session, false, None)
     }
 
     /// Every undelivered line of `session`, oldest first, as if each were written at once.
@@ -730,6 +736,7 @@ impl ChatRuntime {
         session: GameSessionId,
         room: Option<ChatRoom>,
         recipient: Option<[u8; 16]>,
+        visible_to_sender: bool,
         now: SemanticTimeMicros,
     ) -> Result<CharacterName, ChatIntentResult> {
         let unavailable = result(ChatDisposition::ChatUnavailable);
@@ -740,15 +747,39 @@ impl ChatRuntime {
             if entry.character == Some(recipient) {
                 return Err(result(ChatDisposition::Rejected));
             }
-            entry
-                .limiter
-                .admit_recipient(recipient, now)
-                .map_err(refusal)?;
+            if visible_to_sender {
+                entry.limiter.admit_recipient(recipient, now)
+            } else {
+                // A hidden Tell shares the normal delivery limit without leaving a
+                // recipient entry or a mute that would distinguish it from an offline Tell.
+                entry.limiter.clone().admit_recipient(recipient, now)
+            }
+            .map_err(refusal)?;
         }
         if room == Some(ChatRoom::Advertising) {
             entry.limiter.claim_advertising(now).map_err(refusal)?;
         }
         Ok(name)
+    }
+
+    #[cfg(test)]
+    #[allow(
+        dead_code,
+        reason = "the PostgreSQL Tell case is mounted in one test shard"
+    )]
+    pub(super) fn seed_tell_recipient_limit(
+        &self,
+        session: GameSessionId,
+        now: SemanticTimeMicros,
+    ) -> bool {
+        let Ok(mut sessions) = self.sessions.lock() else {
+            return false;
+        };
+        let Some(entry) = sessions.get_mut(&session) else {
+            return false;
+        };
+        entry.limiter = ChatLimiter::new(now);
+        (0..20).all(|recipient| entry.limiter.admit_recipient([recipient; 16], now).is_ok())
     }
 
     /// Remaining automatic mute, without admitting a line or consuming its bucket.
@@ -1237,7 +1268,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         retry: &super::AdmissionRetryBudget<'_>,
     ) -> Result<(String, [u8; 16], u32), super::connection::AdmissionRefusal> {
         use super::connection::AdmissionRefusal;
-        use crate::durability::DurabilityError;
         use crate::durability::character_authority::CharacterAuthorityError;
         use crate::durability::character_progression::CharacterProgressionError;
 
@@ -1249,7 +1279,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .observe_current_gameplay_fence(self.character, session, true)
                     .await
                     .map_err(|error| match error {
-                        CharacterAuthorityError::Unavailable(DurabilityError::RootUnavailable) => {
+                        CharacterAuthorityError::Unavailable(error)
+                            if error.is_holder_unavailable() =>
+                        {
                             AdmissionRefusal::Unavailable
                         }
                         _ => AdmissionRefusal::Rejected,
@@ -1265,7 +1297,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .read_character_chat_name(self.character, character_id)
                     .await
                     .map_err(|error| match error {
-                        CharacterAuthorityError::Unavailable(DurabilityError::RootUnavailable) => {
+                        CharacterAuthorityError::Unavailable(error)
+                            if error.is_holder_unavailable() =>
+                        {
                             AdmissionRefusal::Unavailable
                         }
                         _ => AdmissionRefusal::Rejected,
@@ -1279,9 +1313,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .read_character_progression(self.character, character_id)
                     .await
                     .map_err(|error| match error {
-                        CharacterProgressionError::Unavailable(
-                            DurabilityError::RootUnavailable,
-                        ) => AdmissionRefusal::Unavailable,
+                        CharacterProgressionError::Unavailable(error)
+                            if error.is_holder_unavailable() =>
+                        {
+                            AdmissionRefusal::Unavailable
+                        }
                         _ => AdmissionRefusal::Rejected,
                     })
             })
@@ -1292,22 +1328,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Opens (or keeps) the chat state of `session` and answers its open rooms (the snapshot).
     pub(super) async fn chat_open(&self, session: GameSessionId) -> ChatRoomSet {
-        let name = if self.states.chat.knows(session) {
-            None
+        if self.states.chat.knows(session) {
+            self.states.chat.refresh(session);
         } else {
-            self.chat_speaker_name(session).await
-        };
-        // Without a readable name and level the session is not admitted: it neither speaks nor
-        // hears.
-        if let Some((name, character, level)) = name {
+            let _ = self.ensure_chat_open(session).await;
+        }
+        self.states.chat.show_rooms(session)
+    }
+
+    pub(super) async fn ensure_chat_open(
+        &self,
+        session: GameSessionId,
+    ) -> Result<(), super::connection::AdmissionRefusal> {
+        if !self.states.chat.knows(session) {
+            let retry = super::AdmissionRetryBudget::for_foreground_command(self.root)
+                .map_err(|_| super::connection::AdmissionRefusal::Unavailable)?;
+            let (name, character, level) =
+                self.chat_speaker_name_with_budget(session, &retry).await?;
             self.states
                 .chat
                 .admit_as(session, &name, Some(character), self.owner_now());
             self.states.chat.admit_level(session, level);
-        } else if self.states.chat.knows(session) {
-            self.states.chat.refresh(session);
         }
-        self.states.chat.show_rooms(session)
+        Ok(())
     }
     pub(super) async fn chat_speak(
         &self,
@@ -1484,7 +1527,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             level,
             premium_current: false,
         };
-        let recipient = match (room, recipient_name) {
+        let (recipient, visible_to_sender) = match (room, recipient_name) {
             (Some(room), _) => {
                 // Only an under-level line to a room that needs it reads the Premium gate.
                 let allowed = free.allows_room(room)
@@ -1499,7 +1542,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if room == ChatRoom::Advertising && facts.is_none() {
                     return result(ChatDisposition::NoVocation);
                 }
-                None
+                (None, true)
             }
             (None, Some(name)) => {
                 if !free.allows_private() {
@@ -1511,33 +1554,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 match self
                     .root
-                    .read_chat_recipient(self.character, *self.world_id.as_bytes(), &name)
+                    .read_chat_recipient_with_visibility(
+                        self.character,
+                        *self.world_id.as_bytes(),
+                        &name,
+                        Some(session),
+                    )
                     .await
                 {
-                    Ok(Some(recipient)) => Some(recipient),
+                    Ok(Some(recipient)) => (Some(recipient.character), recipient.visible_to_sender),
                     Ok(None) => return result(ChatDisposition::NotOnline),
                     Err(_) => return result(ChatDisposition::ChatUnavailable),
                 }
             }
             (None, None) => return result(ChatDisposition::ChatUnavailable),
         };
-        let name = match self.states.chat.relay_sender(session, room, recipient, now) {
-            Ok(sender) => sender,
-            Err(refused) => return refused,
-        };
-        let destination = match (room, recipient) {
-            (Some(room), _) => RelayDestination::Room { room },
-            (None, Some(recipient)) => {
-                let Ok(recipient) = oteryn_protocol_oteryn::CharacterId::decode(&recipient) else {
-                    return result(ChatDisposition::ChatUnavailable);
-                };
-                RelayDestination::Private { recipient }
-            }
-            (None, None) => return result(ChatDisposition::ChatUnavailable),
-        };
-        match relay.send(destination, name, text).await {
-            Ok(()) => result(ChatDisposition::Ok),
-            Err(disposition) => result(disposition),
+        let delivery = async {
+            let unavailable = result(ChatDisposition::ChatUnavailable);
+            let name =
+                self.states
+                    .chat
+                    .relay_sender(session, room, recipient, visible_to_sender, now)?;
+            let destination = match (room, recipient) {
+                (Some(room), _) => RelayDestination::Room { room },
+                (None, Some(recipient)) => {
+                    let recipient = oteryn_protocol_oteryn::CharacterId::decode(&recipient)
+                        .map_err(|_| unavailable)?;
+                    RelayDestination::Private { recipient }
+                }
+                (None, None) => return Err(unavailable),
+            };
+            relay.send(destination, name, text).await.map_err(result)
+        }
+        .await;
+        match (visible_to_sender, delivery) {
+            (false, _) => result(ChatDisposition::NotOnline),
+            (true, Ok(())) => result(ChatDisposition::Ok),
+            (true, Err(refused)) => refused,
         }
     }
 }
@@ -1921,30 +1974,30 @@ mod tests {
         let (_runtime, chat, first, _) = two_players(0);
         chat.admit_as(first.1, "Aela", Some(character(0x31)), BASE);
         assert_eq!(
-            chat.relay_sender(first.1, None, Some(character(0x31)), BASE)
+            chat.relay_sender(first.1, None, Some(character(0x31)), true, BASE)
                 .err()
                 .map(|r| r.disposition),
             Some(ChatDisposition::Rejected)
         );
         for marker in 0..20 {
             assert!(
-                chat.relay_sender(first.1, None, Some(character(0x40 + marker)), BASE)
+                chat.relay_sender(first.1, None, Some(character(0x40 + marker)), true, BASE)
                     .is_ok()
             );
         }
         // An earlier recipient is no new one.
         assert!(
-            chat.relay_sender(first.1, None, Some(character(0x40)), BASE)
+            chat.relay_sender(first.1, None, Some(character(0x40)), true, BASE)
                 .is_ok()
         );
         assert_eq!(
-            chat.relay_sender(first.1, None, Some(character(0x60)), BASE)
+            chat.relay_sender(first.1, None, Some(character(0x60)), true, BASE)
                 .err()
                 .map(|r| r.disposition),
             Some(ChatDisposition::Muted)
         );
         assert_eq!(
-            chat.relay_sender(session_of(0x7f), None, None, BASE)
+            chat.relay_sender(session_of(0x7f), None, None, true, BASE)
                 .err()
                 .map(|r| r.disposition),
             Some(ChatDisposition::ChatUnavailable)
@@ -1956,20 +2009,23 @@ mod tests {
         let (_runtime, chat, first, _) = two_players(0);
         let advertising = Some(ChatRoom::Advertising);
         let name = chat
-            .relay_sender(first.1, advertising, None, BASE)
+            .relay_sender(first.1, advertising, None, true, BASE)
             .expect("first line");
         assert_eq!(name.as_str(), "Aela");
         assert_eq!(
-            chat.relay_sender(first.1, advertising, None, BASE)
+            chat.relay_sender(first.1, advertising, None, true, BASE)
                 .err()
                 .map(|r| r.disposition),
             Some(ChatDisposition::Exhausted)
         );
         let later = SemanticTimeMicros::from_micros(BASE.get() + 120_000_000);
-        assert!(chat.relay_sender(first.1, advertising, None, later).is_ok());
+        assert!(
+            chat.relay_sender(first.1, advertising, None, true, later)
+                .is_ok()
+        );
         // Other rooms have no interval.
         assert!(
-            chat.relay_sender(first.1, Some(ChatRoom::Help), None, BASE)
+            chat.relay_sender(first.1, Some(ChatRoom::Help), None, true, BASE)
                 .is_ok()
         );
     }

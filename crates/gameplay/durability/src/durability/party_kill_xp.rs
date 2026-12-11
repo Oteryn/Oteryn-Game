@@ -246,7 +246,21 @@ pub async fn commit_in_transaction<const N: usize>(
     node: &NodeIncarnationProof,
     input: PartyKillXpRequest<N>,
 ) -> Result<Vec<PartyKillXpAward>> {
-    if input.members.is_empty()
+    commit_in_transaction_at_rate(tx, scope, node, input, None).await
+}
+
+/// Scheduled XP supplies event-neutral shares in the same CharacterId order as the members.
+pub async fn commit_in_transaction_at_rate<const N: usize>(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: &SpellItemScopeAuthority,
+    node: &NodeIncarnationProof,
+    input: PartyKillXpRequest<N>,
+    event: Option<(u32, &[i64])>,
+) -> Result<Vec<PartyKillXpAward>> {
+    use oteryn_gameplay_foundation::scheduled_events::NEUTRAL_RATE;
+
+    if event.is_some_and(|(_, shares)| shares.len() != input.members.len())
+        || input.members.is_empty()
         || input.members.len() > 50
         || input
             .members
@@ -303,8 +317,9 @@ pub async fn commit_in_transaction<const N: usize>(
             input.died_at_unix_ms,
         )
         .await?;
+    let (event_xp_rate, neutral_shares) = event.unwrap_or((NEUTRAL_RATE, &[]));
     let mut awards = Vec::with_capacity(input.members.len());
-    for member in input.members {
+    for (index, member) in input.members.into_iter().enumerate() {
         let bounty = super::task_board::read_talisman_in_transaction(tx, member.fence).await?;
         let elite_dust = if member.premium && member.task_board_eligible {
             bounty.completion_dust(&input.creature)
@@ -375,23 +390,35 @@ pub async fn commit_in_transaction<const N: usize>(
             modifiers.stamina_minutes = modifiers.stamina_minutes.min(i32::from(live));
         }
         let raw = member.request.amount.get();
+        let neutral = neutral_shares.get(index).copied().unwrap_or(raw);
         // Crystal world_bonus.lua:5-9 rounds the bonus on the incoming share.
-        // Player::addExperience invokes this callback before the hunting modifiers.
+        // During a scheduled event the independent world bonus uses the neutral share.
         let cake_applied = cake_bonus && member.premium;
-        let share = if cake_applied {
-            raw.checked_add(raw / 2)
-                .ok_or(CharacterProgressionError::InvalidInput)?
-        } else {
-            raw
+        use oteryn_gameplay_characters::hunting_experience::{
+            hunting_experience, hunting_experience_for_shares,
         };
-        let amount = oteryn_gameplay_characters::hunting_experience::hunting_experience(
-            share,
-            modifiers.prey_percent,
-            modifiers.xp_boost_percent,
-            modifiers.stamina_minutes,
-            member.premium,
-            modifiers.level,
-        )
+        let world_bonus = if cake_applied { neutral / 2 } else { 0 };
+        let amount = if event_xp_rate == NEUTRAL_RATE {
+            hunting_experience(
+                raw.checked_add(world_bonus)
+                    .ok_or(CharacterProgressionError::InvalidInput)?,
+                modifiers.prey_percent,
+                modifiers.xp_boost_percent,
+                modifiers.stamina_minutes,
+                member.premium,
+                modifiers.level,
+            )
+        } else {
+            hunting_experience_for_shares(
+                raw,
+                (neutral, world_bonus),
+                modifiers.prey_percent,
+                modifiers.xp_boost_percent,
+                modifiers.stamina_minutes,
+                member.premium,
+                modifiers.level,
+            )
+        }
         .map_err(|_| CharacterProgressionError::InvalidInput)?;
         let mut request = member.request;
         request.amount = oteryn_simulation_determinism::ExactI64::new(amount);
@@ -409,7 +436,7 @@ pub async fn commit_in_transaction<const N: usize>(
                     member.party_id,
                     member.party_revision,
                     member.shared,
-                    cake_applied,
+                    (cake_applied, event_xp_rate, neutral),
                 )),
             )
             .await??;
@@ -442,7 +469,7 @@ fn hunting_binding(
     party_id: Option<[u8; 16]>,
     party_revision: Option<u64>,
     shared: bool,
-    cake_applied: bool,
+    (cake_applied, event_xp_rate, event_neutral_share): (bool, u32, i64),
 ) -> [u8; 32] {
     let mut binding = Vec::new();
     binding.extend_from_slice(death);
@@ -462,6 +489,11 @@ fn hunting_binding(
     }
     if cake_applied {
         binding.extend_from_slice(b"cake-world-bonus");
+    }
+    if event_xp_rate != oteryn_gameplay_foundation::scheduled_events::NEUTRAL_RATE {
+        binding.extend_from_slice(b"scheduled-xp-rate");
+        binding.extend_from_slice(&event_xp_rate.to_be_bytes());
+        binding.extend_from_slice(&event_neutral_share.to_be_bytes());
     }
     Sha256::digest(binding).into()
 }

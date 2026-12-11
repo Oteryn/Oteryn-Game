@@ -19,7 +19,9 @@ fn replays_real_death_protection_receipt_and_rejects_invalid_payload_unchanged()
     } else {
         let expected = "oteryn:blessing.twist_of_fate".to_owned();
         let payload = DeathProtectionReply(Some(DeathProtection {
-            occurrence: [20; 16],
+            occurrence: [
+                20, 20, 20, 20, 20, 20, 0x70, 20, 0x80, 20, 20, 20, 20, 20, 20, 20,
+            ],
             consumed: vec![expected.clone()],
         }))
         .encode()

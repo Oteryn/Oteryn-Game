@@ -1,4 +1,5 @@
-use oteryn_client_runtime::charm_progression::catalogue::{Page, Request};
+pub use super::quick_loot::{DropRow, LOOT_HEADER, drop_rows};
+use oteryn_client_runtime::charm_progression::catalogue::{Page, Request, decode_animus_xp_page};
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Catalogue {
     pub open: bool,
@@ -6,6 +7,11 @@ pub struct Catalogue {
     pub names: std::collections::BTreeMap<u16, String>,
     pub page: Page,
     pub detail: String,
+    pub quick_loot_selected: bool,
+    pub drops: Vec<DropRow>,
+    pub animus_xp_selected: bool,
+    pub animus_pending: Option<Request>,
+    pub animus_bonus_basis_points: Option<u16>,
     pub search: Option<CreatureSearch>,
     pub cursor: u16,
     pub previous: Vec<u16>,
@@ -22,6 +28,14 @@ pub struct CreatureSearch {
     pub next: Option<u16>,
 }
 impl Catalogue {
+    pub fn clear_detail(&mut self) {
+        self.detail.clear();
+        self.detail_card = None;
+        self.next_loot = None;
+        self.drops.clear();
+        self.animus_bonus_basis_points = None;
+    }
+
     pub fn visible_cards(&self) -> &[oteryn_client_runtime::charm_progression::catalogue::Card] {
         self.search
             .as_ref()
@@ -72,6 +86,9 @@ pub fn text(panel: &super::Panel) -> String {
         out.push_str("Next catalogue page available\r\n");
     }
     out.push_str(&catalogue.detail);
+    if let Some(bonus) = catalogue.animus_bonus(&panel.fields[1]) {
+        let _ = write!(out, "\r\n{bonus}");
+    }
     if let Some((current, goal)) = catalogue.echo_warden_progress(&panel.fields[1]) {
         let state = if current == goal {
             "complete"
@@ -90,6 +107,37 @@ pub fn text(panel: &super::Panel) -> String {
 }
 
 impl Catalogue {
+    pub fn apply_animus_bonus(&mut self, race: u16, payload: &[u8]) -> bool {
+        let Ok((page, bonuses)) = decode_animus_xp_page(payload) else {
+            return false;
+        };
+        let ([card], [bonus]) = (page.cards.as_slice(), bonuses.as_slice()) else {
+            return false;
+        };
+        if card.race != race
+            || self
+                .detail_card
+                .as_ref()
+                .is_none_or(|detail| detail.race != race)
+        {
+            return false;
+        }
+        self.animus_bonus_basis_points = Some(*bonus);
+        true
+    }
+
+    pub fn animus_bonus(&self, race: &str) -> Option<String> {
+        self.detail_card
+            .as_ref()
+            .filter(|card| card.race.to_string() == race)?;
+        let bonus = self.animus_bonus_basis_points?;
+        Some(if bonus == 0 {
+            tr!("Animus Mastery: Incomplete").into()
+        } else {
+            lfmt!("Animus Mastery: +{}.{:02}% XP", bonus / 100, bonus % 100)
+        })
+    }
+
     /// The server records the first Warden defeat per species, independently of normal kills.
     /// A legacy card without the optional observation is unknown, not zero progress.
     pub fn echo_warden_progress(&self, race: &str) -> Option<(u8, u8)> {

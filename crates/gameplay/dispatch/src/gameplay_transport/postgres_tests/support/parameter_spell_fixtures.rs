@@ -50,7 +50,7 @@ pub(super) fn scenario_in_world(case: u8, world_type: Option<i16>) -> TestResult
     std::thread::Builder::new()
         .stack_size(128 << 20)
         .spawn(move || {
-            run(async move |admin| scenario_inner(admin, case, world_type).await)
+            run(async move |admin| scenario_inner(admin, case, world_type, async |_, _, _| None).await)
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -58,7 +58,28 @@ pub(super) fn scenario_in_world(case: u8, world_type: Option<i16>) -> TestResult
         .map_err(Into::into)
 }
 
-async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> TestResult {
+pub(super) fn find_fiend_client_scenario(
+    drive: impl AsyncFnOnce(&Harness, &ComposedFreshAdmission<'_, '_, '_>, AdmittedSession) -> Option<TestResult>
+        + Send
+        + 'static,
+) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
+        scenario_inner(admin, 111, None, drive).await
+    })
+}
+
+async fn scenario_inner(
+    admin: String,
+    case: u8,
+    world_type: Option<i16>,
+    drive: impl AsyncFnOnce(&Harness, &ComposedFreshAdmission<'_, '_, '_>, AdmittedSession) -> Option<TestResult>,
+) -> TestResult {
+    use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+
+    let _clock = (case == 6).then(|| test_clock::set(Schedule::default(), 0));
     let h = Harness::create_with_admission_seed(
         admin,
         &format!("parameter_spell_{case}"),
@@ -78,8 +99,10 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
         None
     };
     h.seed_pvp_target().await?;
+    let same_floor_fiend_case = matches!(case, 19 | 20);
+    let find_fiend_case = (109..=128).contains(&case);
     let cooldown_cast_replay_case = matches!(case, COOLDOWN_CASE | COOLDOWN_WITHOUT_PRESENTATION_CASE);
-    let has_observer = !matches!(case, 1 | 5 | 6) && !cooldown_cast_replay_case;
+    let has_observer = !matches!(case, 1 | 5 | 6) && !same_floor_fiend_case && !cooldown_cast_replay_case;
     if has_observer {
         observer::admit(&h).await?;
     }
@@ -122,7 +145,7 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
         cp,
         room.clone(),
         native.spell_book().clone(),
-        if matches!(case, 5 | 6) { 4 } else { 2 },
+        if matches!(case, 5 | 6) || find_fiend_case || same_floor_fiend_case { 4 } else { 2 },
     )?;
     deps.combat_room = Some(room);
     let mut owner = deps.owner(&h, &authority);
@@ -135,6 +158,14 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
     let session = admitted.game_session_id;
     owner.admit_progression_session(&mut admitted).await;
     let progression = owner.progression_binding(session).ok_or("progression")?;
+    let level = if find_fiend_case || same_floor_fiend_case { 25 } else { 20 };
+    let experience = progression
+        .policy
+        .thresholds
+        .iter()
+        .find(|threshold| threshold.level == level)
+        .ok_or("caster level threshold")?
+        .minimum_experience;
     let formula = native.training_formula().ok_or("training")?;
     let druid = convert_vocation(formula, &DurableBuildState::default(), "druid").map_err(debug)?;
     h.root
@@ -160,7 +191,7 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
             current_fence(&owner, session).await?,
             ExperienceAwardRequest {
                 occurrence: ExperienceRewardOccurrence::from_bytes(id(91)).map_err(debug)?,
-                amount: oteryn_simulation_determinism::ExactI64::new(98_800),
+                amount: experience,
                 context: progression.context.clone(),
                 policy_revision: progression.policy_revision.clone(),
                 reward_revision: progression.reward_revision.clone(),
@@ -223,6 +254,9 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
                 .actor;
             augment_target = Some((target, position));
         }
+        if find_fiend_case {
+            find_fiend::spawn(&mut runtime, native, actor, case)?;
+        }
         let mut states = owner.states.spell_states.lock().await;
         assert!(
             states
@@ -231,7 +265,7 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
                     actor,
                     session,
                     crate::spell::cast::CharacterCastFacts {
-                        level: 20,
+                        level,
                         ..crate::gameplay_transport::actor_spell::tests::FACTS
                     },
                     (0, 0),
@@ -297,7 +331,7 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
     if case == 6 {
         // The fixture seeds custody after admission; install its derived abilities through
         // the same fenced reader and installer as a real equipment-bearing admission.
-        let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+        let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
         let effects = owner
             .read_admission_effects(session)
             .await
@@ -312,6 +346,19 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7])
             .ok_or("chat capabilities")?;
+    if let Some(result) = drive(&h, &owner, admitted).await {
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return result.and(h.cleanup().await);
+    }
+    if find_fiend_case {
+        find_fiend::exercise(&h, &owner, admitted, target_actor.ok_or("observer")?, case).await?;
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return h.cleanup().await;
+    }
     if case == 255 {
         use oteryn_protocol_oteryn::actor_spell_v2 as wire;
         admitted.continuity.selected_capabilities =
@@ -391,6 +438,14 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
         h.cleanup().await?;
         return result;
     }
+    if same_floor_fiend_case {
+        let result = find_fiend(&owner, &mut admitted, native, case == 19).await;
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await?;
+        return result;
+    }
     if case >= 7 {
         return exiva_settings::exercise(
             &h,
@@ -425,6 +480,10 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
         (chat::COMMAND_TYPE_CHAT_INTENT, payload),
     ];
     if let Some((_, position)) = augment_target {
+        assert_eq!(
+            owner.states.attack.lock().await.in_fight_until(actor, session, owner.owner_now()),
+            None
+        );
         let index = (1..=deps.spells.source_len())
             .filter_map(|i| u32::try_from(i).ok().and_then(std::num::NonZeroU32::new))
             .find(|i| {
@@ -490,6 +549,11 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
             (i64::from(before) - 20 + real).min(i64::from(vitals.max_mana))
         );
         drop(runtime);
+        assert!(
+            owner.states.attack.lock().await
+                .in_fight_until(actor, session, owner.owner_now()).is_some(),
+            "the committed aggressive spell must start the fight window without a melee hit"
+        );
         if case == 6 {
             // Mana training checkpoints below its advance threshold; flush through the
             // production save owner, then prove the duplicate did not train twice.
@@ -645,6 +709,106 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
     Ok(())
 }
 
+async fn find_fiend(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    spoken: bool,
+) -> TestResult {
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 7])
+            .ok_or("ordinary cast and chat capabilities")?;
+    {
+        let mut runtime = owner.runtime.lock().await;
+        runtime
+            .install_companion_policies(native.policies().clone())
+            .map_err(debug)?;
+        let position = runtime
+            .read_actor_position(admitted.runtime_actor.ok_or("caster")?)
+            .map_err(debug)?
+            .position();
+        let key = "oteryn:creature.rat";
+        let health = u64::try_from(runtime.companion_policy(key).map_err(debug)?.maximum_health)?;
+        runtime
+            .begin_activation_spawn_sources(vec![(
+                vec![(
+                    (position.x + 1, position.y, position.floor),
+                    60_000,
+                    key.into(),
+                    health,
+                    false,
+                )],
+                5_000,
+            )])
+            .map_err(debug)?;
+        runtime.realize_activation_spawn_window(0).map_err(debug)?;
+        // Activation leaves player headroom and schedules the first Forge turn later.
+        let now = owner.owner_now().get() + u64::try_from(Duration::from_mins(1).as_micros())?;
+        owner.states.test_owner_time.store(
+            now + 1,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        runtime
+            .drive_spawn_respawns(now, |_, _| false)
+            .map_err(debug)?;
+        assert!(runtime.nearest_fiendish(position, now).is_some());
+    }
+    let command = if spoken {
+        (
+            chat::COMMAND_TYPE_CHAT_INTENT,
+            chat::encode_chat_intent(&chat::ChatIntent::Say {
+                mode: chat::ChatSpeechMode::Say,
+                text: "exiva moe res".into(),
+            })
+            .map_err(debug)?,
+        )
+    } else {
+        let spell = (1..=owner.spells.source_len())
+            .filter_map(|i| u32::try_from(i).ok().and_then(std::num::NonZeroU32::new))
+            .find(|i| {
+                owner
+                    .spells
+                    .indexed(*i)
+                    .is_some_and(|s| s.name == "Find Fiend")
+            })
+            .ok_or("Find Fiend index")?;
+        (
+            actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+            actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
+                spell,
+                target: actor_spell::SpellTarget::None,
+                aim_at_target: false,
+            }),
+        )
+    };
+    let (results, feedback) = exchange(owner, admitted, &[command], false, true).await?;
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].0, CommandStatus::Accepted);
+    if spoken {
+        assert_eq!(
+            chat::decode_chat_intent_result(&results[0].1)
+                .map_err(debug)?
+                .disposition,
+            chat::ChatDisposition::Ok
+        );
+    } else {
+        assert_eq!(
+            actor_spell::decode_spell_cast_result(&results[0].1).map_err(debug)?,
+            actor_spell::SpellCastDisposition::Cast
+        );
+    }
+    let expected = "The monster is standing next to you. Be prepared to find a creature of difficulty level \"Unknown\".";
+    assert!(
+        feedback.iter().any(|line| matches!(
+            line, chat::ChatLine::Private { speaker_name, text }
+            if speaker_name == "Game" && text == expected
+        )),
+        "{feedback:?}"
+    );
+    eprintln!("POSTGRES_COMPLETED Find Fiend spoken={spoken}");
+    Ok(())
+}
+
 async fn allow_location(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     session: GameSessionId,
@@ -653,12 +817,10 @@ async fn allow_location(
 ) -> TestResult {
     use crate::durability::spell_item_transaction as items;
     let fence = current_fence(owner, session).await?.item_fence();
-    let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
     let command = CommandRef::new(session, CommandId::new(1).map_err(debug)?);
     let mut context = (owner, permit);
-    owner
-        .root
-        .try_issue_semantic_pass()?
+    crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?
         .run_with_context(&mut context, move |holder, deadline, (owner, permit)| {
             Box::pin(async move {
                 let mut tx = items::begin_spell_owner_transaction(holder, deadline).await?;
@@ -725,10 +887,42 @@ pub(super) async fn exchange_from(
     feedback_expected: bool,
     first_command_id: u64,
 ) -> TestResult<WireResults> {
+    let (results, _) = exchange_with_effects(
+        owner, admitted, commands, replay, feedback_expected, first_command_id, 0,
+    ).await?;
+    Ok(results)
+}
+
+pub(super) async fn exchange_with_effects(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    commands: &[(u32, Vec<u8>)],
+    replay: bool,
+    feedback_expected: bool,
+    first_command_id: u64,
+    effect_count: usize,
+) -> TestResult<(WireResults, Vec<(u32, oteryn_protocol_oteryn::world_spatial::ActorPosition)>)> {
+    use oteryn_protocol_oteryn::presentation::{
+        PresentationEventKind, STATE_DOMAIN_WORLD_PRESENTATION, decode_presentation_batch,
+    };
     let session = *admitted;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async move { serve_admitted(&mut server, session, owner, IDLE_LIVENESS).await };
     let driving = async move {
+        let mut effects = Vec::new();
+        fn append_effects(
+            effects: &mut Vec<(u32, oteryn_protocol_oteryn::world_spatial::ActorPosition)>,
+            delta: &oteryn_protocol_oteryn::StateDeltaView<'_>,
+        ) -> TestResult {
+            if delta.domain_id == STATE_DOMAIN_WORLD_PRESENTATION {
+                for event in decode_presentation_batch(delta.payload).map_err(debug)? {
+                    if let PresentationEventKind::MagicEffect { effect_id, position, .. } = event.kind {
+                        effects.push((effect_id, position));
+                    }
+                }
+            }
+            Ok(())
+        }
         loop {
             let frame = super::item_look_fixtures::read_frame(&mut client).await?;
             if decode_wire_envelope(&frame).map_err(debug)?.message_type()
@@ -758,6 +952,9 @@ pub(super) async fn exchange_from(
                 if envelope.message_type() == MessageType::StateDelta {
                     let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())
                         .map_err(debug)?;
+                    if effect_count != 0 {
+                        append_effects(&mut effects, &delta)?;
+                    }
                     if delta.domain_id == 12 && delta.delta_type == 1 {
                         feedback.push(chat::decode_chat_line(delta.payload).map_err(debug)?);
                     }
@@ -769,29 +966,42 @@ pub(super) async fn exchange_from(
                 }
             }
         }
-        while feedback_expected && feedback.is_empty() {
-            let frame = super::item_look_fixtures::read_frame(&mut client).await?;
+        while (feedback_expected && feedback.is_empty()) || effects.len() < effect_count {
+            let frame = if effects.len() < effect_count {
+                tokio::time::timeout(
+                    Duration::from_secs(5),
+                    super::item_look_fixtures::read_frame(&mut client),
+                )
+                .await
+                .map_err(|_| format!("expected {effect_count} presentation effects, got {effects:?}"))??
+            } else {
+                super::item_look_fixtures::read_frame(&mut client).await?
+            };
             let envelope = decode_wire_envelope(&frame).map_err(debug)?;
             if envelope.message_type() == MessageType::StateDelta {
                 let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())
                     .map_err(debug)?;
+                if effect_count != 0 {
+                    append_effects(&mut effects, &delta)?;
+                }
                 if delta.domain_id == 12 && delta.delta_type == 1 {
                     feedback.push(chat::decode_chat_line(delta.payload).map_err(debug)?);
                 }
             }
         }
         client.shutdown().await?;
-        Ok((results, feedback))
+        Ok(((results, feedback), effects))
     };
     let (end, results): (_, TestResult<_>) =
         tokio::time::timeout(Duration::from_secs(45), join_two(serving, driving)).await?;
+    let results = results?;
     match end {
         crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(current) => {
             *admitted = current
         }
         other => return Err(format!("parameter serving ended: {other:?}").into()),
     }
-    results
+    Ok(results)
 }
 
 #[path = "parameter_spell/exiva_settings.rs"]
@@ -802,6 +1012,9 @@ mod cooldown_cast_replay;
 
 #[path = "parameter_spell/cooldowns.rs"]
 mod cooldowns;
+
+#[path = "parameter_spell/find_fiend.rs"]
+mod find_fiend;
 
 pub(super) const COOLDOWN_WITHOUT_PRESENTATION_CASE: u8 = 253;
 pub(super) const COOLDOWN_CASE: u8 = 254;

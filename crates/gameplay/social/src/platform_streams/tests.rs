@@ -1,5 +1,53 @@
 use super::*;
 
+pub(super) struct IdentityFiles(std::path::PathBuf);
+
+impl IdentityFiles {
+    pub(super) fn new() -> std::io::Result<Self> {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        loop {
+            let path = std::env::temp_dir().join(format!(
+                "oteryn-test-identities-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            match std::fs::DirBuilder::new().mode(0o700).create(&path) {
+                Ok(()) => {
+                    let fixture = Self(path);
+                    std::fs::set_permissions(&fixture.0, std::fs::Permissions::from_mode(0o700))?;
+                    return Ok(fixture);
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    pub(super) fn write(&self, name: &str, pem: &str) -> std::io::Result<std::path::PathBuf> {
+        use std::io::Write;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+        let path = self.0.join(name);
+        let mut file = std::fs::OpenOptions::new()
+            .mode(0o600)
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        file.write_all(pem.as_bytes())?;
+        Ok(path)
+    }
+}
+
+impl Drop for IdentityFiles {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 const ACCOUNT: &str = "01900000-0000-7000-8000-000000000001";
 const CHARACTER: &str = "01900000-0000-7000-8000-000000000002";
 const STREAM: &str = "01900000-0000-7000-8000-0000000000a1";
@@ -279,14 +327,12 @@ fn each_stream_presents_its_own_identity_never_premium_or_the_other_streams() {
 
 #[test]
 fn security_revocation_fixtures_and_closed_decoder() -> Result<(), &'static str> {
-    const PAGE: &[u8] = include_bytes!(
-        "../../../../../docs/contracts/fixtures/security-revocation-stream-v1/page.json"
-    );
-    const EMPTY: &[u8] = include_bytes!(
-        "../../../../../docs/contracts/fixtures/security-revocation-stream-v1/empty.json"
-    );
+    const PAGE: &[u8] =
+        include_bytes!("../../../../../docs/contracts/admin-control/v1/fixtures/gpo-4/page.json");
+    const EMPTY: &[u8] =
+        include_bytes!("../../../../../docs/contracts/admin-control/v1/fixtures/gpo-4/empty.json");
     const REQUEST: &[u8] = include_bytes!(
-        "../../../../../docs/contracts/fixtures/security-revocation-stream-v1/request.json"
+        "../../../../../docs/contracts/admin-control/v1/fixtures/gpo-4/request.json"
     );
     let stream = PlatformStream::SecurityRevocations;
     assert_eq!(request_body(stream, None, 1).as_deref(), Some(REQUEST));
@@ -367,5 +413,239 @@ fn security_revocation_default_off_real_config_and_distinct_identity() -> Result
             .is_err()
         );
     }
+    Ok(())
+}
+
+#[test]
+fn startup_keeps_required_pullers_when_optional_loyalty_is_unusable()
+-> Result<(), Box<dyn std::error::Error>> {
+    use base64::Engine as _;
+    use std::{cell::RefCell, collections::HashMap, ffi::OsString};
+
+    let files = IdentityFiles::new()?;
+    let cert = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])?;
+    let distinct = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])?;
+    let pem = |label: &str, der: &[u8]| {
+        let encoded = base64::engine::general_purpose::STANDARD.encode(der);
+        format!("-----BEGIN {label}-----\n{encoded}\n-----END {label}-----\n")
+    };
+    let identity_pem = |cert: &rcgen::CertifiedKey<rcgen::KeyPair>| {
+        pem("CERTIFICATE", cert.cert.der().as_ref())
+            + &pem("PRIVATE KEY", &cert.signing_key.serialize_der())
+    };
+    let ca = files
+        .write("ca.pem", &pem("CERTIFICATE", cert.cert.der().as_ref()))?
+        .into_os_string();
+    let identity = files
+        .write("security.pem", &identity_pem(&cert))?
+        .into_os_string();
+    let independent = files
+        .write("optional.pem", &identity_pem(&distinct))?
+        .into_os_string();
+    let broken = files.write("broken.pem", "invalid PEM")?.into_os_string();
+
+    assert!(prepare_premium_snapshot(|_| None)?.is_none());
+    let premium = |path: OsString| {
+        HashMap::from([
+            (URL_VAR, OsString::from("https://localhost")),
+            (IDENTITY_VAR, path),
+            (PLATFORM_CA_VAR, ca.clone()),
+        ])
+    };
+    let invalid_premium = premium(broken.clone());
+    assert!(prepare_premium_snapshot(|key| invalid_premium.get(key).cloned()).is_err());
+    let valid_premium = premium(identity.clone());
+    let Some((_client, premium_leaf)) =
+        prepare_premium_snapshot(|key| valid_premium.get(key).cloned())?
+    else {
+        return Err("configured Premium client was not prepared".into());
+    };
+
+    let independent_premium = premium(independent.clone());
+    let Some((_client, independent_premium_leaf)) =
+        prepare_premium_snapshot(|key| independent_premium.get(key).cloned())?
+    else {
+        return Err("independent Premium client was not prepared".into());
+    };
+
+    for (required_flag, required_key, expected) in [
+        (
+            SANCTIONS_ENABLED_VAR,
+            SANCTION_IDENTITY_VAR,
+            PlatformStream::Sanctions,
+        ),
+        (
+            SECURITY_REVOCATIONS_ENABLED_VAR,
+            SECURITY_REVOCATION_IDENTITY_VAR,
+            PlatformStream::SecurityRevocations,
+        ),
+    ] {
+        let mut vars = HashMap::from([
+            (required_flag, OsString::from("true")),
+            (required_key, identity.clone()),
+            (STREAMS_URL_VAR, OsString::from("https://localhost")),
+            (STREAMS_PLATFORM_CA_VAR, ca.clone()),
+            (LOYALTY_ENABLED_VAR, OsString::from("true")),
+            (LOYALTY_IDENTITY_VAR, broken.clone()),
+        ]);
+        for (flag, expected_error) in [
+            ("invalid", LOYALTY_ENABLED_VAR),
+            ("true", LOYALTY_IDENTITY_VAR),
+        ] {
+            vars.insert(LOYALTY_ENABLED_VAR, flag.into());
+            assert!(StreamPuller::from_lookup(|key| vars.get(key).cloned()).is_err());
+            let warnings = RefCell::new(Vec::new());
+            let pullers = StreamPuller::from_startup_lookup(
+                |key| vars.get(key).cloned(),
+                |ClientConfigError::Invalid(key)| warnings.borrow_mut().push(key),
+                None,
+            )?;
+            assert_eq!(warnings.into_inner(), [expected_error]);
+            assert_eq!(
+                pullers.iter().map(|p| p.stream).collect::<Vec<_>>(),
+                [expected]
+            );
+        }
+
+        // The original, successfully prepared Premium certificate still conflicts,
+        // even if the configured path now names data that cannot activate Premium.
+        vars.insert(IDENTITY_VAR, broken.clone());
+        assert!(matches!(
+            StreamPuller::from_startup_lookup(
+                |key| vars.get(key).cloned(),
+                |_| {},
+                Some(premium_leaf.as_str()),
+            ),
+            Err(ClientConfigError::Invalid(key)) if key == required_key
+        ));
+
+        vars.insert(LOYALTY_ENABLED_VAR, OsString::from("false"));
+        let warnings = RefCell::new(Vec::new());
+        let pullers = StreamPuller::from_startup_lookup(
+            |key| vars.get(key).cloned(),
+            |error| warnings.borrow_mut().push(error),
+            Some(independent_premium_leaf.as_str()),
+        )?;
+        assert!(warnings.into_inner().is_empty());
+        assert_eq!(
+            pullers.iter().map(|p| p.stream).collect::<Vec<_>>(),
+            [expected]
+        );
+
+        vars.insert(LOYALTY_ENABLED_VAR, OsString::from("true"));
+        vars.insert(LOYALTY_IDENTITY_VAR, independent.clone());
+        let warnings = RefCell::new(Vec::new());
+        let pullers = StreamPuller::from_startup_lookup(
+            |key| vars.get(key).cloned(),
+            |error| warnings.borrow_mut().push(error),
+            None,
+        )?;
+        assert!(warnings.into_inner().is_empty());
+        assert_eq!(
+            pullers.iter().map(|p| p.stream).collect::<Vec<_>>(),
+            [expected, PlatformStream::Loyalty]
+        );
+        vars.insert(LOYALTY_IDENTITY_VAR, identity.clone());
+        assert!(matches!(
+            StreamPuller::from_startup_lookup(|key| vars.get(key).cloned(), |_| {}, None),
+            Err(ClientConfigError::Invalid(LOYALTY_IDENTITY_VAR))
+        ));
+        vars.insert(required_key, broken.clone());
+        assert!(matches!(
+            StreamPuller::from_startup_lookup(|key| vars.get(key).cloned(), |_| {}, None),
+            Err(ClientConfigError::Invalid(key)) if key == required_key
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn security_revocation_wire_refuses_out_of_range_and_empty_advancing_cursors() {
+    const PAGE: &str =
+        include_str!("../../../../../docs/contracts/admin-control/v1/fixtures/gpo-4/page.json");
+    const EMPTY: &str =
+        include_str!("../../../../../docs/contracts/admin-control/v1/fixtures/gpo-4/empty.json");
+    let stream = PlatformStream::SecurityRevocations;
+    for bad in ["v1:0", "v1:9223372036854775808"] {
+        assert!(
+            request_body(stream, Some(bad), 1).is_none(),
+            "accepted request cursor {bad}"
+        );
+        assert!(
+            decode_page(stream, PAGE.replace("v1:1", bad).as_bytes(), 1).is_none(),
+            "accepted response cursor {bad}",
+        );
+    }
+    assert!(
+        decode_page(stream, EMPTY.replace("null", "\"v1:1\"").as_bytes(), 1).is_none(),
+        "an empty page must preserve the committed cursor",
+    );
+}
+
+#[test]
+fn security_revocation_evidence_pins_committed_progress_and_refusal_classes()
+-> Result<(), serde_json::Error> {
+    use oteryn_error_codes::{FieldValue, Line};
+    use serde_json::{Map, Value};
+
+    fn fields(line: Line<'_>) -> Value {
+        let mut object: Map<String, Value> = line
+            .fields
+            .into_iter()
+            .map(|(key, value)| {
+                let value = match value {
+                    FieldValue::Token(value) => Value::from(value),
+                    FieldValue::Owned(value) => Value::from(value),
+                    FieldValue::U64(value) => Value::from(value),
+                };
+                (key.into(), value)
+            })
+            .collect();
+        object.insert("event".into(), line.event.into());
+        object.into()
+    }
+
+    let first = SecurityRevocationAck {
+        cursor: Some("v1:1".into()),
+        page: 1,
+        read_at_ms: 1_700_000_000_123,
+        applied: 1,
+        replayed: 0,
+        oldest_effective_at_ms: Some(1_700_000_000_000),
+    };
+    let replay = SecurityRevocationAck {
+        cursor: Some("v1:2".into()),
+        page: 2,
+        read_at_ms: 1_700_000_000_200,
+        applied: 0,
+        replayed: 1,
+        oldest_effective_at_ms: None,
+    };
+    let empty = SecurityRevocationAck {
+        page: 3,
+        read_at_ms: 1_700_000_000_300,
+        replayed: 0,
+        ..replay.clone()
+    };
+    let actual: Vec<_> = [&first, &replay, &empty]
+        .into_iter()
+        .map(|ack| fields(revocation_ack_line(ack)))
+        .chain(
+            [
+                classify_apply_failure(DurabilityError::RootNotReady),
+                Failure::Pull(PullFailure::Timeout),
+                Failure::Malformed,
+                classify_apply_failure(DurabilityError::CommitRejected),
+                Failure::Conflict,
+                classify_apply_failure(DurabilityError::CommitOutcomeUnknown),
+            ]
+            .into_iter()
+            .map(|failure| fields(revocation_failure_line(failure))),
+        )
+        .collect();
+    let expected: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/admin-control/v1/fixtures/gpo-4/consumer-results.json"
+    ))?;
+    assert_eq!(actual, expected);
     Ok(())
 }

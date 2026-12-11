@@ -9,6 +9,15 @@ fn party_xp_real_dispatch_equal_split() -> TestResult {
     run(Case::Shared)
 }
 #[test]
+fn party_xp_real_dispatch_double_xp_before_share_rounding() -> TestResult {
+    run(Case::DoubleExperience)
+}
+
+#[test]
+fn party_xp_real_dispatch_event_prey_store_and_stamina() -> TestResult {
+    run(Case::EventModifiers)
+}
+#[test]
 fn party_xp_real_dispatch_prey_then_stamina() -> TestResult {
     run(Case::Modifiers)
 }

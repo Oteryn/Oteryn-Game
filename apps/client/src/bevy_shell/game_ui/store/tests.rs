@@ -8,6 +8,8 @@ use oteryn_client_runtime::{
     server_mechanic::{CommandStatus, ServerMechanicCommand, ServerMechanicResponse},
 };
 use oteryn_renderer::TileCoord;
+#[path = "entry_tests.rs"]
+mod entry_tests;
 type ResultTest = Result<(), Box<dyn std::error::Error>>;
 type Receiver = tokio::sync::mpsc::UnboundedReceiver<PlayCommand>;
 fn command(rx: &mut Receiver) -> Result<ServerMechanicCommand, Box<dyn std::error::Error>> {
@@ -63,10 +65,7 @@ fn reply(outbox: &Outbox, payload: Vec<u8>, status: CommandStatus) {
 fn fixture(total: u64) -> Result<(App, Receiver, Outbox), Box<dyn std::error::Error>> {
     fixture_in(App::new(), total)
 }
-fn fixture_in(
-    mut app: App,
-    total: u64,
-) -> Result<(App, Receiver, Outbox), Box<dyn std::error::Error>> {
+fn fixture_in(app: App, total: u64) -> Result<(App, Receiver, Outbox), Box<dyn std::error::Error>> {
     let (link, mut rx, outbox) = play_channel();
     outbox.bevy_store_initialize();
     link.store_set_open(true);
@@ -76,6 +75,10 @@ fn fixture_in(
         page(total).encode().map_err(|e| format!("{e:?}"))?,
         CommandStatus::Accepted,
     );
+    Ok((store_app(app, link)?, rx, outbox))
+}
+
+fn store_app(mut app: App, link: crate::play::PlayLink) -> Result<App, Box<dyn std::error::Error>> {
     let mut owner = HostOwner::new(None)?;
     owner.play = Some(crate::bevy_shell::owner::ActivePlay {
         link,
@@ -96,7 +99,7 @@ fn fixture_in(
         });
     install(&mut app);
     app.update();
-    Ok((app, rx, outbox))
+    Ok(app)
 }
 fn click(app: &mut App, kind: Kind) -> ResultTest {
     let entity = app
@@ -117,6 +120,173 @@ fn text(app: &mut App) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+fn specialized_store(
+    tokens: bool,
+    offer_key: &str,
+    category: &str,
+) -> Result<(App, Receiver, Outbox), Box<dyn std::error::Error>> {
+    let (link, mut rx, outbox) = play_channel();
+    outbox.bevy_store_specialize(tokens, !tokens);
+    link.store_set_open(true);
+    assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE);
+    let mut page = page(250);
+    page.products[0].offer.offer_key = offer_key.into();
+    page.products[0].category = category.into();
+    reply(
+        &outbox,
+        page.encode().map_err(|e| format!("{e:?}"))?,
+        CommandStatus::Accepted,
+    );
+    Ok((store_app(App::new(), link)?, rx, outbox))
+}
+
+#[test]
+fn native_store_token_balance_refusal_explains_refresh() -> ResultTest {
+    let (mut app, mut rx, outbox) =
+        specialized_store(true, "store:outfit:field-surgeon", "cosmetics.outfits")?;
+    for (status, expected) in [
+        (
+            CommandStatus::Rejected,
+            "The server refused the Cosmetic Token balance request. Use Refresh token balance to try again.",
+        ),
+        (
+            CommandStatus::DuplicateOutcomeExpired,
+            "The Cosmetic Token balance reply expired. Use Refresh token balance to try again.",
+        ),
+    ] {
+        let sent = command(&mut rx)?;
+        assert_eq!((sent.capability, sent.command_type), (479, 6187));
+        assert!(sent.payload.is_empty());
+        reply(&outbox, Vec::new(), status);
+        app.update();
+        assert!(text(&mut app).contains(expected), "{}", text(&mut app));
+        click(&mut app, Kind::TokenPayment)?;
+    }
+    assert_eq!(command(&mut rx)?.command_type, 6187);
+    reply(
+        &outbox,
+        250_u64.to_le_bytes().to_vec(),
+        CommandStatus::Accepted,
+    );
+    app.update();
+    assert!(text(&mut app).contains("Cosmetic Tokens (this character): 250"));
+    Ok(())
+}
+
+#[test]
+fn native_store_token_purchase_shows_every_result() -> ResultTest {
+    use wire::StorePurchaseCode as Code;
+    let (mut app, mut rx, outbox) =
+        specialized_store(true, "store:outfit:field-surgeon", "cosmetics.outfits")?;
+    assert_eq!(command(&mut rx)?.command_type, 6187);
+    reply(
+        &outbox,
+        250_u64.to_le_bytes().to_vec(),
+        CommandStatus::Accepted,
+    );
+    app.update();
+    click(&mut app, Kind::TokenPayment)?;
+
+    for (code, expected) in [
+        (
+            Code::StaleQuote,
+            "The price quote expired or the catalogue changed. Refresh the Store and review the new price.",
+        ),
+        (
+            Code::OfferUnavailable,
+            "This offer is no longer available. Refresh the Store to see current offers.",
+        ),
+        (
+            Code::PurchaseDisabled,
+            "Store purchases are currently disabled.",
+        ),
+        (
+            Code::InsufficientBalance,
+            "You do not have enough of the selected currency for this purchase.",
+        ),
+        (
+            Code::AccountRestricted,
+            "Your account is restricted from making this purchase.",
+        ),
+        (Code::Accepted, "Purchase completed."),
+    ] {
+        click(&mut app, Kind::Buy)?;
+        click(&mut app, Kind::Confirm)?;
+        let original = command(&mut rx)?;
+        assert_eq!((original.capability, original.command_type), (479, 6188));
+        let purchase =
+            wire::decode_purchase_request(&original.payload).map_err(|e| format!("{e:?}"))?;
+        assert_eq!(purchase.currency, "COSMETIC_TOKEN");
+
+        for (status, expected) in [
+            (
+                CommandStatus::Rejected,
+                "The server refused the Cosmetic Token purchase. Use Retry purchase to try again.",
+            ),
+            (
+                CommandStatus::DuplicateOutcomeExpired,
+                "The Cosmetic Token purchase receipt expired. Use Retry purchase to check the original purchase.",
+            ),
+        ] {
+            reply(&outbox, Vec::new(), status);
+            app.update();
+            assert!(text(&mut app).contains(expected), "{}", text(&mut app));
+            click(&mut app, Kind::RetryPurchase)?;
+            assert_eq!(command(&mut rx)?, original);
+        }
+
+        let id = (code == Code::Accepted).then_some(purchase.purchase_request_id);
+        reply(
+            &outbox,
+            wire::encode_purchase_result(&wire::StorePurchaseResult {
+                code,
+                order_id: id,
+                operation_id: id,
+            })
+            .map_err(|e| format!("{e:?}"))?,
+            CommandStatus::Accepted,
+        );
+        app.update();
+        assert!(text(&mut app).contains(expected), "{}", text(&mut app));
+    }
+    Ok(())
+}
+
+#[test]
+fn native_store_hireling_selection_refusal_offers_retry() -> ResultTest {
+    let (mut app, mut rx, outbox) = specialized_store(false, "store:hireling:25438", "featured")?;
+    for (field, mut value) in app
+        .world_mut()
+        .query::<(&Field, &mut EditableText)>()
+        .iter_mut(app.world_mut())
+    {
+        if field.0 == 0 {
+            *value = EditableText::new("Morgan");
+        }
+    }
+    click(&mut app, Kind::Buy)?;
+    click(&mut app, Kind::Confirm)?;
+    let original = command(&mut rx)?;
+    assert_eq!((original.capability, original.command_type), (450, 6196));
+    for (status, expected) in [
+        (
+            CommandStatus::Rejected,
+            "The server refused the Hireling selection. Use Retry purchase to request the selection again.",
+        ),
+        (
+            CommandStatus::DuplicateOutcomeExpired,
+            "The Hireling selection reply expired. Use Retry purchase to request the selection again.",
+        ),
+    ] {
+        reply(&outbox, Vec::new(), status);
+        app.update();
+        assert!(text(&mut app).contains(expected), "{}", text(&mut app));
+        click(&mut app, Kind::RetryPurchase)?;
+        assert_eq!(command(&mut rx)?, original);
+    }
+    Ok(())
+}
+
 #[test]
 fn store_category_selects_products() -> ResultTest {
     let (mut app, mut rx, outbox) = fixture(250)?;
@@ -138,6 +308,133 @@ fn store_category_selects_products() -> ResultTest {
     assert!(!text(&mut app).contains("Test product"));
     Ok(())
 }
+#[test]
+fn store_refused_category_and_sort_keep_both_paging_directions_bound() -> ResultTest {
+    refused_query_keeps_paging(
+        browse::COMMAND_TYPE,
+        &[
+            (Kind::Category(2), CommandStatus::Rejected),
+            (Kind::Sort(1), CommandStatus::Accepted),
+        ],
+    )
+}
+
+#[test]
+fn store_refused_recent_sort_keeps_both_paging_directions_bound() -> ResultTest {
+    refused_query_keeps_paging(
+        browse::COMMAND_TYPE_RECENT,
+        &[(Kind::Sort(1), CommandStatus::Rejected)],
+    )
+}
+
+#[test]
+fn store_history_hotkey_with_home_selects_history() -> ResultTest {
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
+
+    for busy in [false, true] {
+        let (link, mut rx, outbox) = play_channel();
+        outbox.bevy_store_home_initialize();
+        if busy {
+            link.store_browse("featured", "", 0, 0);
+            assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE);
+            reply(
+                &outbox,
+                page(250).encode().map_err(|error| format!("{error:?}"))?,
+                CommandStatus::Accepted,
+            );
+            entry_tests::start_checkout_refresh(&link, &mut rx)?;
+        }
+        let mut app = store_app(App::new(), link)?;
+        app.world_mut().non_send_mut::<HostOwner>().route_input(
+            &[NormalizedInputEvent::Key {
+                code: KeyCode::new(11)?,
+                state: ButtonState::Pressed,
+                modifiers: Modifiers::one(Modifier::Control).with(Modifier::Alt),
+                repeat: false,
+            }],
+            false,
+        );
+        if !busy {
+            assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE_RECENT);
+            assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE_BANNERS);
+        }
+        assert_eq!(command(&mut rx)?.command_type, 501);
+        assert!(rx.try_recv().is_err());
+        reply(&outbox, Vec::new(), CommandStatus::Rejected);
+        if !busy {
+            reply(&outbox, Vec::new(), CommandStatus::Rejected);
+        }
+        app.update();
+        assert!(matches!(
+            app.world().resource::<State>().page,
+            Page::History
+        ));
+    }
+    Ok(())
+}
+
+fn refused_query_keeps_paging(command_type: u32, changes: &[(Kind, CommandStatus)]) -> ResultTest {
+    let (link, mut rx, outbox) = play_channel();
+    let recent = command_type == browse::COMMAND_TYPE_RECENT;
+    if recent {
+        outbox.bevy_store_home_initialize();
+    } else {
+        outbox.bevy_store_initialize();
+    }
+    link.store_set_open(true);
+    let mut first = page(250);
+    first.next = "featured-second".into();
+    let initial = command(&mut rx)?;
+    let query = |command: &ServerMechanicCommand| {
+        assert_eq!(command.command_type, command_type);
+        browse::Query::decode(&command.payload).map_err(|error| format!("{error:?}"))
+    };
+    let initial = query(&initial)?;
+    let accept = |page: &browse::Page| -> ResultTest {
+        reply(
+            &outbox,
+            page.encode().map_err(|error| format!("{error:?}"))?,
+            CommandStatus::Accepted,
+        );
+        Ok(())
+    };
+    accept(&first)?;
+    if recent {
+        assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE_BANNERS);
+        reply(&outbox, Vec::new(), CommandStatus::Rejected);
+    }
+    let mut app = store_app(App::new(), link)?;
+    click(&mut app, Kind::Page(1))?;
+    assert_eq!(query(&command(&mut rx)?)?.cursor, first.next);
+    let mut second = first.clone();
+    second.next = "featured-third".into();
+    accept(&second)?;
+    app.update();
+
+    for &(action, status) in changes {
+        click(&mut app, action)?;
+        let proposed = query(&command(&mut rx)?)?;
+        assert!(proposed.cursor.is_empty());
+        assert_ne!(proposed, initial);
+        // An accepted empty payload is a decode failure.
+        reply(&outbox, Vec::new(), status);
+        app.update();
+        for (step, cursor) in [(1, second.next.as_str()), (-1, initial.cursor.as_str())] {
+            click(&mut app, Kind::Page(step))?;
+            assert_eq!(
+                query(&command(&mut rx)?)?,
+                browse::Query {
+                    cursor: cursor.into(),
+                    ..initial.clone()
+                }
+            );
+            reply(&outbox, Vec::new(), CommandStatus::Rejected);
+            app.update();
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn store_buy_disabled_when_short() -> ResultTest {
     let (mut app, mut rx, _) = fixture(99)?;
@@ -176,6 +473,40 @@ fn store_purchase_confirm_sends_intent() -> ResultTest {
     assert!(text(&mut app).contains("refused"));
     Ok(())
 }
+#[test]
+fn store_purchase_receipt_explains_stale_quote() -> ResultTest {
+    let (mut app, mut rx, outbox) = fixture(250)?;
+    click(&mut app, Kind::Buy)?;
+    click(&mut app, Kind::Confirm)?;
+    let sent = command(&mut rx)?;
+    assert_eq!((sent.capability, sent.command_type), (154, 185));
+    reply(
+        &outbox,
+        wire::encode_purchase_result(&wire::StorePurchaseResult {
+            code: wire::StorePurchaseCode::StaleQuote,
+            order_id: None,
+            operation_id: None,
+        })
+        .map_err(|e| format!("{e:?}"))?,
+        CommandStatus::Accepted,
+    );
+    app.update();
+    assert!(text(&mut app).contains(
+        "The price quote expired or the catalogue changed. Refresh the Store and review the new price."
+    ));
+    Ok(())
+}
+fn answer_coin_refresh(app: &mut App, rx: &mut Receiver, outbox: &Outbox) -> ResultTest {
+    assert_eq!(command(rx)?.command_type, browse::COMMAND_TYPE);
+    reply(
+        outbox,
+        page(150).encode().map_err(|error| format!("{error:?}"))?,
+        CommandStatus::Accepted,
+    );
+    app.update();
+    Ok(())
+}
+
 #[test]
 fn store_unresolved_purchase_retries_with_original_bytes() -> ResultTest {
     for status in [CommandStatus::Rejected, CommandStatus::Accepted] {
@@ -225,6 +556,70 @@ fn store_unresolved_purchase_retries_with_original_bytes() -> ResultTest {
             CommandStatus::Accepted,
         );
         app.update();
+        answer_coin_refresh(&mut app, &mut rx, &outbox)?;
+        assert!(store_panel(&app)?.confirmed_purchase.is_none());
+        assert!(!text(&mut app).contains("Retry purchase"));
+        app.world_mut().trigger(Activate { entity: retry });
+        let owner = app.world().non_send::<HostOwner>();
+        let link = &owner.play.as_ref().ok_or("play")?.link;
+        assert!(!link.store_retry_purchase_bound(&unresolved));
+        assert!(!link.store_retry_purchase_bound(&link.store_panel()));
+        assert!(rx.try_recv().is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn store_character_switch_attributes_self_gift_and_cosmetic_purchase_once() -> ResultTest {
+    // audit row L12-210
+    for status in [CommandStatus::Rejected, CommandStatus::Accepted] {
+        let (mut app, mut rx, outbox) = fixture(250)?;
+        click(&mut app, Kind::Buy)?;
+        click(&mut app, Kind::Confirm)?;
+        let original = command(&mut rx)?;
+        reply(&outbox, Vec::new(), status);
+        app.update();
+        let store_panel = |app: &App| -> Result<StorePanel, Box<dyn std::error::Error>> {
+            Ok(app
+                .world()
+                .non_send::<HostOwner>()
+                .play
+                .as_ref()
+                .ok_or("play")?
+                .link
+                .store_panel())
+        };
+        let unresolved = store_panel(&app)?;
+        assert!(!unresolved.pending);
+        assert_eq!(
+            unresolved.confirmed_purchase.as_ref(),
+            Some(&original.payload)
+        );
+        assert!(text(&mut app).contains("Retry purchase"));
+        let retry = app
+            .world_mut()
+            .query::<(Entity, &Action)>()
+            .iter(app.world())
+            .find_map(|(entity, action)| (action.kind == Kind::RetryPurchase).then_some(entity))
+            .ok_or("retry action missing")?;
+        app.world_mut().trigger(Activate { entity: retry });
+        assert_eq!(command(&mut rx)?, original);
+        app.world_mut().trigger(Activate { entity: retry });
+        assert!(rx.try_recv().is_err());
+        let request = wire::decode_purchase_request(&original.payload)
+            .map_err(|error| format!("{error:?}"))?;
+        reply(
+            &outbox,
+            wire::encode_purchase_result(&wire::StorePurchaseResult {
+                code: wire::StorePurchaseCode::Accepted,
+                order_id: Some([7, 7, 7, 7, 7, 7, 0x70, 7, 0x80, 7, 7, 7, 7, 7, 7, 7]),
+                operation_id: Some(request.purchase_request_id),
+            })
+            .map_err(|error| format!("{error:?}"))?,
+            CommandStatus::Accepted,
+        );
+        app.update();
+        answer_coin_refresh(&mut app, &mut rx, &outbox)?;
         assert!(store_panel(&app)?.confirmed_purchase.is_none());
         assert!(!text(&mut app).contains("Retry purchase"));
         app.world_mut().trigger(Activate { entity: retry });
@@ -240,6 +635,7 @@ fn store_unresolved_purchase_retries_with_original_bytes() -> ResultTest {
 #[test]
 fn store_gift_panel() -> ResultTest {
     let (mut app, mut rx, outbox) = fixture(250)?;
+    let mut gift = outbox.gift_test_driver()?;
     click(&mut app, Kind::Gift)?;
     assert!(text(&mut app).contains("Recipient"));
     assert!(text(&mut app).contains("Transfer coins"));
@@ -254,9 +650,9 @@ fn store_gift_panel() -> ResultTest {
         });
     }
     click(&mut app, Kind::GiftControl(0))?;
-    let c = command(&mut rx)?;
+    let c = gift.command(&mut rx)?;
     assert_eq!(
-        (c.capability, c.command_type),
+        (c.capability, c.kind),
         (
             oteryn_client_runtime::coin_transfer::CAPABILITY,
             oteryn_client_runtime::coin_transfer::COMMAND
@@ -268,32 +664,56 @@ fn store_gift_panel() -> ResultTest {
         (review.action, review.recipient.as_str(), review.amount),
         (1, "Recipient Name", 100)
     );
+    gift.reply(
+        CommandStatus::Accepted,
+        transfer::encode_reply(r#"{"result":"recipient_not_found"}"#)
+            .map_err(|e| format!("{e:?}"))?,
+    )?;
+    app.update();
+    assert!(text(&mut app).contains("The recipient was not found. Check the full character name."));
+    click(&mut app, Kind::GiftControl(0))?;
+    assert_eq!(gift.command(&mut rx)?, c);
     let quote = serde_json::json!({"result":"ok","quote":"019a65f0-0000-7000-8000-000000000001","recipient":"Recipient NAME","amount":"100","transferable":"250","non_transferable":"0"});
-    outbox.bevy_coin_gift_reply(&ServerMechanicResponse {
-        command_id: 3,
-        server_sequence: 3,
-        status: CommandStatus::Accepted,
-        payload: transfer::encode_reply(&quote.to_string()).map_err(|e| format!("{e:?}"))?,
-    });
+    gift.reply(
+        CommandStatus::Accepted,
+        transfer::encode_reply(&quote.to_string()).map_err(|e| format!("{e:?}"))?,
+    )?;
     app.update();
     assert!(text(&mut app).contains("Reviewed recipient: Recipient NAME; coins: 100"));
     click(&mut app, Kind::GiftControl(1))?;
-    let confirmation = command(&mut rx)?;
+    let confirmation = gift.command(&mut rx)?;
     let request = transfer::decode(&confirmation.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!(
         (request.action, request.recipient.as_str(), request.amount),
         (2, "Recipient NAME", 100)
     );
-    outbox.bevy_coin_gift_reply(&ServerMechanicResponse {
-        command_id: 4,
-        server_sequence: 4,
-        status: CommandStatus::Rejected,
-        payload: vec![],
-    });
+    gift.reply(CommandStatus::Rejected, vec![])?;
     app.update();
-    assert!(text(&mut app).contains("Gift response unavailable"));
+    assert!(
+        text(&mut app)
+            .contains("The server refused the gift request. Retry uses the same confirmation.")
+    );
     click(&mut app, Kind::GiftControl(3))?;
-    assert_eq!(command(&mut rx)?.payload, confirmation.payload);
+    assert_eq!(gift.command(&mut rx)?.payload, confirmation.payload);
+    let hex = request.operation.map(|byte| format!("{byte:02x}")).concat();
+    let operation = format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    );
+    let pending = serde_json::json!({
+        "result": "ok", "operation": operation, "pending": true,
+        "error": "insufficient_transferable"
+    });
+    gift.reply(
+        CommandStatus::Accepted,
+        transfer::encode_reply(&pending.to_string()).map_err(|e| format!("{e:?}"))?,
+    )?;
+    app.update();
+    assert!(text(&mut app).contains("You do not have enough transferable coins for this gift."));
     Ok(())
 }
 
@@ -313,5 +733,44 @@ fn disabling_store_confirmation_submits_the_displayed_quote() -> ResultTest {
     assert_eq!(quote.catalog_revision, "server-revision");
     assert_eq!(quote.price, 100);
     assert!(app.world().resource::<State>().confirmation.is_none());
+    Ok(())
+}
+
+#[path = "extension_tests.rs"]
+mod extension_tests;
+
+#[test]
+fn lane03_coin_purchase_refreshes_authoritative_balance() -> ResultTest {
+    let (mut app, mut rx, outbox) = fixture(250)?;
+    click(&mut app, Kind::Buy)?;
+    click(&mut app, Kind::Confirm)?;
+    let purchase = command(&mut rx)?;
+    assert_eq!(purchase.command_type, wire::COMMAND_TYPE_STORE_PURCHASE);
+    let id = wire::decode_purchase_request(&purchase.payload)
+        .map_err(|error| format!("{error:?}"))?
+        .purchase_request_id;
+    reply(
+        &outbox,
+        wire::encode_purchase_result(&wire::StorePurchaseResult {
+            code: wire::StorePurchaseCode::Accepted,
+            order_id: Some(id),
+            operation_id: Some(id),
+        })
+        .map_err(|error| format!("{error:?}"))?,
+        CommandStatus::Accepted,
+    );
+    app.update();
+    let refresh = rx.try_recv();
+    assert!(
+        matches!(refresh, Ok(PlayCommand::ServerMechanic(cmd)) if cmd.command_type == browse::COMMAND_TYPE)
+    );
+    reply(
+        &outbox,
+        page(150).encode().map_err(|error| format!("{error:?}"))?,
+        CommandStatus::Accepted,
+    );
+    app.update();
+    assert!(text(&mut app).contains("Coin balance: 150"));
+    assert!(rx.try_recv().is_err());
     Ok(())
 }

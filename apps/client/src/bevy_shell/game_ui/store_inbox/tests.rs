@@ -12,6 +12,12 @@ use oteryn_client_runtime::{
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 type Receiver = tokio::sync::mpsc::UnboundedReceiver<PlayCommand>;
 fn fixture(selected: bool) -> Result<(App, Receiver, Outbox), Box<dyn std::error::Error>> {
+    fixture_with(selected, |_| {})
+}
+fn fixture_with(
+    selected: bool,
+    configure: impl FnOnce(&mut App),
+) -> Result<(App, Receiver, Outbox), Box<dyn std::error::Error>> {
     let (link, rx, outbox) = play_channel();
     outbox.bevy_cyclopedia_initialize(selected, false, false);
     let mut owner = HostOwner::new(None)?;
@@ -29,6 +35,7 @@ fn fixture(selected: bool) -> Result<(App, Receiver, Outbox), Box<dyn std::error
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     super::super::modal::install(&mut app);
     install(&mut app);
+    configure(&mut app);
     app.world()
         .non_send::<HostOwner>()
         .play
@@ -39,8 +46,8 @@ fn fixture(selected: bool) -> Result<(App, Receiver, Outbox), Box<dyn std::error
     app.update();
     Ok((app, rx, outbox))
 }
-fn request(rx: &mut Receiver) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let PlayCommand::Feature(c) = rx.try_recv()? else {
+fn request(outbox: &Outbox, rx: &mut Receiver) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let PlayCommand::Feature(c) = outbox.poll_cyclopedia_command(rx)? else {
         return Err("expected summary".into());
     };
     assert_eq!((c.capability, c.kind), (199, 388));
@@ -78,7 +85,8 @@ fn click(app: &mut App, kind: Kind) -> TestResult {
 #[test]
 fn store_inbox_projects_confirmed_quantities_and_pages_remote_summary() -> TestResult {
     let (mut app, mut rx, outbox) = fixture(true)?;
-    assert_eq!(request(&mut rx)?, [130, 0, 0]);
+    assert_eq!(request(&outbox, &mut rx)?, [130, 0, 0]);
+    app.update();
     assert!(
         texts(&mut app)
             .iter()
@@ -103,7 +111,7 @@ fn store_inbox_projects_confirmed_quantities_and_pages_remote_summary() -> TestR
     assert!(text.iter().any(|t| t == "oteryn:item/test-01 × 7"));
     assert!(!text.iter().any(|t| t.contains("test-00")));
     click(&mut app, Kind::Next)?;
-    assert_eq!(request(&mut rx)?, [130, 24, 0]);
+    assert_eq!(request(&outbox, &mut rx)?, [130, 24, 0]);
     click(&mut app, Kind::Next)?;
     assert!(rx.try_recv().is_err());
     reply(
@@ -126,7 +134,7 @@ fn store_inbox_projects_confirmed_quantities_and_pages_remote_summary() -> TestR
     let next = button(&mut app, Kind::Next)?;
     assert!(app.world().get::<InteractionDisabled>(next).is_some());
     click(&mut app, Kind::Previous)?;
-    assert_eq!(request(&mut rx)?, [130, 0, 0]);
+    assert_eq!(request(&outbox, &mut rx)?, [130, 0, 0]);
     // A refusal keeps confirmed rows and exposes the actual owner error.
     outbox.bevy_cyclopedia_result(&GatedCommandResult {
         command_id: 2,
@@ -137,7 +145,7 @@ fn store_inbox_projects_confirmed_quantities_and_pages_remote_summary() -> TestR
     app.update();
     assert!(texts(&mut app).iter().any(|t| t.contains("server refused")));
     click(&mut app, Kind::Refresh)?;
-    assert_eq!(request(&mut rx)?, [130, 0, 0]);
+    assert_eq!(request(&outbox, &mut rx)?, [130, 0, 0]);
     click(&mut app, Kind::Close)?;
     assert!(app.world().resource::<State>().root.is_none());
     assert!(rx.try_recv().is_err());
@@ -339,10 +347,122 @@ fn store_inbox_next_claim_page_selects_the_item_after_twenty_deliveries() -> Tes
 }
 
 #[test]
+fn store_inbox_closed_during_claim_still_announces_receipt() -> TestResult {
+    for (code, text) in [
+        (
+            Some(wire::StoreClaimCode::Committed),
+            "Item claimed from the Store Inbox.",
+        ),
+        (
+            Some(wire::StoreClaimCode::Revoked),
+            "This delivery was revoked and removed from the Store Inbox.",
+        ),
+        (
+            Some(wire::StoreClaimCode::NotClaimable),
+            "This delivery is no longer claimable. Refresh the Store Inbox for its current status.",
+        ),
+        (
+            Some(wire::StoreClaimCode::Rejected),
+            "The server refused the claim. Refresh the Store Inbox before trying again.",
+        ),
+        (
+            None,
+            "The server refused the claim. Refresh the Store Inbox before trying again.",
+        ),
+    ] {
+        check_closed_inbox_claim(code, text)?;
+    }
+    Ok(())
+}
+
+fn check_closed_inbox_claim(code: Option<wire::StoreClaimCode>, text: &str) -> TestResult {
+    use crate::bevy_shell::{game_ui, text_messages, ui};
+
+    let (mut app, mut rx, outbox) = fixture_with(false, |app| {
+        app.add_systems(Startup, game_ui::setup.after(ui::setup))
+            .add_systems(Update, game_ui::project);
+        text_messages::install(app);
+    })?;
+    outbox.bevy_store_initialize();
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .store_inbox_set_open(true);
+    assert_eq!(
+        store_command(&mut rx)?,
+        (186, wire::encode_inbox_query(None))
+    );
+    item_reply(&outbox, inbox_entry(inbox_key(1), 42));
+    app.update();
+    click(&mut app, Kind::Claim(0))?;
+    let (kind, payload) = store_command(&mut rx)?;
+    assert_eq!(kind, wire::COMMAND_TYPE_STORE_INBOX_CLAIM);
+    let claim = wire::decode_inbox_claim_request(&payload).map_err(|error| format!("{error:?}"))?;
+    let owner = app.world().non_send::<HostOwner>();
+    assert!(
+        owner
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .store_panel()
+            .pending
+    );
+
+    click(&mut app, Kind::Close)?;
+    assert!(app.world().resource::<State>().root.is_none());
+    if let Some(code) = code {
+        item_reply(
+            &outbox,
+            wire::encode_claim_receipt(&wire::StoreClaimReceipt {
+                operation_id: inbox_key(2),
+                fulfilment_unit_id: claim.fulfilment_unit_id,
+                result: code,
+                recovery_generation: 1,
+                decided_at_unix_ms: 1,
+            })
+            .map_err(|error| format!("{error:?}"))?,
+        );
+    } else {
+        outbox.bevy_store_reply(
+            &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+                command_id: 2,
+                server_sequence: 2,
+                status: CommandStatus::Rejected,
+                payload: Vec::new(),
+            },
+        );
+    }
+
+    app.update();
+    assert!(
+        texts(&mut app).iter().any(|label| label == text),
+        "closing the Inbox dropped the on-screen claim notice"
+    );
+    let owner = app.world().non_send::<HostOwner>();
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    let store = link.store_panel();
+    assert!(!store.pending);
+    assert!(store.claim.is_none());
+    assert_eq!(store.inbox.entries.len(), 1);
+    let console = link.chat_panel().console;
+    assert!(
+        console
+            .notices
+            .text(console.filters, console.display)
+            .contains(text)
+    );
+    Ok(())
+}
+
+#[test]
 fn store_inbox_separates_claim_pages_and_places_lamps_with_native_use() -> TestResult {
     use oteryn_client_runtime::world_interaction::world_object as use_wire;
     let (mut app, mut rx, outbox) = fixture(true)?;
-    let _ = request(&mut rx)?;
+    let _ = request(&outbox, &mut rx)?;
     outbox.bevy_store_initialize();
     app.update();
     click(&mut app, Kind::Refresh)?;
@@ -405,3 +525,377 @@ fn store_inbox_separates_claim_pages_and_places_lamps_with_native_use() -> TestR
     );
     Ok(())
 }
+
+#[test]
+fn queued_cyclopedia_store_inbox_refresh_captures_all_locations() -> TestResult {
+    use oteryn_client_runtime::cyclopedia_character::items::{Location, filtered};
+
+    let (mut app, mut commands, outbox) = fixture(true)?;
+    request(&outbox, &mut commands)?;
+    reply(
+        &outbox,
+        Page {
+            offset: 0,
+            total: 0,
+            rows: vec![],
+        },
+    )?;
+    app.update();
+    click(&mut app, Kind::Close)?;
+    outbox.bevy_holdings_initialize();
+    let owner = app.world().non_send::<HostOwner>();
+    let play = owner.play.as_ref().ok_or("play")?;
+    assert!(
+        play.link
+            .cyclopedia_holdings_filter("sword", Some(Location::Stash))
+    );
+    let filtered_reply = filtered::Page {
+        holdings: Page {
+            offset: 0,
+            total: 0,
+            rows: vec![],
+        },
+        names: vec![],
+    }
+    .encode()
+    .map_err(|_| "holdings page")?;
+    assert_eq!(
+        filtered::Query::decode(&request(&outbox, &mut commands)?)
+            .map_err(|_| "stash request")?
+            .search,
+        "sword"
+    );
+    outbox.bevy_cyclopedia_result(&GatedCommandResult {
+        command_id: 2,
+        server_sequence: 2,
+        status: CommandStatus::Accepted,
+        payload: filtered_reply,
+    });
+    play.link.blessings_request();
+    assert_eq!(request(&outbox, &mut commands)?, [6, 0, 0, 20]);
+    play.link.store_inbox_set_open(true);
+    app.update();
+    click(&mut app, Kind::Refresh)?;
+    assert!(commands.try_recv().is_err());
+    outbox.bevy_cyclopedia_result(&GatedCommandResult {
+        command_id: 3,
+        server_sequence: 3,
+        status: CommandStatus::Rejected,
+        payload: vec![],
+    });
+    let summary = filtered::Query::decode(&request(&outbox, &mut commands)?)
+        .map_err(|_| "store summary query")?;
+    assert_eq!(
+        summary,
+        filtered::Query {
+            offset: 0,
+            search: String::new(),
+            location: None
+        }
+    );
+    Ok(())
+}
+
+#[test]
+fn reply_bound_store_inbox_never_labels_stash_sword_results_all_locations() -> TestResult {
+    use oteryn_client_runtime::cyclopedia_character::items::{Location, filtered};
+    let (mut app, mut commands, outbox) = fixture(true)?;
+    request(&outbox, &mut commands)?;
+    reply(
+        &outbox,
+        Page {
+            offset: 0,
+            total: 0,
+            rows: vec![],
+        },
+    )?;
+    click(&mut app, Kind::Close)?;
+    outbox.bevy_holdings_initialize();
+    let play = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?;
+    play.link.blessings_request();
+    assert_eq!(request(&outbox, &mut commands)?, [6, 0, 0, 20]);
+    assert!(
+        play.link
+            .cyclopedia_holdings_filter("sword", Some(Location::Stash))
+    );
+    play.link.store_inbox_set_open(true);
+    let refuse = |command_id| {
+        outbox.bevy_cyclopedia_result(&GatedCommandResult {
+            command_id,
+            server_sequence: command_id,
+            status: CommandStatus::Rejected,
+            payload: vec![],
+        })
+    };
+    refuse(2);
+    let stash =
+        filtered::Query::decode(&request(&outbox, &mut commands)?).map_err(|_| "stash query")?;
+    assert_eq!(
+        (stash.location, stash.search.as_str()),
+        (Some(Location::Stash), "sword")
+    );
+    outbox.bevy_cyclopedia_result(&GatedCommandResult {
+        command_id: 3,
+        server_sequence: 3,
+        status: CommandStatus::Accepted,
+        payload: filtered::Page {
+            holdings: Page {
+                offset: 0,
+                total: 1,
+                rows: vec![Row {
+                    definition: "oteryn:item/stash-sword".into(),
+                    quantities: [0, 0, 1, 1],
+                }],
+            },
+            names: vec!["Stash sword".into()],
+        }
+        .encode()
+        .map_err(|_| "stash page")?,
+    });
+    let inbox =
+        filtered::Query::decode(&request(&outbox, &mut commands)?).map_err(|_| "inbox query")?;
+    assert_eq!((inbox.location, inbox.search.as_str()), (None, ""));
+    app.update();
+    let while_pending = texts(&mut app);
+    refuse(4);
+    app.update();
+    for lines in [while_pending, texts(&mut app)] {
+        assert!(
+            !lines
+                .iter()
+                .any(|line| line.contains("stash-sword") || line.contains("Summary entries")),
+            "Inbox showed the Stash reply as an all-locations summary: {lines:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn earlier_store_inbox_opening_reply_is_drained_without_publishing() -> TestResult {
+    use crate::combat_input::{CombatCommand, CombatReport};
+    use crate::play::Stepper;
+    use oteryn_client_runtime::raw_feature::FeatureCommand;
+    use oteryn_session::{LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome};
+    use std::time::Duration;
+    use tokio::sync::mpsc;
+
+    struct Peer {
+        seen: mpsc::UnboundedSender<FeatureCommand>,
+        replies: mpsc::UnboundedReceiver<GatedCommandResult>,
+    }
+    impl Stepper for Peer {
+        fn feature_selected(&self, capability: u32) -> bool {
+            capability == 199
+        }
+        async fn feature(
+            &mut self,
+            command: &FeatureCommand,
+        ) -> Result<GatedCommandResult, SessionError> {
+            self.seen
+                .send(command.clone())
+                .map_err(|_| SessionError::SessionUnusable)?;
+            self.replies
+                .recv()
+                .await
+                .ok_or(SessionError::SessionUnusable)
+        }
+        async fn step(&mut self, _: StepDirection) -> Result<StepOutcome, SessionError> {
+            Err(SessionError::SessionUnusable)
+        }
+        async fn serve(&mut self, duration: Duration) -> Result<(), SessionError> {
+            tokio::time::sleep(duration).await;
+            Ok(())
+        }
+        fn drain(&mut self) -> Vec<SessionEvent> {
+            vec![]
+        }
+        async fn combat(&mut self, _: CombatCommand) -> Result<CombatReport, SessionError> {
+            Err(SessionError::SessionUnusable)
+        }
+        async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
+            Ok(None)
+        }
+    }
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_time()
+                .build()
+                .map_err(|error| error.to_string())?;
+            runtime.block_on(async {
+                tokio::time::timeout(Duration::from_secs(10), async {
+                    let (mut app, commands, outbox) = fixture(true)?;
+                    let (seen, mut received) = mpsc::unbounded_channel();
+                    let (reply, replies) = mpsc::unbounded_channel();
+                    let task = tokio::spawn(crate::play::run_session(
+                        Peer { seen, replies },
+                        commands,
+                        outbox,
+                    ));
+                    let page = |offset, count| Page {
+                        offset,
+                        total: 25,
+                        rows: (0..count)
+                            .map(|i| Row {
+                                definition: format!("oteryn:item/old-{i:02}"),
+                                quantities: [0, 0, 0, 1],
+                            })
+                            .collect(),
+                    };
+                    let send = |id, status, payload| {
+                        reply.send(GatedCommandResult {
+                            command_id: id,
+                            server_sequence: id,
+                            status,
+                            payload,
+                        })
+                    };
+                    assert_eq!(
+                        received.recv().await.ok_or("first page")?.payload,
+                        [130, 0, 0]
+                    );
+                    send(
+                        1,
+                        CommandStatus::Accepted,
+                        page(0, 24).encode().map_err(|_| "first page encode")?,
+                    )?;
+                    loop {
+                        app.update();
+                        if texts(&mut app)
+                            .iter()
+                            .any(|text| text.contains("Summary entries 1–24 of 25"))
+                        {
+                            break;
+                        }
+                        tokio::task::yield_now().await;
+                    }
+                    click(&mut app, Kind::Next)?;
+                    assert_eq!(
+                        received.recv().await.ok_or("next page")?.payload,
+                        [130, 24, 0]
+                    );
+                    click(&mut app, Kind::Close)?;
+                    assert!(crate::bevy_shell::ui::toolbar::open_toolbar(
+                        &mut app.world_mut().non_send_mut::<HostOwner>(),
+                        crate::bevy_shell::ui::Control::StoreInbox,
+                    ));
+                    app.update();
+                    send(
+                        2,
+                        CommandStatus::Accepted,
+                        page(24, 1).encode().map_err(|_| "old page encode")?,
+                    )?;
+                    assert_eq!(
+                        received.recv().await.ok_or("reopened first page")?.payload,
+                        [130, 0, 0]
+                    );
+                    app.update();
+                    assert!(
+                        !texts(&mut app)
+                            .iter()
+                            .any(|text| text.contains("Summary entries 25–25 of 25")),
+                        "the earlier opening's page was published in the reopened Inbox"
+                    );
+                    send(3, CommandStatus::Rejected, vec![])?;
+                    loop {
+                        app.update();
+                        if texts(&mut app).iter().any(|text| text.contains("refused")) {
+                            break;
+                        }
+                        tokio::task::yield_now().await;
+                    }
+                    assert!(
+                        !texts(&mut app)
+                            .iter()
+                            .any(|text| text.contains("Summary entries 25–25 of 25"))
+                    );
+                    task.abort();
+                    Ok::<(), Box<dyn std::error::Error>>(())
+                })
+                .await
+                .map_err(|error| error.to_string())?
+                .map_err(|error| error.to_string())
+            })
+        })?
+        .join()
+        .map_err(|_| "Store Inbox opening test panicked")??;
+    Ok(())
+}
+
+#[test]
+fn store_inbox_paging_model_uses_visible_summary_after_unprojected_reply() -> TestResult {
+    let mut failures = Vec::new();
+    for (direction, status) in [Kind::Next, Kind::Previous]
+        .into_iter()
+        .flat_map(|direction| {
+            [CommandStatus::Accepted, CommandStatus::Rejected].map(|status| (direction, status))
+        })
+    {
+        let (mut app, mut rx, outbox) = fixture(true)?;
+        assert_eq!(request(&outbox, &mut rx)?, [130, 0, 0]);
+        let page = |offset: u16| Page {
+            offset,
+            total: 73,
+            rows: (0..24)
+                .map(|index| Row {
+                    definition: format!("oteryn:item/inbox-{offset}-{index:02}"),
+                    quantities: [0, 0, 0, 1],
+                })
+                .collect(),
+        };
+        reply(&outbox, page(0))?;
+        app.update();
+        let shown = if direction == Kind::Next { 0 } else { 48 };
+        for offset in [24, 48].into_iter().filter(|&offset| offset <= shown) {
+            click(&mut app, Kind::Next)?;
+            assert_eq!(request(&outbox, &mut rx)?, [130, offset as u8, 0]);
+            reply(&outbox, page(offset))?;
+            app.update();
+        }
+        let control = button(&mut app, direction)?;
+        app.world_mut().trigger(Activate { entity: control });
+        assert_eq!(request(&outbox, &mut rx)?, [130, 24, 0]);
+        outbox.bevy_cyclopedia_result(&GatedCommandResult {
+            command_id: 2,
+            server_sequence: 2,
+            status,
+            payload: page(24).encode().map_err(|e| format!("{e:?}"))?,
+        });
+        let page_visible = |app: &mut App, offset: u16| {
+            texts(app)
+                .iter()
+                .any(|row| row.contains(&format!("Summary entries {}–{}", offset + 1, offset + 24)))
+        };
+        assert!(page_visible(&mut app, shown));
+        app.world_mut().trigger(Activate { entity: control });
+        let sent = request(&outbox, &mut rx);
+        if !matches!(&sent, Ok(payload) if payload == &[130, 24, 0]) {
+            failures.push(format!(
+                "render offset {shown}, page, reply {status:?}, page before projection: {sent:?}"
+            ));
+        }
+        app.update();
+        let confirmed = if status == CommandStatus::Accepted {
+            24
+        } else {
+            shown
+        };
+        if !page_visible(&mut app, confirmed) {
+            failures.push(format!(
+                "{status:?} did not project Inbox offset {confirmed}"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+    Ok(())
+}
+
+#[path = "claim_cases.rs"]
+mod claim_cases;

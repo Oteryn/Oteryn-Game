@@ -71,7 +71,7 @@ jobs:
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
       - name: Install Rust toolchain
-        run: rustup toolchain install 1.100.0 --profile minimal
+        run: rustup toolchain install 1.100.1 --profile minimal
 
       - name: Free hosted runner disk before the Cargo cache restore
         run: &cleanup_cargo_disk |
@@ -93,10 +93,10 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             target/
-          key: rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-
-            rust-linux-v2-1.100.0-
+            rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-
+            rust-linux-v2-1.100.1-
 
       - name: Normalize source mtimes for the restored Cargo cache
         run: python tools/repository/normalize_cargo_mtimes.py
@@ -117,8 +117,8 @@ jobs:
             # Hosted runners can lose GitHub release downloads for an hour at a time. Build the
             # same pinned version from crates.io with its locked dependency set instead.
             echo "::warning::cargo-nextest ${NEXTEST_VERSION} release download failed; building it from crates.io"
-            rustup toolchain install 1.100.0 --profile minimal --no-self-update
-            cargo +1.100.0 install --locked --quiet cargo-nextest --version "=${NEXTEST_VERSION}" --root "$RUNNER_TEMP/nextest-root"
+            rustup toolchain install 1.100.1 --profile minimal --no-self-update
+            cargo +1.100.1 install --locked --quiet cargo-nextest --version "=${NEXTEST_VERSION}" --root "$RUNNER_TEMP/nextest-root"
             cp "$RUNNER_TEMP/nextest-root/bin/cargo-nextest" "$RUNNER_TEMP/nextest-bin/"
           fi
           echo "$RUNNER_TEMP/nextest-bin" >> "$GITHUB_PATH"
@@ -161,7 +161,7 @@ jobs:
           if sudo mkdir -p "$cgroup" \
             && sudo test -f "$cgroup/memory.max" && sudo test -f "$cgroup/memory.swap.max" \
             && echo 13G | sudo tee "$cgroup/memory.max" > /dev/null \
-            && echo 6G | sudo tee "$cgroup/memory.swap.max" > /dev/null; then
+            && echo 12G | sudo tee "$cgroup/memory.swap.max" > /dev/null; then
             echo "OTERYN_BUILD_CGROUP=$cgroup" >> "$GITHUB_ENV"
             echo "Capped $cgroup: memory.max=$(cat "$cgroup/memory.max") memory.swap.max=$(cat "$cgroup/memory.swap.max")"
           else
@@ -199,7 +199,14 @@ jobs:
           mapfile -t package_args < "$package_args_file"
           artifact="$RUNNER_TEMP/rust-fast-archive/$ARCHIVE"
           mkdir -p "$artifact"
-          unset OTERYN_DISPATCH_PG_SHARD OTERYN_DISPATCH_TEST_ARCHIVE
+          unset OTERYN_DISPATCH_PG_SHARD OTERYN_DISPATCH_PG_UNITS OTERYN_DISPATCH_TEST_ARCHIVE
+          family_shards=3
+          checker=tools/repository/check_dispatch_pg_shards.py
+          if grep -qsx 'DEFAULT_FAMILY_SHARDS = 6' "$checker"; then
+            family_shards=6
+          elif grep -qsx 'DEFAULT_FAMILY_SHARDS = 4' "$checker"; then
+            family_shards=4
+          fi
           case "$ARCHIVE" in
             all) target_args=(--lib --bins) ;;
             bins) target_args=(--bins) ;;
@@ -207,10 +214,28 @@ jobs:
               export OTERYN_DISPATCH_TEST_ARCHIVE=common
               target_args=(--lib -E 'not package(=oteryn-gameplay-dispatch)')
               ;;
-            dispatch-1|dispatch-2|dispatch-3)
+            dispatch-[1-6])
+              shard=${ARCHIVE#dispatch-}
+              (( shard <= family_shards ))
+              shard_spec="$shard/$family_shards"
               # One canonical feature/profile build is shared with the real PG lane.
               # This helper owns all manifest-bound files in the role directory.
               if [[ -f tools/ci/shared_dispatch_archive.py ]]; then
+                # Require the producer recipe to match the gate's partition.
+                if ! python3 - "$ARCHIVE" "$shard_spec" <<'PY'
+          import importlib.util
+          import sys
+
+          spec = importlib.util.spec_from_file_location("helper", "tools/ci/shared_dispatch_archive.py")
+          helper = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(helper)
+          role, shard = sys.argv[1:]
+          sys.exit(0 if helper.recipe(role)["shard"] == shard else 1)
+          PY
+                then
+                  echo "::error title=Dispatch shard layout mismatch::this head does not build $ARCHIVE as shard $shard_spec; merge staging into the branch"
+                  exit 1
+                fi
                 # A healthy build takes 10-14 min. A rare dispatch-2 build stalls the runner
                 # until the 45 min job limit plus a lost-runner delay (55 min); fail it at 25.
                 status=0
@@ -232,11 +257,18 @@ jobs:
                 exit "$status"
               fi
               # Exact older PR heads still have the original dedicated target.
-              export OTERYN_DISPATCH_TEST_ARCHIVE=dedicated OTERYN_DISPATCH_PG_SHARD="${ARCHIVE#dispatch-}/3"
+              export OTERYN_DISPATCH_TEST_ARCHIVE=dedicated OTERYN_DISPATCH_PG_SHARD="$shard_spec"
               target_args=(--test oteryn-gameplay-dispatch)
               ;;
-            lib-1|lib-2|lib-3)
-              export OTERYN_DISPATCH_PG_SHARD="${ARCHIVE#lib-}/3"
+            lib-[1-7])
+              shard=${ARCHIVE#lib-}
+              shards=$family_shards
+              if grep -qs -- '--units-separate' "$checker"; then
+                shards=$((shards + 1))
+                export OTERYN_DISPATCH_PG_UNITS=separate
+              fi
+              (( shard <= shards ))
+              export OTERYN_DISPATCH_PG_SHARD="$shard/$shards"
               target_args=(--lib)
               if [[ "$ARCHIVE" != lib-1 ]]; then
                 target_args+=(-E 'package(=oteryn-gameplay-dispatch)')
@@ -244,10 +276,10 @@ jobs:
               ;;
             *) exit 1 ;;
           esac
-          cargo +1.100.0 nextest archive --locked "${package_args[@]}" "${target_args[@]}" \
+          cargo +1.100.1 nextest archive --locked "${package_args[@]}" "${target_args[@]}" \
             --archive-file "$artifact/unit-tests.tar.zst" --zstd-level 1 < /dev/null
           if [[ "$ARCHIVE" == dispatch-* ]]; then
-            cargo +1.100.0 nextest list --archive-file "$artifact/unit-tests.tar.zst" \
+            cargo +1.100.1 nextest list --archive-file "$artifact/unit-tests.tar.zst" \
               --workspace-remap . --message-format json < /dev/null |
               jq -e '.["test-count"] > 0 and (.["rust-suites"] | length == 1)' > /dev/null
           fi
@@ -289,10 +321,21 @@ jobs:
           CARGO_BUILD_JOBS: '2'
         run: |
           set -euo pipefail
-          unset OTERYN_DISPATCH_PG_SHARD OTERYN_DISPATCH_TEST_ARCHIVE
+          unset OTERYN_DISPATCH_PG_SHARD OTERYN_DISPATCH_PG_UNITS OTERYN_DISPATCH_TEST_ARCHIVE
           case "$ARCHIVE" in
             lib) export OTERYN_DISPATCH_TEST_ARCHIVE=common ;;
-            lib-1) export OTERYN_DISPATCH_PG_SHARD=1/3 ;;
+            lib-1)
+              checker=tools/repository/check_dispatch_pg_shards.py
+              if grep -qsx 'DEFAULT_FAMILY_SHARDS = 6' "$checker"; then
+                export OTERYN_DISPATCH_PG_SHARD=1/7 OTERYN_DISPATCH_PG_UNITS=separate
+              elif grep -qsx 'DEFAULT_FAMILY_SHARDS = 4' "$checker"; then
+                export OTERYN_DISPATCH_PG_SHARD=1/5 OTERYN_DISPATCH_PG_UNITS=separate
+              elif grep -qs -- '--units-separate' "$checker"; then
+                export OTERYN_DISPATCH_PG_SHARD=1/4 OTERYN_DISPATCH_PG_UNITS=separate
+              else
+                export OTERYN_DISPATCH_PG_SHARD=1/3
+              fi
+              ;;
           esac
           started=$SECONDS
           code=0
@@ -414,7 +457,7 @@ jobs:
 
       - name: Install Rust toolchain
         if: steps.selection.outputs.hit != 'true'
-        run: rustup toolchain install 1.100.0 --profile minimal
+        run: rustup toolchain install 1.100.1 --profile minimal
 
       - name: Free hosted runner disk for archived artifacts
         if: steps.selection.outputs.hit != 'true'

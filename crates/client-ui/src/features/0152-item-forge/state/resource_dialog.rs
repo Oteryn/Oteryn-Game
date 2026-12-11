@@ -109,16 +109,8 @@ fn receipt_text(receipt: &reply::Receipt) -> String {
         }
     );
     if let Some(reason) = &receipt.reason {
-        text.push_str(&format!(
-            "\n{}",
-            match reason.as_str() {
-                "INSUFFICIENT_DUST" => "Not enough dust",
-                "INSUFFICIENT_SLIVERS" => "Not enough slivers",
-                "MAXIMUM_LIMIT" => "The dust limit is already at its maximum",
-                "STAGE_CHANGED" => "The dust limit changed; refresh before another operation",
-                _ => reason,
-            }
-        ));
+        text.push('\n');
+        text.push_str(reply::reason_text(reason));
     }
     if let Some(r) = &receipt.resources {
         text.push_str(&format!(

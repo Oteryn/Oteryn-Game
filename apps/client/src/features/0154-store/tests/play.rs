@@ -135,6 +135,27 @@ fn store_hireling_confirmation_queues_server_modal_selection()
     let (_, custom) =
         decode_purchase_request_with_hireling(&command.payload).map_err(|_| "request")?;
     assert_eq!(custom.and_then(|c| c.name), Some("Morgan".into()));
+    outbox.store_result(
+        &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Rejected,
+            payload: Vec::new(),
+        },
+    );
+    let refused = link.store_panel();
+    assert!(!refused.pending);
+    assert_eq!(
+        refused.feedback.as_deref(),
+        Some(
+            "The server refused the Hireling selection. Use Retry purchase to request the selection again."
+        )
+    );
+    assert!(link.store_confirm_purchase(&page, "Morgan", "1", ""));
+    assert!(matches!(
+        commands.try_recv()?,
+        crate::combat_input::PlayCommand::ServerMechanic(retry) if retry == command
+    ));
     let answer = oteryn_client_runtime::server_modal::Answer {
         dialog_id: 42,
         button_id: 1,
@@ -241,7 +262,10 @@ fn native_store_confirmation_and_server_quote() -> Result<(), Box<dyn std::error
         .map_err(|_| "invalid fixture")?,
     };
     oteryn_client_ui::store::apply_result(&mut p, &response);
-    assert!(native::panel_text(&p).contains("Accepted"));
+    assert_eq!(
+        native::panel_text(&p).lines().next(),
+        Some("Purchase completed.")
+    );
     assert!(!p.pending);
     oteryn_client_ui::store::apply_result(
         &mut p,
@@ -340,44 +364,42 @@ fn store_native_preview_remains_visible_after_catalogue_feedback() {
 #[test]
 fn coin_gift_real_caller_requires_server_review_and_retries_exact_confirmation()
 -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::{CommandStatus, coin_transfer};
     let (link, mut commands, outbox) = play_channel();
     outbox.store_initialize(true, false);
+    let mut gift = outbox.gift_test_driver()?;
     let fields = ["Alice".into(), "25".into()];
     assert!(!link.coin_gift_control(1, fields.clone()));
     assert!(commands.try_recv().is_err());
+    assert!(outbox.next_exchange().is_none());
     assert!(link.coin_gift_control(0, fields.clone()));
-    let crate::combat_input::PlayCommand::ServerMechanic(review) = commands.try_recv()? else {
-        return Err("review".into());
-    };
+    let review = gift.command(&mut commands)?;
     assert_eq!(
-        (review.capability, review.command_type),
-        (154, oteryn_protocol_oteryn::coin_transfer::COMMAND)
+        (review.capability, review.kind),
+        (154, coin_transfer::COMMAND)
     );
-    let wire = oteryn_protocol_oteryn::coin_transfer::decode(&review.payload)
-        .map_err(|_| "review wire")?;
+    let wire = coin_transfer::decode(&review.payload).map_err(|_| "review wire")?;
     assert_eq!(wire.amount, 25);
-    outbox.coin_gift_result(&oteryn_session::GatedCommandResult{command_id:1,server_sequence:1,status:oteryn_session::CommandStatus::Accepted,payload:oteryn_protocol_oteryn::coin_transfer::encode_reply(r#"{"result":"ok","quote":"019a65f0-0000-7000-8000-000000000001","recipient":"Alice","amount":"25","transferable":"100","non_transferable":"50"}"#).map_err(|_|"quote")?});
+    gift.reply(CommandStatus::Accepted, coin_transfer::encode_reply(
+        r#"{"result":"ok","quote":"019a65f0-0000-7000-8000-000000000001","recipient":"Alice","amount":"25","transferable":"100","non_transferable":"50"}"#,
+    ).map_err(|_| "quote")?)?;
     assert!(!link.coin_gift_control(1, ["Bob".into(), "25".into()]));
     assert!(commands.try_recv().is_err());
+    assert!(outbox.next_exchange().is_none());
     assert!(link.coin_gift_control(0, fields.clone()));
-    commands.try_recv()?;
-    outbox.coin_gift_result(&oteryn_session::GatedCommandResult{command_id:2,server_sequence:2,status:oteryn_session::CommandStatus::Accepted,payload:oteryn_protocol_oteryn::coin_transfer::encode_reply(r#"{"result":"ok","quote":"019a65f0-0000-7000-8000-000000000002","recipient":"Alice","amount":"25","transferable":"100","non_transferable":"50"}"#).map_err(|_|"quote")?});
+    gift.command(&mut commands)?;
+    gift.reply(CommandStatus::Accepted, coin_transfer::encode_reply(
+        r#"{"result":"ok","quote":"019a65f0-0000-7000-8000-000000000002","recipient":"Alice","amount":"25","transferable":"100","non_transferable":"50"}"#,
+    ).map_err(|_| "quote")?)?;
     assert!(link.coin_gift_control(1, fields.clone()));
-    let crate::combat_input::PlayCommand::ServerMechanic(first) = commands.try_recv()? else {
-        return Err("confirm".into());
-    };
-    outbox.coin_gift_result(&oteryn_session::GatedCommandResult {
-        command_id: 3,
-        server_sequence: 3,
-        status: oteryn_session::CommandStatus::Accepted,
-        payload: oteryn_protocol_oteryn::coin_transfer::encode_reply(r#"{"result":"unavailable"}"#)
-            .map_err(|_| "reply")?,
-    });
+    let first = gift.command(&mut commands)?;
+    gift.reply(
+        CommandStatus::Accepted,
+        coin_transfer::encode_reply(r#"{"result":"unavailable"}"#).map_err(|_| "reply")?,
+    )?;
     assert!(!link.coin_gift_control(1, fields.clone()));
     assert!(link.coin_gift_control(3, fields));
-    let crate::combat_input::PlayCommand::ServerMechanic(retry) = commands.try_recv()? else {
-        return Err("retry".into());
-    };
+    let retry = gift.command(&mut commands)?;
     assert_eq!(first, retry);
     assert!(link.store_panel().gift.receipt.is_empty());
     Ok(())
@@ -455,18 +477,26 @@ fn store_inbox_waits_for_pending_browse_before_requesting_claims()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::combat_input::PlayCommand;
     use oteryn_client_runtime::{
-        cui3::store::{COMMAND_TYPE_STORE_INBOX_CLAIM, StoreInboxEntry, browse, encode_inbox_query, encode_inbox_entries},
+        cui3::store::{
+            COMMAND_TYPE_STORE_INBOX_CLAIM, StoreInboxEntry, browse, encode_inbox_entries,
+            encode_inbox_query,
+        },
         server_mechanic::{CommandStatus, ServerMechanicResponse},
     };
 
     let (link, mut commands, outbox) = play_channel();
     outbox.store_initialize(true, false);
     link.store_set_open(true);
-    assert!(matches!(commands.try_recv(), Ok(PlayCommand::ServerMechanic(command))
-        if command.command_type == browse::COMMAND_TYPE));
+    assert!(
+        matches!(commands.try_recv(), Ok(PlayCommand::ServerMechanic(command))
+        if command.command_type == browse::COMMAND_TYPE)
+    );
     link.store_set_open(false);
     link.store_inbox_set_open(true);
-    assert!(commands.try_recv().is_err(), "the browse still owns the Store request slot");
+    assert!(
+        commands.try_recv().is_err(),
+        "the browse still owns the Store request slot"
+    );
 
     outbox.store_result(&ServerMechanicResponse {
         command_id: 1,
@@ -475,10 +505,12 @@ fn store_inbox_waits_for_pending_browse_before_requesting_claims()
         payload: Vec::new(),
     });
     link.pump_store_inbox_refresh();
-    assert!(matches!(commands.try_recv(), Ok(PlayCommand::ServerMechanic(command))
+    assert!(
+        matches!(commands.try_recv(), Ok(PlayCommand::ServerMechanic(command))
         if command.command_type == COMMAND_TYPE_STORE_INBOX_CLAIM
             && command.payload == encode_inbox_query(None)),
-        "opening the Inbox must enqueue one claim query after the browse reply");
+        "opening the Inbox must enqueue one claim query after the browse reply"
+    );
     let entry = StoreInboxEntry {
         fulfilment_unit_id: [0, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 2],
         item_id: 28552,
@@ -493,4 +525,71 @@ fn store_inbox_waits_for_pending_browse_before_requesting_claims()
     link.pump_store_inbox_refresh();
     assert!(commands.try_recv().is_err());
     Ok(())
+}
+
+#[test]
+fn store_notice_respects_the_server_log_unread_filter() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::{
+        cui3::store::{StoreCataloguePage, encode_catalogue_page},
+        server_mechanic::{CommandStatus, ServerMechanicResponse},
+    };
+    use oteryn_client_ui::chat::{ChannelEntry, ChannelTab, ConsoleTab};
+
+    let (link, mut incoming, outbox) = play_channel();
+    outbox.store_initialize(true, false);
+    let tab = ChannelTab::ServerLog;
+    link.chat_open_entry(&ChannelEntry::Local(tab.clone()));
+    assert_eq!(link.chat_panel().console.current, Some(tab.clone()));
+    link.chat_console_tab(ConsoleTab::All);
+    let payload = encode_catalogue_page(&StoreCataloguePage {
+        catalog_revision: "rev-1".into(),
+        offers: Vec::new(),
+        next_page_cursor: String::new(),
+        total_coins: 0,
+        transferable_coins: 0,
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    for (sequence, visible) in [(1, false), (2, true)] {
+        crate::play::mailbox::lock(&link.mailbox)
+            .chat
+            .console
+            .filters
+            .store = visible;
+        link.store_request(183, Vec::new());
+        assert!(matches!(
+            incoming.try_recv()?,
+            crate::combat_input::PlayCommand::ServerMechanic(_)
+        ));
+        outbox.store_result(&ServerMechanicResponse {
+            command_id: sequence,
+            server_sequence: sequence,
+            status: CommandStatus::Accepted,
+            payload: payload.clone(),
+        });
+        assert_eq!(link.chat_panel().console.tab_unread(Some(&tab)), visible);
+    }
+    Ok(())
+}
+
+#[path = "refusals.rs"]
+mod refusals;
+
+#[cfg(bevy_shell)]
+#[test]
+fn s6fu1_answered_hireling_checkout_survives_exit() {
+    let (link, _, outbox) = play_channel();
+    let answer = oteryn_client_runtime::server_modal::Answer {
+        dialog_id: 42,
+        button_id: 1,
+        choice_id: Some(1),
+    };
+    {
+        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+        mailbox.store.hireling_modal_id = Some(answer.dialog_id);
+        mailbox.store.hireling_modal_unsubmitted = true;
+        mailbox.store_modal_select_attempted(answer);
+    }
+    outbox.store_modal_answered(answer);
+    outbox.end(oteryn_platform_client::native_login::PublicClass::SessionUnavailable);
+    assert!(link.terminal_outcomes().contains("Hireling checkout answered. The purchase outcome is unknown."));
 }

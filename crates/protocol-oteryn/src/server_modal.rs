@@ -3,6 +3,8 @@ pub const CAPABILITY_SERVER_MODAL_V1: u32 = 450;
 pub const COMMAND_TYPE_SERVER_MODAL_QUERY: u32 = 736;
 pub const COMMAND_TYPE_SERVER_MODAL_ANSWER: u32 = 737;
 pub const COMMAND_TYPE_HIRELING_STORE_SELECTION: u32 = 6196;
+/// With capability 753, this Select button proves the purchase journal was absent.
+pub const HIRELING_STORE_UNSUBMITTED_SELECT: u8 = 3;
 /// Opt in to the typed terminal acknowledgement on this physical connection.
 /// The empty legacy query retains the original reply vocabulary.
 pub const QUERY_WITH_TERMINAL_REPLY: &[u8] = &[1];
@@ -252,5 +254,47 @@ mod tests {
         assert!(Reply::Dialog(image).encode().is_err());
         assert!(Answer::decode(&[0; 64]).is_err());
         Ok(())
+    }
+}
+
+pub const CAPABILITY_BED_RECEIPT_V1: u32 = 746;
+pub const BED_RECEIPT_QUERY_TAG: u8 = 2;
+
+pub fn encode_bed_receipt_query(key: crate::command_receipt::ReceiptKey) -> [u8; 25] {
+    key.encode(BED_RECEIPT_QUERY_TAG)
+}
+
+pub fn decode_bed_receipt_query(bytes: &[u8]) -> Option<crate::command_receipt::ReceiptKey> {
+    crate::command_receipt::ReceiptKey::decode(bytes, BED_RECEIPT_QUERY_TAG)
+}
+
+/// Recovery evidence for a past sleep. It is separate from a live modal answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BedReceiptReply {
+    NotFound,
+    Committed { slept_at_ms: u64 },
+}
+
+impl BedReceiptReply {
+    pub fn encode(self) -> Vec<u8> {
+        match self {
+            Self::NotFound => vec![0],
+            Self::Committed { slept_at_ms } => {
+                let mut bytes = Vec::with_capacity(9);
+                bytes.push(1);
+                bytes.extend(slept_at_ms.to_be_bytes());
+                bytes
+            }
+        }
+    }
+
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        match bytes {
+            [0] => Some(Self::NotFound),
+            [1, stamp @ ..] => Some(Self::Committed {
+                slept_at_ms: u64::from_be_bytes(stamp.try_into().ok()?),
+            }),
+            _ => None,
+        }
     }
 }

@@ -159,7 +159,7 @@ fn e2e_s11_ranking_page_replays_into_the_highscores_panel() -> Result<(), BoxErr
     assert_eq!(panel.reply, kept);
     assert_eq!(
         panel.feedback.as_deref(),
-        Some("Server refused highscores: Rejected. Refresh to retry with the current snapshot.")
+        Some("The server refused the highscores query.")
     );
     request(&mut panel, Action::Refresh).ok_or("s11 third query not produced")?;
     apply_result(
@@ -171,5 +171,35 @@ fn e2e_s11_ranking_page_replays_into_the_highscores_panel() -> Result<(), BoxErr
         panel.feedback.as_deref(),
         Some("The server returned invalid highscores")
     );
+    Ok(())
+}
+
+#[test]
+fn world_request_respects_the_selected_world_type() -> Result<(), Box<dyn std::error::Error>> {
+    use super::{Action, HighscoresPanel};
+    use oteryn_client_runtime::highscores::catalogue::{Entry, WorldId, WorldType};
+
+    let world = WorldId::decode(&[1, 1, 1, 1, 1, 1, 0x71, 1, 0x81, 1, 1, 1, 1, 1, 1, 1])
+        .map_err(|e| format!("{e:?}"))?;
+    let mut panel = HighscoresPanel {
+        selected: true,
+        catalogue_selected: true,
+        catalogue_loaded: true,
+        world_type: Some(WorldType::Open),
+        admitted_world: Some(world),
+        catalogue: vec![Entry {
+            world,
+            world_type: WorldType::Optional,
+        }],
+        ..Default::default()
+    };
+
+    assert!(super::request(&mut panel, Action::World(Some(world))).is_none());
+    assert!(super::request(&mut panel, Action::World(None)).is_none());
+    assert!(!panel.pending);
+    assert_eq!(panel.world_type, Some(WorldType::Open));
+
+    panel.world_type = Some(WorldType::Optional);
+    assert!(super::request(&mut panel, Action::World(Some(world))).is_some());
     Ok(())
 }

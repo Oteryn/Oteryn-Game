@@ -1,0 +1,34 @@
+[
+  {
+    "mechanic": "0667-highscores-loyalty",
+    "kind": "handlers",
+    "id": "0667-highscores-loyalty-category13",
+    "status": "supported",
+    "commands": [],
+    "shared_commands": [
+      14,
+      6245
+    ],
+    "direction": "server_to_client",
+    "capability": 667,
+    "entry": "protocol.rs::is_active",
+    "push_messages": [
+      "HighscoresReply"
+    ],
+    "reducer": "protocol.rs::apply_result",
+    "test": "tests.rs::loyalty_v2_reply_projects_the_world_rank",
+    "not_applicable": {
+      "state": "The 0009 panel owns selection, pagination and the current reply.",
+      "view": "The 0009 window displays the account representative in its existing rank table.",
+      "input": "The existing controls send command 14 or 6245 with the same wire fields.",
+      "settings": "World Loyalty rankings have no client setting."
+    }
+  },
+  {
+    "mechanic": "0667-highscores-loyalty",
+    "kind": "panels",
+    "id": "0667-highscores-loyalty-panel",
+    "status": "supported",
+    "entry": "protocol.rs::missing_own_rank_text"
+  }
+]

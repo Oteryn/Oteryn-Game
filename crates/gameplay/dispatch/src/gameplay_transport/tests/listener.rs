@@ -365,6 +365,65 @@ impl FreshAdmissionAuthority for UnknownExpiryAuthority {
     }
 }
 
+/// The first attempt can spend its whole window without recording loss.
+#[test]
+fn initial_unknown_control_loss_keeps_its_retry_owner() -> Result<(), Box<dyn Error>> {
+    struct FirstReadStalls(AtomicUsize);
+    impl FreshAdmissionAuthority for FirstReadStalls {
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+        async fn lose_control(
+            &self,
+            _: AdmittedSession,
+            _: Duration,
+            _: Option<&crate::durability::world_reset::RetiringWorldReset>,
+        ) -> ControlLossResult {
+            if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                std::future::pending().await
+            } else {
+                ControlLossResult::Recorded
+            }
+        }
+        async fn expire_control_loss(&self, _: AdmittedSession) -> GraceExpiryResult {
+            GraceExpiryResult::Released
+        }
+    }
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()?
+        .block_on(async {
+            let authority = FirstReadStalls(AtomicUsize::new(0));
+            let session = AdmittedSession {
+                game_session_id: GameSessionId::decode(&CHARACTER)?,
+                world_id: crate::foundation::WorldId::decode(&CHARACTER)?,
+                channel_id: crate::foundation::ChannelId::decode(&CHARACTER)?,
+                runtime_actor: None,
+                first_entry: FirstEntryOutcome::NotApplicable,
+                controller: None,
+                continuity: SessionContinuity::FRESH,
+                item_fence: None,
+            };
+            let lost = LostControl {
+                pending_join: None,
+                reset: None,
+                session,
+                wait: Duration::ZERO,
+            };
+            tokio::time::timeout(
+                crate::durability::ROOT_RECOVERY_WINDOW * 2,
+                control_loss_lifecycle(&authority, lost, &CancellationToken::new()),
+            )
+            .await?;
+            assert_eq!(authority.0.load(Ordering::SeqCst), 2);
+            Ok(())
+        })
+}
+
 /// KILL-REWARD-COMP-1 §1.3: an unknown grace expiry runs again behind the backoff until it
 /// reaches a final result.
 #[test]
@@ -385,6 +444,7 @@ fn an_unknown_grace_expiry_is_retried_until_final() -> Result<(), Box<dyn Error>
             item_fence: None,
         };
         let lost = LostControl {
+            pending_join: None,
             reset: None,
             session,
             wait: Duration::ZERO,
@@ -648,7 +708,7 @@ impl FreshAdmissionAuthority for HolderTicketAuthority {
         &self,
         attempt: FreshAdmissionAttempt<'_>,
     ) -> Result<AdmittedSession, AdmissionRefusal> {
-        assert!(self.root.try_acquire_ready().is_err());
+        assert!(crate::gameplay_transport::fixture_checkout(self.root.checkout_ready()).is_err());
         let ticket = self.root.holder_waiter();
         self.tickets.lock().expect("tickets").push(ticket.is_some());
         self.arrived
@@ -727,7 +787,7 @@ async fn holder_listener_fifo_scenario() -> Result<(), Box<dyn Error>> {
         .await?;
     let root = DurabilityRoot::connect_test_runtime(database_url.as_str())?;
     assert!(root.maintain_ready_once().await?);
-    let held = root.try_acquire_ready()?;
+    let held = crate::gameplay_transport::fixture_checkout(root.checkout_ready())?;
     let authority = HolderTicketAuthority {
         root,
         calls: AtomicUsize::new(0),

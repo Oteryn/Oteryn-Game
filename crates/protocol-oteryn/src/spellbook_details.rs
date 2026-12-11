@@ -133,7 +133,7 @@ impl Page {
         }
         let length = usize::try_from(u32::from_le_bytes(bytes[5..9].try_into().ok()?)).ok()?;
         let end = 9usize.checked_add(length)?;
-        let catalog = catalog::decode_catalog(bytes.get(9..end)?).ok()?;
+        let catalog = catalog::decode_catalog_for_session(bytes.get(9..end)?, true, false).ok()?;
         if bytes.len() != end.checked_add(catalog.len().checked_mul(7)?)? {
             return None;
         }
@@ -178,6 +178,8 @@ mod tests {
                 available: true,
                 cooldown_groups: vec![2],
                 rune_item: None,
+                needs_direction: None,
+                target_or_direction: None,
             },
             vocations: 2,
             premium: true,

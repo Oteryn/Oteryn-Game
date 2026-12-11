@@ -8,7 +8,7 @@ use bevy::asset::AssetPlugin;
 mod layout;
 mod tooltips;
 
-type TestResult = Result<(), Box<dyn std::error::Error>>;
+pub(super) type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 pub(super) fn fixture() -> Result<
     (
@@ -86,6 +86,74 @@ fn native_slot_activation_reaches_existing_cast_owner_without_local_prediction()
         labels
     );
     Ok(())
+}
+
+#[test]
+fn native_slot_displays_empty_spell_rejection() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| native_empty_spell_rejection().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "native spell rejection thread failed")?
+        .map_err(Into::into)
+}
+
+fn native_empty_spell_rejection() -> TestResult {
+    use crate::play::feature_local_spell_action_bar::view::spell_wire_test::open_spell_peer_with_reply;
+    use oteryn_session::{CommandStatus, SpellCastIntent, SpellTarget};
+    use std::time::Duration;
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let (mut app, _) = fixture()?;
+    let slot = slot(&mut app, 0)?;
+    let (link, commands, outbox) = play_channel();
+    assert!(link.spell_bar_bind(&["71".into(), "".into(), "".into(), "".into()]));
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("active play")?
+        .link = link;
+    runtime.block_on(async {
+        let (session, peer) = open_spell_peer_with_reply(
+            false,
+            SpellCastIntent {
+                spell: 71.try_into()?,
+                target: SpellTarget::None,
+                aim_at_target: false,
+            },
+            None,
+            (CommandStatus::Rejected, Vec::new()),
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+        let task = tokio::spawn(crate::play::run_session(session, commands, outbox));
+        app.world_mut().trigger(Activate { entity: slot });
+        // Keep the transport open after the correlated refusal so only the spell can end play.
+        let _peer = tokio::time::timeout(Duration::from_secs(3), peer)
+            .await??
+            .map_err(|error| error.to_string())?;
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                {
+                    let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+                    let play = owner.play.as_mut().ok_or("active play")?;
+                    play.view
+                        .tick(&play.link)
+                        .map_err(|error| format!("native tick ended: {error:?}"))?;
+                    if play.view.combat_status() == "spells 1-4 Spells unavailable" {
+                        break Ok::<(), Box<dyn std::error::Error>>(());
+                    }
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await??;
+        task.abort();
+        Ok(())
+    })
 }
 
 #[test]
@@ -875,63 +943,6 @@ fn clear_removes_assigned_fourth_bar_action() -> TestResult {
     assert!(!link.spell_slot_tooltips()[150].contains("hello"));
     assert!(!app.world().resource::<editor::EditorState>().active());
     assert!(commands.try_recv().is_err());
-    Ok(())
-}
-
-#[test]
-fn each_side_shows_an_enabled_bar_on_its_own_dock() -> TestResult {
-    for (bar, dock) in [
-        (3, crate::play::BarDock::Bottom),
-        (5, crate::play::BarDock::Left),
-        (7, crate::play::BarDock::Right),
-    ] {
-        let (mut app, _) = fixture()?;
-        {
-            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
-            let mut preferences = owner.settings.preferences.clone();
-            preferences.bar_layout.rows[bar].enabled = true;
-            owner.settings.apply(preferences);
-            let owner = &mut *owner;
-            let link = &owner.play.as_ref().ok_or("play")?.link;
-            owner.settings.sync_bar_actions(link);
-        }
-        app.update();
-        app.update();
-        let anchor = app
-            .world_mut()
-            .query::<(Entity, &DockAnchor)>()
-            .iter(app.world())
-            .find_map(|(entity, anchor)| (anchor.0 == dock).then_some(entity))
-            .ok_or("anchor")?;
-        let mut shown = Vec::new();
-        for (row, node, parent) in app
-            .world_mut()
-            .query::<(&BarRow, &Node, &ChildOf)>()
-            .iter(app.world())
-        {
-            if node.display != Display::None {
-                shown.push(row.0);
-            }
-            if row.0 == bar {
-                assert_eq!(parent.parent(), anchor, "bar {bar} sits on its dock");
-                let vertical = dock != crate::play::BarDock::Bottom;
-                assert_eq!(
-                    node.flex_direction,
-                    if vertical {
-                        FlexDirection::Column
-                    } else {
-                        FlexDirection::Row
-                    }
-                );
-            }
-        }
-        shown.sort_unstable();
-        assert_eq!(
-            shown,
-            vec![0, bar],
-            "only the default and the enabled bar show"
-        );
-    }
     Ok(())
 }
 

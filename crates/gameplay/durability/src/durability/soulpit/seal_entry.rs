@@ -3,6 +3,7 @@ use crate::durability::db::commit_semantic_read;
 use super::*;
 use crate::durability::item_craft::soulpit::EntryDebit;
 use crate::durability::item_mint::uuid_text;
+use crate::domain::soulpit::EntryParticipant;
 pub(super) async fn replay(
     tx: &mut Type2Transaction<'_>,
     fence: CurrentCharacterItemFence,
@@ -85,25 +86,46 @@ impl DurabilityRoot {
     }
 }
 impl DurabilityRoot {
-    /// Current Game-owned quest balance and level, without starting/resetting a weekly board.
+    /// Resolve Soulseal staff authority inside the caller's fenced transaction.
+    pub(super) async fn soulseal_staff_exempt(
+        &self,
+        tx: &mut sqlx::PgConnection,
+        character: CharacterId,
+    ) -> Result<bool, DurabilityError> {
+        Ok(self.staff_group_in_transaction(tx, character).await? >= 4)
+    }
+
+    /// Current quest balance and Soulseal level eligibility under the live gameplay fence.
     pub async fn read_current_soulseals(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         fence: CurrentCharacterGameplayFence,
-    ) -> Result<(u64, u32), DurabilityError> {
+    ) -> Result<(u64, bool), DurabilityError> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
+        let root = self.clone();
         self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             if !matches!(crate::durability::character_progression::assert_gameplay_fence(&mut tx,&fence,&node).await,Ok(Ok(_))) {return Err(DurabilityError::Unavailable);}
             let row=sqlx::query("SELECT p.level,coalesce(t.value,0) AS seals FROM game_character_progression_state p LEFT JOIN game_character_quest_tracks t ON t.character_id=p.character_id AND t.track_key=$2 WHERE p.character_id=encode($1,'hex')::uuid")
                 .bind(fence.character_id.as_bytes().as_slice()).bind(crate::durability::task_board::SOULSEALS).fetch_one(&mut *tx).await?;
-            let value=(u64::try_from(row.try_get::<i64,_>("seals")?).map_err(|_|DurabilityError::InvalidStoredState)?,u32::try_from(row.try_get::<i64,_>("level")?).map_err(|_|DurabilityError::InvalidStoredState)?);
-            commit_semantic_read(tx,deadline).await?;Ok(value)
+            let balance = u64::try_from(row.try_get::<i64, _>("seals")?)
+                .map_err(|_| DurabilityError::InvalidStoredState)?;
+            let level = u32::try_from(row.try_get::<i64, _>("level")?)
+                .map_err(|_| DurabilityError::InvalidStoredState)?;
+            let eligible = EntryParticipant {
+                slot: 0,
+                level,
+                game_master: root.soulseal_staff_exempt(&mut tx, fence.character_id).await?,
+            }
+            .validate_soulseal_level()
+            .is_ok();
+            commit_semantic_read(tx,deadline).await?;
+            Ok((balance, eligible))
         })).await
     }
 }

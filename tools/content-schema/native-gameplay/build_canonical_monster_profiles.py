@@ -37,13 +37,14 @@ def compact(value):
     return (json.dumps(value, ensure_ascii=False, separators=(',', ':')) + '\n').encode()
 
 
-def read_canonical(path):
+def read_canonical(path, *, root=ROOT):
     raw = path.read_bytes()
-    accepted = subprocess.run(['git', 'show', f'HEAD:{path.relative_to(ROOT)}'],
-                              cwd=ROOT, check=True, capture_output=True).stdout
+    relative = path.relative_to(root)
+    accepted = subprocess.run(['git', 'show', f'HEAD:{relative.as_posix()}'],
+                              cwd=root, check=True, capture_output=True).stdout
     if raw != accepted:
         raise ValueError(f'canonical input changed from HEAD: {path}')
-    return json.loads(raw), {'path': str(path.relative_to(ROOT)),
+    return json.loads(raw), {'path': str(relative),
                              'sha256': hashlib.sha256(raw).hexdigest()}
 
 

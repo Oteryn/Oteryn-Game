@@ -1,0 +1,22 @@
+{
+  "mechanic": "0673-timed-item-refusal-revision",
+  "kind": "handlers",
+  "id": "0673-timed-item-refusal-revision-handler",
+  "status": "supported",
+  "commands": [],
+  "direction": "client_to_server",
+  "capability": 673,
+  "entry_owner": "native",
+  "entry": "features/0039-timed-item/protocol.rs::Outbox::timed_repair_retry",
+  "test": "features/0039-timed-item/tests/play.rs::timed_item_menu_retries_expired_boots_once_with_the_server_revision",
+  "shared_commands": [
+    38
+  ],
+  "not_applicable": {
+    "state": "The existing Timed items panel holds the current revision.",
+    "protocol": "The capability extends refusals for the existing Timed item command.",
+    "view": "The existing Timed items panel displays the result.",
+    "input": "The existing Repair button starts the exchange.",
+    "settings": "Revision-bearing refusals follow session negotiation."
+  }
+}

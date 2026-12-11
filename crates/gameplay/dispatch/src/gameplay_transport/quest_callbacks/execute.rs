@@ -1,6 +1,7 @@
 //! Durable callback commit followed by its prepared map effects.
 use super::*;
 use crate::durability::character_revision_sequencer::RevisionSlot;
+use crate::gameplay_transport::paced_movement::special_movement::ghost_swimming_blocked;
 use crate::map::facts::QuestCallbackProjection;
 
 fn nest_creature(draw: u8) -> Option<&'static str> {
@@ -142,6 +143,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         publication: Option<&std::sync::atomic::AtomicBool>,
         ingress_settled: bool,
         final_position: Option<&mut Option<MovementPositionSnapshot>>,
+        source_boss_use: Option<
+            &mut Option<(
+                crate::map::view::EntryFacts,
+                crate::durability::boss_encounter::SourceBossLever,
+            )>,
+        >,
     ) -> UseDisposition {
         let Some((runtime, states)) = guards.as_mut() else {
             return UseDisposition::Rejected;
@@ -1025,6 +1032,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return UseDisposition::Rejected;
             };
             let prepare = |to| {
+                if ghost_swimming_blocked(runtime, map, actor, local(to)) {
+                    return None;
+                }
                 crate::map::floor::prepare_scripted_quest_teleport_facing(
                     runtime,
                     self.movement_cells(),
@@ -1207,6 +1217,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         } else {
             match destination {
+                Some(to) if ghost_swimming_blocked(runtime, map, actor, local(to)) => {
+                    return UseDisposition::NotPossible;
+                }
                 Some(to) => match crate::map::floor::prepare_scripted_quest_teleport_facing(
                     runtime,
                     self.movement_cells(),
@@ -1852,7 +1865,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .and_then(|g| g.native_gameplay())
                 .map(|native| {
                     crate::gameplay_transport::item_ref_admission::NativeItemWeights(native)
-                        .with_wheel(self.premium_coordinator)
+                        .for_admission(self)
                 });
             let condition_proof = if callback.effects.requires_item_disguise.is_some() {
                 let Some(native) = self.active_generation.and_then(|g| g.native_gameplay()) else {
@@ -2257,27 +2270,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
         }
         if !close && let Some(lever) = court_warlock::source_boss_lever(callback) {
-            let Some((runtime_guard, states_guard)) = guards.take() else {
+            let Some(use_plan) = source_boss_use else {
                 return UseDisposition::Rejected;
             };
-            return self
-                .execute_source_boss_lever(
-                    runtime_guard,
-                    states_guard,
-                    actor,
-                    session,
-                    court_warlock::SourceBossUse {
-                        map,
-                        callback,
-                        key,
-                        revision: expected_revision,
-                        after,
-                        cause,
-                        lever,
-                        publication,
-                    },
-                )
-                .await;
+            *use_plan = Some((after, lever));
+            return UseDisposition::Committed;
         }
         let merchant_projected = if callback.effects.encounter.is_some() && !close {
             if let Some(kind) = coffin {
@@ -2448,10 +2445,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 *due = deadline;
             }
-            // Personal gifts and legacy telescope completion leave the shared object intact.
+            // Personal rewards and observations leave the shared object intact.
             // Scene changes and shared-world progress still publish their revision.
-            let personal_claim_preserves_object = (callback.item_reward().is_some()
-                || callback.key == "oteryn:quest-callback/m09-treasure-telescope-legacy")
+            let personal_use_preserves_object = (callback.item_reward().is_some()
+                || matches!(
+                    callback.key.as_str(),
+                    "oteryn:quest-callback/m09-treasure-telescope-legacy"
+                        | "oteryn:quest-callback/authored-courtyard-sightline-inspect"
+                ))
                 && callback.effects.item_reward_cycle.is_none()
                 && !callback.effects.item_reward_per_use
                 && callback.world_change.is_none()
@@ -2547,7 +2548,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             } else if !merchant_projected
                 && !callback.is_read_only()
-                && !personal_claim_preserves_object
+                && !personal_use_preserves_object
             {
                 if let Some(proof) = teleport.take() {
                     let Ok(snapshot) = runtime.commit_source_step_and_project(proof, apply_scene)
@@ -2779,7 +2780,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

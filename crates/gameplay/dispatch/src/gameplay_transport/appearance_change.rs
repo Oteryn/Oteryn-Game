@@ -19,7 +19,7 @@ use crate::durability::character_appearance::{
     DurableAppearanceSelection,
 };
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
-use oteryn_protocol_oteryn::appearance as wire;
+use oteryn_protocol_oteryn::{appearance as wire, refusal_detail::RefusalDetail};
 use std::collections::BTreeMap;
 
 pub(crate) struct PreparedChange {
@@ -31,24 +31,51 @@ pub(crate) struct PreparedChange {
     content: NativeCosmeticsView,
 }
 #[derive(Default)]
-pub struct AppearanceCommands(std::sync::Mutex<BTreeMap<GameSessionId, PreparedChange>>);
+pub struct AppearanceCommands(
+    std::sync::Mutex<BTreeMap<GameSessionId, PreparedChange>>,
+    std::sync::Mutex<BTreeMap<GameSessionId, u64>>,
+);
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static MOUNT_RUNTIME_TURN: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
 
 pub(crate) async fn dispatch_mount<A: super::connection::FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
     command: UseCommand,
     payload: &[u8],
-) -> Option<bool> {
-    let Ok(riding) = oteryn_protocol_oteryn::actor_motion::decode_mount(payload) else {
-        return Some(false);
-    };
+) -> Result<(), RefusalDetail> {
+    let riding = oteryn_protocol_oteryn::actor_motion::decode_mount(payload)
+        .map_err(|_| RefusalDetail::InvalidRequest)?;
     authority.mount(actor, command, riding).await
 }
 
 impl AppearanceCommands {
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) fn prepared_for_test(&self, session: GameSessionId) -> bool {
+        self.0.lock().is_ok_and(|commands| commands.contains_key(&session))
+    }
+
     pub(super) fn forget(&self, session: GameSessionId) {
         if let Ok(mut commands) = self.0.lock() {
             commands.remove(&session);
+        }
+        self.settle_projection(session, u64::MAX);
+    }
+
+    fn remember_projection(&self, session: GameSessionId, command: u64) {
+        if let Ok(mut projections) = self.1.lock() {
+            projections.entry(session).and_modify(|pending| *pending = (*pending).max(command)).or_insert(command);
+        }
+    }
+
+    fn settle_projection(&self, session: GameSessionId, command: u64) {
+        if let Ok(mut projections) = self.1.lock()
+            && projections.get(&session).is_some_and(|pending| *pending <= command)
+        {
+            projections.remove(&session);
         }
     }
 
@@ -99,46 +126,91 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         riding: bool,
-    ) -> Option<bool> {
-        let fence =
-            super::character_gameplay_fence::current(self, command.game_session_id, false).await?;
-        if command.item_fence != Some(fence.item_fence()) {
-            return Some(false);
-        }
-        let (_, content) = self.appearance_context()?;
+    ) -> Result<(), RefusalDetail> {
+        use crate::foundation::RuntimeScopeRefV1;
+
+        let session = command.game_session_id;
+        let fence = super::character_gameplay_fence::current_once(self, session, false)
+            .await
+            .map_err(|error| match error {
+                crate::durability::DurabilityError::CommitRejected => RefusalDetail::AuthorityChanged,
+                _ => RefusalDetail::Unavailable,
+            })?
+            .filter(|fence| command.item_fence == Some(fence.item_fence()))
+            .ok_or(RefusalDetail::AuthorityChanged)?;
+        let (_, content) = self.appearance_context().ok_or(RefusalDetail::Unavailable)?;
         let state = observation::read_state(self, fence, content.earned_grant_keys())
             .await
-            .ok()??;
-        let (base, _) = catalogue::base(&content, &state);
-        let (mount, bonus) = if riding {
-            let Some(mount) = base
-                .mount_key
+            .map_err(|_| RefusalDetail::Unavailable)?
+            .ok_or(RefusalDetail::Unavailable)?;
+        let selected_mount = if riding {
+            let (base, _) = catalogue::base(&content, &state);
+            base.mount_key
                 .as_deref()
-                .and_then(|key| content.mount_metadata(key))
-            else {
-                return Some(false);
-            };
-            (mount.0, mount.1)
+                .ok_or(RefusalDetail::NoUsableMount)
+                .and_then(|key| {
+                    content.mount_metadata(key)
+                        .map(|(look, bonus, _)| (look, bonus))
+                        .ok_or(RefusalDetail::Unavailable)
+                })
         } else {
-            (0, 0)
+            Ok((0, 0))
         };
-        let mut runtime = self.runtime.lock().await;
-        if !observation::current_runtime_for_read(
-            &runtime,
-            actor,
-            command.game_session_id,
-            &fence,
-            &content,
-        ) {
-            return Some(false);
+        #[cfg(test)]
+        if let Ok(turn) = MOUNT_RUNTIME_TURN.try_with(std::sync::Arc::clone) {
+            let (reached, proceed) = &*turn;
+            reached.notify_one();
+            proceed.notified().await;
         }
-        let result = match fence.runtime_scope {
-            crate::foundation::RuntimeScopeRefV1::Instance { .. } =>
-                runtime.set_house_riding(actor, command.game_session_id, mount, bonus),
-            crate::foundation::RuntimeScopeRefV1::Channel { .. } =>
-                runtime.set_riding(actor, command.game_session_id, mount, bonus),
-        };
-        Some(result.is_ok())
+        let mut runtime = self.runtime.lock().await;
+        if runtime.content_pin().server_artifact_digest() != content.source_digest() {
+            return Err(RefusalDetail::Unavailable);
+        }
+        let control = match fence.runtime_scope {
+            RuntimeScopeRefV1::Channel { .. } => runtime.player_control_facts(actor, session),
+            RuntimeScopeRefV1::Instance { .. } => {
+                runtime.house_player_control_facts(actor, session)
+            }
+        }
+        .map_err(|_| RefusalDetail::AuthorityChanged)?;
+        if control.control_loss.is_some() {
+            // Control loss fences writes but keeps the same bound player for grace.
+            let lease_matches = |lease: crate::foundation::CharacterLease| {
+                lease.generation() == fence.character_lease_generation
+                    && lease.character_id().as_bytes() == fence.character_id.as_bytes()
+            };
+            let same_custody = match fence.runtime_scope {
+                RuntimeScopeRefV1::Channel { .. } => {
+                    fence.runtime_scope == runtime.binding().runtime_scope()
+                        && fence.scope_ownership_generation == runtime.binding().scope_generation()
+                        && runtime.present_player_lease(actor).is_ok_and(|(current, lease)| {
+                            current == session && lease_matches(lease)
+                        })
+                }
+                RuntimeScopeRefV1::Instance { .. } => {
+                    runtime.house_actor_state(actor, session).is_ok_and(|state| {
+                        state.scope == fence.runtime_scope
+                            && state.generation == fence.scope_ownership_generation
+                            && lease_matches(state.lease)
+                    })
+                }
+            };
+            return Err(if same_custody {
+                RefusalDetail::NoPlayerControl
+            } else {
+                RefusalDetail::AuthorityChanged
+            });
+        }
+        if !observation::current_runtime_for_read(&runtime, actor, session, &fence, &content) {
+            return Err(RefusalDetail::AuthorityChanged);
+        }
+        let (mount, bonus) = selected_mount?;
+        match fence.runtime_scope {
+            RuntimeScopeRefV1::Instance { .. } =>
+                runtime.set_house_riding(actor, session, mount, bonus),
+            RuntimeScopeRefV1::Channel { .. } =>
+                runtime.set_riding(actor, session, mount, bonus),
+        }.map_err(|_| RefusalDetail::AuthorityChanged)
     }
 
     pub(super) async fn refresh_riding(
@@ -168,7 +240,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             actor,
             UseCommand { item_fence: Some(fence.item_fence()), ..command },
             mount != 0,
-        ).await?.then_some(())
+        ).await.ok()
     }
 
     pub(super) fn appearance_context(&self) -> Option<(wire::Context, NativeCosmeticsView)> {
@@ -197,6 +269,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if admitted.game_session_id != command.game_session_id {
             return Some(wire::ChangeResult::Rejected);
         }
+        let reference = crate::foundation::CommandRef::new(
+            command.game_session_id,
+            crate::foundation::CommandId::new(command.command_id).ok()?,
+        );
+        let ingress = &self.states.command_ingress;
+        if ingress.pending(reference)
+            && ingress
+                .bind_use_receipt(
+                    reference,
+                    &change.encode().ok()?,
+                    super::session_ingress::UseReceipt::Appearance(admitted),
+                )
+                .is_none()
+        {
+            return Some(wire::ChangeResult::Rejected);
+        }
         match self.root.reconcile_character_appearance_request(
             self.character,
             admitted.character_id,
@@ -204,12 +292,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             request,
         ).await {
             Ok(Some(receipt)) => {
+                super::command_write::record_committed();
                 self.refresh_riding(actor, command).await?;
+                self.states.appearance_commands.settle_projection(command.game_session_id, command.command_id);
                 self.states.appearance_commands.settle(command.game_session_id, command.command_id);
                 return Some(wire::ChangeResult::Committed(receipt.committed_character_revision.get()));
             },
             Ok(None) => {},
-            Err(AppearanceWriteError::Unavailable(_) | AppearanceWriteError::Fence(crate::durability::character_progression::CharacterProgressionError::Unavailable(_))) => return None,
+            Err(AppearanceWriteError::Unavailable(_) | AppearanceWriteError::Fence(crate::durability::character_progression::CharacterProgressionError::Unavailable(_))) => {
+                super::command_write::record_read_failed();
+                return Some(wire::ChangeResult::Rejected);
+            }
             Err(_) => return Some(wire::ChangeResult::Rejected),
         }
         let existing = self
@@ -243,12 +336,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             (fence, request, sex, content)
         } else {
-            let fence = crate::gameplay_transport::character_gameplay_fence::current(
-                self,
-                command.game_session_id,
-                false,
-            )
-            .await?;
+            let fence = match super::character_gameplay_fence::current_once(
+                self, command.game_session_id, false,
+            ).await {
+                Ok(Some(fence)) => fence,
+                Ok(None) => return Some(wire::ChangeResult::Rejected),
+                Err(_) => {
+                    super::command_write::record_read_failed();
+                    return Some(wire::ChangeResult::Rejected);
+                }
+            };
             if command.item_fence != Some(fence.item_fence()) {
                 return Some(wire::ChangeResult::Rejected);
             }
@@ -272,7 +369,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                 {
                     Ok(state) => state,
-                    Err(AppearanceWriteError::Unavailable(_) | AppearanceWriteError::Fence(crate::durability::character_progression::CharacterProgressionError::Unavailable(_))) => return None,
+                    Err(AppearanceWriteError::Unavailable(_) | AppearanceWriteError::Fence(crate::durability::character_progression::CharacterProgressionError::Unavailable(_))) => {
+                super::command_write::record_read_failed();
+                return Some(wire::ChangeResult::Rejected);
+            }
                     Err(_) => return Some(wire::ChangeResult::Rejected),
                 };
             let request = command_replay::request(command, &change)?;
@@ -296,74 +396,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
             (fence, request, state.sex, content)
         };
-        // A failed reconciliation cannot be classified as a pre-commit refusal.
-        match self
-            .root
-            .reconcile_character_appearance(self.character, request.occurrence)
-            .await
-        {
-            Ok(Some(receipt)) => {
-                let outcome = receipt.matches_request(&fence, &request, sex).then_some(
-                    wire::ChangeResult::Committed(receipt.committed_character_revision.get()),
-                );
-                if matches!(outcome, Some(wire::ChangeResult::Committed(_))) {
-                    self.refresh_riding(actor, command).await?;
-                }
-                if outcome.is_some() {
-                    self.states.appearance_commands.settle(command.game_session_id, command.command_id);
-                }
-                return outcome;
-            }
-            Ok(None) => {}
-            Err(_) => return None,
-        }
-        use crate::durability::DurabilityError::{CommitOutcomeUnknown, CommitTransactionTimeout};
-        let mut can_recover_commit = true;
-        let outcome = loop {
-            {
-                let runtime = self.runtime.lock().await;
-                if !current_runtime(&runtime, actor, command.game_session_id, &fence, &content) {
-                    if !can_recover_commit {
-                        return None;
-                    }
-                    self.states
-                        .appearance_commands
-                        .settle(command.game_session_id, command.command_id);
-                    return Some(wire::ChangeResult::Rejected);
-                }
-            }
-            let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-            let outcome = slot
-                .commit_appearance(
-                    self.root,
-                    self.character,
-                    self.holder,
-                    fence,
-                    request.clone(),
-                    AppearanceValidationContext {
-                        sex,
-                        content: content.clone(),
-                        content_revision: content.content_revision().to_owned(),
-                    },
-                )
-                .await;
-            drop(slot);
-            if can_recover_commit
-                && matches!(
-                    outcome,
-                    Err(AppearanceWriteError::Unavailable(
-                        CommitOutcomeUnknown | CommitTransactionTimeout
-                    ))
-                )
-            {
-                // The writer checks the exact occurrence receipt before applying the original
-                // fence, so a retired holder's commit can be replayed without a second write.
-                can_recover_commit = false;
-                self.root.await_ready().await.ok()?;
-            } else {
-                break outcome;
-            }
+        let current = {
+            let runtime = self.runtime.lock().await;
+            current_runtime(&runtime, actor, command.game_session_id, &fence, &content)
         };
+        if !current {
+            self.states.appearance_commands.settle(command.game_session_id, command.command_id);
+            return Some(wire::ChangeResult::Rejected);
+        }
+        let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
+        let outcome = slot
+            .commit_appearance(
+                self.root,
+                self.character,
+                self.holder,
+                fence,
+                request,
+                AppearanceValidationContext {
+                    sex,
+                    content: content.clone(),
+                    content_revision: content.content_revision().to_owned(),
+                },
+            )
+            .await;
+        drop(slot);
         let result = match outcome {
             Ok(
                 AppearanceChangeOutcome::Committed(receipt)
@@ -371,19 +427,87 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) => Some(wire::ChangeResult::Committed(
                 receipt.committed_character_revision.get(),
             )),
-            Err(AppearanceWriteError::Unavailable(_)) => None,
+            Err(AppearanceWriteError::Unavailable(
+                crate::durability::DurabilityError::CommitTransactionTimeout,
+            )) => Some(wire::ChangeResult::Rejected),
+            Err(AppearanceWriteError::Unavailable(error)) => {
+                if super::command_write::record_use_error(&error) {
+                    None
+                } else {
+                    Some(wire::ChangeResult::Rejected)
+                }
+            }
             Err(AppearanceWriteError::Fence(
                 crate::durability::character_progression::CharacterProgressionError::Unavailable(_),
-            )) => None,
+            )) => {
+                super::command_write::record_read_failed();
+                Some(wire::ChangeResult::Rejected)
+            }
             Err(_) => Some(wire::ChangeResult::Rejected),
         };
         if matches!(result, Some(wire::ChangeResult::Committed(_))) {
+            super::command_write::record_committed();
             self.refresh_riding(actor, command).await?;
+            self.states.appearance_commands.settle_projection(command.game_session_id, command.command_id);
         }
         if result.is_some() {
             self.states.appearance_commands.settle(command.game_session_id, command.command_id);
         }
         result
+    }
+
+    pub(super) async fn recover_appearance_command(
+        &self,
+        reference: crate::foundation::CommandRef,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        payload: &[u8],
+    ) -> Option<()> {
+        let change = wire::Change::decode(payload).ok()?;
+        let command = UseCommand {
+            game_session_id: reference.game_session_id(),
+            command_id: reference.command_id().get(),
+            item_fence: Some(fence),
+        };
+        let request = command_replay::request(command, &change)?;
+        let result = self.root.reconcile_character_appearance_request(
+            self.character,
+            fence.character_id,
+            crate::domain::CharacterRevision::new(change.expected_root_revision).ok()?,
+            request,
+        ).await.ok()?;
+        let result = result.map_or(wire::ChangeResult::Rejected, |receipt| {
+            wire::ChangeResult::Committed(receipt.committed_character_revision.get())
+        });
+        let commands = &self.states.appearance_commands;
+        if matches!(result, wire::ChangeResult::Committed(_)) {
+            commands.remember_projection(command.game_session_id, command.command_id);
+        }
+        commands.settle(command.game_session_id, command.command_id);
+        self.states.command_ingress.complete_reconciled(
+            reference,
+            result == wire::ChangeResult::Rejected,
+            &result.encode().ok()?,
+        )
+    }
+
+    pub(super) async fn refresh_recovered_appearance(
+        &self,
+        admitted: super::connection::AdmittedSession,
+        actor: ExactActorRef,
+    ) {
+        let session = admitted.game_session_id;
+        let command = self.states.appearance_commands.1.lock().ok()
+            .and_then(|projections| projections.get(&session).copied());
+        if let Some(command_id) = command {
+            let command = UseCommand {
+                game_session_id: session,
+                command_id,
+                item_fence: admitted.item_fence,
+            };
+            if self.refresh_riding(actor, command).await.is_some() {
+                self.states.appearance_commands.settle_projection(session, command_id);
+            }
+        }
     }
 }
 fn selection(selection: &wire::Selection) -> AppearanceSelection<String> {
@@ -418,11 +542,11 @@ fn current_runtime(
 
 macro_rules! authority_methods {
     () => {
-        fn mount(&self, _actor: crate::foundation::ExactActorRef, _command: $crate::gameplay_transport::connection::UseCommand, _riding: bool) -> impl std::future::Future<Output=Option<bool>> { async { Some(false) } }
+        fn mount(&self, _actor: crate::foundation::ExactActorRef, _command: $crate::gameplay_transport::connection::UseCommand, _riding: bool) -> impl std::future::Future<Output=Result<(), oteryn_protocol_oteryn::refusal_detail::RefusalDetail>> { async { Err(oteryn_protocol_oteryn::refusal_detail::RefusalDetail::Unavailable) } }
         fn appearance_available(&self) -> bool { false }
         fn appearance_observation(&self, _actor: crate::foundation::ExactActorRef, _session: crate::foundation::GameSessionId, _entities: Vec<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>) -> impl std::future::Future<Output=Option<$crate::gameplay_transport::appearance_change::observation::Observation>> { async { None } }
         fn appearance_observation_projected(&self, actor: crate::foundation::ExactActorRef, session: crate::foundation::GameSessionId, _empty_outfit: bool, entities: Vec<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>) -> impl std::future::Future<Output=Option<$crate::gameplay_transport::appearance_change::observation::Observation>> { self.appearance_observation(actor, session, entities) }
-        fn appearance_observation_projected_result(&self, actor: crate::foundation::ExactActorRef, session: crate::foundation::GameSessionId, empty_outfit: bool, entities: Vec<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>) -> impl std::future::Future<Output=Result<$crate::gameplay_transport::appearance_change::observation::Observation, $crate::gameplay_transport::appearance_change::observation::ObservationError>> { async move { self.appearance_observation_projected(actor, session, empty_outfit, entities).await.ok_or($crate::gameplay_transport::appearance_change::observation::ObservationError::Unavailable) } }
+        fn appearance_observation_projected_result(&self, actor: crate::foundation::ExactActorRef, session: crate::foundation::GameSessionId, empty_outfit: bool, entities: Vec<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>, _periodic: bool) -> impl std::future::Future<Output=Result<$crate::gameplay_transport::appearance_change::observation::Observation, $crate::gameplay_transport::appearance_change::observation::ObservationError>> { async move { self.appearance_observation_projected(actor, session, empty_outfit, entities).await.ok_or($crate::gameplay_transport::appearance_change::observation::ObservationError::Unavailable) } }
         fn familiar_appearance(&self, _actor: crate::foundation::ExactActorRef, _command: $crate::gameplay_transport::connection::UseCommand, _kind: u32, _payload: &[u8]) -> impl std::future::Future<Output=Option<Vec<u8>>> { async { None } }
         fn appearance_change(&self, _actor: crate::foundation::ExactActorRef, _command: $crate::gameplay_transport::connection::UseCommand, _change: oteryn_protocol_oteryn::appearance::Change) -> impl std::future::Future<Output=Option<oteryn_protocol_oteryn::appearance::ChangeResult>> { async { Some(oteryn_protocol_oteryn::appearance::ChangeResult::Rejected) } }
     };
@@ -435,7 +559,7 @@ macro_rules! composed_methods {
             actor: ExactActorRef,
             command: connection::UseCommand,
             riding: bool,
-        ) -> Option<bool> {
+        ) -> Result<(), oteryn_protocol_oteryn::refusal_detail::RefusalDetail> {
             self.set_mount(actor, command, riding).await
         }
         fn appearance_available(&self) -> bool {
@@ -465,6 +589,7 @@ macro_rules! composed_methods {
             session: GameSessionId,
             empty_outfit: bool,
             entities: Vec<EntityRef>,
+            periodic: bool,
         ) -> Result<
             appearance_change::observation::Observation,
             appearance_change::observation::ObservationError,
@@ -475,6 +600,7 @@ macro_rules! composed_methods {
                 session,
                 empty_outfit,
                 entities,
+                periodic,
             )
             .await
         }

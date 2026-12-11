@@ -5,6 +5,8 @@ pub struct ItemForgePanel {
     pub resource_dialog: super::resource_dialog::ResourceDialog,
     pub preview: super::PreviewState,
     pub retry: Option<oteryn_client_runtime::cui3::item_forge::Request>,
+    /// A paid attempt needs its receipt even if a later retry is refused.
+    pub retry_uncertain: bool,
     pub submitted: Option<oteryn_client_runtime::cui3::item_forge::Request>,
     pub selected: bool,
     pub open: bool,
@@ -28,6 +30,7 @@ impl Default for ItemForgePanel {
             resource_dialog: Default::default(),
             preview: Default::default(),
             retry: None,
+            retry_uncertain: false,
             submitted: None,
             selected: false,
             open: false,

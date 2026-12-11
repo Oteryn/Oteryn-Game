@@ -222,6 +222,8 @@ pub struct EquipmentReceipt {
     pub replayed: bool,
     /// Destination slot and qualified definition, present only on a fresh equip.
     pub newly_equipped: Option<(u8, TypedDefinitionRef)>,
+    /// Exact departures from worn custody in the fresh transaction.
+    pub removed_from_equipment: Vec<[u8; 16]>,
 }
 /// Private current proof, issued only after recovery, node/session/lease/scope and independently
 /// issued active Content have been checked against actual durable owners in this transaction.
@@ -321,15 +323,7 @@ pub(super) async fn assert_current_equipment_in_transaction(
     assert_recovery_fence(tx, recovery).await?;
     super::db::lock_admission_relations(tx).await?;
     let (world, channel) = scope_of(fence).map_err(|_| rejected("equipment Channel scope"))?;
-    // Match game_content_record_activation's existing per-scope transaction lock.
-    // The runtime has SELECT, not UPDATE: table/row SHARE locks require write
-    // privileges. This lock blocks the authorized append producer without
-    // granting the runtime any Content mutation authority.
-    sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended('oteryn:content-activation:' || encode($1::bytea, 'hex')::uuid::text || ':' || encode($2::bytea, 'hex')::uuid::text, 0))")
-        .bind(world.as_bytes().as_slice())
-        .bind(channel.as_bytes().as_slice())
-        .execute(&mut **tx)
-        .await?;
+    lock_equipment_content(tx, world.as_bytes(), channel.as_bytes()).await?;
     // Existing fence takes the actual Character root lock, so all custody writers serialize.
     if let Some(command) = command {
         if !character_item_fence_is_current(
@@ -363,11 +357,7 @@ pub(super) async fn assert_current_equipment_in_transaction(
             .await?
             .map_err(|_| rejected("equipment current lifecycle fence"))?;
     }
-    let digest:Option<Vec<u8>>=sqlx::query_scalar("SELECT server_artifact_digest FROM game_content_activations WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid ORDER BY activation_sequence DESC LIMIT 1")
-        .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
-    if digest.as_deref() != Some(content_digest.as_slice()) {
-        return Err(rejected("equipment independent active Content"));
-    }
+    assert_equipment_content(tx, world.as_bytes(), channel.as_bytes(), content_digest).await?;
     let character=sqlx::query("SELECT character_revision::text,account_id::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
         .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
     let physical_transaction = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
@@ -383,6 +373,60 @@ pub(super) async fn assert_current_equipment_in_transaction(
         character_revision: number(character.try_get("character_revision")?)?,
         account: uuid(character.try_get("account_id")?)?,
     })
+}
+
+/// Check current Channel authority for an immutable result. The caller holds
+/// the recovery fence. A fresh custody write needs the equipment writer fence.
+pub(super) async fn observe_equipment_replay(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    command: CommandRef,
+    content_digest: [u8; 32],
+) -> Result<()> {
+    if content_digest == [0; 32] {
+        return Err(rejected("equipment Content pin"));
+    }
+    super::db::lock_admission_relations(tx).await?;
+    let (world, channel) = scope_of(fence).map_err(|_| rejected("equipment Channel scope"))?;
+    lock_equipment_content(tx, world.as_bytes(), channel.as_bytes()).await?;
+    if command.game_session_id() != fence.game_session_id
+        || super::character_progression::observe_item_only_fence(tx, fence, node)
+            .await?
+            .is_err()
+    {
+        return Err(rejected("equipment current fence"));
+    }
+    assert_equipment_content(tx, world.as_bytes(), channel.as_bytes(), content_digest).await
+}
+
+async fn lock_equipment_content(
+    tx: &mut Transaction<'_, Postgres>,
+    world: &[u8; 16],
+    channel: &[u8; 16],
+) -> Result<()> {
+    // Match game_content_record_activation's per-scope transaction lock. The
+    // runtime can block the authorized append without Content write privileges.
+    sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended('oteryn:content-activation:' || encode($1::bytea, 'hex')::uuid::text || ':' || encode($2::bytea, 'hex')::uuid::text, 0))")
+        .bind(world.as_slice())
+        .bind(channel.as_slice())
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+async fn assert_equipment_content(
+    tx: &mut Transaction<'_, Postgres>,
+    world: &[u8; 16],
+    channel: &[u8; 16],
+    content_digest: [u8; 32],
+) -> Result<()> {
+    let digest: Option<Vec<u8>> = sqlx::query_scalar("SELECT server_artifact_digest FROM game_content_activations WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid ORDER BY activation_sequence DESC LIMIT 1")
+        .bind(world.as_slice()).bind(channel.as_slice()).fetch_optional(&mut **tx).await?;
+    if digest.as_deref() != Some(content_digest.as_slice()) {
+        return Err(rejected("equipment independent active Content"));
+    }
+    Ok(())
 }
 /// Qualify a worn-item clock against the actual committed activity and return
 /// its origin Channel for the existing timed-expiry audit envelope.
@@ -587,6 +631,10 @@ pub async fn read_field_equipment_in_transaction(
     read_equipment_in_transaction(tx, &authority).await
 }
 
+/// Supplies last elapsed debits for the exact items leaving worn custody.
+pub type EquipmentImbuementDebits<'a> =
+    dyn Fn(&[[u8; 16]]) -> Vec<super::imbuement::ImbuementElapsed> + Sync + 'a;
+
 /// Atomic custody move/explicit combat mode: compares the complete current owner snapshot before
 /// allocating trusted IDs, changing any item or writing the receipt. Caller owns final SQL commit.
 pub async fn apply_equipment_in_transaction(
@@ -596,7 +644,8 @@ pub async fn apply_equipment_in_transaction(
     content: &impl EquipmentMoveContent,
     intent: &EquipmentIntent,
 ) -> Result<EquipmentReceipt> {
-    apply_resolved_equipment_in_transaction(tx, authority, expected, content, intent, intent).await
+    apply_resolved_equipment_in_transaction(tx, authority, expected, content, intent, intent, None)
+        .await
 }
 
 async fn apply_resolved_equipment_in_transaction(
@@ -606,6 +655,7 @@ async fn apply_resolved_equipment_in_transaction(
     content: &impl EquipmentMoveContent,
     intent: &EquipmentIntent,
     binding_intent: &EquipmentIntent,
+    imbuement_debits: Option<&EquipmentImbuementDebits<'_>>,
 ) -> Result<EquipmentReceipt> {
     same_transaction(tx, authority).await?;
     let command = authority
@@ -663,6 +713,7 @@ async fn apply_resolved_equipment_in_transaction(
             revision_after: number(row.try_get("revision_after")?)?,
             replayed: true,
             newly_equipped: None,
+            removed_from_equipment: Vec::new(),
         });
     }
     let actual = read_equipment_in_transaction(tx, authority).await?;
@@ -846,8 +897,10 @@ async fn apply_resolved_equipment_in_transaction(
                 });
                 if hand_displacement.is_some() {
                     let added = 1 + usize::from(actual.items.iter().any(|old| old.slot == *slot));
-                    hotkey::main_room(tx, authority, content, backpack_id, Some(*identity), added)
-                        .await?;
+                    hotkey::main_room(
+                        tx, authority, content, backpack_id, Some(*identity), added, None,
+                    )
+                    .await?;
                     let maximum: String = sqlx::query_scalar("SELECT COALESCE(max(placement_ordinal),0)::text FROM game_item_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid")
                         .bind(backpack_id.as_slice()).fetch_one(&mut **tx).await?;
                     let replacement = number(maximum)?
@@ -864,7 +917,7 @@ async fn apply_resolved_equipment_in_transaction(
                 }
                 if let Some(old) = actual.items.iter().find(|old| old.slot == *slot) {
                     if nested_source_parent.is_some() {
-                        hotkey::main_vacancy(tx, authority, content, backpack_id).await?;
+                        hotkey::main_vacancy(tx, authority, content, backpack_id, None).await?;
                     }
                     if !content.is_quiver_item(&key, &revision)
                         && (policy.container_capacity().is_some()
@@ -959,7 +1012,9 @@ async fn apply_resolved_equipment_in_transaction(
                     envelope["managed_destination"] =
                         json!({"parent":destination,"ordinal":next_ordinal});
                 } else {
-                    hotkey::main_vacancy(tx, authority, content, backpack_id).await?;
+                    let subtree = matches!(binding_intent, EquipmentIntent::Hotkey { .. })
+                        .then_some(*identity);
+                    hotkey::main_vacancy(tx, authority, content, backpack_id, subtree).await?;
                     let maximum: String = sqlx::query_scalar("SELECT COALESCE(max(placement_ordinal),0)::text FROM game_item_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid")
                         .bind(backpack_id.as_slice()).fetch_one(&mut **tx).await?;
                     ordinal = Some(
@@ -993,6 +1048,20 @@ async fn apply_resolved_equipment_in_transaction(
     let ids=sqlx::query("SELECT game_character_uuid_v7()::text AS transaction_id,game_character_uuid_v7()::text AS event_id").fetch_one(&mut **tx).await?;
     let transaction_id = uuid(ids.try_get("transaction_id")?)?;
     let event_id = uuid(ids.try_get("event_id")?)?;
+    let removed_from_equipment = item.filter(|_| from.is_some()).into_iter()
+        .chain(swap.iter().map(|(old, _)| old.item_instance_id))
+        .chain(hand_displacement.iter().map(|(old, _)| old.item_instance_id))
+        .collect::<Vec<_>>();
+    if let Some(debits) = imbuement_debits && !removed_from_equipment.is_empty() {
+        let changes = debits(&removed_from_equipment);
+        if !changes.is_empty() {
+            // The checkpoint trigger validates the exact still-worn occurrence.
+            // The same commit moves custody and persists that final debit.
+            super::imbuement::write_checkpoint_in_transaction(
+                tx, &authority.fence, transaction_id, &changes,
+            ).await?;
+        }
+    }
     // Legacy commands keep their original binding. The optional nested source
     // parent is NULL on those receipts; a swap also binds its second member.
     let statement = if swap.is_some() {
@@ -1086,6 +1155,7 @@ async fn apply_resolved_equipment_in_transaction(
         revision_after: next,
         replayed: false,
         newly_equipped,
+        removed_from_equipment,
     })
 }
 
@@ -1307,8 +1377,24 @@ pub struct RawLifecycleDurableFacts {
 pub struct MovementEquipmentSnapshot {
     fence: CurrentCharacterItemFence,
     equipment: EquipmentSnapshot,
+    imbuements: Vec<super::imbuement::EquippedImbuement>,
 }
 impl MovementEquipmentSnapshot {
+    async fn read(
+        tx: &mut Transaction<'_, Postgres>,
+        fence: CurrentCharacterItemFence,
+        equipment: EquipmentSnapshot,
+    ) -> std::result::Result<Self, DurabilityError> {
+        let imbuements = super::imbuement::read_worn_in_transaction(
+            tx, fence.character_id, fence.runtime_scope.world_id(),
+        ).await?;
+        Ok(Self { fence, equipment, imbuements })
+    }
+
+    pub fn imbuements(&self) -> &[super::imbuement::EquippedImbuement] {
+        &self.imbuements
+    }
+
     pub fn fence(&self) -> &CurrentCharacterItemFence {
         &self.fence
     }
@@ -1368,7 +1454,7 @@ impl DurabilityRoot {
             }
             let result = async {
                 let equipment = equipment_snapshot(&mut tx, &fence, content_digest, root.revision, false).await?;
-                Ok(MovementEquipmentSnapshot { fence, equipment })
+                Ok(MovementEquipmentSnapshot::read(&mut tx, fence, equipment).await?)
             }.await;
             tx.rollback().await?;
             Ok(result)
@@ -1406,8 +1492,9 @@ impl DurabilityRoot {
                     )
                     .await
                     .map_err(|_| DurabilityError::Unavailable)?;
+                    let movement = MovementEquipmentSnapshot::read(&mut tx, fence, equipment).await?;
                     super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(MovementEquipmentSnapshot { fence, equipment })
+                    Ok(movement)
                 })
             })
             .await
@@ -1749,7 +1836,22 @@ async fn committed_move(
         revision_after: number(row.try_get("revision_after")?)?,
         replayed: true,
         newly_equipped: None,
+        removed_from_equipment: Vec::new(),
     })))
+}
+
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    static LOSE_EQUIPMENT_MOVE_ACK: std::cell::Cell<bool>;
+}
+
+/// Lose the reply to one committed equipment write, after PostgreSQL commits it.
+#[cfg(feature = "test-support")]
+pub async fn with_lost_equipment_move_ack<F: std::future::Future>(operation: F) -> (F::Output, bool) {
+    LOSE_EQUIPMENT_MOVE_ACK.scope(std::cell::Cell::new(false), async {
+        let outcome = operation.await;
+        (outcome, LOSE_EQUIPMENT_MOVE_ACK.with(std::cell::Cell::get))
+    }).await
 }
 
 impl DurabilityRoot {
@@ -1776,11 +1878,11 @@ impl DurabilityRoot {
             fence,
             (command, None),
             content,
-            EquipmentIntent::Move {
+            (EquipmentIntent::Move {
                 item: request.item,
                 from_slot: request.from_slot,
                 to_slot: request.to_slot,
-            },
+            }, None),
         )
         .await
     }
@@ -1807,11 +1909,11 @@ impl DurabilityRoot {
             fence,
             (command, Some(origin_channel)),
             content,
-            EquipmentIntent::Move {
+            (EquipmentIntent::Move {
                 item: request.item,
                 from_slot: request.from_slot,
                 to_slot: request.to_slot,
-            },
+            }, None),
         ).await
     }
 
@@ -1852,20 +1954,17 @@ impl DurabilityRoot {
         std::result::Result<EquipmentReceipt, EquipmentMoveRefusal>,
         DurabilityError,
     > {
-        if upgrade_tier.is_some_and(|tier| tier > crate::domain::forge::ItemTier::MAX) {
-            return Ok(Err(EquipmentMoveRefusal::Rejected));
-        }
         self.commit_equipment_intent(
             recovery,
             node,
             fence,
             (command, None),
             content,
-            EquipmentIntent::Hotkey {
+            (EquipmentIntent::Hotkey {
                 definition: selection.0,
                 slot: selection.1,
                 upgrade_tier,
-            },
+            }, None),
         )
         .await
     }
@@ -1889,15 +1988,16 @@ impl DurabilityRoot {
             fence,
             (command, None),
             content,
-            EquipmentIntent::HotkeyMove {
+            (EquipmentIntent::HotkeyMove {
                 item: request.item,
                 from_slot: request.from_slot,
                 to_slot: request.to_slot,
-            },
+            }, None),
         )
         .await
     }
 
+    /// The composed equipment owner supplies its clock after the writer has fenced custody.
     async fn commit_equipment_intent<C: EquipmentMoveContent>(
         &self,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
@@ -1905,22 +2005,69 @@ impl DurabilityRoot {
         fence: &CurrentCharacterItemFence,
         (command, house_origin): (CommandRef, Option<[u8; 16]>),
         content: &C,
-        intent: EquipmentIntent,
+        (intent, imbuement_debits): (EquipmentIntent, Option<&EquipmentImbuementDebits<'_>>),
     ) -> std::result::Result<
         std::result::Result<EquipmentReceipt, EquipmentMoveRefusal>,
         DurabilityError,
     > {
-        let record = recovery
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
+        use super::CheckoutOutcome;
+        match self
+            .checkout_equipment_intent(
+                recovery,
+                node,
+                fence,
+                (command, house_origin),
+                content,
+                (intent, imbuement_debits),
+            )
+            .await
+            .checkout_outcome()
+        {
+            CheckoutOutcome::Acquired(result) => Ok(result),
+            CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy)),
+            CheckoutOutcome::Failed(error) => Err(error),
+        }
+    }
+
+    pub async fn checkout_equipment_intent<C: EquipmentMoveContent>(
+        &self,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: &CurrentCharacterItemFence,
+        (command, house_origin): (CommandRef, Option<[u8; 16]>),
+        content: &C,
+        (intent, imbuement_debits): (EquipmentIntent, Option<&EquipmentImbuementDebits<'_>>),
+    ) -> super::CheckoutResult<std::result::Result<EquipmentReceipt, EquipmentMoveRefusal>> {
+        use super::{CheckoutOutcome, CheckoutResult};
+        if matches!(&intent, EquipmentIntent::Hotkey { upgrade_tier: Some(tier), .. }
+            if *tier > crate::domain::forge::ItemTier::MAX)
+        {
+            return CheckoutResult::from_outcome(CheckoutOutcome::Acquired(Err(
+                EquipmentMoveRefusal::Rejected,
+            )));
+        }
+        let Ok(record) = recovery.record_for(self) else {
+            return CheckoutResult::from_outcome(CheckoutOutcome::Failed(
+                DurabilityError::Unavailable,
+            ));
+        };
         let node = node.clone();
         let fence = *fence;
         let digest = content.source_digest();
-        let mut context = content;
-        self.try_issue_semantic_pass()?
-            .run_with_context(&mut context, move |holder, deadline, content| {
+        let mut context = (content, imbuement_debits);
+        let pass = match self.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
+            }
+            CheckoutOutcome::Failed(error) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error));
+            }
+        };
+        let result = pass
+            .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
-                    let content: &C = content;
+                    let (content, imbuement_debits) = *context;
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
                     let attempt: Result<
                         std::result::Result<EquipmentReceipt, EquipmentMoveRefusal>,
@@ -1997,7 +2144,7 @@ impl DurabilityRoot {
                             return Ok(Err(refusal));
                         }
                         apply_resolved_equipment_in_transaction(
-                            &mut tx, &authority, &snapshot, content, &resolved, &intent,
+                            &mut tx, &authority, &snapshot, content, &resolved, &intent, imbuement_debits,
                         )
                         .await
                         .map(Ok)
@@ -2006,6 +2153,11 @@ impl DurabilityRoot {
                     match attempt {
                         Ok(Ok(receipt)) => {
                             super::db::commit_semantic_transaction(tx, deadline).await?;
+                            #[cfg(feature = "test-support")]
+                            if LOSE_EQUIPMENT_MOVE_ACK.try_with(|lost| !lost.replace(true)) == Ok(true) {
+                                return Err(DurabilityError::CommitOutcomeUnknown);
+                            }
+
                             Ok(Ok(receipt))
                         }
                         // Dropping the transaction rolls it back: a refusal writes nothing.
@@ -2014,21 +2166,28 @@ impl DurabilityRoot {
                     }
                 })
             })
-            .await
+            .await;
+        CheckoutResult::classify(result)
     }
 
     /// EQUIP-WIRE-1 replay first: the equipment receipt of `command`, read by its CommandRef
     /// alone, so a move that committed before a reconnect answers `MOVED`.
-    pub async fn read_equipment_move_receipt(
+    pub async fn checkout_equipment_move_receipt(
         &self,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         character_id: crate::domain::CharacterId,
         command: CommandRef,
-    ) -> std::result::Result<EquipmentMoveReplay, DurabilityError> {
-        let record = recovery
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?
+    ) -> super::CheckoutResult<EquipmentMoveReplay> {
+        use super::{CheckoutOutcome, CheckoutResult};
+        let Ok(record) = recovery.record_for(self) else {
+            return CheckoutResult::from_outcome(CheckoutOutcome::Failed(DurabilityError::Unavailable));
+        };
+        let pass = match self.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy)),
+            CheckoutOutcome::Failed(error) => return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error)),
+        };
+        let result = pass
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
@@ -2058,7 +2217,11 @@ impl DurabilityRoot {
                     Ok(replay)
                 })
             })
-            .await
+            .await;
+        CheckoutResult::from_outcome(match result {
+            Ok(replay) => CheckoutOutcome::Acquired(replay),
+            Err(error) => CheckoutOutcome::Failed(error),
+        })
     }
 }
 

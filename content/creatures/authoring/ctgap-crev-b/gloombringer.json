@@ -1,0 +1,125 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.gloombringer",
+      "revision": "definition-r1"
+    },
+    "display_name": "gloombringer",
+    "name_forms": {
+      "article": "a"
+    },
+    "stats": {
+      "max_health": 50000,
+      "experience": 6000,
+      "speed": 110,
+      "armor": 0,
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 50000
+    },
+    "immunities": {
+      "damage_types": [
+        "fire"
+      ],
+      "conditions": []
+    },
+    "flags": {
+      "illusionable": false,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.gloombringer",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.gloombringer",
+      "revision": "definition-r1"
+    },
+    "loot": {
+      "family": "Loot",
+      "key": "oteryn:loot.creature.gloombringer",
+      "revision": "definition-r1"
+    },
+    "inspection": {
+      "description": "a gloombringer"
+    },
+    "resistances": [],
+    "damage_reflection": [],
+    "healing_from_damage": []
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.gloombringer",
+      "revision": "definition-r1"
+    },
+    "targeting": {
+      "flee_health": 0,
+      "hostile": true,
+      "can_target": true,
+      "sense_invisible": false,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95
+    },
+    "movement": {
+      "can_walk": true,
+      "pass_through": false,
+      "pushable": true,
+      "push_items": false,
+      "push_creatures": false,
+      "field_permissions": {
+        "fire": true,
+        "energy": true,
+        "poison": true
+      }
+    },
+    "attacks": [],
+    "defenses": [],
+    "event_bindings": []
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.gloombringer",
+      "revision": "definition-r1"
+    },
+    "appearance": {
+      "selection": "invisible",
+      "palette_bindings": [],
+      "attachment_bindings": [],
+      "visual_effect_bindings": []
+    },
+    "light": {
+      "level": 0
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  },
+  "loot": {
+    "identity": {
+      "key": "oteryn:loot.creature.gloombringer",
+      "revision": "definition-r1"
+    },
+    "entries": [
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3031",
+          "revision": "definition-r1"
+        },
+        "min_count": 0,
+        "max_count": 56,
+        "probability_percent": 0,
+        "skip_later_same_item_after_success": false
+      }
+    ],
+    "algorithm": "IndependentBernoulli"
+  }
+}

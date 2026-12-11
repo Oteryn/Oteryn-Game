@@ -116,7 +116,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let encoded = encode_item_use_intent(&intent).map_err(|_| UseDisposition::Rejected)?;
         let binding: [u8; 32] = Sha256::digest(&encoded).into();
         let _permit = self
-            .spell_lane_permit()
+            .optional_spell_lane_permit()
             .await
             .ok_or(UseDisposition::Rejected)?;
         {
@@ -138,7 +138,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(Some(_)) => return Ok(Some(UseDisposition::Committed)),
             Ok(None) => {}
-            Err(crate::durability::item_use::ItemUseError::Unavailable(_)) => return Ok(None),
+            Err(crate::durability::item_use::ItemUseError::Unavailable(_)) => {
+                return Err(UseDisposition::Rejected);
+            }
             Err(_) => return Err(UseDisposition::Rejected),
         }
         let native = self
@@ -261,7 +263,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             source_quantity_before: stone.item.quantity,
             flask,
         };
-        let content = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let content = NativeItemWeights(native).for_admission(self);
+        self.mark_use_receipt(
+            command,
+            Some(super::session_ingress::UseReceipt::MiningPick { binding }),
+        );
         match self
             .root
             .commit_pick_refining(self.character, self.holder, fence, request, &content)
@@ -277,10 +283,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(crate::durability::item_use::ItemUseError::Unavailable(error)) => {
                 #[cfg(test)]
                 eprintln!("mining conversion unavailable: {error:?}");
-                let _ = error;
-                Ok(None)
+                if super::command_write::record_use_error(&error) {
+                    Ok(None)
+                } else {
+                    self.complete_consumable(command, UseDisposition::Rejected);
+                    Ok(Some(UseDisposition::Rejected))
+                }
             }
             Err(crate::durability::item_use::ItemUseError::StaleState) => {
+                self.mark_use_receipt(command, None);
                 Err(UseDisposition::StaleState)
             }
             Err(crate::durability::item_use::ItemUseError::ConflictingCommand) => {
@@ -295,6 +306,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             Err(error) => {
+                self.mark_use_receipt(command, None);
                 #[cfg(test)]
                 eprintln!("mining conversion refused: {error:?}");
                 let _ = error;

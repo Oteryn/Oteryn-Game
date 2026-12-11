@@ -44,19 +44,50 @@ fn mount_taming_postgres_real_dispatch_outcomes_refusals_replay_and_reload() -> 
         .map_err(Into::into)
 }
 
-struct WireOwner<'a, 'b, 'f, 's>(&'a ComposedFreshAdmission<'b, 'f, 's>);
+struct WireOwner<'a, 'b, 'f, 's> {
+    owner: &'a ComposedFreshAdmission<'b, 'f, 's>,
+    ledger: bool,
+    lost_ack: bool,
+}
 impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
+    fn session_commands(
+        &self,
+    ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+        self.ledger.then_some(&self.owner.states.command_ingress)
+    }
+
+    fn is_mount_taming_machine(&self, intent: &UseIntent) -> bool {
+        self.owner.is_mount_taming_machine(intent)
+    }
+
+    async fn use_soul_war_source_items(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: UseIntent,
+        source: Option<ItemKey>,
+        target: Option<ItemKey>,
+    ) -> Result<Option<UseOutcome>, ()> {
+        if intent.use_with_map_item.is_some() {
+            return self
+                .owner
+                .use_soul_war_source_items(actor, command, intent, source, target)
+                .await;
+        }
+        Ok(None)
+    }
+
     async fn observe_visible_entities(
         &self,
         actor: ExactActorRef,
     ) -> Option<crate::gameplay_transport::world_spatial::ChannelEntities> {
-        self.0.observe_visible_entities(actor).await
+        self.owner.observe_visible_entities(actor).await
     }
     async fn observe(
         &self,
         actor: ExactActorRef,
     ) -> Option<crate::gameplay_transport::world_spatial::WorldSpatialObservation> {
-        self.0.observe(actor).await
+        self.owner.observe(actor).await
     }
     async fn admit(
         &self,
@@ -70,15 +101,15 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         _: GameSessionId,
     ) -> Option<crate::gameplay_transport::item_view::InventoryItems> {
         let bag = self
-            .0
+            .owner
             .root
-            .read_character_backpack(self.0.character, item_fence().ok()?.character_id)
+            .read_character_backpack(self.owner.character, item_fence().ok()?.character_id)
             .await
             .ok()?;
-        let runtime = self.0.runtime.lock().await;
+        let runtime = self.owner.runtime.lock().await;
         let index = crate::gameplay_transport::item_ref_admission::pinned_index(
             &runtime,
-            self.0.active_generation,
+            self.owner.active_generation,
         )?;
         crate::gameplay_transport::item_view::inventory_from_backpack(bag.as_ref(), |d| {
             crate::gameplay_transport::item_ref_admission::definition_ref(index, d)
@@ -90,7 +121,7 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         fence: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
         target: ItemKey,
     ) -> Option<crate::gameplay_transport::container_view::ContainerObservation> {
-        self.0.observe_container(actor, fence, target).await
+        self.owner.observe_container(actor, fence, target).await
     }
     async fn tame_mount(
         &self,
@@ -101,9 +132,18 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         item_target: Option<ItemKey>,
         visible: bool,
     ) -> Result<Option<UseOutcome>, ()> {
-        self.0
+        let outcome = self
+            .owner
             .tame_mount(actor, command, intent, source, item_target, visible)
-            .await
+            .await?;
+        if self.lost_ack
+            && outcome
+                .as_ref()
+                .is_some_and(|result| result.disposition == UseDisposition::Committed)
+        {
+            return std::future::pending().await;
+        }
+        Ok(outcome)
     }
 }
 
@@ -128,7 +168,7 @@ fn cosmetics() -> TestResult<Vec<u8>> {
 }
 
 async fn runtime_role(root: &crate::durability::DurabilityRoot) -> TestResult {
-    let mut connection = root.try_acquire_ready()?;
+    let mut connection = crate::gameplay_transport::fixture_checkout(root.checkout_ready())?;
     sqlx::query("SET ROLE oteryn_game_runtime")
         .execute(&mut *connection)
         .await?;
@@ -164,6 +204,10 @@ fn admitted(
             id: 15,
             requires: &[4],
         },
+        OfferedCapability {
+            id: oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+            requires: &[],
+        },
     ];
     Ok(AdmittedSession {
         game_session_id: session,
@@ -173,7 +217,7 @@ fn admitted(
         first_entry: FirstEntryOutcome::Positioned,
         controller: None,
         continuity: SessionContinuity {
-            selected_capabilities: SelectedCapabilities::select(&offered, &[4, 6, 14, 15])
+            selected_capabilities: SelectedCapabilities::select(&offered, &[4, 6, 11, 14, 15])
                 .ok_or("caps")?,
             ..SessionContinuity::FRESH
         },
@@ -234,6 +278,9 @@ async fn quantity(h: &Harness) -> TestResult<i64> {
 enum Cases {
     Construction,
     Outcomes,
+    CreatureRecovery,
+    CreatureGrace,
+    CreatureReadFailed,
     Items,
     MusicBox,
 }
@@ -252,6 +299,21 @@ fn mount_taming_postgres_construction_hotkeys_use_production_catalogue() -> Test
     // replay and refusal. The separate S06 case exercises the key and loco.
     super::item_cosmetics_fixtures::run_stock_glider(false, false)?;
     super::item_cosmetics_fixtures::run_stock_glider(false, true)
+}
+
+#[test]
+fn creature_taming_recovers_after_commit_and_receipt_read_failure_postgres() -> TestResult {
+    run_pairs(Cases::CreatureRecovery)
+}
+
+#[test]
+fn creature_taming_settles_the_reserved_bear_on_grace_expiry_postgres() -> TestResult {
+    run_pairs(Cases::CreatureGrace)
+}
+
+#[test]
+fn creature_taming_sequences_an_initial_receipt_error_postgres() -> TestResult {
+    run_pairs(Cases::CreatureReadFailed)
 }
 
 #[test]

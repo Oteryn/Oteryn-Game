@@ -1,10 +1,10 @@
 use super::*;
-use crate::{combat_input::PlayCommand, play::mailbox::lock};
+use crate::play::mailbox::lock;
 #[test]
 fn returner_real_caller_requires_server_offer_and_confirms_claim() -> Result<(), Error> {
     use daily_reward::returner::{CLAIM, QUERY, Reply};
     let (link, mut incoming, outbox) = play_channel();
-    outbox.daily_reward_initialize(true);
+    outbox.daily_reward_initialize(true, false);
     lock(&link.mailbox).daily_reward.wall = Some(daily_reward::DailyRewardWall {
         lane_day: 30,
         streak: 10000,
@@ -16,7 +16,7 @@ fn returner_real_caller_requires_server_offer_and_confirms_claim() -> Result<(),
     assert!(incoming.try_recv().is_err());
     link.returner_reward_request(false);
     assert!(
-        matches!(incoming.try_recv(),Ok(PlayCommand::Feature(c)) if c.capability==182 && c.kind==QUERY && c.payload.is_empty())
+        matches!(outbox.fixture_feature_command(incoming.try_recv()?),Some(c) if c.capability==182 && c.kind==QUERY && c.payload.is_empty())
     );
     let id = [0, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1];
     outbox.daily_reward_returner_result(
@@ -40,7 +40,7 @@ fn returner_real_caller_requires_server_offer_and_confirms_claim() -> Result<(),
     );
     link.returner_reward_request(true);
     assert!(
-        matches!(incoming.try_recv(),Ok(PlayCommand::Feature(c)) if c.kind==CLAIM && c.payload==id)
+        matches!(outbox.fixture_feature_command(incoming.try_recv()?),Some(c) if c.kind==CLAIM && c.payload==id)
     );
     assert!(
         !link
@@ -105,6 +105,19 @@ async fn play_entry_queries_returner_entitlement_without_opening_daily_wall() ->
     let panel = link.daily_reward_panel();
     assert!(!panel.open);
     assert_eq!(panel.returner_notified, Some(id));
+    let console = link.chat_panel().console;
+    assert_eq!(
+        console
+            .notices
+            .text(console.filters, console.display)
+            .matches("Returner reward available")
+            .count(),
+        1
+    );
+    #[cfg(bevy_shell)]
+    assert!(link.take_window_notices().iter().any(|notice| {
+        notice.text == "Returner reward available"
+    }));
     drop(link);
     tokio::time::timeout(Duration::from_secs(2), task).await??;
     Ok(())

@@ -1,6 +1,12 @@
 #![allow(clippy::expect_used)]
 
 use super::*;
+use crate::gameplay_transport::value_command_inventory;
+
+#[test]
+fn value_command_guard() -> Result<(), Box<dyn std::error::Error>> {
+    value_command_inventory::value_command_guard()
+}
 
 #[test]
 fn registered_router_does_not_embed_the_largest_handler_future() {

@@ -119,19 +119,8 @@ pub(in crate::gameplay_transport) async fn execute(
     let fence = admitted.item_fence?;
     let actor = admitted.runtime_actor?;
     let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
-    let permit = owner.spell_lane_permit().await?;
-    // A background read can own the single ready holder. Retry only checkout;
-    // once a transaction starts, its unknown outcome must never be re-executed.
-    let retry = crate::gameplay_transport::AdmissionRetryBudget::for_command(owner.root);
-    let pass = retry
-        .retry_unavailable(async || {
-            owner
-                .root
-                .try_issue_semantic_pass()
-                .map_err(|_| crate::gameplay_transport::connection::AdmissionRefusal::Unavailable)
-        })
-        .await
-        .ok()?;
+    let permit = crate::gameplay_transport::flag_lane_checkout(owner.try_spell_lane_permit().await.checkout_outcome())?;
+    let pass = crate::gameplay_transport::flag_lane_checkout(owner.root.checkout_semantic_pass().checkout_outcome())?;
     let runtime = owner.runtime.lock().await;
     if !actor_is_current(&runtime, admitted) {
         drop(runtime);
@@ -160,6 +149,15 @@ pub(in crate::gameplay_transport) async fn execute(
         Box::pin(async move {
             let (owner, runtime) = context;
             let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+            if !intent.query()
+                && let Some(receipt) = team_finder::read_member_receipt(&mut tx, fence.character_id, command, binding).await.map_err(|_| DurabilityError::Unavailable)?
+            {
+                permit.check_scope(fence.runtime_scope).map_err(|_| DurabilityError::Unavailable)?;
+                item_tx::observe_spell_item_replay(&mut tx, owner.root, owner.character, owner.holder, &fence, command)
+                    .await.map_err(|_| DurabilityError::Unavailable)?;
+                crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
+                return Ok(DatabaseResult::Mutation(receipt));
+            }
             let authority = item_tx::assert_spell_item_authority_in_transaction(
                 &mut tx, &permit, owner.root, owner.character, owner.holder, &fence, command, binding,
             ).await.map_err(|_| DurabilityError::Unavailable)?;

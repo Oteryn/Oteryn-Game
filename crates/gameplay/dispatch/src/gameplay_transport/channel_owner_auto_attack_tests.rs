@@ -6,6 +6,8 @@
 
 mod attack_chase_budget_tests;
 mod attack_player_block_tests;
+mod distance_accuracy_tests;
+mod momentum_tests;
 
 use super::*;
 use crate::content::native_gameplay::{
@@ -34,6 +36,176 @@ fn at(micros: u64) -> SemanticTimeMicros {
 }
 
 const T0: u64 = 10_000_000;
+
+#[test]
+fn helmet_momentum_shortens_eligible_cooldowns_only_on_an_in_fight_owner_tick() {
+    use crate::gameplay_transport::actor_spell::ChannelSpellStates;
+    use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
+
+    let mut owner = owner();
+    let (actor, session) = (owner.player, owner.session);
+    let mut states = ChannelSpellStates::default();
+    states.initialize(
+        &owner.runtime,
+        actor,
+        session,
+        super::super::actor_spell::tests::FACTS,
+        (0, 0),
+        at(T0),
+    );
+    let original = at(T0 + 1_024_000_000);
+    let state = states.get_mut(&owner.runtime, actor, session).unwrap();
+    state.install_equipped_offence(EquippedOffence {
+        helmet_tier: 2,
+        ..EquippedOffence::default()
+    });
+    state
+        .cooldowns
+        .spells
+        .insert("fixture:spell".into(), original);
+    for group in ["attack", "focus"] {
+        state.cooldowns.groups.insert(group.into(), original);
+    }
+
+    for now in (T0..original.get()).step_by(2_000_000).map(at) {
+        owner.attack.tick_momentum(
+            &owner.runtime,
+            &mut states,
+            (actor, session),
+            now,
+            true,
+            |_| Some(0),
+        );
+        let cooldowns = &states
+            .get(&owner.runtime, actor, session)
+            .unwrap()
+            .cooldowns;
+        assert_eq!(cooldowns.spell_ready_at("fixture:spell"), Some(original));
+    }
+    let mut activation = None;
+    for now in (original.get()..original.get() + 1_024_000_000)
+        .step_by(2_000_000)
+        .map(at)
+    {
+        let deadline = now.checked_add(5_000_000).unwrap();
+        let state = states.get_mut(&owner.runtime, actor, session).unwrap();
+        state
+            .cooldowns
+            .spells
+            .insert("fixture:spell".into(), deadline);
+        for group in ["attack", "focus"] {
+            state.cooldowns.groups.insert(group.into(), deadline);
+        }
+        super::super::pvp_live::lock_mut(&mut states, actor, session).on_pvp_hit(now);
+        owner.attack.tick_momentum(
+            &owner.runtime,
+            &mut states,
+            (actor, session),
+            now,
+            true,
+            |_| Some(0),
+        );
+        let cooldowns = &states
+            .get(&owner.runtime, actor, session)
+            .unwrap()
+            .cooldowns;
+        assert_eq!(cooldowns.group_ready_at("attack"), Some(deadline));
+        if cooldowns.spell_ready_at("fixture:spell") != Some(deadline) {
+            let shortened = now.checked_add(3_000_000).unwrap();
+            assert_eq!(cooldowns.spell_ready_at("fixture:spell"), Some(shortened));
+            assert_eq!(cooldowns.group_ready_at("focus"), Some(shortened));
+            activation = Some((now, shortened));
+            break;
+        }
+    }
+    let (now, shortened) = activation.expect("tier 2 Momentum must activate in combat");
+    owner.attack.tick_momentum(
+        &owner.runtime,
+        &mut states,
+        (actor, session),
+        now,
+        true,
+        |_| Some(0),
+    );
+    let cooldowns = &states
+        .get(&owner.runtime, actor, session)
+        .unwrap()
+        .cooldowns;
+    assert_eq!(cooldowns.spell_ready_at("fixture:spell"), Some(shortened));
+}
+
+#[test]
+fn helmet_momentum_owner_tick_includes_the_active_wheel_gem() -> Result<(), &'static str> {
+    use crate::gameplay_transport::actor_spell::ChannelSpellStates;
+    use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
+    use oteryn_gameplay_progression::wheel_effects::WheelRuntimeEffects;
+
+    let mut owner = owner();
+    let (actor, session) = (owner.player, owner.session);
+    let mut states = ChannelSpellStates::default();
+    states
+        .initialize(
+            &owner.runtime,
+            actor,
+            session,
+            crate::spell::cast::CharacterCastFacts {
+                level: 500,
+                ..super::super::actor_spell::tests::FACTS
+            },
+            (0, 0),
+            at(T0),
+        )
+        .ok_or("caster initialization")?;
+
+    let now = at(T0 + 2_000_000);
+    let deadline = at(now.get() + 5_000_000);
+    let state = states
+        .get_mut(&owner.runtime, actor, session)
+        .ok_or("caster")?;
+    state.install_equipped_offence(EquippedOffence {
+        helmet_tier: 2,
+        ..EquippedOffence::default()
+    });
+    state
+        .apply_owner_promotion_transition(true, true, Some(deadline.get()))
+        .map_err(|_| "promoted premium caster")?;
+    let mut wheel = WheelRuntimeEffects::default();
+    wheel
+        .sockets
+        .gem_values_milli
+        .insert(("momentum_chance".into(), String::new()), 330);
+    state.install_wheel_effects(wheel);
+    state
+        .cooldowns
+        .spells
+        .insert("fixture:spell".into(), deadline);
+    super::super::pvp_live::lock_mut(&mut states, actor, session).on_pvp_hit(at(T0));
+    owner.attack.tick_momentum(
+        &owner.runtime,
+        &mut states,
+        (actor, session),
+        at(T0),
+        true,
+        |_| None,
+    );
+    // 4.2% falls between the tier-2 helmet's 4.05% and its 4.38% chance with the gem.
+    owner.attack.tick_momentum(
+        &owner.runtime,
+        &mut states,
+        (actor, session),
+        now,
+        true,
+        |_| Some(4_200),
+    );
+    let state = states
+        .get(&owner.runtime, actor, session)
+        .ok_or("caster after tick")?;
+    assert_eq!(
+        state.cooldowns.spell_ready_at("fixture:spell"),
+        Some(at(now.get() + 3_000_000))
+    );
+    Ok(())
+}
 
 fn rat_policy(digest: [u8; 32]) -> CompiledCreaturePolicies {
     CompiledCreaturePolicies::from_active_artifact(
@@ -249,6 +421,95 @@ impl Owner {
 
     fn entry(&self) -> &ActorAttack {
         &self.attack.entries[self.attack.index(self.player, self.session).unwrap()]
+    }
+}
+
+#[test]
+fn diamond_arrow_takes_a_scripted_swing_below_and_at_level_150() {
+    use super::super::actor_spell::{ChannelSpellStates, tests::FACTS};
+    use crate::durability::character_equipment::EquipmentSnapshot;
+    use crate::durability::item_mint::TypedDefinitionRef;
+
+    let mut owner = owner();
+    assert_eq!(
+        owner.target(T0, Some(owner.rat), 1),
+        AttackIntentDisposition::Ok
+    );
+    let world = owner.room.movement_cells().scope().world_id;
+    let (controller, _) =
+        crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
+    let content = controller.active().unwrap().native_gameplay().unwrap();
+    let item = |slot, id| EquippedItem {
+        tier: 0,
+        slot,
+        item_instance_id: [slot; 16],
+        definition: TypedDefinitionRef {
+            family: "Item".into(),
+            production_key: format!("oteryn:item.tibia.i{id}"),
+            revision_ref: "definition-r1".into(),
+        },
+        quantity: 1,
+        state_revision: 1,
+    };
+    let digest = content.source_digest();
+    let equipment = EquipmentSnapshot {
+        character: uuid(5),
+        content_digest: digest,
+        character_revision: 1,
+        revision: 1,
+        combat_mode: None,
+        items: vec![item(5, 3350), item(10, 35901)],
+    };
+    let loadout = ranged::loadout(content, &equipment, &[], FACTS.level)
+        .flatten()
+        .unwrap();
+    let entry = owner
+        .attack
+        .entry(&owner.runtime, owner.player, owner.session)
+        .unwrap();
+    entry.weapon = Some(WeaponFacts {
+        weapon: swing_weapon(content, &equipment.items).unwrap(),
+        item_key: Some(loadout.weapon.definition.production_key.clone()),
+        ranged: Some(loadout),
+        content_digest: digest,
+        read_at: at(T0),
+    });
+    let constants = AttackConstants::checked_in().unwrap();
+    for (level, intervals_elapsed) in [(149, 0), (150, 1)] {
+        let now = at(T0 + u64::from(intervals_elapsed) * constants.attack_interval_micros());
+        let mut states = ChannelSpellStates::default();
+        states
+            .initialize(
+                &owner.runtime,
+                owner.player,
+                owner.session,
+                crate::spell::cast::CharacterCastFacts {
+                    vocation: crate::spell::Vocation::Paladin,
+                    level,
+                    ..FACTS
+                },
+                (0, 0),
+                now,
+            )
+            .unwrap();
+        let selected = drain::select_swing(
+            entry,
+            &owner.runtime,
+            &states,
+            &owner.room,
+            digest,
+            now,
+            constants,
+        );
+        assert_eq!(
+            selected
+                .and_then(|swing| swing.weapon.ranged)
+                .and_then(|loadout| loadout.scripted_arrow()),
+            Some(ranged::ScriptedArrow::Diamond),
+            "Diamond Arrow scripted swing at level {level}"
+        );
+        assert_eq!(entry.next_ordinal, intervals_elapsed + 1);
+        assert_eq!(entry.target_ref, Some(owner.rat));
     }
 }
 
@@ -2003,4 +2264,80 @@ fn floor_exhaust_pauses_due_attack_without_clearing_target_or_consuming_swing() 
     );
     assert_eq!(entry.next_ordinal, 1);
     assert_eq!(entry.target_ref, Some(owner.rat));
+}
+
+#[test]
+fn transcendence_owner_installs_stage_three_avatar_after_offense()
+-> Result<(), Box<dyn std::error::Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            use crate::gameplay_transport::actor_spell::ChannelSpellStates;
+            use crate::spell::{Vocation, cast::CharacterCastFacts};
+            use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
+            use oteryn_gameplay_domain::domain::condition::ConditionValues;
+
+            let content = crate::gameplay_transport::equipment_move::equipment_effects_owner::tests::tier_proc_content()
+                .map_err(|error| error.to_string())?;
+            let Owner { runtime, player, session, mut attack, .. } = owner();
+            let mut spells = ChannelSpellStates::default();
+            spells.initialize(&runtime, player, session, CharacterCastFacts {
+                vocation: Vocation::EliteKnight,
+                level: 500,
+                magic_level: 10,
+                max_health: 1_000,
+                max_mana: 500,
+                max_soul: 100,
+            }, (0, 0), at(T0)).ok_or("playable spell actor")?;
+            spells.get_mut(&runtime, player, session).ok_or("live spell state")?
+                .install_equipped_offence(EquippedOffence {
+                    legs_tier: 6,
+                    boots_tier: 3,
+                    ..EquippedOffence::default()
+                });
+            let who = (player, session);
+            attack.record_hit_taken(&runtime, player, session, at(T0));
+            assert!(attack.prepare_transcendence(&runtime, &spells, &content, who, at(T0)).is_none());
+
+            let (now, trial) = (1..=2_000).find_map(|i| {
+                let now = at(T0 + i * 2_000_000 + 17);
+                attack.record_aggressive_spell(&runtime, player, session, now);
+                attack.prepare_transcendence(&runtime, &spells, &content, who, now)
+                    .map(|trial| (now, trial))
+            }).ok_or("deterministic winning Transcendence trial")?;
+            attack.commit_transcendence(&runtime, &mut spells, who, trial);
+            let state = spells.get(&runtime, player, session).ok_or("live spell state")?;
+            let end = now.get() + 7_000_000;
+            assert!(matches!(
+                state.owned_conditions().attributes_at(end - 1),
+                Some(ConditionValues::Attributes {
+                    critical_chance_percent: 100,
+                    critical_extra_percentage_points: 15,
+                    incoming_reduction_percent: 15,
+                    ..
+                })
+            ));
+            assert_eq!(state.owned_conditions().outfit_at(end - 1), Some(1593));
+            assert_eq!(state.owned_conditions().attributes_at(end), None);
+            assert_eq!(state.owned_conditions().outfit_at(end), None);
+            assert!(state.cooldowns.spells.is_empty());
+
+            let mut active_offence = state.equipped_offence();
+            equipped_offence::apply_avatar_critical(&mut active_offence, state, at(end - 1));
+            assert_eq!(active_offence.critical(100, 10_000), 125);
+            let mut expired_offence = state.equipped_offence();
+            equipped_offence::apply_avatar_critical(&mut expired_offence, state, at(end));
+            assert_eq!(expired_offence.critical(100, 10_000), 100);
+
+            let index = attack.index(player, session).ok_or("attack entry")?;
+            let last_trial = attack.entries[index].transcendence_tick_us;
+            let next = at(now.get() + 2_000_000);
+            attack.record_aggressive_spell(&runtime, player, session, next);
+            assert!(attack.prepare_transcendence(&runtime, &spells, &content, who, next).is_none());
+            assert_eq!(attack.entries[index].transcendence_tick_us, last_trial);
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "Transcendence owner test panicked")??;
+    Ok(())
 }

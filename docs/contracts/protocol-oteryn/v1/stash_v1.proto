@@ -11,7 +11,7 @@ message StashIntentV1 {
   optional uint64 item_handle = 3; // stow only
   optional bytes row_handle = 4; // withdraw only; exact 16-byte last_entry_id
   optional uint32 amount = 5; // withdraw: 1..20*stack_max; quantity stow: 1..100
-  optional StashFilterV1 filter = 6; // fresh view only; excluded from conversion receipt identity
+  optional StashFilterV1 filter = 6; // fresh view criteria included in the original request bytes
 }
 message StashFilterV1 {
   string search = 1; // <=128 UTF-8 bytes, case-insensitive name/key substring
@@ -25,6 +25,7 @@ message StashRowV1 {
   string definition_revision = 3; // 1..512 UTF-8 bytes
   uint32 quantity = 4; // 1..1,000,000,000
   bool migration_required = 5;
+  optional uint32 stack_maximum = 6; // capability 735 only; 1..100 units per output stack
 }
 message StashReplyV1 {
   uint32 outcome = 1; // 1 opened, 2 committed, 3 no locker, 4 stale, 5 no room,
@@ -42,8 +43,8 @@ message StashReplyV1 {
 // Domain 27/type 1 replaces the complete page. Its revision is connection-local.
 // Browse reopens after reconnect/resync. Row handles are invalidated by value
 // changes or another mechanic command. Every mutation rechecks locker reach.
-// Receipt fields (transaction, outcome) are durable. Page rows are a fresh view
-// and are omitted outside reach, including on a historical receipt replay.
+// Receipt fields (transaction, outcome) are durable. The early receipt reply
+// omits page rows. A fresh page read rechecks current locker or Steward access.
 // Existing domain 9/11/14 inventory refresh follows a committed conversion.
 // Native rules follow tibia.com news 8076: Free, current Premium and expired
 // Premium accounts may stow and withdraw. They otherwise differ intentionally
@@ -55,8 +56,9 @@ message StashReplyV1 {
 // active item pin and admitted NPC offers. Unmatched/old revisions remain visible
 // with empty criteria and remain searchable by key. Category/trader criteria
 // select only known matching metadata.
-// Conversion receipts retain their original canonical base intent; view criteria
-// never select a definition to mint or change a durable receipt.
+// A conversion receipt matches the character, command type and ID, exact
+// original request bytes, and the original non-NULL fence. A legacy receipt
+// with no original fence refuses the retry and guards against a second write.
 
 // Action 4 takes the requested units from the selected carried stack, retaining
 // the source's identity and placement when a remainder stays. An amount above

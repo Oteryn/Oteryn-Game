@@ -109,6 +109,6 @@ fn array_position(value: &Value) -> Option<MovementLocalPosition> {
         floor: i16::try_from(value.get(2)?.as_i64()?).ok()?,
     })
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "presentation_tests.rs"]
 mod tests;

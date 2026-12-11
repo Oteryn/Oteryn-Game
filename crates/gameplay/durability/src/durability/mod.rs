@@ -3,6 +3,10 @@
 include!("core_modules.rs");
 
 // Keep sorted by module name; insert in order, never append.
+pub mod adm_g18_character;
+mod adm_g18_database;
+pub mod admin_action_audit;
+pub mod admin_value;
 pub mod arena_match;
 pub mod bazaar;
 pub mod bed_regen;
@@ -18,6 +22,7 @@ pub mod character_home_town;
 pub mod character_known_spells;
 pub mod chat_public;
 pub mod coin_market;
+pub mod command_replay;
 pub mod creature_source_items;
 pub mod daily_boost;
 pub mod daily_reward;
@@ -28,6 +33,7 @@ mod daily_reward_jokers;
 mod daily_reward_picked_items;
 pub mod dawnport_departure;
 pub mod endgame_terminal;
+mod event_instances;
 pub mod exercise_training;
 pub mod field_removal;
 pub mod guild_chat;
@@ -42,6 +48,7 @@ pub mod hunting_stamina;
 pub mod hunting_xp;
 pub mod inspection;
 pub mod inventory_capacity;
+pub mod item_rotate;
 pub mod journal;
 pub mod mail_text_policy;
 #[allow(dead_code)]

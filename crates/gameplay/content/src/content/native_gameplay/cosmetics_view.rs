@@ -50,6 +50,12 @@ impl AppearanceContent<String> for NativeCosmeticsView {
             );
         }
         keys.push(MARRIAGE_GRANT_KEY.into());
+        keys.extend(
+            SOURCE_MOUNT_GRANTS
+                .iter()
+                .filter(|source| self.source_mount_admitted(source))
+                .map(|source| source.grant.into()),
+        );
         keys.sort();
         keys.dedup();
         keys
@@ -64,6 +70,19 @@ impl AppearanceContent<String> for NativeCosmeticsView {
             crate::content::store_cosmetics::unlock(self, grant_key, provenance, target)
         {
             return fact;
+        }
+        if let Some(source) = SOURCE_MOUNT_GRANTS
+            .iter()
+            .find(|source| source.grant == grant_key)
+        {
+            let compatible = provenance == "crystal-9f5a72c-quest-rewards-v1"
+                && target == EarnedCosmetic::Mount(source.mount)
+                && self.source_mount_admitted(source);
+            return if compatible {
+                UnlockFact::Compatible
+            } else {
+                UnlockFact::Incompatible
+            };
         }
         if grant_key == MARRIAGE_GRANT_KEY {
             let compatible = provenance == MARRIAGE_PROVENANCE
@@ -108,6 +127,9 @@ impl AppearanceContent<String> for NativeCosmeticsView {
         sex: crate::domain::appearance::Sex,
     ) -> UnlockFact {
         if grant_key == MARRIAGE_GRANT_KEY
+            || SOURCE_MOUNT_GRANTS
+                .iter()
+                .any(|source| source.grant == grant_key)
             || provenance == DROME_PROVENANCE
             || provenance == crate::content::store_cosmetics::PROVENANCE
         {
@@ -141,6 +163,52 @@ impl AppearanceContent<String> for NativeCosmeticsView {
 
 // Crystal 201189f data/XML/mounts.xml:211; data/XML/outfits.xml:112,244.
 // These are explicit grant mappings against already admitted native definitions.
+struct SourceMountGrant {
+    mount: &'static str,
+    grant: &'static str,
+    look: u32,
+}
+
+const SOURCE_MOUNT_GRANTS: &[SourceMountGrant] = &[
+    SourceMountGrant {
+        mount: "oteryn:content.mount.bright_percht_sleigh",
+        grant: "oteryn:content.mount.bright_percht_sleigh/quest-grant",
+        look: 1164,
+    },
+    SourceMountGrant {
+        mount: "oteryn:content.mount.cold_percht_sleigh",
+        grant: "oteryn:content.mount.cold_percht_sleigh/quest-grant",
+        look: 1163,
+    },
+    SourceMountGrant {
+        mount: "oteryn:content.mount.dark_percht_sleigh",
+        grant: "oteryn:content.mount.dark_percht_sleigh/quest-grant",
+        look: 1165,
+    },
+    SourceMountGrant {
+        mount: "oteryn:content.mount.mutated_abomination_mount",
+        grant: "oteryn:content.mount.mutated_abomination_mount/quest-grant",
+        look: 1599,
+    },
+    SourceMountGrant {
+        mount: "oteryn:content.mount.rift_runner",
+        grant: "oteryn:content.mount.rift_runner/quest-grant",
+        look: 848,
+    },
+    SourceMountGrant {
+        mount: "oteryn:content.mount.stampor_mount",
+        grant: "oteryn:content.mount.stampor_mount/quest-grant",
+        look: 378,
+    },
+];
+
+impl NativeCosmeticsView {
+    fn source_mount_admitted(&self, source: &SourceMountGrant) -> bool {
+        self.mount_metadata(source.mount)
+            .is_some_and(|(look, _, _)| look == source.look)
+    }
+}
+
 pub const DROME_PROVENANCE: &str = "crystal-201189f-tibiadrome-v1";
 const DROME_PHANT: &str = "oteryn:appearance-grant/tibiadrome/phant";
 const DROME_LION: &str = "oteryn:appearance-grant/tibiadrome/lion-of-war-base";

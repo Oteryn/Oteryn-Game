@@ -38,25 +38,33 @@ pub(super) enum MonkSave {
     Unknown,
 }
 
+pub(super) fn owner_time(
+    origin: std::time::Instant,
+    #[cfg(test)] test_owner_time: &std::sync::atomic::AtomicU64,
+) -> SemanticTimeMicros {
+    #[cfg(test)]
+    {
+        let fixed = test_owner_time.load(std::sync::atomic::Ordering::Relaxed);
+        if fixed != 0 {
+            return SemanticTimeMicros::from_micros(fixed - 1);
+        }
+    }
+    let elapsed = origin.elapsed();
+    #[cfg(feature = "qualification-clock")]
+    let elapsed = elapsed.saturating_add(std::time::Duration::from_millis(
+        crate::world_clock::qualification_offset_ms(),
+    ));
+    SemanticTimeMicros::from_micros(u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX))
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// The owner time of the Channel runtime (spell cast §2): process-local and monotonic.
     pub(super) fn owner_now(&self) -> SemanticTimeMicros {
-        #[cfg(test)]
-        {
-            let fixed = self
-                .states
-                .test_owner_time
-                .load(std::sync::atomic::Ordering::Relaxed);
-            if fixed != 0 {
-                return SemanticTimeMicros::from_micros(fixed - 1);
-            }
-        }
-        let elapsed = self.clock_origin.elapsed();
-        #[cfg(feature = "qualification-clock")]
-        let elapsed = elapsed.saturating_add(std::time::Duration::from_millis(
-            crate::world_clock::qualification_offset_ms(),
-        ));
-        SemanticTimeMicros::from_micros(u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX))
+        owner_time(
+            self.clock_origin,
+            #[cfg(test)]
+            &self.states.test_owner_time,
+        )
     }
 
     /// The durable monk values a new runtime actor of `character_id` loads (§8.2). `None` when

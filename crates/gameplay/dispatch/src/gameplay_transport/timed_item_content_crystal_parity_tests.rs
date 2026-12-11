@@ -202,7 +202,7 @@ fn condition_ring_equipment_preserves_physical_custody_facts() {
     let controller = native();
     let native = native_state(&controller);
     let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(native);
-    for item in [3049, 3052, 3086, 3089, 3098, 3100] {
+    for item in [3049, 3052, 3053, 3086, 3089, 3097, 3098, 3100] {
         let definition = typed_of(native, item).expect("source ring identity");
         let physical = crate::gameplay_transport::item_ref_admission::generation_item_facts(
             native,

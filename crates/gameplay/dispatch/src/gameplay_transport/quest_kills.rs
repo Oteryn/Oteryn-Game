@@ -1,6 +1,7 @@
 //! Source personal kill counters ride the existing native death queue and revision slot.
 use super::{ComposedFreshAdmission, kill_reward::PendingKillSettlement};
 use crate::durability::{
+    DurabilityError,
     character_progression::{CharacterProgressionError, ExperienceRewardOccurrence},
     quest_state::{QuestCause, QuestTransitionOutcome},
 };
@@ -18,9 +19,9 @@ pub(super) struct Recipient {
 pub(super) async fn settle(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     entry: &PendingKillSettlement,
-) -> bool {
+) -> Result<(), DurabilityError> {
     if oteryn_gameplay_quests::quest::source_deaths::overlord(&entry.creature).is_some() {
-        return true; // The frozen group joins the native XP/death transaction instead.
+        return Ok(()); // The frozen group joins the native XP/death transaction instead.
     }
     // Encounter-only counters are absent from ordinary creature discovery.
     // Their admitted phase owner already froze exact recipients on this death;
@@ -39,19 +40,19 @@ pub(super) async fn settle(
             .as_ref()
             .is_none_or(|frozen| frozen.native.is_empty())
     {
-        return true;
+        return Ok(());
     }
     let Some(frozen) = &entry.grizzly else {
-        return false;
+        return Err(DurabilityError::CommitRejected);
     };
     if frozen.native.is_empty() {
-        return true;
+        return Ok(());
     }
     let Some(catalogue) = &owner.quest_catalogue else {
-        return false;
+        return Err(DurabilityError::CommitRejected);
     };
     let Ok(occurrence) = ExperienceRewardOccurrence::from_bytes(entry.facts.occurrence) else {
-        return false;
+        return Err(DurabilityError::CommitRejected);
     };
     let principal = entry.facts.principal;
     let needs_peer_admission = |recipient: &Recipient| {
@@ -59,10 +60,8 @@ pub(super) async fn settle(
             && oteryn_gameplay_quests::quest::source_deaths::rule(&recipient.death.transition)
                 .is_some_and(|rule| rule.top_damage_party)
     };
-    if frozen.native.iter().any(needs_peer_admission)
-        && !resolve_source_party(owner, entry, frozen).await
-    {
-        return false;
+    if frozen.native.iter().any(needs_peer_admission) {
+        resolve_source_party(owner, entry, frozen).await?;
     }
     for (index, recipient) in frozen.native.iter().enumerate() {
         if needs_peer_admission(recipient)
@@ -73,10 +72,8 @@ pub(super) async fn settle(
         {
             continue;
         }
-        let fence = match owner.current_quest_fence(recipient.session).await {
-            Ok(Some(fence)) => fence,
-            Ok(None) => continue,
-            Err(()) => return false,
+        let Some(fence) = owner.current_quest_fence_durable(recipient.session).await? else {
+            continue;
         };
         if fence.character_id.as_bytes() != &recipient.character
             || fence.character_lease_generation != recipient.lease_generation
@@ -189,43 +186,43 @@ pub(super) async fn settle(
                         .is_err()
                     {
                         runtime.retire_owner_cycle();
-                        return false;
+                        return Err(DurabilityError::CommitRejected);
                     }
                 }
                 owner.refresh_quest_session(recipient.session, false).await;
             }
             Ok(QuestTransitionOutcome::Refused(_) | QuestTransitionOutcome::ObligationClosed) => {}
             Err(
-                CharacterProgressionError::Unavailable(_)
-                | CharacterProgressionError::CharacterRevisionMismatch,
+                error @ (CharacterProgressionError::Unavailable(_)
+                | CharacterProgressionError::CharacterRevisionMismatch),
             ) => {
                 owner.schedule_quest_refresh(recipient.session);
-                return false;
+                return Err(super::kill_reward::progression_failure(error));
             }
             Err(error) => super::operator_event(&format!("quest_kill_refused reason={error:?}")),
         }
     }
-    true
+    Ok(())
 }
 
 pub(super) async fn resolve_source_party(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     entry: &PendingKillSettlement,
     frozen: &super::grizzly_kills::FrozenGrizzlyDeath,
-) -> bool {
+) -> Result<(), DurabilityError> {
     let principal = entry.facts.principal;
     if frozen.source_party.get().is_none()
         && let Some(party_at_death) = frozen.source_party_at_death
     {
-        let party = match owner.current_quest_fence(principal.session).await {
-            Ok(Some(fence))
+        let party = match owner.current_quest_fence_durable(principal.session).await? {
+            Some(fence)
                 if fence.character_id.as_bytes() == principal.character.as_bytes()
                     && fence.character_lease_generation == principal.lease_generation
                     && fence.runtime_scope == entry.facts.death.runtime_scope()
                     && fence.scope_ownership_generation
                         == entry.facts.death.scope_ownership_generation() =>
             {
-                let Ok(party) = owner
+                owner
                     .root
                     .read_source_death_party(
                         owner.character,
@@ -234,16 +231,11 @@ pub(super) async fn resolve_source_party(
                         entry.facts.died_at_unix_ms,
                         party_at_death,
                     )
-                    .await
-                else {
-                    return false;
-                };
-                party
+                    .await?
             }
-            Ok(_) => Vec::new(),
-            Err(()) => return false,
+            _ => Vec::new(),
         };
         let _ = frozen.source_party.set(party);
     }
-    true
+    Ok(())
 }

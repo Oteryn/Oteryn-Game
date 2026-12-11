@@ -86,6 +86,9 @@ impl StoreTransport for ExistingDebit {
             }
             Operation::PublishStoreDeliveryReceiptV1 => {
                 ledger.receipts.push(request);
+                if ledger.receipts.len() == 1 {
+                    return Box::pin(async { Err(TransportFailure::Unavailable) });
+                }
                 serde_json::json!({"contract_version":1,"result":"accepted"})
             }
             _ => return Box::pin(async { Err(TransportFailure::NotFound) }),
@@ -121,6 +124,7 @@ fn scenario(answered: bool, invalid_local: bool) -> TestResult {
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(current.item_fence());
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
         admitted.controller.as_mut().ok_or("controller binding")?.account_id = account;
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             &[OfferedCapability { id: wire::CAPABILITY_STORE_V1, requires: &[] }],
@@ -129,6 +133,7 @@ fn scenario(answered: bool, invalid_local: bool) -> TestResult {
         let request = wire::StorePurchaseRequest {
             purchase_request_id: id(230), offer_key: OFFER.into(), catalog_revision: old_revision(),
             price: 37, currency: "TIBIA_COIN".into(), // fixture quote, never a proposed production price
+            requested_name: None,
         };
         let old_binding = rules::PurchaseStoreOffer {
             purchase_request_id: rules::PurchaseRequestId::from_bytes(request.purchase_request_id).map_err(debug)?,
@@ -225,6 +230,8 @@ fn scenario(answered: bool, invalid_local: bool) -> TestResult {
         assert!(owner.root.prey_list_expansion_owned(owner.character, current.character_id).await.map_err(debug)?);
         let replay = send(&owner, &mut admitted, &request).await?;
         assert_eq!(replay, (CommandStatus::Accepted, bytes));
+        assert_eq!(ledger.lock().expect("ledger").receipts.len(), 1);
+        super::store_fixtures::publish_pending_receipts(&owner).await?;
         assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_prey_expansions").fetch_one(&h.pool).await?, 1);
         assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM store_delivery_receipts WHERE entitlement_key='prey-list-expansion' AND item_instance_id IS NULL").fetch_one(&h.pool).await?, 1);
         assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM store_receipt_outbox").fetch_one(&h.pool).await?, 1);
@@ -233,6 +240,7 @@ fn scenario(answered: bool, invalid_local: bool) -> TestResult {
             assert_eq!(ledger.purchases, usize::from(!answered));
             assert_eq!(ledger.debits, 1);
             assert_eq!(ledger.receipts.len(), 2);
+            assert_eq!(ledger.receipts[0], ledger.receipts[1]);
         }
         drop(owner);
         drop(authority);

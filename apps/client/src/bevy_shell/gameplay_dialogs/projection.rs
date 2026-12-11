@@ -51,6 +51,13 @@ pub(super) fn project(
         return;
     }
     *previous = id.map(|id| (id, switch_view.cloned()));
+    // Logout confirmation must receive input above the proficiency panel that opened it.
+    let logout = pending.is_some_and(|request| {
+        matches!(request.content, Content::Logout | Content::StalledLogout(_))
+    });
+    commands
+        .entity(overlay)
+        .insert(GlobalZIndex(DIALOG_LAYER + i32::from(logout)));
     if let Some(entity) = panel.take() {
         commands.entity(entity).despawn();
     }
@@ -62,6 +69,25 @@ pub(super) fn project(
         background.0 = Color::NONE;
         let (rotate, wrap) = owner.furniture(menu.as_deref());
         let entries = context_items(&request.content, rotate, wrap);
+        let entries = if request.rotation.is_some() {
+            let mut entries = entries;
+            let index = entries
+                .iter()
+                .position(|(_, choice)| {
+                    matches!(choice, Choice::Rotate | Choice::Wrap | Choice::Browse)
+                })
+                .unwrap_or(entries.len());
+            if let Some((item, Choice::Rotate)) = entries.get_mut(index) {
+                *item = super::popup::Item::entry("Rotate house furniture");
+            }
+            entries.insert(
+                index,
+                (super::popup::Item::entry("Rotate"), Choice::RotateItem),
+            );
+            entries
+        } else {
+            entries
+        };
         let items: Vec<_> = entries.iter().map(|(item, _)| item.clone()).collect();
         let look = super::popup::Look {
             font: skin.font.clone(),
@@ -211,7 +237,7 @@ const ATTACK: &str = "Alt";
 
 /// The popup rows of a context menu in Tibia Global order, each with the choice it makes.
 /// Items and ground: Look, Use, Use with, Open, then Rotate, Wrap/Unwrap, Browse Field and
-/// Trade with. Creatures and players: Attack, Look, Message to, Add to VIP list, Ignore,
+/// Trade with. Creatures and players: Attack, Follow, Look, Message to, Add to VIP list, Ignore,
 /// Invite to Party, then Inspect, Report and Copy Name.
 pub(super) fn context_items(
     content: &Content,
@@ -227,9 +253,11 @@ pub(super) fn context_items(
         report,
         trade,
         browse,
+        marker,
         npc,
         player,
         attack,
+        follow,
     } = content
     else {
         return Vec::new();
@@ -255,6 +283,9 @@ pub(super) fn context_items(
             "Attack"
         };
         first.push((Item::shortcut(label, ATTACK), Choice::Attack));
+    }
+    if follow.is_some() {
+        first.push((Item::entry("Follow"), Choice::Follow));
     }
     if let Some(choice) = find(Action::Look) {
         first.push((Item::shortcut("Look", LOOK), choice));
@@ -293,6 +324,9 @@ pub(super) fn context_items(
     }
     if browse.is_some() {
         world.push((Item::entry("Browse Field"), Choice::Browse));
+    }
+    if marker.is_some() {
+        world.push((Item::entry("Add marker on this tile"), Choice::MarkTile));
     }
     if npc.is_some() {
         world.push((Item::entry("Talk"), Choice::Talk));

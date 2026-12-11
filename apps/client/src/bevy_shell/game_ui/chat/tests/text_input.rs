@@ -1,6 +1,6 @@
 use super::super::*;
 use crate::{
-    combat_input::PlayCommand,
+    combat_input::{ChatCompletion, PlayCommand},
     play::{PlayView, play_channel},
 };
 use bevy::{
@@ -106,14 +106,18 @@ fn key(app: &mut App, code: KeyCode, logical_key: Key, text: Option<&str>) {
     });
 }
 fn sent(commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>) -> Option<ChatIntent> {
-    std::iter::from_fn(|| commands.try_recv().ok()).find_map(|command| {
-        if let PlayCommand::ChatPublic(intent) = command {
-            Some(intent)
-        } else {
-            None
-        }
+    composer_sent(commands).map(|(intent, _)| intent)
+}
+
+fn composer_sent(
+    commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+) -> Option<(ChatIntent, ChatCompletion)> {
+    std::iter::from_fn(|| commands.try_recv().ok()).find_map(|command| match command {
+        PlayCommand::ChatComposer(intent, completion) => Some((intent, completion)),
+        _ => None,
     })
 }
+
 #[test]
 fn last_character_and_enter_in_one_frame_send_the_completed_editor() -> TestResult {
     let (mut app, _editor, mut commands) = app()?;
@@ -125,7 +129,10 @@ fn last_character_and_enter_in_one_frame_send_the_completed_editor() -> TestResu
     );
     key(&mut app, KeyCode::Enter, Key::Enter, None);
     app.update();
-    assert!(matches!(sent(&mut commands), Some(ChatIntent::Say { text, .. }) if text == "hello"));
+    let sent = composer_sent(&mut commands).ok_or("composer send")?;
+    assert!(matches!(&sent.0, ChatIntent::Say { text, .. } if text == "hello"));
+    super::answer_composer(&app, &sent, oteryn_session::ChatDisposition::Ok)?;
+    app.update();
     assert_eq!(
         app.world()
             .resource::<ChatState>()
@@ -354,5 +361,84 @@ fn copy_then_insert_and_enter_wait_for_the_new_draft() -> TestResult {
     assert!(sent(&mut commands).is_none());
     app.update();
     assert!(matches!(sent(&mut commands), Some(ChatIntent::Say { text, .. }) if text == "hello"));
+    Ok(())
+}
+
+#[test]
+fn lane03_refused_chat_preserves_draft_and_excludes_it_from_history() -> TestResult {
+    let (mut app, editor, mut commands) = app()?;
+    key(&mut app, KeyCode::Enter, Key::Enter, None);
+    app.update();
+    let sent = composer_sent(&mut commands).ok_or("composer send")?;
+    assert!(matches!(&sent.0, ChatIntent::Say { text, .. } if text == "hell"));
+    assert_eq!(
+        app.world()
+            .get::<EditableText>(editor)
+            .ok_or("editor")?
+            .value(),
+        "hell"
+    );
+    super::answer_composer(&app, &sent, oteryn_session::ChatDisposition::Rejected)?;
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<EditableText>(editor)
+            .ok_or("editor")?
+            .value(),
+        "hell"
+    );
+    assert!(app.world().resource::<ChatState>().history.lines.is_empty());
+    Ok(())
+}
+
+#[test]
+fn composer_history_uses_its_own_reply_when_a_text_hotkey_also_completes() -> TestResult {
+    use crate::play::feature_local_reference_preferences::settings::CustomAction;
+    use oteryn_session::{ChatDisposition, ChatOutcome, CommandStatus};
+
+    for (composer_result, hotkey_result, accepted) in [
+        (ChatDisposition::Ok, ChatDisposition::Rejected, true),
+        (ChatDisposition::Rejected, ChatDisposition::Ok, false),
+    ] {
+        let (mut app, editor, mut commands) = app()?;
+        key(&mut app, KeyCode::Enter, Key::Enter, None);
+        app.update();
+        let (composer, completion) = composer_sent(&mut commands).ok_or("composer send")?;
+        assert!(matches!(&composer, ChatIntent::Say { text, .. } if text == "hell"));
+        {
+            let owner = app.world().non_send::<HostOwner>();
+            let play = owner.play.as_ref().ok_or("play")?;
+            let outcome = |command_id, disposition| ChatOutcome {
+                command_id,
+                status: CommandStatus::Accepted,
+                disposition,
+                wait_seconds: 0,
+                result_server_sequence: command_id,
+            };
+            play.link
+                .bevy_chat_result(&composer, Some(&completion), &outcome(1, composer_result));
+            assert!(play.link.custom_hotkey_action(
+                &play.view,
+                &CustomAction::Text {
+                    text: "hotkey".into(),
+                    send: true,
+                }
+            ));
+            let PlayCommand::ChatPublic(hotkey) = commands.try_recv()? else {
+                return Err("hotkey send".into());
+            };
+            assert!(matches!(&hotkey, ChatIntent::Say { text, .. } if text == "hotkey"));
+            play.link
+                .bevy_chat_result(&hotkey, None, &outcome(2, hotkey_result));
+        }
+        app.update();
+        let draft = app.world().get::<EditableText>(editor).ok_or("editor")?;
+        assert_eq!(draft.value(), if accepted { "" } else { "hell" });
+        let history = &app.world().resource::<ChatState>().history.lines;
+        assert_eq!(history.len(), usize::from(accepted));
+        if accepted {
+            assert_eq!(history.front().map(String::as_str), Some("hell"));
+        }
+    }
     Ok(())
 }

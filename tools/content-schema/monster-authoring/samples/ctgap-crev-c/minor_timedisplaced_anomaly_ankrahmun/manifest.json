@@ -1,0 +1,1069 @@
+{
+  "sources": [
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "page_id": 96446,
+      "revision_id": 966203,
+      "content_sha256": "f0ee6d55a3d818f96437c4289cca8dcebc60b0522aa6825240fd8b980f72c84d"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Tibia's 25th Anniversary",
+      "page_id": 95740,
+      "revision_id": 1172002,
+      "content_sha256": "dcd3a526de9b627ada830e42286c0960b7b01b91b7d55f4532376399095eaa84"
+    },
+    {
+      "repository": "https://github.com/Oteryn/Oteryn-Game",
+      "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Loot Statistics:Minor Timedisplaced Anomaly",
+      "page_id": 95746,
+      "revision_id": 966207,
+      "content_sha256": "bbb7ce7f421a7dfb002bbaa8b2b837f23d2ed70216b21185e06b99a231aaec22"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "50 Theons",
+      "page_id": 96001,
+      "revision_id": 1194771,
+      "content_sha256": "4a88a576f153548b252025d45e4f4fc66ef33bff26d1e76c6c2c7f622a758198"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Green Gem",
+      "page_id": 4702,
+      "revision_id": 1051521,
+      "content_sha256": "f3d907aa72bfd72ab09f9025668ce36fdf18cc62cfc17f4a58aa7eabc273fec5"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Platinum Coin",
+      "page_id": 2828,
+      "revision_id": 1113898,
+      "content_sha256": "7dd36688e6b7130e609935e3bf84228673b6c73da350d0cee7590af940abb279"
+    }
+  ],
+  "entries": [
+    {
+      "source_index": 1,
+      "source_file": "Tibia's 25th Anniversary",
+      "source_line": 3,
+      "source_field": "Event or encounter timing",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Tibia's 25th Anniversary · Time Travel Dungeon. Jan 7–Feb 6, 2022."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 47,
+      "source_field": "Infobox Creature.location",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states [[Time Travel Dungeon]].."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 2,
+      "source_field": "Infobox Creature.name",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Minor Timedisplaced Anomaly (Ankrahmun)."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 4,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states minor timedisplaced anomaly."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 38,
+      "source_field": "Infobox Creature.implemented",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states 12.85.11485."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 14,
+      "source_field": "Infobox Creature.isboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states yes."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 53,
+      "source_field": "Infobox Creature.status",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states unavailable."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 12,
+      "source_field": "Infobox Creature.creatureclass",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Special."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 13,
+      "source_field": "Infobox Creature.primarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Shapeshifters."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 15,
+      "source_field": "Infobox Creature.spawntype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Triggered."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 4,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states minor timedisplaced anomaly.",
+      "destination": "/monster/creature/display_name"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 39,
+      "source_field": "Infobox Creature.race_id",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No verified race ID in the matched client tables or source page."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 3,
+      "source_field": "Infobox Creature.article",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source gives this name article.",
+      "destination": "/monster/creature/name_forms/article"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 6,
+      "source_field": "Infobox Creature.hp",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 48000.",
+      "destination": "/monster/creature/stats/max_health"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 7,
+      "source_field": "Infobox Creature.exp",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 0.",
+      "destination": "/monster/creature/stats/experience"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 45,
+      "source_field": "Infobox Creature.speed",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No confirmed speed."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 8,
+      "source_field": "Infobox Creature.armor",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed armor."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 1,
+      "source_field": "Infobox Creature.mitigation",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No confirmed mitigation percentage."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 11,
+      "source_field": "Infobox Creature.illusionable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states no.",
+      "destination": "/monster/creature/flags/illusionable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 26,
+      "source_field": "Infobox Creature.senseinvis",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed boolean value."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 21,
+      "source_field": "Infobox Creature.pushable",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed boolean value."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 22,
+      "source_field": "Infobox Creature.pushobjects",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states yes.",
+      "destination": "/monster/behavior/movement/push_items"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 44,
+      "source_field": "Infobox Creature.runsat",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 0.",
+      "destination": "/monster/behavior/targeting/flee_health"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 23,
+      "source_field": "Infobox Creature.walksaround",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states None.."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 24,
+      "source_field": "Infobox Creature.walksthrough",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Fire, Poison, Energy."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 24,
+      "source_field": "Infobox Creature.walksthrough",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki lists this field under walksthrough.",
+      "destination": "/monster/behavior/movement/field_permissions/energy"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 24,
+      "source_field": "Infobox Creature.walksthrough",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki lists this field under walksthrough.",
+      "destination": "/monster/behavior/movement/field_permissions/fire"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 24,
+      "source_field": "Infobox Creature.walksthrough",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki lists this field under walksthrough.",
+      "destination": "/monster/behavior/movement/field_permissions/poison"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 9,
+      "source_field": "Infobox Creature.summon",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states --.",
+      "destination": "/monster/creature/summoning/summonable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 10,
+      "source_field": "Infobox Creature.convince",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states --.",
+      "destination": "/monster/creature/summoning/convinceable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 34,
+      "source_field": "Infobox Creature.healMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states 100%?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 27,
+      "source_field": "Infobox Creature.physicalDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "100 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 28,
+      "source_field": "Infobox Creature.earthDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "100 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/1"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 29,
+      "source_field": "Infobox Creature.fireDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "100 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/2"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 30,
+      "source_field": "Infobox Creature.deathDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "100 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/3"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 31,
+      "source_field": "Infobox Creature.energyDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "100 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/4"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 32,
+      "source_field": "Infobox Creature.holyDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "100 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/5"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 33,
+      "source_field": "Infobox Creature.iceDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "100 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/6"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 35,
+      "source_field": "Infobox Creature.hpDrainDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 36,
+      "source_field": "Infobox Creature.drownDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 25,
+      "source_field": "Infobox Creature.paraimmune",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed paralysis immunity."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 1,
+      "source_field": "Infobox Creature.looktype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No numeric outfit or object look type proved."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 19,
+      "source_field": "Infobox Creature.usedelements",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states ?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 20,
+      "source_field": "Infobox Creature.maxdmg",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states ?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Cast timings, probabilities or exact mechanics are missing. Source list: {{Ability List\n |{{Summon|Orclops Doomhauler|1}}\n}}"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Summons Orclops Doomhauler. The Wiki template count 1 is the upper end of its stated summon quantity. A concurrent maximum and cast schedule are unknown.",
+      "destination": "/monster/behavior/summons/entries/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Provisional concurrent cap uses the maximum number stated in the Wiki summon entry, or the one-summon repository fallback when unstated.",
+      "destination": "/monster/behavior/summons/max_summons"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 842,
+      "source_field": "interval_ms",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Uses the converter fallback for unstated summoned per-cast quantity or schedule.",
+      "destination": "/monster/behavior/summons/entries/0/interval_ms"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 838,
+      "source_field": "chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Uses the converter fallback for unstated summoned per-cast quantity or schedule.",
+      "destination": "/monster/behavior/summons/entries/0/chance_percent"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1099,
+      "source_field": "count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Uses the converter fallback for unstated summoned per-cast quantity or schedule.",
+      "destination": "/monster/behavior/summons/entries/0/count"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 37,
+      "source_field": "Infobox Creature.sounds",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Voice lines appear in the Wiki field. Voice cadence and mode are unknown."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 48,
+      "source_field": "Infobox Creature.loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed standard drops. The Global loot roll algorithm and exact probabilities are unknown.",
+      "destination": "/monster/creature/loot"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1174,
+      "source_field": "algorithm",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses the independent Bernoulli schema for base loot.",
+      "destination": "/monster/loot/algorithm"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 48,
+      "source_field": "Infobox Creature.loot",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "The page supplies drop names and sometimes quantities or rarity classes. The roll algorithm, exact probabilities and duplicate-suppression behavior remain unknown."
+    },
+    {
+      "source_index": 3,
+      "source_file": "Loot Statistics:Minor Timedisplaced Anomaly",
+      "source_line": 5,
+      "source_field": "Combined variant statistics",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "The highest version has one kill, pooled across variants, and lists three Theons drops. It cannot supply per-variant probabilities."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 49,
+      "source_field": "Loot Item.50 Theons",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|1-3|50 Theons}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/0"
+    },
+    {
+      "source_index": 4,
+      "source_file": "50 Theons",
+      "source_line": 4,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 37710.",
+      "destination": "/monster/loot/entries/0/item"
+    },
+    {
+      "source_index": 2,
+      "source_file": "content/items/definitions/items-22500-22999.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i37710].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: false.",
+      "destination": "/monster/loot/entries/0/item"
+    },
+    {
+      "source_index": 1,
+      "source_file": "Tibia's 25th Anniversary",
+      "source_line": 35,
+      "source_field": "Time Travel Dungeon reward",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The event page guarantees 50–150 Theons per boss kill and the creature page lists 1–3 units of the 50 Theons item.",
+      "destination": "/monster/loot/entries/0/probability_percent"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/0/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 50,
+      "source_field": "Loot Item.Green Gem",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Green Gem}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/1"
+    },
+    {
+      "source_index": 5,
+      "source_file": "Green Gem",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3038.",
+      "destination": "/monster/loot/entries/1/item"
+    },
+    {
+      "source_index": 2,
+      "source_file": "content/items/definitions/items-17500-17999.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3038].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/1/item"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 889,
+      "source_field": "min_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/1/min_count"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/1/max_count"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/1/probability_percent"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/1/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 51,
+      "source_field": "Loot Item.Platinum Coin",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|43|Platinum Coin}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/2"
+    },
+    {
+      "source_index": 6,
+      "source_file": "Platinum Coin",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3035.",
+      "destination": "/monster/loot/entries/2/item"
+    },
+    {
+      "source_index": 2,
+      "source_file": "content/items/definitions/items-17500-17999.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3035].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/2/item"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/2/probability_percent"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/2/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Minor Timedisplaced Anomaly (Ankrahmun)",
+      "source_line": 4,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Inspection is derived from the selected name and the Wiki article, following the Dark Merudri authoring rule.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 38,
+      "source_field": "description",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki authoring convention concatenates article and actual name.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 921,
+      "source_field": "speed",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated speed.",
+      "destination": "/monster/creature/stats/speed"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "armor",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated armor.",
+      "destination": "/monster/creature/stats/armor"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "defense",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated defense.",
+      "destination": "/monster/creature/stats/defense"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 923,
+      "source_field": "critical_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated critical_chance_percent.",
+      "destination": "/monster/creature/stats/critical_chance_percent"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 50,
+      "source_field": "initial_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The wiki-authored creature starts at the adopted maximum HP. Initial HP is a derivation.",
+      "destination": "/monster/creature/stats/initial_health"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 925,
+      "source_field": "attackable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated attackable.",
+      "destination": "/monster/creature/flags/attackable"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 926,
+      "source_field": "health_hidden",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated health_hidden.",
+      "destination": "/monster/creature/flags/health_hidden"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 928,
+      "source_field": "is_familiar",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated is_familiar.",
+      "destination": "/monster/creature/summoning/is_familiar"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "can_walk",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated can_walk.",
+      "destination": "/monster/behavior/movement/can_walk"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "pass_through",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated pass_through.",
+      "destination": "/monster/behavior/movement/pass_through"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "pushable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated pushable.",
+      "destination": "/monster/behavior/movement/pushable"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_creatures",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated push_creatures.",
+      "destination": "/monster/behavior/movement/push_creatures"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "hostile",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated hostile.",
+      "destination": "/monster/behavior/targeting/hostile"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "can_target",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated can_target.",
+      "destination": "/monster/behavior/targeting/can_target"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "sense_invisible",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated sense_invisible.",
+      "destination": "/monster/behavior/targeting/sense_invisible"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1053,
+      "source_field": "target_distance_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated target_distance_tiles.",
+      "destination": "/monster/behavior/targeting/target_distance_tiles"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1054,
+      "source_field": "static_attack_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated static_attack_chance_percent.",
+      "destination": "/monster/behavior/targeting/static_attack_chance_percent"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "damage_reflection",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved modifiers of this kind.",
+      "destination": "/monster/creature/damage_reflection"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "healing_from_damage",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved modifiers of this kind.",
+      "destination": "/monster/creature/healing_from_damage"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "damage_types",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No confirmed immunities in this group.",
+      "destination": "/monster/creature/immunities/damage_types"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "conditions",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No confirmed immunities in this group.",
+      "destination": "/monster/creature/immunities/conditions"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "attacks",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No additional source-qualified entries. Encounter bindings are outside this authoring scope.",
+      "destination": "/monster/behavior/attacks"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "defenses",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No additional source-qualified entries. Encounter bindings are outside this authoring scope.",
+      "destination": "/monster/behavior/defenses"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No additional source-qualified entries. Encounter bindings are outside this authoring scope.",
+      "destination": "/monster/behavior/event_bindings"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1143,
+      "source_field": "selection",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback when no look type/asset is available. A captured appearance is still needed.",
+      "destination": "/monster/presentation/appearance/selection"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1144,
+      "source_field": "palette_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved appearance components.",
+      "destination": "/monster/presentation/appearance/palette_bindings"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "attachment_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved appearance components.",
+      "destination": "/monster/presentation/appearance/attachment_bindings"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "visual_effect_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved appearance components.",
+      "destination": "/monster/presentation/appearance/visual_effect_bindings"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "level",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository fallback for no confirmed light level.",
+      "destination": "/monster/presentation/light/level"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository fallback for no confirmed audio bindings.",
+      "destination": "/monster/presentation/audio/event_bindings"
+    }
+  ]
+}

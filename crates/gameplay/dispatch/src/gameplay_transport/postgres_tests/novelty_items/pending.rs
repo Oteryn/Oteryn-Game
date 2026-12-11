@@ -112,7 +112,7 @@ pub(super) async fn exercise(
     // pool. Exercise that outcome deterministically, rather than relying on load.
     owner.root.request_ready();
     assert!(owner.root.maintain_ready_once().await.map_err(debug)?);
-    let holder = owner.root.try_acquire_ready().map_err(debug)?;
+    let holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()).map_err(debug)?;
     holder.close().await?;
     assert!(!owner.root.is_ready());
 

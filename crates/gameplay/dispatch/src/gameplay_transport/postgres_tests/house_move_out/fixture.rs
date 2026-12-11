@@ -1,4 +1,24 @@
 use super::*;
+use crate::durability::{
+    house_interior::{HouseCharacterSource, HouseItemAction, HouseItemOutcome, HouseItemRequest},
+    house_scope_handoff::{
+        HouseId, HouseScopeAssignmentCommand, HouseScopeAssignmentOutcome,
+        HouseScopeAssignmentRequest,
+    },
+    item_mint::{
+        GroundPlacement, ItemMintCause, ItemMintOutcome, ItemMintRequest, TypedDefinitionRef,
+    },
+    item_transfer::{
+        CurrentCharacterItemFence, ItemDefinitionFacts, ItemStackClass, ItemTransferDestination,
+        ItemTransferOutcome, ItemTransferRequest, ItemWeightLookup, ItemWeightRefused,
+    },
+    runtime_scope_assignment::{ControlActor, OperationKey},
+    spell_owner_commit::SpellLanePermit,
+};
+use crate::foundation::{
+    CommandId, CommandRef, ConnectionGeneration, GameSessionId, RuntimeScopeRefV1,
+    ScopeOwnershipGeneration,
+};
 const PREPARE_ENTRANT_SQL: &str = "INSERT INTO game_house_scope_handoffs(handoff_id,direction,character_id,account_id,world_id,origin_channel_id,source_game_session_id,source_connection_generation,source_character_lease_generation,source_scope_ownership_generation,house_key,destination_scope_ownership_generation,acl_revision,reserved_tile,state,prepared_at) SELECT game_character_uuid_v7(),1,character_id,account_id,world_id,runtime_scope_channel_id,game_session_id,current_generation,character_lease_generation,scope_ownership_generation,$1,1,0,'entry',1,1 FROM game_durability_reconnect_sessions WHERE game_session_id=encode($2,'hex')::uuid";
 fn uuid(id: &[u8; 16]) -> String {
     let h = id.iter().map(|b| format!("{b:02x}")).collect::<String>();
@@ -15,6 +35,7 @@ pub(super) async fn reclaim_character(
     h: &Harness,
     character: u8,
     account: u8,
+    world: u8,
     now: i64,
 ) -> TestResult<crate::domain::CharacterId> {
     // The independent producer fixture supplies a bounded authenticated decision. Only the
@@ -83,7 +104,7 @@ pub(super) async fn reclaim_character(
         "source_revision": revision.to_string(),
         "operation_id": uuid(&id(character)),
         "operation": "INITIAL_CHARACTER_BOOTSTRAP", "account_id": account_text,
-        "target_world_id": uuid(&id(WORLD)),
+        "target_world_id": uuid(&id(world)),
         "requested_sex":"Male","requested_vocation":"Knight","requested_name": format!("House Reclaimer {}{}", char::from(b'A' + character / 26), char::from(b'a' + character % 26)),
         "interpretation_context": {"profile_revision":"profile-1", "ruleset_revision":"ruleset-1",
             "content_revision":"content-1", "starter_template_revision":"starter-1"},
@@ -110,8 +131,218 @@ pub(super) async fn reclaim_character(
     Ok(bootstrapped.character_id)
 }
 
-pub(super) async fn house_and_items(h: &Harness, recipient: [u8; 16], count: i32) -> TestResult {
+pub(super) async fn assign_recipient_world(h: &Harness, world: u8) -> TestResult {
+    use crate::durability::runtime_scope_assignment::{
+        AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
+        RuntimeScopeAssignmentWriter,
+    };
+    use crate::foundation::{ChannelId, RuntimeScopeRefV1, WorldId};
+
+    let world = id(world);
+    let channel = id(44);
+    sqlx::query(
+        "INSERT INTO game_control_scope_grants(control_role,world_id,channel_id,operation)
+         VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,1)",
+    )
+    .bind(world.as_slice())
+    .bind(channel.as_slice())
+    .execute(&h.pool)
+    .await?;
+    let writer = RuntimeScopeAssignmentWriter::open(h.root.clone(), "sequencer-writer")
+        .await
+        .map_err(debug)?;
+    let outcome = writer
+        .submit(&AssignmentRequest {
+            operation_key: OperationKey::from_bytes([44; 32]),
+            actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
+            command: AssignmentCommand::Assign {
+                scope: RuntimeScopeRefV1::channel(
+                    WorldId::decode(&world).map_err(debug)?,
+                    ChannelId::decode(&channel).map_err(debug)?,
+                ),
+                target: h.node.fact(),
+            },
+        })
+        .await
+        .map_err(debug)?;
+    assert!(
+        matches!(outcome, AssignmentOutcome::Committed(_)),
+        "{outcome:?}"
+    );
+    Ok(())
+}
+
+pub(super) async fn set_historical_house_owner(h: &Harness, owner: [u8; 16]) -> TestResult {
     let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let rows: (i64, i64, i64) = sqlx::query_as(
+        "WITH new_owner AS (
+            SELECT character_id, account_id FROM game_character_roots WHERE character_id=$3::uuid
+         ), property AS (
+            UPDATE game_house_properties
+            SET owner_character_id=new_owner.character_id, owner_account_id=new_owner.account_id
+            FROM new_owner WHERE world_id=$1::uuid AND house_key=$2 RETURNING 1
+         ), ownership AS (
+            UPDATE game_house_ownership SET owner_character_id=new_owner.character_id
+            FROM new_owner WHERE world_id=$1::uuid AND house_key=$2 RETURNING 1
+         ), housing AS (
+            UPDATE game_account_housing_slots AS slot SET account_id=new_owner.account_id
+            FROM new_owner WHERE slot.world_id=$1::uuid AND slot.house_key=$2 RETURNING 1
+         )
+         SELECT (SELECT count(*) FROM property), (SELECT count(*) FROM ownership),
+                (SELECT count(*) FROM housing)",
+    )
+    .bind(uuid(&id(WORLD)))
+    .bind(HOUSE)
+    .bind(uuid(&owner))
+    .fetch_one(&mut *tx)
+    .await?;
+    assert_eq!(rows, (1, 1, 1));
+    tx.commit().await?;
+    Ok(())
+}
+
+pub(super) async fn retire_recipient(h: &Harness, recipient: [u8; 16]) -> TestResult {
+    use crate::native_admission_source::character_commands::{Decision, Input};
+
+    let character = uuid(&recipient);
+    let account = uuid(&id(70));
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(&h.pool)
+            .await?;
+    let operation = uuid(&id(61));
+    let command = "ScheduleCharacterDeletion";
+    let raw = format!(
+        r#"{{"contract_version":2,"command":"{command}","variant":"PLATFORM_USER_DELETE","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"61","operation_id":"{operation}","character_id":"{character}","account_id":"{account}","expected_character_revision":"1","issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,
+        uuid(&id(81)), now - 1, now + 120,
+    );
+    let decision = h
+        .root
+        .decide_character_service(
+            &authority,
+            &h.node,
+            "oteryn:character-authority:primary",
+            (command, &operation, 61),
+            Input::Intent(raw.as_bytes()),
+        )
+        .await;
+    assert!(
+        matches!(&decision, Decision::Publish { result_code, .. } if result_code == "CHAR_CMD_OK"),
+        "{decision:?}"
+    );
+
+    sqlx::query(
+        "CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS BIGINT LANGUAGE sql
+         STABLE SET search_path=pg_catalog,public AS
+         'SELECT effective_at FROM public.game_character_service_deletions LIMIT 1'",
+    )
+    .execute(&h.pool)
+    .await?;
+    assert!(
+        h.root
+            .finalize_character_service_deletion(&authority, &h.node)
+            .await
+            .map_err(debug)?
+    );
+    sqlx::query(
+        "CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS BIGINT LANGUAGE sql
+         STABLE SET search_path=pg_catalog,public AS 'SELECT public.game_account_closure_now()'",
+    )
+    .execute(&h.pool)
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn assert_bazaar_owner_lock_refused(h: &Harness, recipient: [u8; 16]) -> TestResult {
+    use crate::native_admission_source::character_commands::Decision;
+
+    let character = uuid(&recipient);
+    let account = uuid(&id(70));
+    let world = uuid(&id(WORLD));
+    let operation = uuid(&id(61));
+    let command = "LockBazaarCharacter";
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(&h.pool)
+            .await?;
+    let raw = format!(
+        r#"{{"contract_version":2,"command":"{command}","variant":"PLATFORM_BAZAAR","issuer_authority":"OTERYN_PLATFORM_BAZAAR_AUTHORITY","issuer_decision_id":"{}","source_revision":"61","operation_id":"{operation}","listing_id":"{}","seller_account_id":"{account}","world_id":"{world}","character_id":"{character}","expected_character_revision":"1","eligibility_revision":"1","snapshot_schema_version":1,"issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_BAZAAR_AUTHORITY"}}"#,
+        uuid(&id(81)), uuid(&id(62)), now - 1, now + 120,
+    );
+    sqlx::query("UPDATE game_bazaar_configuration SET enabled=true,policy=$1::jsonb WHERE singleton")
+        .bind(serde_json::json!({"escrow_account_id": uuid(&id(73))}))
+        .execute(&h.pool)
+        .await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+    let decision = h.root.decide_bazaar_command(
+        &authority, &h.node, "oteryn:character-authority:primary", command, &operation, raw.as_bytes(),
+    ).await;
+    assert!(
+        matches!(&decision, Decision::Publish { result_code, .. }
+            if result_code == "CHAR_CMD_HOUSING_NOT_PREPARED"),
+        "{decision:?}"
+    );
+    Ok(())
+}
+
+pub(super) async fn house_and_items(h: &Harness, recipient: [u8; 16], count: i32) -> TestResult {
+    house_and_items_for_recipient(h, recipient, count, false, false).await
+}
+
+pub(super) async fn house_and_items_for_recipient(
+    h: &Harness,
+    recipient: [u8; 16],
+    count: i32,
+    recipient_owns_house: bool,
+    corrupt_cross_world: bool,
+) -> TestResult {
+    let owner = if recipient_owns_house {
+        recipient
+    } else {
+        id(41)
+    };
+    seed_house(h, owner, (!recipient_owns_house).then_some(recipient)).await?;
+    place_house_items(
+        h,
+        owner,
+        if corrupt_cross_world {
+            owner
+        } else {
+            recipient
+        },
+        count,
+    )
+    .await?;
+    if corrupt_cross_world {
+        let mut tx = h.pool.begin().await?;
+        // The historical guest ACL above deliberately names a Character in another World.
+        // Corrupt only the placed item's reclaim subject to exercise InboxWorldMismatch.
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        let updated = sqlx::query(
+            "UPDATE game_item_house_reclaim_provenance
+             SET reclaim_subject_character_id=$2::uuid WHERE house_key=$1",
+        )
+        .bind(HOUSE)
+        .bind(uuid(&recipient))
+        .execute(&mut *tx)
+        .await?;
+        assert_eq!(updated.rows_affected(), 1);
+        tx.commit().await?;
+    }
+    Ok(())
+}
+
+async fn seed_house(h: &Harness, owner: [u8; 16], guest: Option<[u8; 16]>) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    // Historical ownership, bed revision and guest ACL precede the placement writer.
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
@@ -121,23 +352,373 @@ pub(super) async fn house_and_items(h: &Harness, recipient: [u8; 16], count: i32
     )))
     .bind(id(42).as_slice())
     .bind(HOUSE)
-    .bind(id(41).as_slice())
+    .bind(owner.as_slice())
     .execute(&mut *tx)
     .await?;
     // Historical ownership also includes BED-1's revision anchor; the real
     // owner-change trigger requires it even when this house has no sleepers.
     sqlx::query("INSERT INTO game_house_bed_revisions(world_id,house_key,revision) VALUES(encode($1,'hex')::uuid,$2,1)")
         .bind(id(WORLD).as_slice()).bind(HOUSE).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) VALUES(encode($1,'hex')::uuid,$2,'guest',encode($3,'hex')::uuid)")
-        .bind(id(WORLD).as_slice()).bind(HOUSE).bind(recipient.as_slice()).execute(&mut *tx).await?;
+    if let Some(recipient) = guest {
+        sqlx::query("INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id) VALUES(encode($1,'hex')::uuid,$2,'guest',encode($3,'hex')::uuid)")
+            .bind(id(WORLD).as_slice()).bind(HOUSE).bind(recipient.as_slice()).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+pub(super) async fn oversized_house(h: &Harness) -> TestResult {
+    // The oversized-census test needs 2,001 historical rows. The production
+    // placement writer rejects a deposit once the House holds 2,000 items.
+    let owner = id(41);
+    seed_house(h, owner, Some(owner)).await?;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("CREATE TEMP TABLE house_items ON COMMIT DROP AS SELECT game_character_uuid_v7() AS item,game_character_uuid_v7() AS mint,game_character_uuid_v7() AS placement,n AS ordinal FROM generate_series(1,$1) n")
-        .bind(count).execute(&mut *tx).await?;
+        .bind(2001).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) SELECT item,encode($1,'hex')::uuid,'Item','oteryn:content.item.vase','r1',1,1,mint FROM house_items")
         .bind(id(42).as_slice()).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_item_house_interior_locations SELECT item,encode($1,'hex')::uuid,$2,'\x01'::bytea,ordinal,placement FROM house_items")
         .bind(id(42).as_slice()).bind(HOUSE).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO game_item_house_reclaim_provenance(item_instance_id,world_id,house_key,reclaim_subject_character_id,placement_transaction_id,provenance_revision) SELECT item,encode($1,'hex')::uuid,$2,CASE WHEN ordinal%2=0 THEN encode($3,'hex')::uuid ELSE encode($4,'hex')::uuid END,placement,1 FROM house_items")
-        .bind(id(42).as_slice()).bind(HOUSE).bind(id(41).as_slice()).bind(recipient.as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_item_house_reclaim_provenance(item_instance_id,world_id,house_key,reclaim_subject_character_id,placement_transaction_id,provenance_revision) SELECT item,encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,placement,1 FROM house_items")
+        .bind(id(42).as_slice()).bind(HOUSE).bind(owner.as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn place_house_items(
+    h: &Harness,
+    owner: [u8; 16],
+    recipient: [u8; 16],
+    count: i32,
+) -> TestResult {
+    let base = fixture::fence(1)?.item_fence();
+    let RuntimeScopeRefV1::Channel { channel_id, .. } = base.runtime_scope else {
+        return Err("expected fixture Channel".into());
+    };
+    let house = HouseId::new(base.runtime_scope.world_id(), HOUSE).ok_or("fixture House")?;
+    // Ground mints use an adjacent Channel tile outside this World-global House.
+    let position = vec![0, 0, 0, 2, 0, 0, 0, 2, 0, 3];
+    sqlx::query("INSERT INTO game_house_tiles VALUES($1::uuid,$2,$3)")
+        .bind(uuid(&id(WORLD)))
+        .bind(HOUSE)
+        .bind(&position)
+        .execute(&h.pool)
+        .await?;
+    sqlx::query("INSERT INTO game_control_house_scope_grants VALUES(session_user,$1::uuid,$2,1)")
+        .bind(uuid(&id(WORLD)))
+        .bind(HOUSE)
+        .execute(&h.pool)
+        .await?;
+    let assignment = h
+        .root
+        .assign_house_scope(HouseScopeAssignmentRequest {
+            operation_key: OperationKey::from_bytes([82; 32]),
+            actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
+            actor_role: "oteryn_test_admin".into(),
+            command: HouseScopeAssignmentCommand::Assign {
+                house: house.clone(),
+                target: h.node.fact(),
+            },
+        })
+        .await
+        .map_err(debug)?;
+    assert!(matches!(
+        assignment,
+        HouseScopeAssignmentOutcome::Committed(_)
+    ));
+
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let scope_generation = ScopeOwnershipGeneration::new(1).map_err(debug)?;
+    let permit = SpellLanePermit::of_fresh_scope(base.runtime_scope).await?;
+    for character in [recipient, owner] {
+        let first_ordinal = if character == recipient { 1 } else { 2 };
+        let step = if recipient == owner { 1 } else { 2 };
+        let (fence, temporary) = placement_session(h, base, character).await?;
+        let command = |id| -> TestResult<_> {
+            Ok(CommandRef::new(
+                fence.game_session_id,
+                CommandId::new(id).map_err(debug)?,
+            ))
+        };
+        for ordinal in (first_ordinal..=count).step_by(step) {
+            let definition = backpack_definition();
+            let mut mint = h
+                .root
+                .freeze_item_mint(
+                    &authority,
+                    &h.node,
+                    ItemMintRequest {
+                        cause: ItemMintCause::for_test(
+                            house.world_id(),
+                            channel_id,
+                            scope_generation,
+                            u32::try_from(9000 + ordinal)?,
+                            1,
+                            TypedDefinitionRef {
+                                family: "LootTable".into(),
+                                production_key: "fixture:house-move-out".into(),
+                                revision_ref: "definition-r1".into(),
+                            },
+                            "fixture:house-move-out".into(),
+                            0,
+                        ),
+                        item: definition.clone(),
+                        quantity: 1,
+                        ground: GroundPlacement {
+                            spatial_position: vec![0, 0, 0, 1, 0, 0, 0, 2, 0, 3],
+                            corpse_ref: id(3).to_vec(),
+                            map_revision: "map-1".into(),
+                            content_revision: "content-1".into(),
+                            native_room_placement_context: id(6).to_vec(),
+                        },
+                        content_revision: "content-1".into(),
+                        ruleset_revision: "ruleset-1".into(),
+                        sim_revision: "sim-1".into(),
+                    },
+                )
+                .await
+                .map_err(debug)?;
+            let ItemMintOutcome::Committed(minted) = h
+                .root
+                .commit_item_mint(&permit, &authority, &h.node, &mut mint)
+                .await
+                .map_err(debug)?
+            else {
+                return Err("fixture item mint did not commit".into());
+            };
+            let item = minted.item_instance_id;
+            let command_id = 10_000 + 2 * u64::try_from(ordinal)?;
+            let mut transfer = h
+                .root
+                .freeze_item_transfer(
+                    &authority,
+                    &h.node,
+                    fence,
+                    ItemTransferRequest {
+                        weight_generation_digest: PlacementWeights.generation_digest(),
+                        command: command(command_id)?,
+                        source_item_instance_id: item,
+                        destination: ItemTransferDestination::ContainerSlot,
+                        item: ItemDefinitionFacts {
+                            definition,
+                            weight: Some(1),
+                            stack: ItemStackClass::NonStackable,
+                            container_capacity: Some(20),
+                            container_slot_equip_pattern: true,
+                        },
+                        backpack: None,
+                        content_revision: "content-1".into(),
+                        ruleset_revision: "ruleset-1".into(),
+                        sim_revision: "sim-1".into(),
+                    },
+                    &PlacementWeights,
+                )
+                .await
+                .map_err(debug)?;
+            let picked_up = h
+                .root
+                .commit_item_transfer(
+                    &permit,
+                    &authority,
+                    &h.node,
+                    fence,
+                    &mut transfer,
+                    &PlacementWeights,
+                )
+                .await
+                .map_err(debug)?;
+            assert!(matches!(picked_up, ItemTransferOutcome::Committed(_)));
+
+            stage_placement_scope(h, fence, Some(&house)).await?;
+            let house_fence = CurrentCharacterItemFence {
+                runtime_scope: house.runtime_scope()?,
+                scope_ownership_generation: scope_generation,
+                ..fence
+            };
+            let request = HouseItemRequest {
+                command: command(command_id + 1)?,
+                house: house.clone(),
+                item_instance_id: item,
+                action: HouseItemAction::Place {
+                    source: HouseCharacterSource::ContainerSlot,
+                    position: position.clone(),
+                },
+                expected_acl_revision: 1,
+                expected_guild_revisions: None,
+                backpack: None,
+                content_revision: "content-1".into(),
+                ruleset_revision: "ruleset-1".into(),
+                sim_revision: "sim-1".into(),
+            };
+            let candidate = h
+                .root
+                .freeze_house_item(&authority, &h.node, house_fence, request)
+                .await
+                .map_err(|error| format!("House placement preflight: {error:?}"))?;
+            let placed = h
+                .root
+                .commit_house_item(&authority, &h.node, house_fence, &candidate)
+                .await
+                .map_err(|error| format!("House placement commit: {error:?}"))?;
+            assert!(matches!(placed, HouseItemOutcome::Committed(_)));
+            stage_placement_scope(h, fence, None).await?;
+        }
+        if temporary {
+            let mut tx = h.pool.begin().await?;
+            let character = uuid(&character);
+            let session = uuid(fence.game_session_id.as_bytes());
+            sqlx::query("DELETE FROM game_durability_admission_character_guards WHERE character_id=$1::uuid")
+                .bind(&character).execute(&mut *tx).await?;
+            sqlx::query("DELETE FROM game_durability_admission_account_guards WHERE holder_game_session_id=$1::uuid")
+                .bind(&session).execute(&mut *tx).await?;
+            sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=3, current_transport_ref=NULL WHERE game_session_id=$1::uuid")
+                .bind(&session).execute(&mut *tx).await?;
+            tx.commit().await?;
+        }
+        if recipient == owner {
+            break;
+        }
+    }
+    let proven: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_item_house_interior_locations l
+         JOIN game_item_house_placement_transactions ledger USING (placed_transaction_id,item_instance_id)
+         JOIN game_item_house_shape_proofs proof
+           ON proof.transaction_id=l.placed_transaction_id AND proof.item_instance_id=l.item_instance_id
+         JOIN game_item_house_reclaim_provenance p
+           ON (p.item_instance_id,p.world_id,p.house_key)=(l.item_instance_id,l.world_id,l.house_key)
+         WHERE l.world_id=$1::uuid AND l.house_key=$2 AND proof.shape=5
+           AND p.placement_transaction_id=l.placed_transaction_id
+           AND p.written_xact_id=proof.created_xact_id",
+    ).bind(uuid(&id(WORLD))).bind(HOUSE).fetch_one(&h.pool).await?;
+    assert_eq!(proven, i64::from(count));
+    Ok(())
+}
+
+fn backpack_definition() -> TypedDefinitionRef {
+    TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: "oteryn:item.tibia.i2854".into(),
+        revision_ref: "definition-r1".into(),
+    }
+}
+
+struct PlacementWeights;
+
+impl ItemWeightLookup for PlacementWeights {
+    fn generation_digest(&self) -> [u8; 32] {
+        [0xD1; 32]
+    }
+
+    fn weight_of(&self, definition: &TypedDefinitionRef) -> Result<u32, ItemWeightRefused> {
+        if definition == &backpack_definition() {
+            Ok(1)
+        } else {
+            Err(ItemWeightRefused::Unknown)
+        }
+    }
+}
+
+async fn placement_session(
+    h: &Harness,
+    base: CurrentCharacterItemFence,
+    character: [u8; 16],
+) -> TestResult<(CurrentCharacterItemFence, bool)> {
+    let character_text = uuid(&character);
+    let existing: Option<(Vec<u8>, i64, i64)> = sqlx::query_as(
+        "SELECT uuid_send(game_session_id),current_generation::bigint,character_lease_generation::bigint
+         FROM game_durability_reconnect_sessions WHERE character_id=$1::uuid AND session_state IN (1,2)")
+        .bind(&character_text).fetch_optional(&h.pool).await?;
+    let (session, connection, lease, temporary) = if let Some((session, connection, lease)) =
+        existing
+    {
+        (session, connection, lease, false)
+    } else {
+        let RuntimeScopeRefV1::Channel { channel_id, .. } = base.runtime_scope else {
+            return Err("expected fixture Channel".into());
+        };
+        let mut tx = h.pool.begin().await?;
+        // Install level-one capacity for bootstrap-only recipients, preserving any existing level.
+        sqlx::query(
+            "INSERT INTO game_character_progression_state(character_id,character_revision,level,
+             total_experience,profile_revision,ruleset_revision,content_revision,simulation_revision,
+             evidence_revision,declaration_revision,policy_revision,reward_revision)
+             VALUES($1::uuid,1,1,0,'profile-1','ruleset-1','content-1','simulation-1',
+                    'evidence-1','declaration-1','policy-1','reward-1')
+             ON CONFLICT (character_id) DO NOTHING",
+        )
+        .bind(&character_text)
+        .execute(&mut *tx)
+        .await?;
+        // Match the historical Channel session and guard setup in the sale fixture.
+        let session: Vec<u8> = sqlx::query_scalar(
+            "INSERT INTO game_durability_reconnect_sessions(game_session_id,account_id,character_id,
+                world_id,runtime_scope_kind,runtime_scope_world_id,runtime_scope_channel_id,
+                control_loss_epoch,original_grace_deadline,predecessor_generation,character_lease_generation,
+                scope_ownership_generation,current_generation,current_transport_ref,session_state)
+             SELECT game_character_uuid_v7(),account_id,character_id,world_id,1,world_id,$2::uuid,
+                    1,999999,1,1,1,1,$3,1 FROM game_character_roots WHERE character_id=$1::uuid
+             RETURNING uuid_send(game_session_id)")
+            .bind(&character_text).bind(uuid(channel_id.as_bytes())).bind(id(51).as_slice())
+            .fetch_one(&mut *tx).await?;
+        sqlx::query(
+            "INSERT INTO game_durability_admission_account_guards
+            SELECT account_id,character_id,game_session_id,1,'test',1,'account-current',1,0,'{}'
+            FROM game_durability_reconnect_sessions WHERE game_session_id=$1::uuid",
+        )
+        .bind(uuid(session.as_slice().try_into()?))
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("INSERT INTO game_durability_admission_character_guards
+            SELECT character_id,account_id,world_id,true,1,game_session_id,1,'test',1,'character-current',1,0,'{}'
+            FROM game_durability_reconnect_sessions WHERE game_session_id=$1::uuid")
+            .bind(uuid(session.as_slice().try_into()?)).execute(&mut *tx).await?;
+        tx.commit().await?;
+        (session, 1, 1, true)
+    };
+    Ok((
+        CurrentCharacterItemFence {
+            character_id: crate::domain::CharacterId::from_bytes(character).map_err(debug)?,
+            game_session_id: GameSessionId::decode(&session).map_err(debug)?,
+            connection_generation: ConnectionGeneration::new(u64::try_from(connection)?)
+                .map_err(debug)?,
+            character_lease_generation: u64::try_from(lease)?,
+            ..base
+        },
+        temporary,
+    ))
+}
+
+async fn stage_placement_scope(
+    h: &Harness,
+    fence: CurrentCharacterItemFence,
+    house: Option<&HouseId>,
+) -> TestResult {
+    let RuntimeScopeRefV1::Channel { channel_id, .. } = fence.runtime_scope else {
+        return Err("expected fixture Channel".into());
+    };
+    let mut tx = h.pool.begin().await?;
+    // Supply historical session scope for the placement writer and restore the
+    // Channel session before the move-out scenario. Item writes run outside this transaction.
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let changed = sqlx::query("UPDATE game_durability_reconnect_sessions
+        SET runtime_scope_kind=CASE WHEN $3::text IS NULL THEN 1 ELSE 2 END,
+            runtime_scope_channel_id=CASE WHEN $3 IS NULL THEN $2::uuid END,
+            runtime_scope_instance_id=CASE WHEN $3 IS NOT NULL THEN game_house_scope_instance_id(world_id,$3) END,
+            runtime_scope_house_key=$3,origin_channel_id=CASE WHEN $3 IS NOT NULL THEN $2::uuid END
+        WHERE game_session_id=$1::uuid")
+        .bind(uuid(fence.game_session_id.as_bytes())).bind(uuid(channel_id.as_bytes()))
+        .bind(house.map(HouseId::house_key)).execute(&mut *tx).await?;
+    assert_eq!(changed.rows_affected(), 1);
     tx.commit().await?;
     Ok(())
 }

@@ -1,0 +1,114 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.dream_warden_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "coverage_check": "questlog/manifest.json#/source_checks/npc_only_quests/4",
+            "semantics": {
+              "premium": true,
+              "outfit_id": 577,
+              "storage_base": "Storage.DreamOutfit",
+              "exchanges": [
+                {
+                  "addon": 1,
+                  "keyword": "dream warden mask",
+                  "item_id": 20276,
+                  "quantity": 1,
+                  "storage_offset": 1
+                },
+                {
+                  "addon": 2,
+                  "keyword": "dream warden claw",
+                  "item_id": 20275,
+                  "quantity": 1,
+                  "storage_offset": 0
+                }
+              ],
+              "operation": "Run the selected exchange after the affirmative reply. Require the relevant storage below 1 and successful item removal. In either branch the donor calls the same looktype grant twice, emits a magic effect and sets that storage to 1."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/eruaran.lua",
+                "line": 53
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/eruaran.lua",
+                "line": 159
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/eruaran.lua",
+                "line": 161
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/eruaran.lua",
+                "line": 164
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/eruaran.lua",
+                "line": 166
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/eruaran.lua",
+                "line": 183
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/eruaran.lua",
+                "line": 185
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/eruaran.lua",
+                "line": 189
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/eruaran.lua",
+                "line": 191
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/eruaran.lua",
+                "line": 453
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/eruaran.lua",
+                "line": 457
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/npc/eruaran.lua",
+        "line": 158
+      }
+    }
+  ],
+  "unresolved": []
+}

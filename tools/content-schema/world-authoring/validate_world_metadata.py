@@ -12,10 +12,19 @@ import json
 import sys
 from pathlib import Path
 
+import authored_teleport_placements as authored_placements
 from convert_world_metadata import (
+    AUTHORED_PORTAL_NAMESPACES,
+    CISTERN_PORTAL_CAPTURE,
     CLASSIC_QUEST_CAPTURE,
     MAP_NAMESPACE,
     SCRIPT_TELEPORTS,
+    ConvertError,
+    authored_portal_sources,
+    authored_teleport_rows,
+)
+from convert_world_metadata import (
+    item_keys as defined_items,
 )
 from jsonschema import Draft202012Validator
 from quest_chest_bindings import REVISION as STARTUP_REVISION
@@ -35,7 +44,6 @@ CATALOGUES = {
     "content/world/objects": "WorldObject",
     "content/world/terrain": "Terrain",
 }
-ITEM_DEFINITIONS = "content/items/definitions"
 GENERATORS = {
     "Area.HuntingPlace": "tools/content-schema/world-authoring/convert_hunting_places.py",
 }
@@ -170,9 +178,32 @@ def family_records(
         if family == "Transition.Teleport"
         else {}
     )
+    authored = {}
+    inert_landings = set()
+    if family == "Transition.Teleport":
+        try:
+            for name, (rows, pin) in authored_portal_sources(root, map_extent).items():
+                if summary.get(name) != pin:
+                    errors.append(
+                        f"{family}: {name} descriptor pin differs from source"
+                    )
+                for row in rows:
+                    if name == CISTERN_PORTAL_CAPTURE:
+                        inert_landings.add(_coordinates(row["declaration"]["to"]))
+                    key = row["declaration"]["identity"]["key"]
+                    if key in authored:
+                        errors.append(f"{family}: duplicate authored portal {key}")
+                    authored[key] = row
+        except (ConvertError, OSError) as error:
+            errors.append(f"{family}: {error}")
     for record in records:
         declaration = record.get("declaration", {})
         key = declaration.get("identity", {}).get("key")
+        if (
+            "from" in declaration
+            and _coordinates(declaration["from"]) in inert_landings
+        ):
+            errors.append(f"{key}: authored Cistern landing must stay inert")
         for bound in record.get("source_bindings", []):
             if bound.get("target") != {
                 "family": identity_family,
@@ -180,6 +211,13 @@ def family_records(
                 "revision": "definition-r1",
             }:
                 errors.append(f"{key}: source binding target differs from identity")
+            if (
+                family == "Transition.Teleport"
+                and bound.get("identity_namespace") in AUTHORED_PORTAL_NAMESPACES
+            ):
+                if authored.pop(key, None) != record:
+                    errors.append(f"{key}: portal differs from its authored record")
+                continue
             expected_revision = (
                 STARTUP_REVISION
                 if family == "Transition.Teleport"
@@ -199,7 +237,8 @@ def family_records(
                     )
             elif (
                 family not in OWN_SOURCE_REVISION
-                and bound.get("identity_namespace") != WIKI_NAMESPACE
+                and bound.get("identity_namespace")
+                not in (WIKI_NAMESPACE, authored_placements.NAMESPACE)
                 and bound.get("source_revision") != expected_revision
                 and record != crystal_traversal.get(key)
             ):
@@ -213,6 +252,8 @@ def family_records(
         errors.append(
             f"{family}: missing classic quest teleport sources {sorted(startup)}"
         )
+    if authored:
+        errors.append(f"{family}: missing authored portals {sorted(authored)}")
     return records
 
 
@@ -293,6 +334,8 @@ def _coordinates(position: dict) -> tuple[int, int, int]:
 
 
 def validate(root: Path) -> list[str]:
+    from maior_domus_lobby_portals import CARRIER, transition_entrance
+
     errors: list[str] = []
     summary = load(root, SUMMARY)
     hunting_summary = load(root, HUNTING_SUMMARY)
@@ -310,12 +353,23 @@ def validate(root: Path) -> list[str]:
     if any(": schema:" in error for error in errors):
         return errors  # semantic checks assume schema-valid records
     hunting_places(root, hunting_summary, families, errors)
-    item_keys = {
-        record["definition"]["identity"]["key"]
-        for shard in sorted((root / ITEM_DEFINITIONS).glob("items-*.json"))
-        for record in load(root, str(shard.relative_to(root)))["records"]
-    }
+    items = defined_items(root)
+    item_keys = set(items.values())
     catalogue = catalogue_keys(root)
+    try:
+        authored, proof = authored_teleport_rows(root, catalogue, items)
+    except (ConvertError, ValueError, KeyError) as error:
+        return errors + [f"Transition.Teleport: authored source: {error}"]
+    installed = [
+        row
+        for row in families["Transition.Teleport"]
+        if row["source_bindings"][0]["identity_namespace"]
+        == authored_placements.NAMESPACE
+    ]
+    if installed != authored or summary.get(authored_placements.SOURCE) != proof:
+        errors.append(
+            "Transition.Teleport: authored rows or provenance differ from source"
+        )
     used = {"Item": 0, "Terrain": 0, "WorldObject": 0}
     for record in families["Transition.Teleport"]:
         declaration = record["declaration"]
@@ -324,6 +378,8 @@ def validate(root: Path) -> list[str]:
         item_id = (
             record["source_bindings"][0]["external_id"].split(":")[1].split("#")[0]
         )
+        if transition_entrance(record) is not None:
+            item_id = str(CARRIER)
         item_key = f"oteryn:item.tibia.i{item_id}"
         if item_key in item_keys:
             expected = ("Item", item_key)

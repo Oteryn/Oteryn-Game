@@ -106,7 +106,7 @@ async fn edit(
     let permit = SpellLanePermit::of_fresh_scope(fence.runtime_scope).await?;
     let command = CommandRef::new(session, CommandId::new(command).map_err(debug)?);
     let mut context = (h, recovery, permit, save);
-    Ok(h.root.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, (h, recovery, permit, save)| {
+    Ok((match h.root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy)), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })?.run_with_context(&mut context, move |holder, deadline, (h, recovery, permit, save)| {
         let save = *save;
         let pool = &h.pool;
         Box::pin(async move {

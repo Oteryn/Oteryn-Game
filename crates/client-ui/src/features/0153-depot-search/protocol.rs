@@ -36,6 +36,14 @@ pub fn request(
     if !p.selected || p.pending {
         return None;
     }
+    match depot_search::decode_request(&c.payload) {
+        Ok(Request::Search { client_id }) => p.item_id = client_id,
+        Ok(Request::Detail { client_id, tier }) => {
+            p.item_id = client_id;
+            p.tier = tier;
+        }
+        _ => {}
+    }
     p.pending = true;
     p.feedback = None;
     Some(c)
@@ -45,11 +53,27 @@ pub fn apply_result(p: &mut DepotSearchPanel, r: &ServerMechanicResponse) {
     if !matches!(
         r.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
-        p.feedback = Some(lfmt!("Server refused depot search: {:?}", r.status));
+    ) || (r.status == CommandStatus::DuplicateReplay && r.payload.is_empty())
+    {
+        p.feedback = Some(
+            if r.status == CommandStatus::DuplicateOutcomeExpired {
+                tr!("The depot search result expired. Try the search again.")
+            } else {
+                tr!("The server refused the depot search.")
+            }
+            .into(),
+        );
         return;
     }
     match depot_search::decode_reply(&r.payload) {
+        Ok(v)
+            if v.outcome == depot_search::Outcome::NoRoom
+                && p.reply
+                    .as_ref()
+                    .is_some_and(|reply| !reply.results.is_empty()) =>
+        {
+            p.feedback = Some(tr!("Not enough inventory room to retrieve the items").into());
+        }
         Ok(v) => {
             p.reply = Some(v);
             p.feedback = None
@@ -83,6 +107,8 @@ mod tests {
                 depot: 2,
                 stash: 0,
                 inbox: 0,
+                locations: Vec::new(),
+                locations_truncated: false,
                 tiers: vec![TierCount { tier: 0, count: 2 }],
             }],
         })

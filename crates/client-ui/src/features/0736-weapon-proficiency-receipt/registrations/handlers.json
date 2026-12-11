@@ -1,0 +1,21 @@
+{
+  "mechanic": "0736-weapon-proficiency-receipt",
+  "kind": "handlers",
+  "id": "0736-weapon-proficiency-receipt-query",
+  "status": "supported",
+  "commands": [
+    6476
+  ],
+  "direction": "client_to_server",
+  "not_applicable": {
+    "state": "The weapon proficiency feature tracks the outstanding submission.",
+    "protocol": "The native receipt handler looks up the original command outcome.",
+    "view": "The weapon proficiency window presents recovered submission outcomes.",
+    "input": "Recovery uses the original submission key.",
+    "settings": "Receipt recovery has no client setting."
+  },
+  "capability": 736,
+  "entry": "features/0195-weapon-proficiency/receipt.rs::recover",
+  "entry_owner": "native",
+  "test": "features/0195-weapon-proficiency/tests/live_state.rs::proficiency_lost_reply_recovers_original_once"
+}

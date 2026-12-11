@@ -1,0 +1,23 @@
+[
+ {
+  "id": "L13-254",
+  "test": "oteryn_client::play::tests::audit_c02::newer_current_area_projection_survives_delayed_prior_area_observed_defect_l13_254",
+  "observed": "The Cyclopedia reducer applies the delayed revision 1 after revision 2 and moves the single panel summary backward.",
+  "expected": "Atlas-revision-keyed current-area projection that retains the newer area.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-255",
+  "test": "oteryn_client::play::tests::audit_c02::area_keyed_discovery_updates_only_the_visible_area_observed_defect_l13_255",
+  "observed": "The Cyclopedia reducer stores one unkeyed summary; replies are not retained by area identity.",
+  "expected": "Area-keyed discovery projections with visible area B isolated from area A.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-256",
+  "test": "oteryn_client::play::tests::audit_c02::newer_exploring_area_remains_active_after_stale_progress_observed_defect_l13_256",
+  "observed": "The Cyclopedia reducer applies revision 19 after revision 20 and attributes the stale progress to the active summary.",
+  "expected": "Revisioned exploring-area projection that keeps newer area B active.",
+  "result": "reducer"
+ }
+]

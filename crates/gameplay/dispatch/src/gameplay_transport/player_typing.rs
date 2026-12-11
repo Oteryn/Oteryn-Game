@@ -85,6 +85,7 @@ struct TypingSession {
     /// At most one unsent state per selected live speaker. The session capacity
     /// therefore bounds this map, even if a recipient stops consuming updates.
     pending: HashMap<GameSessionId, TypingUpdate>,
+    delivered_starts: HashMap<GameSessionId, ChatSpeaker>,
 }
 
 #[derive(Default)]
@@ -125,6 +126,17 @@ impl TypingRuntime {
         sessions.remove(&session);
         for entry in sessions.values_mut() {
             entry.pending.remove(&session);
+            // A replacement snapshot resets the speaker's state. Spectators
+            // that already received a start need an explicit stop.
+            if let Some(&speaker) = entry.delivered_starts.get(&session) {
+                entry.pending.insert(
+                    session,
+                    TypingUpdate {
+                        speaker,
+                        typing: false,
+                    },
+                );
+            }
         }
         // An unselected admission still fences delayed older snapshots. One
         // entry per current admitted actor stays bounded until terminal forget.
@@ -134,6 +146,7 @@ impl TypingRuntime {
                 connection_generation: generation,
                 selected,
                 pending: HashMap::new(),
+                delivered_starts: HashMap::new(),
             },
         );
     }
@@ -143,6 +156,7 @@ impl TypingRuntime {
             sessions.remove(&session);
             for entry in sessions.values_mut() {
                 entry.pending.remove(&session);
+                entry.delivered_starts.remove(&session);
             }
         }
     }
@@ -154,7 +168,13 @@ impl TypingRuntime {
             return None;
         }
         let speaker = entry.pending.keys().next().copied()?;
-        entry.pending.remove(&speaker)
+        let update = entry.pending.remove(&speaker)?;
+        if update.typing {
+            entry.delivered_starts.insert(speaker, update.speaker);
+        } else {
+            entry.delivered_starts.remove(&speaker);
+        }
+        Some(update)
     }
 
     /// Called under the Channel runtime lock. No lock here crosses an await.
@@ -283,10 +303,10 @@ pub(super) async fn execute(
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "player_typing_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "player_typing_wire_tests.rs"]
 mod wire_tests;

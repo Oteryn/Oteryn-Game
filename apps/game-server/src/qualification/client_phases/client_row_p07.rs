@@ -1,9 +1,12 @@
 //! P07 client replay capture: the real Atelier current-state frames (gems, quotes, resource
 //! balances) and a stale-revision Reveal refusal. The consumer is `apply_result` in
 //! `crates/client-ui/src/features/0148-wheel-allocation/protocol.rs`.
+use super::client_row_wheel::{
+    ResourceRead, WHEEL_QUERY, WheelCapture, capture_capabilities, connect_capture_session,
+    send_wheel_command,
+};
 use super::*;
-use oteryn_dev_client::DevClientSession;
-use oteryn_dev_client::client_runtime::wheel_allocation::{self, WheelCommand, WheelResponse};
+use oteryn_dev_client::native_session::{Session, SessionStream};
 use oteryn_protocol_oteryn::{atelier, wheel};
 
 fn capture(name: &str, bytes: &[u8]) {
@@ -16,62 +19,60 @@ fn capture(name: &str, bytes: &[u8]) {
 }
 
 async fn send(
-    client: &mut DevClientSession,
+    frames: &WheelCapture<'_>,
+    session: &mut Session<impl SessionStream>,
     kind: u32,
-    payload: Vec<u8>,
+    payload: &[u8],
     name: &str,
-) -> TestResult<(WheelResponse, atelier::AtelierReply)> {
-    let command = WheelCommand::new(kind, payload).ok_or("Wheel runtime rejected the command")?;
-    let response = wheel_allocation::send(client.session_mut(), &command).await?;
-    if !matches!(
-        response.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
-        return Err(format!("{name} status={:?}", response.status).into());
-    }
-    capture(&format!("p07-{name}-receipt.bin"), &response.payload);
-    for (suffix, frame) in [
-        ("wheel", &response.wheel),
-        ("atelier", &response.atelier),
-        ("resources", &response.resources),
-    ] {
-        if let Some(bytes) = frame {
-            capture(&format!("p07-{name}-{suffix}.bin"), bytes);
+) -> TestResult<(Vec<u8>, atelier::AtelierReply, Option<Vec<u8>>)> {
+    let receipt = send_wheel_command(session, name, kind, payload).await?;
+    let (_, current) = frames.followups(session, name, &receipt).await?;
+    // The runtime preserves mutation receipts by discarding failed refreshes.
+    // Qualification captures the receipt first, then handles the original resource result.
+    let resources = match frames.resources(session, name, true).await? {
+        Some(ResourceRead::Balances(bytes)) => Some(bytes),
+        Some(ResourceRead::Refused(status)) => {
+            return Err(format!("{name} resource frame status={status:?}").into());
         }
-    }
-    let current = response
-        .atelier
-        .as_deref()
-        .ok_or("current Atelier frame absent")?;
-    let current = atelier::decode_reply(current)
+        Some(ResourceRead::Disconnected) | None => None,
+    };
+    let current = atelier::decode_reply(&current)
         .map_err(|error| format!("{name} current Atelier: {error:?}"))?;
-    Ok((response, current))
+    Ok((receipt, current, resources))
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let supported = capture_capabilities();
-    let mut client = connect_character_with_capabilities(clients, 0x29, 1, &supported).await?;
-    if !client
-        .selected_capabilities()
-        .contains(&wheel::CAPABILITY_WHEEL_ALLOCATION_V1)
-    {
+    let mut session = connect_capture_session(clients, 0x29, &supported).await?;
+    capture_journey(&mut session, &|name, bytes| {
+        capture(name, bytes);
+        Ok(())
+    }, &evidence).await
+}
+
+pub(super) async fn capture_journey(
+    session: &mut Session<impl SessionStream>,
+    capture: &impl Fn(&str, &[u8]) -> TestResult,
+    diagnostic: &impl Fn(&str),
+) -> TestResult<String> {
+    if !session.is_selected(wheel::CAPABILITY_WHEEL_ALLOCATION_V1) {
         return Err("admission omitted Atelier capability 148".into());
     }
-    let (query, initial) = send(
-        &mut client,
+    let frames = WheelCapture { row: "p07", write: capture, diagnostic };
+    let (_, initial, balances) = send(
+        &frames,
+        session,
         wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
-        vec![8, 0],
+        WHEEL_QUERY,
         "query",
     )
     .await?;
     if initial.refused {
         return Err(format!("Atelier query refused: {initial:?}").into());
     }
-    let balances = query
-        .resources
-        .as_deref()
-        .and_then(|bytes| atelier::resources::decode_reply(bytes).ok())
-        .ok_or("resource balance frame absent or malformed")?;
+    let balances = balances.ok_or("resource balance frame absent")?;
+    let balances = atelier::resources::decode_reply(&balances)
+        .map_err(|error| format!("query resource balance frame malformed: {error:?}"))?;
     let mut occurrence = [0x29; 16];
     occurrence[6] = 0x70;
     occurrence[8] = 0x80;
@@ -81,14 +82,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         mutation: atelier::Mutation::Reveal { quality: 0 },
     })
     .map_err(|error| format!("reveal encoder: {error:?}"))?;
-    let (stale, after) = send(
-        &mut client,
+    let (receipt, after, _) = send(
+        &frames,
+        session,
         atelier::COMMAND_TYPE_ATELIER_MUTATE,
-        payload,
+        &payload,
         "stale",
     )
     .await?;
-    let receipt = atelier::decode_reply(&stale.payload)
+    let receipt = atelier::decode_reply(&receipt)
         .map_err(|error| format!("stale receipt: {error:?}"))?;
     if !receipt.refused || after != initial {
         return Err(format!("stale Reveal was not refused unchanged: {receipt:?}").into());
@@ -104,7 +106,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         receipt.refused,
         after.revision
     );
-    capture("p07-expected.txt", expected.as_bytes());
+    capture("p07-expected.txt", expected.as_bytes())?;
     Ok(expected.replace('\n', ";"))
 }
 
@@ -118,15 +120,6 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         )),
         Err(_) => evidence("e2e_all scenario=P07.client status=FAIL evidence=timeout"),
     }
-}
-
-fn capture_capabilities() -> Vec<u32> {
-    // This capture and its replayer consume the v1 Atelier query and receipts.
-    oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES
-        .iter()
-        .copied()
-        .filter(|&capability| capability != atelier::v2::CAPABILITY_GEM_ATELIER_V2)
-        .collect()
 }
 
 #[test]

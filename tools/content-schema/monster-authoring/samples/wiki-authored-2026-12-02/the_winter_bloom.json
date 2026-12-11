@@ -1,0 +1,1370 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "canary:creature/the_winter_bloom",
+        "revision": "wiki-2026-12-02"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "canary:presentation/the_winter_bloom",
+        "revision": "wiki-2026-12-02"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "canary:behavior/the_winter_bloom",
+        "revision": "wiki-2026-12-02"
+      },
+      "display_name": "The Winter Bloom",
+      "stats": {
+        "max_health": 4750,
+        "experience": 9250,
+        "initial_health": 4750,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0
+      },
+      "bosstiary": {
+        "category": "archfoe",
+        "prowess_kills": 5,
+        "prowess_points": 10,
+        "expertise_kills": 20,
+        "expertise_points": 30,
+        "mastery_kills": 60,
+        "mastery_points": 60
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "resistances": [
+        {
+          "damage_type": "earth",
+          "reduction_percent": {
+            "numerator": 50,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "fire",
+          "reduction_percent": {
+            "numerator": -10,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "death",
+          "reduction_percent": {
+            "numerator": 20,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "energy",
+          "reduction_percent": {
+            "numerator": 0,
+            "denominator": 1
+          }
+        }
+      ],
+      "immunities": {
+        "damage_types": [
+          "ice"
+        ],
+        "conditions": [
+          "paralyze"
+        ]
+      },
+      "loot": {
+        "family": "Loot",
+        "key": "canary:loot/the_winter_bloom",
+        "revision": "wiki-2026-12-02"
+      },
+      "inspection": {
+        "description": "The Winter Bloom"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "system_eligibility": {
+        "prey": true,
+        "exclusive_prey": false,
+        "forge": true,
+        "reward_boss": false
+      },
+      "spawn_eligibility": {
+        "period": "all",
+        "ignore_period_underground": false,
+        "blocked_by_nearby_players": false
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "canary:behavior/the_winter_bloom",
+        "revision": "wiki-2026-12-02"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "field_permissions": {
+          "energy": true,
+          "fire": false,
+          "poison": true
+        },
+        "can_walk": true,
+        "pass_through": false,
+        "push_creatures": false
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "flee_health": 0,
+        "hostile": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95
+      },
+      "attacks": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "canary:ability/the_winter_bloom/melee-1",
+            "revision": "wiki-2026-12-02"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100,
+          "magnitude": {
+            "minimum": 0,
+            "maximum": 500
+          }
+        },
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "canary:ability/the_winter_bloom/spell-3",
+            "revision": "wiki-2026-12-02"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 20,
+          "magnitude": {
+            "minimum": 200,
+            "maximum": 275
+          }
+        },
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "canary:ability/the_winter_bloom/spell-4",
+            "revision": "wiki-2026-12-02"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 20,
+          "magnitude": {
+            "minimum": 375,
+            "maximum": 450
+          }
+        },
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "canary:ability/the_winter_bloom/spell-5",
+            "revision": "wiki-2026-12-02"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 20,
+          "magnitude": {
+            "minimum": 315,
+            "maximum": 350
+          }
+        }
+      ],
+      "defenses": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "canary:ability/the_winter_bloom/spell-2",
+            "revision": "wiki-2026-12-02"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 20,
+          "magnitude": {
+            "minimum": 300,
+            "maximum": 375
+          }
+        },
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "canary:ability/the_winter_bloom/spell-6",
+            "revision": "wiki-2026-12-02"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 20
+        }
+      ],
+      "event_bindings": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "canary:presentation/the_winter_bloom",
+        "revision": "wiki-2026-12-02"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/150",
+        "palette_bindings": [
+          {
+            "slot": "feet",
+            "palette_binding": "canary.appearance:palette/86"
+          }
+        ],
+        "attachment_bindings": [
+          {
+            "slot": "addon",
+            "asset_binding": "canary.appearance:outfit/150/addon-1"
+          },
+          {
+            "slot": "addon",
+            "asset_binding": "canary.appearance:outfit/150/addon-2"
+          }
+        ],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "canary:loot/the_winter_bloom",
+        "revision": "wiki-2026-12-02"
+      },
+      "entries": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/3035",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/8083",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/9058",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/5944",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/3067",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/3031",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/21975",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/7643",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/6499",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/823",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/3028",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/3007",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/21974",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/16120",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/6558",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/5912",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/3039",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/238",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/38635",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/8050",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/21981",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/7642",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/3041",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/824",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        }
+      ],
+      "algorithm": "IndependentBernoulli"
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {
+        "identity": {
+          "key": "canary:ability/the_winter_bloom/melee-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "melee",
+        "needs_target": true,
+        "needs_direction": false,
+        "range_tiles": 1,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "canary:effect/the_winter_bloom/effect-1",
+            "revision": "wiki-2026-12-02"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "canary:ability/the_winter_bloom/spell-2",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "spell",
+        "needs_target": false,
+        "needs_direction": false,
+        "range_tiles": 0,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "canary:effect/the_winter_bloom/effect-2",
+            "revision": "wiki-2026-12-02"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "canary:ability/the_winter_bloom/spell-3",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "spell",
+        "needs_target": true,
+        "needs_direction": false,
+        "range_tiles": 2,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "canary:effect/the_winter_bloom/effect-3",
+            "revision": "wiki-2026-12-02"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "canary:ability/the_winter_bloom/spell-4",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "spell",
+        "needs_target": true,
+        "needs_direction": false,
+        "range_tiles": 4,
+        "area": {
+          "matrix": {
+            "north": [
+              "...xxx...",
+              "..xxxxx..",
+              ".xxxxxxx.",
+              "xxxxxxxxx",
+              "xxxxCxxxx",
+              "xxxxxxxxx",
+              ".xxxxxxx.",
+              "..xxxxx..",
+              "...xxx..."
+            ]
+          }
+        },
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "canary:effect/the_winter_bloom/effect-4",
+            "revision": "wiki-2026-12-02"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "canary:ability/the_winter_bloom/spell-5",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "spell",
+        "needs_target": false,
+        "needs_direction": false,
+        "range_tiles": 0,
+        "area": {
+          "matrix": {
+            "north": [
+              ".xxx.",
+              "xxxxx",
+              "xxcxx",
+              "xxxxx",
+              ".xxx."
+            ]
+          }
+        },
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "canary:effect/the_winter_bloom/effect-5",
+            "revision": "wiki-2026-12-02"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "canary:ability/the_winter_bloom/spell-6",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "spell",
+        "needs_target": false,
+        "needs_direction": false,
+        "range_tiles": 0,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "canary:effect/the_winter_bloom/effect-6",
+            "revision": "wiki-2026-12-02"
+          }
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "identity": {
+          "key": "canary:effect/the_winter_bloom/effect-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "operation": "damage",
+        "damage_type": "physical",
+        "formula": {
+          "family": "Formula",
+          "key": "canary:formula/the_winter_bloom/ability-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "mitigated_by": [
+          "armor",
+          "shield"
+        ]
+      },
+      {
+        "identity": {
+          "key": "canary:effect/the_winter_bloom/effect-2",
+          "revision": "wiki-2026-12-02"
+        },
+        "operation": "heal",
+        "damage_type": "healing",
+        "formula": {
+          "family": "Formula",
+          "key": "canary:formula/the_winter_bloom/ability-2",
+          "revision": "wiki-2026-12-02"
+        }
+      },
+      {
+        "identity": {
+          "key": "canary:effect/the_winter_bloom/effect-3",
+          "revision": "wiki-2026-12-02"
+        },
+        "operation": "damage",
+        "damage_type": "ice",
+        "formula": {
+          "family": "Formula",
+          "key": "canary:formula/the_winter_bloom/ability-3",
+          "revision": "wiki-2026-12-02"
+        }
+      },
+      {
+        "identity": {
+          "key": "canary:effect/the_winter_bloom/effect-4",
+          "revision": "wiki-2026-12-02"
+        },
+        "operation": "damage",
+        "damage_type": "death",
+        "formula": {
+          "family": "Formula",
+          "key": "canary:formula/the_winter_bloom/ability-4",
+          "revision": "wiki-2026-12-02"
+        }
+      },
+      {
+        "identity": {
+          "key": "canary:effect/the_winter_bloom/effect-5",
+          "revision": "wiki-2026-12-02"
+        },
+        "operation": "damage",
+        "damage_type": "ice",
+        "formula": {
+          "family": "Formula",
+          "key": "canary:formula/the_winter_bloom/ability-5",
+          "revision": "wiki-2026-12-02"
+        }
+      },
+      {
+        "identity": {
+          "key": "canary:effect/the_winter_bloom/effect-6",
+          "revision": "wiki-2026-12-02"
+        },
+        "operation": "condition",
+        "condition": {
+          "type": "invisible",
+          "lifetime": "fixed_duration"
+        },
+        "duration_ms": 2000
+      }
+    ],
+    "formulas": [
+      {
+        "identity": {
+          "key": "canary:formula/the_winter_bloom/ability-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "caster_magnitude"
+      },
+      {
+        "identity": {
+          "key": "canary:formula/the_winter_bloom/ability-2",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "caster_magnitude"
+      },
+      {
+        "identity": {
+          "key": "canary:formula/the_winter_bloom/ability-3",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "caster_magnitude"
+      },
+      {
+        "identity": {
+          "key": "canary:formula/the_winter_bloom/ability-4",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "caster_magnitude"
+      },
+      {
+        "identity": {
+          "key": "canary:formula/the_winter_bloom/ability-5",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "caster_magnitude"
+      }
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [
+      {
+        "family": "Item",
+        "key": "canary:item/3035",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/8083",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/9058",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/5944",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/3067",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/3031",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/21975",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/7643",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/6499",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/823",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/3028",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/3007",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/21974",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/16120",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/6558",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/5912",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/3039",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/238",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/38635",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/8050",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/21981",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/7642",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/3041",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/824",
+        "revision": "wiki-2026-12-02"
+      }
+    ],
+    "assets": [
+      "canary.appearance:outfit/150",
+      "canary.appearance:outfit/150/addon-1",
+      "canary.appearance:outfit/150/addon-2",
+      "canary.appearance:palette/86"
+    ]
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "The Winter Bloom", "page_id": 98600, "revision_id": 1181618, "content_sha256": "f7f4144714f34ec6683d9253a234bedb62741de04e05aa5e591c8d99a03eb199"},
+      {"kind": "community_capture", "url": "https://api.tibiadata.com/v4/boostablebosses", "title": "The Winter Bloom", "captured": "2026-12-02", "content_sha256": "e75e734178db02da4b3959344e53ed36b1f032ea675e7a6e9141e7e1096405a4"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Template:Melee", "page_id": 65065, "revision_id": 930251, "content_sha256": "86c8a318c79cb7aa3c0528d05522aeb78c972bc7226898e0e60db6cf2fb6a661"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Module:SceneBuilder/data", "page_id": 94734, "revision_id": 1195246, "content_sha256": "b3f42ea0eb1a4f710c331de8c3cf3b0f0589d76678bb5c0803bfe19477dd1a3f"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Loot Statistics:The Winter Bloom", "page_id": 99093, "revision_id": 1212401, "content_sha256": "8dce5cc14759e997f6910e15ef6ecd48e1e8756b1117244da52880acc4a55c83"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Platinum Coin", "page_id": 2828, "revision_id": 1113898, "content_sha256": "7dd36688e6b7130e609935e3bf84228673b6c73da350d0cee7590af940abb279"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Northwind Rod", "page_id": 25331, "revision_id": 1147581, "content_sha256": "3e2e5c862a775654f29fbbf834b20ef20910112e9bc878e92fbf6ad6533a9295"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Gold Ingot", "page_id": 30582, "revision_id": 1130644, "content_sha256": "6af38f50ee66a485a375aa2c01ce4155e677c480fb46d753ac1b41f92efc1eda"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Soul Orb", "page_id": 12285, "revision_id": 1114344, "content_sha256": "2c37cdda416cf5feb448a603393369bb33883fd1a445a3dba7d311d145973d9c"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Hailstorm Rod", "page_id": 19805, "revision_id": 1147166, "content_sha256": "94143c70280b22b5d6f09acdece45e3722235c9bad281c17b25ca392474ecf26"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Gold Coin", "page_id": 2119, "revision_id": 1175624, "content_sha256": "e6991816b95fe9eb461a0ab384e40242eafe0aea3e83dd3659ab06f25325051e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Peacock Feather Fan", "page_id": 75041, "revision_id": 1188326, "content_sha256": "742eecf8fda529874ecab375050f3f5d1455b860757dd7964540a3712650b323"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Ultimate Health Potion", "page_id": 23924, "revision_id": 1183257, "content_sha256": "85db8bc156da14e016b48e4aae9ae45c729dad5203faef685da068bc6b32bdb2"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Demonic Essence", "page_id": 12245, "revision_id": 1114343, "content_sha256": "df5c295febc036c1f2a3cb8abc132fe606f650662d230ee4258d11d3101cb645"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Glacier Kilt", "page_id": 19915, "revision_id": 1147090, "content_sha256": "2f41f65c55d0e259821046f5b6b84763db480c3ac37b2e316111706f808ab6ee"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Small Diamond", "page_id": 2957, "revision_id": 1113921, "content_sha256": "83fdfb638443199b90f2d2de6d63f576f1bdf0a29b2f3378036ccdbd138ca827"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Crystal Ring", "page_id": 2188, "revision_id": 1194078, "content_sha256": "1bb560830d29546db55e456e85245532baba14163088236dcbccfa4c3e75e6c7"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Golden Lotus Brooch", "page_id": 75039, "revision_id": 1206925, "content_sha256": "d86fb68ba6ffdc2623e0a2f5beee866b93758ea803bb705578f2ada62716c8cf"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Violet Crystal Shard", "page_id": 59808, "revision_id": 1115138, "content_sha256": "31831ba769127f32859195ecff4a3ca16f0ba727a703e20179edddbc239537df"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Flask of Demonic Blood", "page_id": 12338, "revision_id": 1202960, "content_sha256": "8fd12f1a9f3bcf2a79d6a3cd082a8d2a726a72bfdcb8882231d606c174ef5380"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Blue Piece of Cloth", "page_id": 9064, "revision_id": 1114274, "content_sha256": "ab231cb057bff1506c7ca5c55261cabd795d94c168baae7f716124be33204a45"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Red Gem", "page_id": 4799, "revision_id": 1084906, "content_sha256": "751d95972d1b4ebca399f65aa7fc2a8b9447fae73b2d88c19e3f9d2bff65047c"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Great Mana Potion", "page_id": 20052, "revision_id": 1190635, "content_sha256": "19a88bb2878d18584d0eede84fbc33bc1935862a39665a787585c57e19468e40"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Swan Feather (Asura)", "page_id": 99014, "revision_id": 1082400, "content_sha256": "d4a76aab46333456cbcb5e1d31306b277e04242224eee74ebfdc2fe3f4d1ab7c"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Crystalline Armor", "page_id": 25603, "revision_id": 1202727, "content_sha256": "587a76373845d9869741886993ede881adddc690e04e4e7464184e7f69e4087d"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Oriental Shoes", "page_id": 75036, "revision_id": 1147886, "content_sha256": "18b71d2ed4db0605cf3a9e5f747f9cdc38bb709fa7a7ce33f5849647dc42b802"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Great Spirit Potion", "page_id": 23923, "revision_id": 1183259, "content_sha256": "3fdb30fa77f4a999e991aa0e5f0b65b1cc1be7e837b1aa1d590abeaa7e583f07"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Blue Gem", "page_id": 4801, "revision_id": 1051520, "content_sha256": "4f9b2ce4f4a78d05678eb69e761e11dfb9592099a50a0dbbc07d562b6aa36dbc"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Glacier Robe", "page_id": 20556, "revision_id": 1202730, "content_sha256": "af90537109e22c8c546c06b5eb03f14ca00cd0cee6c2bc7f7b39f893dc3414d6"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Underworld Rod", "page_id": 25335, "revision_id": 1147580, "content_sha256": "24074156877bf7aee7dd95d3c314b4be8a5ed6ef29d9e90ce1257f6f596bac58"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "White Gem", "page_id": 89888, "revision_id": 1010910, "content_sha256": "498fad9902431ef020ad53c0e690e24f82af31c8b497513f26d23f1925461b43"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Assassin Dagger", "page_id": 17854, "revision_id": 1147471, "content_sha256": "984cbf09bffacc70cf35af5bad6db4b0dbefdf90334c1e5796e2cad146b2188c"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Swan Feather", "page_id": 81376, "revision_id": 1115715, "content_sha256": "e3b1170a7070ba940b9e29ff7eccc2fe9eb11f4d305b2673e7dad3da837d0106"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/behavior/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/presentation/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/presentation", "resolution": "Exact reference to this candidate’s Oteryn definition."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/behavior", "resolution": "Exact reference to this candidate’s Oteryn definition."},
+      {"source_index": 2, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[379] (source_id 2237).name", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 4, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 5, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 16, "source_field": "bosstiaryclass", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/category", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 9, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 41, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 42, "source_field": "pushobjects", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 46, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 59, "source_field": "runsat", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 44, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 43, "source_field": "walksaround", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 44, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 7, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 8, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 48, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/0", "resolution": "Resistance percent is 100 minus damage or healing taken percent."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 49, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/1", "resolution": "Resistance percent is 100 minus damage or healing taken percent."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 50, "source_field": "deathDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/2", "resolution": "Resistance percent is 100 minus damage or healing taken percent."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 51, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/3", "resolution": "Resistance percent is 100 minus damage or healing taken percent."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 53, "source_field": "iceDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/0", "resolution": "Explicit 0% damage taken."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 45, "source_field": "paraimmune", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 19, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Oteryn ability identity and kind for the stated Melee ability."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2661, "source_field": "canonical melee targeting", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/needs_target", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2661, "source_field": "canonical melee targeting", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/needs_direction", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2661, "source_field": "canonical melee targeting", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/range_tiles", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 19, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0", "resolution": "Formula reads the attack or heal magnitude from the creature schedule."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 19, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Archived damage or healing element with the magnitude carried by the schedule."},
+      {"source_index": 4, "source_file": "Template:Melee", "source_line": 1, "source_field": "default element", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0/damage_type", "resolution": "Archived Melee shortcut defaults to physical damage."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2658, "source_field": "physical mitigation", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0/mitigated_by", "resolution": "Established mitigation rule for the modeled physical ability. Global configuration is unverified."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 19, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/effects", "resolution": "Exact reference to the local effect payloads derived from this ability."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 19, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/magnitude", "resolution": "Exact stated magnitude bounds."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 99, "source_field": "D44 interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/interval_ms", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 99, "source_field": "D44 chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/chance_percent", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 19, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/ability", "resolution": "Exact reference to this documented ability."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 20, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Oteryn ability identity and kind for the stated Healing ability."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/needs_target", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/needs_direction", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/range_tiles", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 20, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/1", "resolution": "Formula reads the attack or heal magnitude from the creature schedule."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 20, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1", "resolution": "Archived damage or healing element with the magnitude carried by the schedule."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 20, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/effects", "resolution": "Exact reference to the local effect payloads derived from this ability."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 20, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/magnitude", "resolution": "Exact stated magnitude bounds."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/interval_ms", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/chance_percent", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 20, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/ability", "resolution": "Exact reference to this documented ability."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 21, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2", "resolution": "Oteryn ability identity and kind for the stated Ice Missile ability."},
+      {"source_index": 5, "source_file": "Module:SceneBuilder/data", "source_line": 21, "source_field": "SceneBuilder 2sqmstrike", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/needs_target", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 5, "source_file": "Module:SceneBuilder/data", "source_line": 21, "source_field": "SceneBuilder 2sqmstrike", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/needs_direction", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 5, "source_file": "Module:SceneBuilder/data", "source_line": 21, "source_field": "SceneBuilder 2sqmstrike", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/range_tiles", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 21, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/2", "resolution": "Formula reads the attack or heal magnitude from the creature schedule."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 21, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/2", "resolution": "Archived damage or healing element with the magnitude carried by the schedule."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 21, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/effects", "resolution": "Exact reference to the local effect payloads derived from this ability."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 21, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/magnitude", "resolution": "Exact stated magnitude bounds."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/interval_ms", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/chance_percent", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 21, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/ability", "resolution": "Exact reference to this documented ability."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 23, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3", "resolution": "Oteryn ability identity and kind for the stated Death Bomb ability."},
+      {"source_index": 5, "source_file": "Module:SceneBuilder/data", "source_line": 326, "source_field": "SceneBuilder 4sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3/needs_target", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 5, "source_file": "Module:SceneBuilder/data", "source_line": 326, "source_field": "SceneBuilder 4sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3/needs_direction", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 5, "source_file": "Module:SceneBuilder/data", "source_line": 326, "source_field": "SceneBuilder 4sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3/range_tiles", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 5, "source_file": "Module:SceneBuilder/data", "source_line": 326, "source_field": "SceneBuilder 4sqmballtarget", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3/area", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 23, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/3", "resolution": "Formula reads the attack or heal magnitude from the creature schedule."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 23, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/3", "resolution": "Archived damage or healing element with the magnitude carried by the schedule."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 23, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/3/effects", "resolution": "Exact reference to the local effect payloads derived from this ability."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 23, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/magnitude", "resolution": "Exact stated magnitude bounds."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/interval_ms", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/chance_percent", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 23, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/2/ability", "resolution": "Exact reference to this documented ability."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/4", "resolution": "Oteryn ability identity and kind for the stated Ice Bomb ability."},
+      {"source_index": 5, "source_file": "Module:SceneBuilder/data", "source_line": 523, "source_field": "SceneBuilder 2sqmballself", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/4/needs_target", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 5, "source_file": "Module:SceneBuilder/data", "source_line": 523, "source_field": "SceneBuilder 2sqmballself", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/4/needs_direction", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 5, "source_file": "Module:SceneBuilder/data", "source_line": 523, "source_field": "SceneBuilder 2sqmballself", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/4/range_tiles", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 5, "source_file": "Module:SceneBuilder/data", "source_line": 523, "source_field": "SceneBuilder 2sqmballself", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/4/area", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/4", "resolution": "Formula reads the attack or heal magnitude from the creature schedule."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/4", "resolution": "Archived damage or healing element with the magnitude carried by the schedule."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/4/effects", "resolution": "Exact reference to the local effect payloads derived from this ability."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/magnitude", "resolution": "Exact stated magnitude bounds."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/interval_ms", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/chance_percent", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 30, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/3/ability", "resolution": "Exact reference to this documented ability."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 33, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/5", "resolution": "Oteryn ability identity and kind for the stated Invisible ability."},
+      {"source_index": 5, "source_file": "Module:SceneBuilder/data", "source_line": 712, "source_field": "SceneBuilder buffspell", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/5/needs_target", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 5, "source_file": "Module:SceneBuilder/data", "source_line": 712, "source_field": "SceneBuilder buffspell", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/5/needs_direction", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 5, "source_file": "Module:SceneBuilder/data", "source_line": 712, "source_field": "SceneBuilder buffspell", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/5/range_tiles", "resolution": "SceneBuilder geometry and illustrated distance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 33, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/5", "resolution": "Archived condition and stated duration in milliseconds."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 33, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/5/effects", "resolution": "Exact reference to the local effect payloads derived from this ability."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/1/interval_ms", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/1/chance_percent", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 33, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/1/ability", "resolution": "Exact reference to this documented ability."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 62, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/identity", "resolution": "Oteryn identity allocated for the source loot table."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 62, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/creature/loot", "resolution": "Exact reference to this candidate’s loot definition."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 63, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 64, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 65, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 66, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 67, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 68, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 69, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 70, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 71, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 72, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 73, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 74, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 75, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 76, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 77, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 78, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 79, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 80, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/17", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 81, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/18", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 82, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/19", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 83, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/20", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 84, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/21", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 85, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/22", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 86, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/23", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 3, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Inspection is derived from the archived article and actualname/name, following D44 wiki_authored.py:135."},
+      {"source_index": 0, "source_file": "The Winter Bloom", "source_line": 4, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "D44 wiki_authored.py:137–138 initializes health to the archived HP."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "armor", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defense", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Oteryn authoring fallback (Global unverified). No damage response entry is emitted for an unstated response."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Oteryn authoring fallback (Global unverified). No damage response entry is emitted for an unstated response."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for attackable."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "health_hidden", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for hidden health."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "is_familiar", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for absent summon, convince or familiar flags."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "can_walk", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_creatures", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "hostile", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Oteryn authoring fallback (Global unverified). The corresponding register is empty when there are no source entries with executable semantics."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 932, "source_field": "prey", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/prey", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 932, "source_field": "exclusive_prey", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/exclusive_prey", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 933, "source_field": "forge", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/forge", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 933, "source_field": "reward_boss", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/reward_boss", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 934, "source_field": "period", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/period", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 935, "source_field": "ignore_period_underground", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/ignore_period_underground", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 936, "source_field": "blocked_by_nearby_players", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/blocked_by_nearby_players", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 2, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[379] (source_id 2237).look", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Client look type projected using the existing converter outfit binding address."},
+      {"source_index": 2, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[379] (source_id 2237).look", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Nonzero client palette colors projected using the existing converter palette binding address."},
+      {"source_index": 2, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[379] (source_id 2237).look", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Client addon bit mask projected separately for each selected addon, per canary_batch.py:1155–1158."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1145, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Oteryn authoring fallback (Global unverified). Omit unobserved visual effects."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "level", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light/level", "resolution": "Oteryn authoring fallback (Global unverified). Unstated light defaults to zero."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio/event_bindings", "resolution": "Oteryn authoring fallback (Global unverified). Unstated presentation audio event bindings default to empty."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.archfoe", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_kills", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.archfoe", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_points", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.archfoe", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_kills", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.archfoe", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_points", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.archfoe", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_kills", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.archfoe", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_points", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1175, "source_field": "algorithm", "kind": "field", "status": "mapped", "destination": "/monster/loot/algorithm", "resolution": "Oteryn authoring fallback (Global unverified). Registered per-entry loot algorithm."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/14/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/15/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/16/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/17/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/17/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/17/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/17/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/18/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/18/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/18/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/18/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/19/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/19/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/19/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/19/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/20/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/20/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/20/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/20/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/21/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/21/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/21/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/21/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/22/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/22/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/22/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/22/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/23/min_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 891, "source_field": "LootEntry.max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/23/max_count", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/23/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 3, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/23/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."}
+    ]
+  },
+  "source_binding": {
+    "source_key": "oteryn:source.tibiawiki",
+    "source_revision": "tibiawiki-fandom:890a5121eed999f0818c1797fff8b9c2",
+    "identity_namespace": "mediawiki/page_id",
+    "external_id": "98600"
+  },
+  "source_facts": {
+    "tibiadata_boostable_boss_name": {"state": "KNOWN", "value": "The Winter Bloom", "source_index": 1, "source_file": "The Winter Bloom", "source_line": 1, "source_field": "boostable_bosses.boostable_boss_list[102].name"},
+    "wiki_title": {"state": "KNOWN", "value": "The Winter Bloom", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 1, "source_field": "page_title"},
+    "wiki_actualname": {"state": "KNOWN", "value": "The Winter Bloom", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 3, "source_field": "actualname"},
+    "wiki_race_id": {"state": "KNOWN", "value": 2237, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 58, "source_field": "race_id"},
+    "race_id": {"state": "KNOWN", "value": 2237, "source_index": 2, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[379] (source_id 2237).source_id"},
+    "client_table": {"state": "KNOWN", "value": "bosses", "source_index": 2, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[379] (source_id 2237)"},
+    "client_15_30": {"state": "KNOWN", "value": {"source_id": 2237, "source_index": 379, "name": "The Winter Bloom", "look": {"hex": "089601120808001000180020561803"}}, "source_index": 3, "source_file": "imports/cipsoft-staticdata/bosses/bosses-00250-00446.json", "source_line": 1, "source_field": "records[379] (source_id 2237)"},
+    "outfit": {"state": "KNOWN", "value": {"look_type": 150, "head": 0, "body": 0, "legs": 0, "feet": 86, "addons": 3, "source_hex": "089601120808001000180020561803"}, "source_index": 2, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[379] (source_id 2237).look"},
+    "outfit_appearance_membership": {"state": "KNOWN", "value": 150, "source_index": 3, "source_file": "imports/cipsoft-appearances/outfits/outfits-00000-00149.json", "source_line": 1, "source_field": "records[source_id=150]"},
+    "speed": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 1, "source_field": "speed"},
+    "armor": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 6, "source_field": "armor", "source_text": "?"},
+    "mitigation": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 1, "source_field": "mitigation"},
+    "max_damage": {"state": "KNOWN", "value": "{{Max Damage|physical=125|ice=250|death=125|manadrain=125}}", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 40, "source_field": "maxdmg"},
+    "spawn_type": {"state": "KNOWN", "value": "Triggered", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 14, "source_field": "spawntype"},
+    "implemented": {"state": "KNOWN", "value": "12.90.12182", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 57, "source_field": "implemented"},
+    "taxonomy_class": {"state": "KNOWN", "value": "Demons", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 10, "source_field": "creatureclass"},
+    "taxonomy": {"state": "KNOWN", "value": "Asuri", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 11, "source_field": "primarytype"},
+    "attack_type": {"state": "KNOWN", "value": "Melee", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 12, "source_field": "attacktype"},
+    "uses_spells": {"state": "KNOWN", "value": true, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 13, "source_field": "usespells"},
+    "is_boss": {"state": "KNOWN", "value": true, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 15, "source_field": "isboss"},
+    "modifier.physical": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 47, "source_field": "physicalDmgMod", "source_text": "100%?"},
+    "modifier.earth": {"state": "KNOWN", "value": 50, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 48, "source_field": "earthDmgMod"},
+    "modifier.fire": {"state": "KNOWN", "value": 110, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 49, "source_field": "fireDmgMod"},
+    "modifier.death": {"state": "KNOWN", "value": 80, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 50, "source_field": "deathDmgMod"},
+    "modifier.energy": {"state": "KNOWN", "value": 100, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 51, "source_field": "energyDmgMod"},
+    "modifier.holy": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 52, "source_field": "holyDmgMod", "source_text": "100%?"},
+    "modifier.ice": {"state": "KNOWN", "value": 0, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 53, "source_field": "iceDmgMod"},
+    "modifier.life_drain": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 54, "source_field": "hpDrainDmgMod", "source_text": "100%?"},
+    "modifier.drowning": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 55, "source_field": "drownDmgMod", "source_text": "100%?"},
+    "modifier.healing": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 56, "source_field": "healMod", "source_text": "100%?"},
+    "paralyze_immune": {"state": "KNOWN", "value": true, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 45, "source_field": "paraimmune"},
+    "ability.1.Melee": {"state": "KNOWN", "value": {"name": "Melee", "wikitext": "{{Melee|0-500}}", "magnitude": {"minimum": 0, "maximum": 500}}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 19, "source_field": "abilities"},
+    "ability.2.Healing": {"state": "KNOWN", "value": {"name": "Healing", "wikitext": "{{Healing|range=300-375}}", "magnitude": {"minimum": 300, "maximum": 375}}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 20, "source_field": "abilities"},
+    "ability.3.Ice Missile": {"state": "KNOWN", "value": {"name": "Ice Missile", "wikitext": "{{Ability|Ice Missile|200-275|ice\n  |scene={{Scene|spell=2sqmstrike|caster=The Winter Bloom|look_direction=south|missile=Ice Missile|missile_direction=south-east|missile_distance=2/2|damage_effect=Ice Explosion Effect}}}}", "magnitude": {"minimum": 200, "maximum": 275}}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 21, "source_field": "abilities"},
+    "ability.4.Death Bomb": {"state": "KNOWN", "value": {"name": "Death Bomb", "wikitext": "{{Ability|Death Bomb|375-450|death\n  |scene={{Scene|spell=4sqmballtarget|caster=The Winter Bloom|look_direction=south|effect=Death Effect|effect_on_target=Death Effect|damage_effect=Cloud Effect|missile=Death Missile (Large)|missile_direction=south-east|missile_distance=4/4}}}}", "magnitude": {"minimum": 375, "maximum": 450}}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 23, "source_field": "abilities"},
+    "ability.5.Debuff": {"state": "KNOWN", "value": {"name": "Debuff", "wikitext": "{{Debuff|Debuff Missile|melee=yes|shielding=yes|value=40-60%|duration=13s\n  |scene={{Scene|spell=5sqmstrike|caster=The Winter Bloom|look_direction=south|missile=Death Missile|missile_direction=south-east|missile_distance=5/5}}}}"}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 25, "source_field": "abilities"},
+    "ability_omission.Debuff": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 25, "source_field": "abilities"},
+    "ability.6.Death Missile": {"state": "KNOWN", "value": {"name": "Death Missile", "wikitext": "{{Ability|Death Missile|?|?\n  |scene={{Scene|spell=3sqmstrike|caster=The Winter Bloom|look_direction=south|missile=Death Missile|missile_direction=south-east|missile_distance=3/3|damage_effect=Sparks Effect}}}}"}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 27, "source_field": "abilities"},
+    "ability_omission.Death Missile": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 27, "source_field": "abilities"},
+    "ability.7.Ice Tornado": {"state": "KNOWN", "value": {"name": "Ice Tornado", "wikitext": "{{Ability|Ice Tornado|?|element=ice|condition=freezing}}"}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 29, "source_field": "abilities"},
+    "ability_omission.Ice Tornado": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 29, "source_field": "abilities"},
+    "ability.8.Ice Bomb": {"state": "KNOWN", "value": {"name": "Ice Bomb", "wikitext": "{{Ability|Ice Bomb|315-350|ice\n  |scene={{Scene|spell=2sqmballself|caster=The Winter Bloom|look_direction=south|effect=Ice Explosion Effect|effect_on_caster=yes}}}}", "magnitude": {"minimum": 315, "maximum": 350}}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 30, "source_field": "abilities"},
+    "ability.9.Paralyzing Ice Bomb": {"state": "KNOWN", "value": {"name": "Paralyzing Ice Bomb", "wikitext": "{{Ability|Paralyzing Ice Bomb|Reduces 330-340 speed points|element=|condition=slowed|scene={{Scene|spell=2sqmballself|caster=The Winter Bloom|look_direction=south|effect=Ice Explosion Effect|effect_on_caster=yes}}}}"}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 32, "source_field": "abilities"},
+    "ability_omission.Paralyzing Ice Bomb": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 32, "source_field": "abilities"},
+    "ability.10.Invisible": {"state": "KNOWN", "value": {"name": "Invisible", "wikitext": "{{Ability|Invisible|2 seconds|invisible\n   |scene={{Scene|spell=buffspell|effect=Teleport Effect|caster=The Winter Bloom|look_direction=south|effect_on_caster=yes}}}}"}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 33, "source_field": "abilities"},
+    "ability.11.Paralyze": {"state": "KNOWN", "value": {"name": "Paralyze", "wikitext": "{{Ability|Paralyze|element=|condition=slowed}}"}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 35, "source_field": "abilities"},
+    "ability_omission.Paralyze": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 35, "source_field": "abilities"},
+    "ability.12.Ice Ring": {"state": "KNOWN", "value": {"name": "Ice Ring", "wikitext": "{{Ability|Ice Ring|?|element=ice}}"}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 36, "source_field": "abilities"},
+    "ability_omission.Ice Ring": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 36, "source_field": "abilities"},
+    "ability.13.Sparks Beam": {"state": "KNOWN", "value": {"name": "Sparks Beam", "wikitext": "{{Ability|Sparks Beam|385+(At least 8 sqms, red sparkles)|element=Mana Drain}}"}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 37, "source_field": "abilities"},
+    "ability_omission.Sparks Beam": {"state": "KNOWN", "value": "Preserved as evidence. Executable effect needs missing damage, duration or condition parameters.", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 37, "source_field": "abilities"},
+    "summons": {"state": "UNKNOWN", "reason": "The archive provides no complete summon list or summon behavior.", "source_index": 0, "source_file": "The Winter Bloom", "source_line": 18, "source_field": "abilities"},
+    "loot_statistics": {"state": "KNOWN", "value": {"version": "13.30.14423", "sample_kills": 266}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 5, "source_field": "version and kills"},
+    "loot.item.Platinum Coin.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i3035", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i3035 (platinum coin)"},
+    "loot.item.Platinum Coin.itemid": {"state": "KNOWN", "value": 3035, "source_index": 7, "source_file": "Platinum Coin", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Platinum Coin": {"state": "KNOWN", "value": {"kills_with_drop": 266, "observed_amount": "1-9"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 10, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Platinum Coin": {"state": "KNOWN", "value": {"item_name": "Platinum Coin", "item_id": 3035}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 63, "source_field": "loot"},
+    "loot.item.Northwind Rod.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i8083", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-32000-32499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i8083 (northwind rod)"},
+    "loot.item.Northwind Rod.itemid": {"state": "KNOWN", "value": 8083, "source_index": 8, "source_file": "Northwind Rod", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Northwind Rod": {"state": "KNOWN", "value": {"kills_with_drop": 44, "observed_amount": "1"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 16, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Northwind Rod": {"state": "KNOWN", "value": {"item_name": "Northwind Rod", "item_id": 8083}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 64, "source_field": "loot"},
+    "loot.item.Gold Ingot.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i9058", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-33000-33499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i9058 (gold ingot)"},
+    "loot.item.Gold Ingot.itemid": {"state": "KNOWN", "value": 9058, "source_index": 9, "source_file": "Gold Ingot", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Gold Ingot": {"state": "KNOWN", "value": {"kills_with_drop": 13, "observed_amount": "1-3"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 23, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Gold Ingot": {"state": "KNOWN", "value": {"item_name": "Gold Ingot", "item_id": 9058}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 65, "source_field": "loot"},
+    "loot.item.Soul Orb.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i5944", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-29500-29999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i5944 (soul orb)"},
+    "loot.item.Soul Orb.itemid": {"state": "KNOWN", "value": 5944, "source_index": 10, "source_file": "Soul Orb", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Soul Orb": {"state": "KNOWN", "value": {"kills_with_drop": 59, "observed_amount": "1"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 12, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Soul Orb": {"state": "KNOWN", "value": {"item_name": "Soul Orb", "item_id": 5944}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 66, "source_field": "loot"},
+    "loot.item.Hailstorm Rod.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i3067", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i3067 (hailstorm rod)"},
+    "loot.item.Hailstorm Rod.itemid": {"state": "KNOWN", "value": 3067, "source_index": 11, "source_file": "Hailstorm Rod", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Hailstorm Rod": {"state": "KNOWN", "value": {"kills_with_drop": 18, "observed_amount": "1"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 22, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Hailstorm Rod": {"state": "KNOWN", "value": {"item_name": "Hailstorm Rod", "item_id": 3067}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 67, "source_field": "loot"},
+    "loot.item.Gold Coin.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i3031", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i3031 (gold coin)"},
+    "loot.item.Gold Coin.itemid": {"state": "KNOWN", "value": 3031, "source_index": 12, "source_file": "Gold Coin", "source_line": 5, "source_field": "itemid"},
+    "loot.observation.Gold Coin": {"state": "KNOWN", "value": {"kills_with_drop": 266, "observed_amount": "47-293"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 7, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Gold Coin": {"state": "KNOWN", "value": {"item_name": "Gold Coin", "item_id": 3031}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 68, "source_field": "loot"},
+    "loot.item.Peacock Feather Fan.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i21975", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-11000-11499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i21975 (peacock feather fan)"},
+    "loot.item.Peacock Feather Fan.itemid": {"state": "KNOWN", "value": 21975, "source_index": 13, "source_file": "Peacock Feather Fan", "source_line": 5, "source_field": "itemid"},
+    "loot.observation.Peacock Feather Fan": {"state": "KNOWN", "value": {"kills_with_drop": 266, "observed_amount": "1"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 9, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Peacock Feather Fan": {"state": "KNOWN", "value": {"item_name": "Peacock Feather Fan", "item_id": 21975}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 69, "source_field": "loot"},
+    "loot.item.Ultimate Health Potion.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i7643", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-31500-31999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i7643 (ultimate health potion)"},
+    "loot.item.Ultimate Health Potion.itemid": {"state": "KNOWN", "value": 7643, "source_index": 14, "source_file": "Ultimate Health Potion", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Ultimate Health Potion": {"state": "KNOWN", "value": {"kills_with_drop": 37, "observed_amount": "1-2"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 19, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Ultimate Health Potion": {"state": "KNOWN", "value": {"item_name": "Ultimate Health Potion", "item_id": 7643}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 70, "source_field": "loot"},
+    "loot.item.Demonic Essence.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i6499", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-30000-30499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i6499 (demonic essence)"},
+    "loot.item.Demonic Essence.itemid": {"state": "KNOWN", "value": 6499, "source_index": 15, "source_file": "Demonic Essence", "source_line": 5, "source_field": "itemid"},
+    "loot.observation.Demonic Essence": {"state": "KNOWN", "value": {"kills_with_drop": 47, "observed_amount": "1-2"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 15, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Demonic Essence": {"state": "KNOWN", "value": {"item_name": "Demonic Essence", "item_id": 6499}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 71, "source_field": "loot"},
+    "loot.item.Glacier Kilt.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i823", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-32000-32499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i823 (glacier kilt)"},
+    "loot.item.Glacier Kilt.itemid": {"state": "KNOWN", "value": 823, "source_index": 16, "source_file": "Glacier Kilt", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Glacier Kilt": {"state": "KNOWN", "value": {"kills_with_drop": 4, "observed_amount": "1"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 28, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Glacier Kilt": {"state": "KNOWN", "value": {"item_name": "Glacier Kilt", "item_id": 823}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 72, "source_field": "loot"},
+    "loot.item.Small Diamond.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i3028", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i3028 (small diamond)"},
+    "loot.item.Small Diamond.itemid": {"state": "KNOWN", "value": 3028, "source_index": 17, "source_file": "Small Diamond", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Small Diamond": {"state": "KNOWN", "value": {"kills_with_drop": 57, "observed_amount": "1"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 13, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Small Diamond": {"state": "KNOWN", "value": {"item_name": "Small Diamond", "item_id": 3028}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 73, "source_field": "loot"},
+    "loot.item.Crystal Ring.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i3007", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i3007 (crystal ring)"},
+    "loot.item.Crystal Ring.itemid": {"state": "KNOWN", "value": 3007, "source_index": 18, "source_file": "Crystal Ring", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Crystal Ring": {"state": "KNOWN", "value": {"kills_with_drop": 47, "observed_amount": "1"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 14, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Crystal Ring": {"state": "KNOWN", "value": {"item_name": "Crystal Ring", "item_id": 3007}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 74, "source_field": "loot"},
+    "loot.item.Golden Lotus Brooch.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i21974", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-11000-11499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i21974 (golden lotus brooch)"},
+    "loot.item.Golden Lotus Brooch.itemid": {"state": "KNOWN", "value": 21974, "source_index": 19, "source_file": "Golden Lotus Brooch", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Golden Lotus Brooch": {"state": "KNOWN", "value": {"kills_with_drop": 266, "observed_amount": "1"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 8, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Golden Lotus Brooch": {"state": "KNOWN", "value": {"item_name": "Golden Lotus Brooch", "item_id": 21974}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 75, "source_field": "loot"},
+    "loot.item.Violet Crystal Shard.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i16120", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-05500-05999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i16120 (violet crystal shard)"},
+    "loot.item.Violet Crystal Shard.itemid": {"state": "KNOWN", "value": 16120, "source_index": 20, "source_file": "Violet Crystal Shard", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Violet Crystal Shard": {"state": "KNOWN", "value": {"kills_with_drop": 3, "observed_amount": "1-3"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 31, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Violet Crystal Shard": {"state": "KNOWN", "value": {"item_name": "Violet Crystal Shard", "item_id": 16120}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 76, "source_field": "loot"},
+    "loot.item.Flask of Demonic Blood.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i6558", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-30000-30499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i6558 (flask of demonic blood)"},
+    "loot.item.Flask of Demonic Blood.itemid": {"state": "KNOWN", "value": 6558, "source_index": 21, "source_file": "Flask of Demonic Blood", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Flask of Demonic Blood": {"state": "KNOWN", "value": {"kills_with_drop": 97, "observed_amount": "1-3"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 11, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Flask of Demonic Blood": {"state": "KNOWN", "value": {"item_name": "Flask of Demonic Blood", "item_id": 6558}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 77, "source_field": "loot"},
+    "loot.item.Blue Piece of Cloth.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i5912", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-29500-29999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i5912 (blue piece of cloth)"},
+    "loot.item.Blue Piece of Cloth.itemid": {"state": "KNOWN", "value": 5912, "source_index": 22, "source_file": "Blue Piece of Cloth", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Blue Piece of Cloth": {"state": "KNOWN", "value": {"kills_with_drop": 38, "observed_amount": "1"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 18, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Blue Piece of Cloth": {"state": "KNOWN", "value": {"item_name": "Blue Piece of Cloth", "item_id": 5912}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 78, "source_field": "loot"},
+    "loot.item.Red Gem.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i3039", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i3039 (red gem)"},
+    "loot.item.Red Gem.itemid": {"state": "KNOWN", "value": 3039, "source_index": 23, "source_file": "Red Gem", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Red Gem": {"state": "KNOWN", "value": {"kills_with_drop": 28, "observed_amount": "1"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 21, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Red Gem": {"state": "KNOWN", "value": {"item_name": "Red Gem", "item_id": 3039}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 79, "source_field": "loot"},
+    "loot.item.Great Mana Potion.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i238", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-12500-12999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i238 (great mana potion)"},
+    "loot.item.Great Mana Potion.itemid": {"state": "KNOWN", "value": 238, "source_index": 24, "source_file": "Great Mana Potion", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Great Mana Potion": {"state": "KNOWN", "value": {"kills_with_drop": 36, "observed_amount": "2-6"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 20, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Great Mana Potion": {"state": "KNOWN", "value": {"item_name": "Great Mana Potion", "item_id": 238}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 80, "source_field": "loot"},
+    "loot.item.Swan Feather (Asura).canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i38635", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-23500-23999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i38635 (swan feather)"},
+    "loot.item.Swan Feather (Asura).itemid": {"state": "KNOWN", "value": 38635, "source_index": 25, "source_file": "Swan Feather (Asura)", "source_line": 5, "source_field": "itemid"},
+    "loot.entry.Swan Feather (Asura)": {"state": "KNOWN", "value": {"item_name": "Swan Feather (Asura)", "item_id": 38635}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 81, "source_field": "loot"},
+    "loot.item.Crystalline Armor.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i8050", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-32000-32499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i8050 (crystalline armor)"},
+    "loot.item.Crystalline Armor.itemid": {"state": "KNOWN", "value": 8050, "source_index": 26, "source_file": "Crystalline Armor", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Crystalline Armor": {"state": "KNOWN", "value": {"kills_with_drop": 1, "observed_amount": "1"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 32, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Crystalline Armor": {"state": "KNOWN", "value": {"item_name": "Crystalline Armor", "item_id": 8050}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 82, "source_field": "loot"},
+    "loot.item.Oriental Shoes.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i21981", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-11000-11499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i21981 (oriental shoes)"},
+    "loot.item.Oriental Shoes.itemid": {"state": "KNOWN", "value": 21981, "source_index": 27, "source_file": "Oriental Shoes", "source_line": 5, "source_field": "itemid"},
+    "loot.observation.Oriental Shoes": {"state": "KNOWN", "value": {"kills_with_drop": 1, "observed_amount": "1"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 33, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Oriental Shoes": {"state": "KNOWN", "value": {"item_name": "Oriental Shoes", "item_id": 21981}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 83, "source_field": "loot"},
+    "loot.item.Great Spirit Potion.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i7642", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-31500-31999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i7642 (great spirit potion)"},
+    "loot.item.Great Spirit Potion.itemid": {"state": "KNOWN", "value": 7642, "source_index": 28, "source_file": "Great Spirit Potion", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Great Spirit Potion": {"state": "KNOWN", "value": {"kills_with_drop": 43, "observed_amount": "2-5"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 17, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Great Spirit Potion": {"state": "KNOWN", "value": {"item_name": "Great Spirit Potion", "item_id": 7642}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 84, "source_field": "loot"},
+    "loot.item.Blue Gem.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i3041", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i3041 (blue gem)"},
+    "loot.item.Blue Gem.itemid": {"state": "KNOWN", "value": 3041, "source_index": 29, "source_file": "Blue Gem", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Blue Gem": {"state": "KNOWN", "value": {"kills_with_drop": 12, "observed_amount": "1"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 24, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Blue Gem": {"state": "KNOWN", "value": {"item_name": "Blue Gem", "item_id": 3041}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 85, "source_field": "loot"},
+    "loot.item.Glacier Robe.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i824", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-32000-32499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i824 (glacier robe)"},
+    "loot.item.Glacier Robe.itemid": {"state": "KNOWN", "value": 824, "source_index": 30, "source_file": "Glacier Robe", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Glacier Robe": {"state": "KNOWN", "value": {"kills_with_drop": 4, "observed_amount": "1"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 29, "source_field": "kills-with-drop and observed amount"},
+    "loot.entry.Glacier Robe": {"state": "KNOWN", "value": {"item_name": "Glacier Robe", "item_id": 824}, "source_index": 0, "source_file": "The Winter Bloom", "source_line": 86, "source_field": "loot"},
+    "loot.item.Underworld Rod.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i8082", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-32000-32499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i8082 (underworld rod)"},
+    "loot.item.Underworld Rod.itemid": {"state": "KNOWN", "value": 8082, "source_index": 31, "source_file": "Underworld Rod", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Underworld Rod": {"state": "KNOWN", "value": {"kills_with_drop": 10, "observed_amount": "1"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 25, "source_field": "kills-with-drop and observed amount"},
+    "loot.statistics_only.Underworld Rod": {"state": "KNOWN", "value": {"item_name": "Underworld Rod", "item_id": 8082}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 25, "source_field": "kills-with-drop"},
+    "loot.item.White Gem.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i32769", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-19500-19999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i32769 (white gem)"},
+    "loot.item.White Gem.itemid": {"state": "KNOWN", "value": 32769, "source_index": 32, "source_file": "White Gem", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.White Gem": {"state": "KNOWN", "value": {"kills_with_drop": 7, "observed_amount": "1"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 26, "source_field": "kills-with-drop and observed amount"},
+    "loot.statistics_only.White Gem": {"state": "KNOWN", "value": {"item_name": "White Gem", "item_id": 32769}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 26, "source_field": "kills-with-drop"},
+    "loot.item.Assassin Dagger.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i7404", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-31000-31499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i7404 (assassin dagger)"},
+    "loot.item.Assassin Dagger.itemid": {"state": "KNOWN", "value": 7404, "source_index": 33, "source_file": "Assassin Dagger", "source_line": 6, "source_field": "itemid"},
+    "loot.observation.Assassin Dagger": {"state": "KNOWN", "value": {"kills_with_drop": 4, "observed_amount": "1"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 27, "source_field": "kills-with-drop and observed amount"},
+    "loot.statistics_only.Assassin Dagger": {"state": "KNOWN", "value": {"item_name": "Assassin Dagger", "item_id": 7404}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 27, "source_field": "kills-with-drop"},
+    "loot.item.Swan Feather.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i26181", "revision": "definition-r1"}, "source_index": 3, "source_file": "content/items/definitions/items-14500-14999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i26181 (swan feather)"},
+    "loot.item.Swan Feather.itemid": {"state": "KNOWN", "value": 26181, "source_index": 34, "source_file": "Swan Feather", "source_line": 5, "source_field": "itemid"},
+    "loot.observation.Swan Feather": {"state": "KNOWN", "value": {"kills_with_drop": 4, "observed_amount": "1"}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 30, "source_field": "kills-with-drop and observed amount"},
+    "loot.statistics_only.Swan Feather": {"state": "KNOWN", "value": {"item_name": "Swan Feather", "item_id": 26181}, "source_index": 6, "source_file": "Loot Statistics:The Winter Bloom", "source_line": 30, "source_field": "kills-with-drop"}
+  }
+}

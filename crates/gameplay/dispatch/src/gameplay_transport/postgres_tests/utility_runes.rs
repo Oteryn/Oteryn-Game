@@ -27,7 +27,7 @@ use crate::gameplay_transport::connection::{
     ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted,
 };
 use crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities;
-use crate::gameplay_transport::{SeamRooms, item_fence_of};
+use crate::gameplay_transport::{AdmissionRetryBudget, SeamRooms, item_fence_of};
 use crate::spell::cast::CharacterCastFacts;
 use oteryn_protocol_oteryn::actor_spell::SpellTargetPosition;
 use oteryn_protocol_oteryn::item_view::{
@@ -456,7 +456,7 @@ async fn run_case(admin: String, case: Case) -> TestResult {
             use crate::foundation::{CommandId, CommandRef};
             use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 
-            let permit = owner.spell_lane_permit().await.ok_or("item lane")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
             let fence = admitted.item_fence.ok_or("current item fence")?;
             let mut destination = rune_target.x.to_be_bytes().to_vec();
             destination.extend_from_slice(&rune_target.y.to_be_bytes());
@@ -817,14 +817,23 @@ enum WorldItemCase {
 
 #[test]
 fn utility_runes_postgres_chameleon_item_outfit_lasts_200_seconds() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     large_stack(|| run(async |admin| utility_case(admin, WorldItemCase::Chameleon).await))
 }
 #[test]
 fn utility_runes_postgres_chameleon_refuses_creature_on_movable_item_tile() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     large_stack(|| run(async |admin| utility_case(admin, WorldItemCase::Creature).await))
 }
 #[test]
 fn utility_runes_postgres_chameleon_refuses_empty_and_immovable_targets() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     large_stack(|| {
         run(async |admin| {
             for case in [WorldItemCase::Empty, WorldItemCase::Immovable] {
@@ -836,6 +845,9 @@ fn utility_runes_postgres_chameleon_refuses_empty_and_immovable_targets() -> Tes
 }
 #[test]
 fn utility_runes_postgres_disintegrate_removes_movable_items_and_allows_pz() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     large_stack(|| {
         run(async |admin| {
             for case in [WorldItemCase::Disintegrate, WorldItemCase::Pz] {
@@ -847,6 +859,9 @@ fn utility_runes_postgres_disintegrate_removes_movable_items_and_allows_pz() -> 
 }
 #[test]
 fn utility_runes_postgres_disintegrate_refuses_house_target_without_payment() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     large_stack(|| run(async |admin| utility_case(admin, WorldItemCase::House).await))
 }
 
@@ -1102,8 +1117,12 @@ async fn utility_inner(admin: String, case: WorldItemCase) -> TestResult {
             .ok_or("rune capabilities")?
     };
     if case != WorldItemCase::House {
+        // A failed pass leaves readiness unset. Retry with the same placement identities
+        // so a retired holder or an unacknowledged commit can be reconciled before USE.
         assert!(
-            owner.ensure_source_map_initialized().await,
+            AdmissionRetryBudget::for_root(&session, &harness.root)
+                .retry_until(async || owner.ensure_source_map_initialized().await)
+                .await,
             "captured source map is ready before dispatch"
         );
     }

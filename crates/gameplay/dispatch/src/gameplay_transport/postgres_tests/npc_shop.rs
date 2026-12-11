@@ -1,6 +1,12 @@
 //! NPC-TRADE-SELLALL-1: command 97 bytes through `serve_admitted`, the composed NPC trade owner
 //! and runtime-role PostgreSQL: LOOK writes nothing, SELL_ALL sells every carried stack once.
-use super::npc_shop_fixtures::{ShopScenario, run_shop_scenario, scenario_for};
+use super::antidup;
+use super::npc_shop_fixtures::{ShopScenario, run_shop_scenario, scenario_for, scenario_with_cut};
+
+#[path = "npc_shop/npc_shop_97.rs"]
+mod npc_shop_97;
+#[path = "npc_shop/npc_trade_8.rs"]
+mod npc_trade_8;
 
 use super::TestResult;
 
@@ -76,6 +82,26 @@ fn npc_shop_postgres_sell_all_can_include_equipped_items() -> TestResult {
 }
 
 #[test]
+fn npc_sell_all_equipped_keeps_result_through_projection_holder_expiry_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("npc-equipped-sale-busy", || {
+        scenario_for(ShopScenario::EquippedSaleBusy)
+    })
+}
+
+#[test]
+fn npc_shop_postgres_recovers_equipped_sale_after_commit_ack_loss() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("npc-equipped-sale-lost-ack", || {
+        scenario_for(ShopScenario::EquippedSaleLostAck)
+    })
+}
+
+#[test]
 fn seasonal_merchant_offers_support_buy_and_look() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -83,4 +109,17 @@ fn seasonal_merchant_offers_support_buy_and_look() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("seasonal-shops", || {
         scenario_for(ShopScenario::Seasonal)
     })
+}
+
+#[test]
+fn suspended_featherweight_refuses_npc_purchase() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("npc-buy-suspended", || {
+        scenario_for(ShopScenario::SuspendedCapacity)
+    })
+}
+
+
+#[test]
+fn value_command_guard() -> TestResult {
+    antidup::value_command_guard()
 }

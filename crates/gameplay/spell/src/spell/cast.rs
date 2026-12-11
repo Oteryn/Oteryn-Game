@@ -131,6 +131,8 @@ pub struct PlayerSpellState {
     pub(super) stance_key: Option<String>,
     pub(super) pending_stance: Option<Box<super::stance_execution::PreparedStance>>,
     pub(super) owned_skills: Option<[u16; 7]>,
+    pub(super) imbuement_skills: [u32; 8],
+    pub(super) imbuement_speed: i32,
     /// Projection of the current committed Wheel allocation and gem vessels.
     pub(super) wheel_effects: oteryn_gameplay_progression::wheel_effects::WheelRuntimeEffects,
     /// Exact hand facts from the existing committed equipment owner.
@@ -171,6 +173,7 @@ pub struct PlayerSpellState {
     /// PARITY-EQUIP-MODIFIERS-1: the critical hit and leech of the last committed equipment read.
     pub(super) equipped_offence:
         oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence,
+    pub(super) timed_equipment: Option<equipped_armor::TimedEquipment>,
     pub(super) training: Option<super::mana_training::LiveManaTraining>,
     pub(super) training_checkpoint: Option<Box<super::mana_training::RetainedTrainingCheckpoint>>,
     pub(super) training_payment: Option<super::mana_training::TrainingPaymentWitness>,
@@ -244,6 +247,8 @@ impl PlayerSpellState {
                 virtue_party: Default::default(),
                 equipped_mantra: 0,
                 equipped_armor: 0,
+                imbuement_skills: [0; 8],
+                imbuement_speed: 0,
                 equipped_mana_shield: false,
                 equipped_invisible: false,
                 equipped_defence: None,
@@ -254,6 +259,7 @@ impl PlayerSpellState {
                 equipped_holy_protection: None,
                 equipped_element_protections: Default::default(),
                 equipped_offence: Default::default(),
+                timed_equipment: None,
                 training: None,
                 training_payment: None,
                 field_attack_history: super::field_history::FieldAttackHistory::default(),
@@ -264,6 +270,7 @@ impl PlayerSpellState {
 
 mod drome;
 mod equipped_armor;
+pub use equipped_armor::{TimedEquipment, TimedEquipmentSource, TimedEquipmentValues};
 mod equipped_invisibility;
 mod equipped_regeneration;
 mod gate;
@@ -282,16 +289,18 @@ pub use gate::{
 };
 pub use live_skill::SwingSkills;
 pub use prepare::{
-    PaidFocusOwnerCast, PaidNativeCallbackCast, PaidNativeCast, PaidOrdinaryCast,
-    PaidSourceSelfCast, prepare_conjure_owner_cast_with_caster,
-    prepare_direct_acquisition_owner_cast_with_caster, prepare_focus_owner_cast_with_caster,
-    prepare_locate_name_failure_owner_cast_with_caster,
+    OwnerCastRefusal, PaidFocusOwnerCast, PaidNativeCallbackCast, PaidNativeCast, PaidOrdinaryCast,
+    PaidSourceSelfCast, admit_cast_in_protection_zone, prepare_conjure_owner_cast_with_caster,
+    prepare_conjure_owner_cast_with_refusal, prepare_direct_acquisition_owner_cast_with_caster,
+    prepare_focus_owner_cast_with_caster, prepare_locate_name_failure_owner_cast_with_caster,
     prepare_named_player_failure_owner_cast_with_caster,
     prepare_native_callback_owner_cast_with_carried_item,
     prepare_native_callback_owner_cast_with_caster, prepare_native_owner_cast,
-    prepare_native_owner_cast_with_caster, prepare_ordinary_owner_cast_with_caster,
-    prepare_ordinary_owner_cast_with_wheel, prepare_source_self_cast_with_caster,
-    resolve_ordinary_due_effects, resolve_ordinary_due_effects_with_wheel,
+    prepare_native_owner_cast_with_caster, prepare_native_owner_cast_with_refusal,
+    prepare_ordinary_owner_cast_with_caster, prepare_ordinary_owner_cast_with_refusal,
+    prepare_ordinary_owner_cast_with_target, prepare_ordinary_owner_cast_with_wheel,
+    prepare_source_self_cast_with_caster, resolve_ordinary_due_effects,
+    resolve_ordinary_due_effects_with_wheel,
 };
 pub use wheel::{
     WheelEquipment, WheelHand, wheel_adjacent_monsters, wheel_adjacent_monsters_at,

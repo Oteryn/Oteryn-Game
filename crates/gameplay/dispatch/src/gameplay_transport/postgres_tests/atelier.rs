@@ -237,6 +237,7 @@ fn scenario() -> TestResult {
                 );
                 assert!(!gem.locked && !gem.vessel);
                 assert_eq!(gem.ruleset_revision, data.revision());
+                assert!(gem.mods.iter().all(|id| matches!(id, 1..=6 | 9..=14)));
                 if quality == GemQuality::Regular {
                     assert_ne!(gem.mods[0], gem.mods[1]);
                 }
@@ -506,6 +507,44 @@ fn scenario() -> TestResult {
 
 // Reapply on initialized and then paid history: proof arms must not accumulate,
 // immutable receipts must survive, and historical imbuement fees stay NOT VALID.
+#[test]
+fn paid_refusal_migration_applies_twice() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async |admin| {
+                let h = Harness::create_with_admission_seed(
+                    admin, "paid_refusal_migration", true, false,
+                ).await?;
+                let mut tx = h.pool.begin().await?;
+                sqlx::raw_sql("DROP TABLE game_character_atelier_refusal_receipts, game_character_vessel_refusal_receipts")
+                    .execute(&mut *tx).await?;
+                let migration = include_str!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../apps/game-server/migrations/3699_paid_gem_refusal_receipts.sql"
+                ));
+                for _ in 0..2 {
+                    sqlx::raw_sql(migration).execute(&mut *tx).await?;
+                }
+                let triggers: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal
+                      AND tgrelid IN ('game_character_atelier_refusal_receipts'::regclass,
+                                      'game_character_vessel_refusal_receipts'::regclass)",
+                ).fetch_one(&mut *tx).await?;
+                assert_eq!(triggers, 4);
+                tx.rollback().await?;
+                h.cleanup().await
+            }).map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "Refusal migration PostgreSQL thread panic")??;
+    eprintln!("PAID_REFUSAL_MIGRATION POSTGRES_CASE_COMPLETED");
+    Ok(())
+}
+
 async fn migration_reapplication(h: &Harness) -> TestResult {
     let state = stored(h).await?;
     let definitions = |pool: sqlx::PgPool| async move {
@@ -608,7 +647,7 @@ async fn migration_reapplication(h: &Harness) -> TestResult {
     // Gem Vessel slots replace the domain vessel guard that reapplying 0314 restored.
     sqlx::raw_sql(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../apps/game-server/migrations/2770_gem_vessel_slots.sql"
+        "/../../../apps/game-server/migrations/3536_winter_gem_vessels.sql"
     )))
     .execute(&mut *tx)
     .await?;
@@ -616,6 +655,26 @@ async fn migration_reapplication(h: &Harness) -> TestResult {
     sqlx::raw_sql(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../apps/game-server/migrations/2771_gem_reshape.sql"
+    )))
+    .execute(&mut *tx)
+    .await?;
+    // 3606's initial DDL runs once. Reapply its receipt check and guard extensions.
+    let choice = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../apps/game-server/migrations/3606_gem_reshape_choice.sql"
+    ));
+    let checks = choice
+        .find(" DROP CONSTRAINT IF EXISTS game_character_atelier_receipts_kind_check,")
+        .ok_or("3606 receipt check is missing")?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "ALTER TABLE game_character_atelier_receipts{}",
+        &choice[checks..]
+    )))
+    .execute(&mut *tx)
+    .await?;
+    sqlx::raw_sql(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../apps/game-server/migrations/3607_gem_reshape_pending_guard.sql"
     )))
     .execute(&mut *tx)
     .await?;

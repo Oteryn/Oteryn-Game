@@ -7,6 +7,31 @@ use super::super::runtime_scope_assignment::{NodeIncarnationProof, prove_current
 use crate::foundation::RuntimeScopeRefV1;
 use sqlx::{Postgres, Row, Transaction};
 
+/// Recheck the authenticated loss under the original House item fence.
+/// Call under the recovery and admission relation locks, in the receipt owner's lock order.
+pub(crate) async fn assert_house_loss_fence(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    epoch: crate::foundation::ControlLossEpochRefV1,
+) -> Result<bool, DurabilityError> {
+    let origin: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT uuid_send(origin_channel_id) FROM game_durability_reconnect_sessions
+         WHERE game_session_id=encode($1,'hex')::uuid AND runtime_scope_kind=2
+           AND session_state=1 AND control_loss_epoch=$2::text::numeric
+           AND current_transport_ref IS NULL FOR SHARE",
+    )
+    .bind(fence.game_session_id.as_bytes().as_slice())
+    .bind(epoch.get().to_string())
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(origin) = origin else {
+        return Ok(false);
+    };
+    let origin = origin.try_into().map_err(|_| DurabilityError::InvalidStoredState)?;
+    Ok(assert_house_custody_fence(tx, node, fence, origin).await?.is_some())
+}
+
 /// History-only custody proof, without a service ACL grant. Must run after recovery
 /// and admission relation locks. The caller's channel is checked
 /// against the committed House handoff, never substituted for the House scope fence.
@@ -17,6 +42,41 @@ pub(crate) async fn assert_house_custody_fence(
     origin_channel: [u8; 16],
 ) -> Result<Option<HouseId>, DurabilityError> {
     check_house_custody_fence(tx, node, fence, origin_channel, true).await
+}
+
+/// Authenticate an active House controller for a remote World service.
+pub(crate) async fn active_house_session_account(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+) -> Result<Option<String>, DurabilityError> {
+    if !matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. }) {
+        return Ok(None);
+    }
+    let session = sqlx::query(
+        "SELECT account_id::text, uuid_send(origin_channel_id) AS origin
+         FROM game_durability_reconnect_sessions
+         WHERE game_session_id=encode($1,'hex')::uuid AND runtime_scope_kind=2
+           AND runtime_scope_house_key IS NOT NULL
+           AND session_state=2 AND current_transport_ref IS NOT NULL FOR SHARE",
+    )
+    .bind(fence.game_session_id.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(session) = session else {
+        return Ok(None);
+    };
+    let origin: Vec<u8> = session.try_get("origin")?;
+    let origin = origin
+        .try_into()
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    if assert_house_custody_fence(tx, node, fence, origin)
+        .await?
+        .is_none()
+    {
+        return Ok(None);
+    }
+    Ok(Some(session.try_get("account_id")?))
 }
 
 /// The same named-House facts from a consistent read-only snapshot.
@@ -143,6 +203,16 @@ pub(crate) async fn assert_house_inventory_fence(
     let Some(current) = assert_house_custody_fence(tx, node, fence, origin_channel).await? else {
         return Ok(false);
     };
+    lock_house_inventory_access(tx, node, fence, &current).await
+}
+
+/// Lock and check the ACL after proving current named-House custody.
+pub(in crate::durability) async fn lock_house_inventory_access(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    current: &HouseId,
+) -> Result<bool, DurabilityError> {
     let world_id = current.world_id();
     let house = current.house_key();
     let fact = node.fact();

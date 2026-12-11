@@ -28,6 +28,7 @@ fn cl25j_feature_commands_cross_the_session_loop()
             use crate::play::{Stepper, play_channel, run_session};
             use oteryn_client_runtime::raw_feature::FeatureCommand;
             use oteryn_client_runtime::server_mechanic::ServerMechanicCommand;
+            use oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1;
             use oteryn_session::{GatedCommandResult, SessionError};
             struct Features;
             fn result(capability: u32) -> GatedCommandResult {
@@ -45,6 +46,16 @@ fn cl25j_feature_commands_cross_the_session_loop()
                 }
             }
             impl Stepper for Features {
+                async fn feature_exchange(
+                    &mut self,
+                    command: &FeatureCommand,
+                    _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+                    progress: &oteryn_session::ExchangeProgress,
+                ) -> Result<GatedCommandResult, SessionError> {
+                    let reply = self.feature(command).await?;
+                    crate::play::tests::tests_audit::fixture_feature_exchange(command, progress, reply)
+                }
+
                 async fn step(
                     &mut self,
                     _: oteryn_session::StepDirection,
@@ -68,10 +79,10 @@ fn cl25j_feature_commands_cross_the_session_loop()
                 ) -> Result<Option<oteryn_session::LogoutResult>, SessionError> {
                     Err(SessionError::SessionUnusable)
                 }
-                fn feature_selected(&self, _: u32) -> bool {
-                    true
+                fn feature_selected(&self, capability: u32) -> bool {
+                    capability != CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1
                 }
-                // oteryn-choice: the all-capability fixture must provide the selected catalogue.
+                // This fixture provides the catalogue snapshot and opts out of Quick Loot restoration.
                 fn feature_snapshot(&self, domain: u32) -> Option<Vec<u8>> {
                     (domain == 100).then(Vec::new)
                 }

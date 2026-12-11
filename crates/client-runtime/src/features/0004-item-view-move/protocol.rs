@@ -46,7 +46,15 @@ pub fn feedback(response: Option<MoveResponse>) -> &'static str {
     let Some(response) = response else {
         return "Item movement unavailable for this session";
     };
-    if let Some(detail) = response.detail {
+    if let Some(detail) = response.detail
+        && !(detail == RefusalDetail::NotPossible
+            && matches!(
+                response.outcome,
+                ItemMoveOutcome::SlotMismatch
+                    | ItemMoveOutcome::Stale
+                    | ItemMoveOutcome::NotSupported
+            ))
+    {
         return detail.reference_message();
     }
     match response.outcome {
@@ -68,6 +76,32 @@ pub fn feedback(response: Option<MoveResponse>) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn item_move_feedback_preserves_specific_outcomes_with_generic_detail() {
+        for (outcome, expected) in [
+            (
+                ItemMoveOutcome::SlotMismatch,
+                "This item does not fit this slot",
+            ),
+            (ItemMoveOutcome::Stale, "Item is no longer available"),
+            (
+                ItemMoveOutcome::NotSupported,
+                "This item cannot be moved there",
+            ),
+        ] {
+            let response = MoveResponse {
+                outcome,
+                detail: RefusalDetail::of_item_move(outcome),
+            };
+            assert_eq!(feedback(Some(response)), expected);
+        }
+        let response = MoveResponse {
+            outcome: ItemMoveOutcome::Blocked,
+            detail: Some(RefusalDetail::FirstGoUpstairs),
+        };
+        assert_eq!(feedback(Some(response)), "First go upstairs.");
+    }
+
     #[test]
     fn projection_preserves_server_display_order() -> Result<(), Box<dyn std::error::Error>> {
         let entry = |handle: u64| -> Result<ItemEntry, Box<dyn std::error::Error>> {

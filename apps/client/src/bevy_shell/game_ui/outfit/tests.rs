@@ -807,3 +807,70 @@ fn actor_motion_outfit_toggle_sends_mount_action_independently_of_selection()
 
 #[path = "gallery_tests.rs"]
 mod gallery_tests;
+
+#[test]
+fn native_refusal_empty_appearance_receipt_reaches_outfit_ok()
+-> std::result::Result<(), crate::bevy_shell::game_ui::refusal_tests::Error> {
+    use super::super::refusal_tests::{Error, PLAYER, play, player_spatial, run, wait_for};
+    use oteryn_client_runtime::appearance as wire;
+    use oteryn_session::CommandStatus;
+    run(|| {
+        oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
+            let (link, commands, outbox) = crate::play::play_channel();
+            let mut catalogue = panel().catalogue.ok_or("catalogue")?;
+            catalogue.context.content_generation = [17; 32];
+            let snapshot = wire::Snapshot {
+                catalogue: catalogue.clone(),
+                bindings: vec![wire::Binding {
+                    context: catalogue.context,
+                    appearance_ref: 1,
+                    entity: PLAYER,
+                    root_revision: 1,
+                    condition_revision: 1,
+                    owner_time_us: 1,
+                    look: wire::Look::EmptyOutfit,
+                    selection_revision: None,
+                    forge_stacks: None,
+                }],
+                high_water: 1,
+            }
+            .encode()
+            .map_err(|error| format!("{error:?}"))?;
+            let request = wire::Change {
+                context: catalogue.context,
+                expected_root_revision: catalogue.root_revision,
+                prior: None,
+                selection: wire::Selection {
+                    outfit_key: "knight".into(),
+                    colours: [0; 4],
+                    addons: 0,
+                    mount_key: None,
+                },
+                content_revision: "revision".into(),
+            }
+            .encode()
+            .map_err(|error| format!("{error:?}"))?;
+            let spatial = player_spatial(false)?;
+            let peer = play(
+                commands,
+                outbox,
+                &[6, 25],
+                Some((2, &spatial)),
+                &[(21, 1, &snapshot)],
+                vec![(25, request, CommandStatus::Rejected, vec![])],
+            )
+            .await?;
+            wait_for(|| link.appearance_panel().catalogue.is_some()).await?;
+            link.appearance_open();
+            link.appearance_edit(4, "revision".into());
+            send(&link, &Kind::Ok);
+            wait_for(|| !link.appearance_panel().pending).await?;
+            let _transport = peer.await??;
+            let after = link.appearance_panel();
+            assert!(after.selected);
+            assert_eq!(after.feedback, "The server refused the appearance request");
+            assert_eq!(after.catalogue, Some(catalogue));
+            Ok::<(), Error>(())
+        })?
+    })
+}

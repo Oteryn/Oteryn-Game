@@ -1,4 +1,4 @@
-//! T187: persisted completion -> actual STEP router -> one runtime contribution.
+//! T187: persisted completion -> actual STEP router -> runtime contribution and pacing.
 use super::*;
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 
@@ -8,7 +8,7 @@ async fn step(
     admitted: AdmittedSession,
     origin: MovementLocalPosition,
     direction: StepDirection,
-) -> TestResult {
+) -> TestResult<u32> {
     {
         let mut runtime = owner.runtime.lock().await;
         let mut movement = runtime.borrow_movement_position();
@@ -32,12 +32,12 @@ async fn step(
     owner.clock_origin -= std::time::Duration::from_secs(2);
     deps.initialize(owner).await;
     super::super::maintain_ready(owner.root).await?;
-    let outcome = crate::gameplay_transport::connection::regression_routed_step(
+    let (outcome, wait_ms) = crate::gameplay_transport::connection::regression_routed_step_with_wait(
         owner, admitted, deps.actor, direction,
     )
     .await?;
     assert_eq!(outcome.disposition, StepDisposition::Moved);
-    Ok(())
+    Ok(wait_ms)
 }
 async fn bonus(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
@@ -125,18 +125,12 @@ pub(super) async fn verify(
         195,
         "T187: entering completed area applies contribution"
     );
-    step(
-        owner,
-        deps,
-        *admitted,
-        MovementLocalPosition {
-            x: 20,
-            y: 7,
-            floor: 7,
-        },
-        StepDirection::East,
-    )
-    .await?;
+    let completed_origin = MovementLocalPosition {
+        x: 20,
+        y: 7,
+        floor: 7,
+    };
+    let boosted_wait = step(owner, deps, *admitted, completed_origin, StepDirection::East).await?;
     assert_eq!(
         bonus(owner, deps, *admitted).await?,
         195,
@@ -183,6 +177,12 @@ pub(super) async fn verify(
     .fetch_one(&h.pool)
     .await?;
     assert!(!stored, "T187: reset eligibility loss persists");
+    // Replay the same edge after resetting discovery so terrain and direction are identical.
+    let ordinary_wait = step(owner, deps, *admitted, completed_origin, StepDirection::East).await?;
+    assert!(
+        boosted_wait > 0 && ordinary_wait > boosted_wait,
+        "T187: discovery shortens STEP pacing on the same edge: discovered={boosted_wait} ms, reset={ordinary_wait} ms"
+    );
     let points: serde_json::Value = sqlx::query_scalar(
         "SELECT progress->'subareas'->'2'->'exploration' FROM game_character_cyclopedia",
     )

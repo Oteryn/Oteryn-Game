@@ -1,7 +1,6 @@
 //! Each cooldown links to its boss catalogue entry.
 use super::*;
 use crate::bevy_shell::ui::{Control as Toolbar, toolbar};
-use oteryn_client_ui::boss_encounter::{BossCategory, Intent};
 use oteryn_client_ui_bevy as source;
 
 #[derive(Component)]
@@ -12,10 +11,10 @@ pub(super) fn replace(
     root: Entity,
     skins: &Skins,
     generation: u64,
-    keys: &[String],
+    rows: &[(String, String)],
 ) {
     commands.entity(root).despawn_children();
-    for key in keys {
+    for (key, label) in rows {
         let row = commands
             .spawn((
                 source::button(skins.buttons.clone(), 240.),
@@ -25,7 +24,7 @@ pub(super) fn replace(
             .id();
         let caption = commands
             .spawn(source::button_caption(
-                &format!("Bosstiary: {key}"),
+                &format!("Bosstiary: {label}"),
                 skins.font.clone(),
             ))
             .id();
@@ -57,11 +56,7 @@ fn open(
     {
         return;
     }
-    play.link
-        .boss_encounter_browse(key, BossCategory::All, false);
-    if owner.settings.preferences.panel_visible("bosstiary") {
-        play.link.boss_encounter_request(Intent::Catalogue);
-    } else {
+    if play.link.tracked_boss_open(key) && !owner.settings.preferences.panel_visible("bosstiary") {
         toolbar::open_toolbar(&mut owner, Toolbar::Panel("bosstiary"));
     }
 }

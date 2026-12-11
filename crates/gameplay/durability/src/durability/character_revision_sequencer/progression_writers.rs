@@ -1,4 +1,36 @@
 impl RevisionSlot {
+    // One owed Collect settlement carries the fence, node proof, definition and gate together.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn pay_owed_quest_collect<G: super::quest_state::grizzly::GrizzlyPremiumGate>(
+        &mut self,
+        root: &DurabilityRoot,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+        origin: crate::foundation::CommandRef,
+        transition_key: String,
+        catalogue: std::sync::Arc<QuestStateCatalogue>,
+        gate: &G,
+    ) -> Result<QuestTransitionOutcome, CharacterProgressionError> {
+        self.sequenced(
+            root_revision(root, authority),
+            fence,
+            Expect::Cursor(OnMismatch::RetryOnce),
+            |fence| {
+                root.commit_owed_quest_collect(
+                    authority,
+                    node,
+                    fence,
+                    origin,
+                    transition_key.clone(),
+                    std::sync::Arc::clone(&catalogue),
+                    gate,
+                )
+            },
+        )
+        .await
+    }
+
     /// One proficiency change at the cursor, or the exact replay of a retained receipt at its
     /// `original` revision. A mismatch fails closed; a refusal writes nothing.
     #[allow(
@@ -177,19 +209,20 @@ impl RevisionSlot {
         fence: CurrentCharacterGameplayFence,
         input: super::quest_state::rotten_essence::RottenEssenceUse,
         catalogue: std::sync::Arc<QuestStateCatalogue>,
-    ) -> Result<QuestTransitionOutcome, CharacterProgressionError> {
+    ) -> Result<QuestTransitionOutcome, EssenceUseCommitError> {
         self.sequenced(
             root_revision(root, authority),
             fence,
             Expect::Cursor(OnMismatch::RetryOnce),
             |fence| {
-                root.commit_rotten_blood_essence_use(
+                let write = root.commit_rotten_blood_essence_use(
                     authority,
                     node,
                     fence,
                     input.clone(),
                     std::sync::Arc::clone(&catalogue),
-                )
+                );
+                async move { write.await.map_err(EssenceUseCommitError::Write) }
             },
         )
         .await

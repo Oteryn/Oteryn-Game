@@ -3,5 +3,7 @@ commands=182
 transport=depot_search
 composed=depot_search
 authority=depot_search
+offer=744,depot_search::offer_locations,depot_search_locations_available
 [route]
-routing::depot_search::route(authority, session.actor, &session.admitted, command).await
+let routed = routing::depot_search::route(authority, session.actor, &session.admitted, command).await;
+super::stash_recovery::finish(authority, routed, &session.admitted, &session.commands, command).await?

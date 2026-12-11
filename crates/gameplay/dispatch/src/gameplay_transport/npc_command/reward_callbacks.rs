@@ -6,7 +6,7 @@ use oteryn_gameplay_quests::quest::world_callbacks::Storage;
 use oteryn_gameplay_quests::quest::{dark_trails::message_contains, reward_callbacks};
 use serde::Deserialize;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod any_topic_tests;
 #[cfg(test)]
 mod fixture_offers;
@@ -122,6 +122,78 @@ impl NpcConversations {
             .set(rows)
             .map_err(|_| "reward callback fixture already installed".to_owned())
     }
+}
+
+const WAYLAND: &str = "oteryn:npc.wayland_smythers";
+const STOREHOUSE_READY: &str = "oteryn:quest-reward/make-believe/storehouse-ready";
+const STOREHOUSE_ACKNOWLEDGEMENT: &str =
+    "You have access to the storehouse where the supply ships for Thalassara are loaded.";
+const STOREHOUSE_UNAVAILABLE: &str = "Passage to Thalassara is currently unavailable.";
+
+fn storehouse_available(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    npc: EntityRef,
+) -> Option<()> {
+    use crate::foundation::MovementLocalPosition;
+    use crate::map::{
+        floor,
+        overlay::TilePos,
+        view::{MapFacts, placement_key},
+    };
+
+    if !service_context::at_placement(runtime, actor, session, npc, (32960, 32075, -6)) {
+        return None;
+    }
+    let map = admission.bundle_map()?;
+    let callback = admission.callback_content().iter().find(|callback| {
+        callback.key == "oteryn:quest-callback/authored-make-believe-storehouse-access"
+    })?;
+    let source = callback.selector.position?;
+    let base = map.overlay.base().tile(source.x, source.y, source.floor)?;
+    let ordinal = u8::try_from(callback.selector.ordinal?).ok()?;
+    let key = placement_key(
+        TilePos {
+            x: source.x,
+            y: source.y,
+            floor: source.floor,
+        },
+        ordinal,
+    )?;
+    base.depths()
+        .iter()
+        .filter(|depth| **depth == 0)
+        .nth(usize::from(ordinal))?;
+    if map.facts.base_hidden(key) || !super::super::quest_callbacks::matches(map, callback, key) {
+        return None;
+    }
+    let destination = callback.teleport?;
+    let expected = runtime.read_actor_position(actor).ok()?;
+    let pz_blocked = {
+        let states = admission.states.spell_states.try_lock().ok()?;
+        super::super::pvp_live::pz_blocked(&states, actor, session, admission.owner_now())
+    };
+    let doors = floor::BundleDoors(&map.facts);
+    for position in [source, destination] {
+        floor::prepare_quest_callback_teleport(
+            runtime,
+            admission.movement_cells(),
+            actor,
+            session,
+            expected,
+            MovementLocalPosition {
+                x: i32::from(position.x),
+                y: i32::from(position.y),
+                floor: -i16::from(position.floor),
+            },
+            pz_blocked,
+            &doors,
+        )
+        .ok()?;
+    }
+    Some(())
 }
 
 const TWENTY_MILES: &str = "oteryn:quest.twenty_miles_beneath_the_sea_quest";
@@ -431,6 +503,16 @@ pub(super) fn prepare(
     let refusal_topic = |callback: &reward_callbacks::RewardCallback| {
         callback.clear_topic_on_refusal.then(Topic::default)
     };
+    let callback_reply = |callback: &reward_callbacks::RewardCallback| {
+        if callback.key == STOREHOUSE_READY {
+            vec![
+                STOREHOUSE_ACKNOWLEDGEMENT.into(),
+                "The passage is just northwest of here.".into(),
+            ]
+        } else {
+            callback.reply.clone()
+        }
+    };
     let mut append_story = santa_story;
     let step = quest_dialogue::prepare(
         admission,
@@ -543,6 +625,27 @@ pub(super) fn prepare(
                     .copied()
                     .or_else(|| catalogue.track(key).map(|track| track.initial))
             };
+            if context.2 == WAYLAND
+                && topic.number == 111
+                && (text == "yes"
+                    || callbacks.clone().any(|callback| {
+                        callback.key == STOREHOUSE_READY && matches_reward_keyword(callback, &text)
+                    }))
+                && matches!(
+                    track_value("oteryn:quest-progress/make-believe/story"),
+                    Some(1 | 2)
+                )
+                && storehouse_available(
+                    admission,
+                    runtime,
+                    actor,
+                    command.game_session_id,
+                    intent.npc_actor,
+                )
+                .is_none()
+            {
+                return refusal(&[STOREHOUSE_UNAVAILABLE.into()], Some(0));
+            }
             let eligible = |storage: &[Storage]| {
                 storage.iter().all(|s| {
                     track_value(&s.track)
@@ -740,7 +843,7 @@ pub(super) fn prepare(
                                         .to_string(),
                                 ]
                             } else {
-                                callback.reply.clone()
+                                callback_reply(callback)
                             },
                         });
                     }
@@ -983,7 +1086,7 @@ pub(super) fn prepare(
             Some(Choice {
                 transition: Some(callback.key.clone()),
                 next_topic: Some(Topic::from(callback.next_topic)),
-                reply: callback.reply.clone(),
+                reply: callback_reply(callback),
             })
         },
     );

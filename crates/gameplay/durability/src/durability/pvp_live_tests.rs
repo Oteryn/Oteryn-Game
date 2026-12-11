@@ -35,6 +35,7 @@ async fn target(tx: &mut Transaction<'_, Postgres>) -> TestResult {
 fn facts() -> LivePvpFacts {
     LivePvpFacts {
         world: WorldPvpType::Open,
+        protection_level: 8,
         relation: PvpRelation {
             war_between: false,
             same_party_or_guild: Some(false),
@@ -241,6 +242,16 @@ fn active_war_harm_does_not_assign_white_skull_or_unjustified_receipt() -> TestR
         let (white, forfeited): (bool, bool) = sqlx::query_as("SELECT white_skull_until IS NOT NULL,adventurer_forfeited FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid").bind(facts.attacker.as_slice()).fetch_one(&mut *tx).await?;
         assert!(!white);
         assert!(forfeited);
+        let locked: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_character_pvp_state
+             WHERE character_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid)
+               AND pz_block_until>clock_timestamp()",
+        )
+        .bind(facts.attacker.as_slice())
+        .bind(facts.target.as_slice())
+        .fetch_one(&mut *tx)
+        .await?;
+        assert_eq!(locked, 2, "war aggression blocks both players");
         let contributors = death_contributors_in_transaction(
             &mut tx,
             crate::domain::CharacterId::from_bytes(facts.target).map_err(debug)?,

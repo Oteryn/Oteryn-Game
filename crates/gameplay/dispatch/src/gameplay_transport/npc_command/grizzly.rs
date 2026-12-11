@@ -560,7 +560,7 @@ pub(super) async fn talk(
     ) else {
         return rejected();
     };
-    let Some(_permit) = admission.spell_lane_permit().await else {
+    let Some(_permit) = admission.optional_spell_lane_permit().await else {
         return rejected();
     };
     if !admission
@@ -750,7 +750,7 @@ pub(in crate::gameplay_transport) async fn resume(
     if incomplete {
         // A source utterance may report several ready tasks. Resume its original frozen
         // batch under fresh authority, reusing each transition's immutable receipt key.
-        let Some(permit) = admission.spell_lane_permit().await else {
+        let Some(permit) = admission.optional_spell_lane_permit().await else {
             return Some(NpcTalkOutcome {
                 unknown: true,
                 ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
@@ -854,6 +854,6 @@ pub(in crate::gameplay_transport) async fn resume(
 #[path = "grizzly/recovery.rs"]
 mod recovery;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "grizzly/tests.rs"]
 mod tests;

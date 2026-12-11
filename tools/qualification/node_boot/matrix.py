@@ -145,6 +145,7 @@ def plan(
     basic: bool = False,
     spells: bool = False,
     game_platform: bool = False,
+    repeat: str = "1",
     root: Path = ROOT,
 ) -> list[dict]:
     if set_name not in SETS:
@@ -154,6 +155,8 @@ def plan(
     if not re.fullmatch(r"[0-9]{1,3}", batch or ""):
         raise PlanError("batch must be a positive integer")
     size = int(batch)
+    if not re.fullmatch(r"[1-5]", repeat or ""):
+        raise PlanError("repeat must be 1 to 5")
     registry = journey_groups(root)
     indices = row_indices(root)
     platform = pinned_sha(root, NODE_BOOT_RUN, "PLATFORM_SHA")
@@ -173,44 +176,69 @@ def plan(
     spells_shard = shard("spells", "node_boot", platform, False, {"NODE_BOOT_SPELLS": "1"})
     portal_shard = shard("game-platform", "game_platform", portal, False, {})
 
-    if set_name == "reference":
-        shards = [shard("reference", "node_boot", platform, True, {})]
-    elif set_name == "pr":
-        shards = [basic_shard, *map(group_shard, group_partition(registry)),
-                  *(row_shard(first, length) for first, length in PR_ROW_BATCHES)]
-    elif set_name == "full":
-        shards = [basic_shard, *map(group_shard, group_partition(registry)),
-                  *(row_shard(f, n) for f, n in row_batches(indices, 0, None, size)),
-                  spells_shard, portal_shard]
-    else:
-        shards = [basic_shard] if basic else []
-        known = set(registry) - {"rows"}
-        seen: set[str] = set()
-        for chunk in filter(None, (part.strip() for part in groups.split(";"))):
-            names = [name.strip() for name in chunk.split(",") if name.strip()]
-            unknown = [name for name in names if name not in known]
-            if unknown:
-                raise PlanError(f"unknown journey group(s) {unknown}; rows are selected with the rows input")
-            if seen & set(names) or len(set(names)) != len(names):
-                raise PlanError("a journey group appears in two shards")
-            seen |= set(names)
-            shards.append(group_shard(names))
-        text = rows.strip()
-        if text:
-            if text == "all":
-                ranges = row_batches(indices, 0, None, size)
-            elif match := re.fullmatch(r"([0-9]{1,4}):([0-9]{1,4})", text):
-                start, end = int(match[1]), int(match[2])
-                if end <= start:
-                    raise PlanError("rows input is start:end with end greater than start")
-                ranges = row_batches(indices, start, end, size)
-            else:
-                raise PlanError("rows input is 'all' or start:end")
-            shards += [row_shard(first, length) for first, length in ranges]
-        if spells:
-            shards.append(spells_shard)
-        if game_platform:
-            shards.append(portal_shard)
+    def base_shards(size: int) -> list[dict]:
+        if set_name == "reference":
+            shards = [shard("reference", "node_boot", platform, True, {})]
+        elif set_name == "pr":
+            shards = [basic_shard, *map(group_shard, group_partition(registry)),
+                      *(row_shard(first, length) for first, length in PR_ROW_BATCHES)]
+        elif set_name == "full":
+            shards = [basic_shard, *map(group_shard, group_partition(registry)),
+                      *(row_shard(f, n) for f, n in row_batches(indices, 0, None, size)),
+                      spells_shard, portal_shard]
+        else:
+            shards = [basic_shard] if basic else []
+            known = set(registry) - {"rows"}
+            seen: set[str] = set()
+            for chunk in filter(None, (part.strip() for part in groups.split(";"))):
+                names = [name.strip() for name in chunk.split(",") if name.strip()]
+                unknown = [name for name in names if name not in known]
+                if unknown:
+                    raise PlanError(f"unknown journey group(s) {unknown}; rows are selected with the rows input")
+                if seen & set(names) or len(set(names)) != len(names):
+                    raise PlanError("a journey group appears in two shards")
+                seen |= set(names)
+                shards.append(group_shard(names))
+            text = rows.strip()
+            if text:
+                if text == "all":
+                    ranges = row_batches(indices, 0, None, size)
+                elif match := re.fullmatch(r"([0-9]{1,4}):([0-9]{1,4})", text):
+                    start, end = int(match[1]), int(match[2])
+                    if end <= start:
+                        raise PlanError("rows input is start:end with end greater than start")
+                    ranges = row_batches(indices, start, end, size)
+                else:
+                    raise PlanError("rows input is 'all' or start:end")
+                shards += [row_shard(first, length) for first, length in ranges]
+            if spells:
+                shards.append(spells_shard)
+            if game_platform:
+                shards.append(portal_shard)
+        return shards
+
+    shards = base_shards(size)
+    # Copies must fit the shard limit: wider row batches make room for them.
+    while len(shards) * int(repeat) > MAX_SHARDS and size < max(indices) + 1:
+        size += 1
+        shards = base_shards(size)
+    # Optional fixed lanes can leave no room for one shard per custom group at high repeats.
+    # Group shards share the same harness entry point, so combine adjacent selections until every
+    # offered repeat fits without dropping a lane or row.
+    while len(shards) * int(repeat) > MAX_SHARDS:
+        groups = [i for i, item in enumerate(shards)
+                  if item["env"].get("NODE_BOOT_E2E_ONLY", "").split(",")[0] in registry
+                  and item["env"].get("NODE_BOOT_E2E_ONLY") != "rows"]
+        if len(groups) < 2:
+            break
+        left, right = groups[-2:]
+        names = (shards[left]["env"]["NODE_BOOT_E2E_ONLY"].split(",")
+                 + shards[right]["env"]["NODE_BOOT_E2E_ONLY"].split(","))
+        shards[left] = group_shard(names)
+        del shards[right]
+    # A timing failure shows on some runs only: each copy runs the same shard on its own machine.
+    shards += [{**item, "name": f"{item['name']}-r{copy}"}
+               for copy in range(2, int(repeat) + 1) for item in list(shards)]
     for item in shards:
         validate_shard(item, registry)
     if not shards:
@@ -369,6 +397,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--basic", default="")
     p.add_argument("--spells", default="")
     p.add_argument("--game-platform", default="")
+    p.add_argument("--repeat", default="1")
     e = sub.add_parser("export-env")
     e.add_argument("shard_json")
     x = sub.add_parser("extract")
@@ -392,7 +421,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "plan":
             shards = plan(args.set, groups=args.groups, rows=args.rows, batch=args.batch,
                           basic=truthy(args.basic), spells=truthy(args.spells),
-                          game_platform=truthy(args.game_platform))
+                          game_platform=truthy(args.game_platform), repeat=args.repeat)
             print(json.dumps(shards, separators=(",", ":")))
         elif args.command == "export-env":
             sys.stdout.write(export_env(json.loads(args.shard_json)))

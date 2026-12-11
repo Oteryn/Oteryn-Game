@@ -1,26 +1,25 @@
-use crate::play::feature_0115_mail::protocol::accepted;
-use crate::play::feature_0115_mail::protocol::{handle, uuid};
+use crate::play::{
+    Outbox,
+    feature_0115_mail::protocol::{accepted, handle},
+    mailbox::lock,
+};
 use oteryn_client_runtime::{
     raw_feature::{FeatureCommand, GatedCommandResult},
     timed_item as wire,
 };
 use oteryn_client_ui::timed_item::{Intent, Panel};
-pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureCommand, String> {
-    let action = match intent {
-        Intent::Inspect => wire::TimedAction::Inspect,
-        Intent::Use => wire::TimedAction::Use,
-        Intent::Repair => wire::TimedAction::Repair,
-    };
-    let npc = if intent == Intent::Repair {
-        Some(oteryn_session::EntityRef {
-            identity: uuid(&panel.fields[2])?,
-            generation: panel.fields[3]
-                .trim()
-                .parse()
-                .map_err(|_| tr!("Enter Aldo's current generation"))?,
-        })
-    } else {
-        None
+pub(in crate::play) fn command(
+    panel: &Panel,
+    intent: Intent,
+    repair_npc: Option<oteryn_session::EntityRef>,
+) -> Result<FeatureCommand, String> {
+    let (action, npc) = match intent {
+        Intent::Inspect => (wire::TimedAction::Inspect, None),
+        Intent::Use => (wire::TimedAction::Use, None),
+        Intent::Repair => (
+            wire::TimedAction::Repair,
+            Some(repair_npc.ok_or("Talk to Aldo to repair worn soft boots")?),
+        ),
     };
     let payload = wire::encode_timed_item_intent(wire::TimedItemIntent {
         action,
@@ -49,7 +48,7 @@ pub(in crate::play) fn apply(
     panel.pending = false;
 
     // Timed refusals carry a typed result even when the envelope status is Rejected.
-    let state = match wire::decode_timed_item_result(&result.payload) {
+    let state = match wire::decode_timed_item_result_with_refusal_revision(&result.payload) {
         Ok(state) => state,
         Err(_) => {
             panel.feedback = if accepted(result) {
@@ -62,6 +61,11 @@ pub(in crate::play) fn apply(
         }
     };
     use wire::TimedDisposition as Disposition;
+    if state.revision != 0
+        && matches!(state.disposition, Disposition::Rejected | Disposition::Stale)
+    {
+        panel.fields[1] = state.revision.to_string();
+    }
     panel.feedback = match state.disposition {
         Disposition::Rejected => tr!("The server refused the timed item request"),
         Disposition::Stale => tr!("The item revision is stale; inspect the item again"),
@@ -75,6 +79,46 @@ pub(in crate::play) fn apply(
     }.into();
 }
 
+impl Outbox {
+    pub(in crate::play) fn timed_repair_retry(
+        &self,
+        command: &FeatureCommand,
+        result: &GatedCommandResult,
+    ) -> Option<FeatureCommand> {
+        let mut intent = wire::decode_timed_item_intent(&command.payload).ok()?;
+        if intent.action != wire::TimedAction::Repair {
+            return None;
+        }
+        let state = wire::decode_timed_item_result_with_refusal_revision(&result.payload).ok()?;
+        if state.disposition != wire::TimedDisposition::Stale
+            || state.revision == 0
+            || state.revision == intent.expected_revision
+        {
+            return None;
+        }
+
+        let mut mailbox = lock(&self.0);
+        let properties = &mailbox.properties;
+        let panel = &properties.timed_item;
+        if !panel.open
+            || !panel.pending
+            || properties.timed_item_deferred.is_some()
+            || super::input::repair_npc(&mailbox) != intent.npc
+            || super::input::preferred_repair_target(&mailbox, &panel.fields[0]) != Some(intent.target)
+        {
+            return None;
+        }
+
+        intent.expected_revision = state.revision;
+        let payload = wire::encode_timed_item_intent(intent).ok()?;
+        mailbox.properties.timed_item.fields[1] = state.revision.to_string();
+        Some(FeatureCommand {
+            payload,
+            ..command.clone()
+        })
+    }
+}
+
 #[cfg(test)]
 mod revision_tests {
     use super::*;
@@ -84,7 +128,7 @@ mod revision_tests {
         panel.fields[0] = "7".into();
         panel.fields[1] = "0".into();
         for revision in [2, 3] {
-            let request = command(&panel, Intent::Inspect)?;
+            let request = command(&panel, Intent::Inspect, None)?;
             panel.pending = true;
             panel.pending_kind = request.kind;
             apply(&mut panel, &request, &GatedCommandResult {
@@ -95,7 +139,7 @@ mod revision_tests {
                     charges: Some(8), remaining_ms: None, retired: false, fee_gold: 0,
                 }).map_err(|e| format!("{e:?}"))?,
             });
-            let next = command(&panel, Intent::Use)?;
+            let next = command(&panel, Intent::Use, None)?;
             assert_eq!(wire::decode_timed_item_intent(&next.payload).map_err(|e| format!("{e:?}"))?.expected_revision, revision);
         }
         Ok(())

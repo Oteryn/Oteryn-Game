@@ -10,10 +10,57 @@ use crate::durability::cake_event::{CakeBite, CakeMapSource};
 use crate::durability::item_decay_retire::CorpseDecayFence;
 use crate::durability::terrain_tool::{MapMutation, TerrainScope};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, RuntimeScopeRefV1};
+use crate::map::WorldBase;
 use crate::map::overlay::TilePos;
-use crate::map::view::{self, MapEntryKey};
+use crate::map::view::{self, ComposedEntry, EntrySource, MapEntryKey, MapFacts};
 use oteryn_protocol_oteryn::world_map::MapDefinition;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
+use oteryn_world_bundle::bundle::TerrainKind;
+
+const BRIDGE_FLOOR: u16 = 48227;
+
+fn bridge_item(pos: TilePos) -> Option<u16> {
+    if pos.floor != -7 || !(32052..=32059).contains(&pos.y) {
+        return None;
+    }
+    match pos.x {
+        33301..=33305 => Some(BRIDGE_FLOOR),
+        33300 | 33306 => Some(12113),
+        _ => None,
+    }
+}
+
+pub(super) fn has_projected_bridge_floor(
+    base: &WorldBase,
+    facts: &impl MapFacts,
+    pos: TilePos,
+    entries: &[ComposedEntry],
+) -> bool {
+    if bridge_item(pos) != Some(BRIDGE_FLOOR) {
+        return false;
+    }
+    let Some(original) = base.tile(pos.x, pos.y, pos.floor) else {
+        return false;
+    };
+    // The durable projection replaces a base placement in this Channel's facts.
+    // A restored or authored floor, and added items with this appearance, are
+    // not evidence of an active bridge.
+    entries.iter().any(|entry| {
+        let EntrySource::Base {
+            ordinal,
+            placement_key,
+            ..
+        } = entry.source
+        else {
+            return false;
+        };
+        entry.facts.appearance_id == BRIDGE_FLOOR
+            && entry.facts.terrain_kind == Some(TerrainKind::Ground)
+            && matches!(entry.facts.definition, MapDefinition::Item(_))
+            && original.appearance(ordinal) != Some(BRIDGE_FLOOR)
+            && facts.object_revision(placement_key) != 0
+    })
+}
 
 fn hex(bytes: impl IntoIterator<Item = u8>) -> String {
     bytes.into_iter().map(|b| format!("{b:02x}")).collect()
@@ -262,19 +309,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // identities remain the sole registry. Edible USE is globally registered;
         // only upper-floor removal is restricted to the donor tower rectangle.
         for (floor, x, y, raw) in map.overlay.base().tiles() {
-            let bridge_item = if floor == -7 && (32052..=32059).contains(&y) {
-                match x {
-                    33301..=33305 => 48227,
-                    33300 | 33306 => 12113,
-                    _ => 0,
-                }
-            } else {
-                0
-            };
+            let pos = TilePos { x, y, floor };
+            let bridge_item = bridge_item(pos).unwrap_or_default();
             if bridge_item == 0 && !raw.ids().iter().any(|id| compact.contains(id)) {
                 continue;
             }
-            let pos = TilePos { x, y, floor };
             let Ok(z) = u8::try_from(-i16::from(floor)) else {
                 continue;
             };
@@ -402,12 +441,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(revision) = u64::try_from(row.revision) else {
                 return false;
             };
-            let bridge = pos.floor == -7
-                && (33300..=33306).contains(&pos.x)
-                && (32052..=32059).contains(&pos.y);
-            let after = if bridge && projection.restore {
+            let bridge = bridge_item(pos);
+            let after = if bridge.is_some() && projection.restore {
                 Some(entry.facts)
-            } else if bridge && matches!(row.item, 48227 | 12113) {
+            } else if bridge.is_some_and(|item| u32::from(item) == row.item) {
                 let Some(reference) = native.item_index().and_then(|index| {
                     index.definition_ref(
                         "Item",
@@ -420,7 +457,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(view::EntryFacts {
                     definition: MapDefinition::Item(reference),
                     appearance_id: row.item as u16,
-                    terrain_kind: Some(oteryn_world_bundle::bundle::TerrainKind::Ground),
+                    terrain_kind: Some(TerrainKind::Ground),
                     blocks_projectile: false,
                     pickupable: false,
                     ..entry.facts
@@ -428,7 +465,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 (row.item != 0).then_some(entry.facts)
             };
-            if !(if bridge {
+            if !(if bridge.is_some() {
                 map.facts
                     .install_cake_bridge_state(key, revision, entry.facts, after)
             } else {
@@ -450,6 +487,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. }) {
             return None;
         }
+        let reference = CommandRef::new(
+            command.game_session_id,
+            CommandId::new(command.command_id).ok()?,
+        );
+        let command_type = oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
+        let intent = match super::connection::original_wire(reference, command_type) {
+            Some(wire) => wire,
+            None => oteryn_protocol_oteryn::world_object::encode_use_intent(target).ok()?,
+        };
         let map = self.bundle_map()?;
         // An authored door can never have a cake bite receipt for this exact placement.
         // Leave its USE to the door owner even when the cake receipt store is unavailable.
@@ -463,7 +509,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let native = self.active_generation?.native_gameplay()?;
         let candidate = self.immutable_cake_candidate(target);
-        let permit = self.spell_lane_permit().await?;
+        match self
+            .probe_owner_receipt(reference, command_type, &intent, fence)
+            .await
+        {
+            Ok(Some(crate::durability::command_replay::CommandReceipt::Stale)) => {
+                return Some(outcome(UseDisposition::StaleState));
+            }
+            Ok(Some(_)) => return Some(outcome(UseDisposition::Committed)),
+            Ok(None) => {}
+            Err(_) => return Some(outcome(UseDisposition::Rejected)),
+        }
+        if !candidate {
+            return None;
+        }
+        let Ok(permit) = self.spell_lane_permit().await else {
+            return Some(outcome(UseDisposition::Exhausted));
+        };
         let (at, generation) = {
             let runtime = self.runtime.lock().await;
             if !runtime
@@ -479,31 +541,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 runtime.content_pin().client_artifact_digest(),
             )
         };
-        let intent = oteryn_protocol_oteryn::world_object::encode_use_intent(target).ok()?;
-        let reference = CommandRef::new(
-            command.game_session_id,
-            CommandId::new(command.command_id).ok()?,
-        );
-        match self
-            .root
-            .replay_world_cake(
-                self.character,
-                self.holder,
-                fence,
-                reference,
-                intent.clone(),
-                native.source_digest(),
-                candidate,
-            )
-            .await
-        {
-            Ok(Some(disposition)) => return Some(outcome(disposition)),
-            Ok(None) => {}
-            Err(_) => return Some(outcome(UseDisposition::NotPossible)),
-        }
-        if !candidate {
-            return None;
-        }
         if !self.refresh_cake_world_map().await {
             return Some(outcome(UseDisposition::NotPossible));
         }

@@ -5,10 +5,16 @@ use bevy::{camera::visibility::RenderLayers, picking::hover::Hovered, window::Pr
 pub(in crate::bevy_shell::game_ui::hud) fn captions(
     owner: NonSend<HostOwner>,
     mut captions: Query<(&RowCaption, &mut Text)>,
+    mut marks: Query<(&glyphs::Mark, &mut ImageNode, &mut Node)>,
+    mut glyphs: Local<glyphs::Glyphs>,
+    mut images: ResMut<Assets<Image>>,
+    time: Res<Time<Real>>,
 ) {
     let Some(play) = &owner.play else { return };
     let panel = play.link.battle_panel();
     let party = play.link.party_skull_panel();
+    let (graphics, _) = play.view.scene().hud_graphics();
+    glyphs.project(graphics, &party.icons, &mut images, &time, &mut marks);
     for (row, mut text) in &mut captions {
         let Some(actor) = panel
             .visible_actors
@@ -18,6 +24,10 @@ pub(in crate::bevy_shell::game_ui::hud) fn captions(
             continue;
         };
         let mut caption = name(actor);
+        for label in oteryn_client_ui::native_creature_icons::labels(actor) {
+            caption.push(' ');
+            caption.push_str(&label);
+        }
         if let Some(icon) = party.icons.iter().find(|icon| icon.entity == row.0)
             && let Some(skull) = [
                 "Yellow skull",

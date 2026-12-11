@@ -1,23 +1,27 @@
 //! Session outbox delivery and command lifecycle; state remains owned by the mailbox.
 use super::*;
+impl Mailbox {
+    pub(in crate::play) fn apply_step_outcome(&mut self, mut outcome: StepOutcome) {
+        if let Some(delta) = &mut outcome.world_spatial_delta {
+            self.observe_actor_position(delta.value.actor_position);
+            delta.value.actor_position = self.wire_frame().to_native(delta.value.actor_position);
+        }
+        self.movement_turn = None;
+        let older = std::mem::take(&mut self.pushed);
+        self.before.absorb(older);
+        self.check_server_messages();
+        self.stepped = Some(Box::new(outcome));
+    }
+}
 impl Outbox {
     pub(in crate::play) fn session_cancelled(&self) -> bool {
-        // Only owner disposal sets this permanent dialog-lifetime flag. A transport end
-        // can reconnect on the same mailbox, so ordinary end state is not cancellation.
-        lock(&self.0).player_typing_shutdown
+        let mailbox = lock(&self.0);
+        mailbox.player_typing_shutdown || mailbox.terminal_claimed()
     }
 
-    pub(in crate::play) fn stepped(&self, mut outcome: StepOutcome) {
-        let mut mailbox = lock(&self.0);
-        if let Some(delta) = &mut outcome.world_spatial_delta {
-            mailbox.wire.observe_wire(delta.value.actor_position);
-            delta.value.actor_position = mailbox.wire_frame().to_native(delta.value.actor_position);
-        }
-        mailbox.movement_turn = None;
-        let older = std::mem::take(&mut mailbox.pushed);
-        mailbox.before.absorb(older);
-        mailbox.check_server_messages();
-        mailbox.stepped = Some(Box::new(outcome));
+    #[cfg(test)]
+    pub(in crate::play) fn stepped(&self, outcome: StepOutcome) {
+        self.fixture_step_result(outcome);
     }
 
     /// Delivers validated session events to the native view (also used by the headless harness).
@@ -26,191 +30,29 @@ impl Outbox {
     }
 }
 
-impl Mailbox {
-    /// `entities` are as the server sent them; the shell gets them in the native frame.
-    pub(in crate::play) fn entities(&mut self, entities: Vec<WorldSpatialEntity>) {
-        oteryn_client_ui::player_typing::protocol::retain_visible(
-            &mut self.player_typing,
-            &entities,
-        );
-        let native = self.native_entities(&entities);
-        self.pushed.entities = Some(native);
-        self.entities_wire = entities;
-    }
-
-    pub(in crate::play) fn push_events(&mut self, mut events: Vec<SessionEvent>) {
-        let received_at = tokio::time::Instant::now();
-        oteryn_client_ui::party_membership_notices::observed(
-            &self.party,
-            &mut self.party_notice_refresh,
-            events
-                .iter()
-                .filter(|event| matches!(event, SessionEvent::PartyMembershipNotice(_)))
-                .count(),
-        );
-        if let Some(index) = events
-            .iter()
-            .rposition(|event| matches!(event, SessionEvent::ActivityScope(_)))
-        {
-            events.drain(..index);
-        }
-        // A full replacement puts its snapshot events before the domain records.
-        // The join MOTD shares the replacement sequence and does not advance a revision.
-        let replacement = events.iter().enumerate().rev().find_map(|(index, event)| {
-            if let SessionEvent::GatedSnapshotReplaced(delta) = event
-                && delta.value.domain_id
-                    == oteryn_session::activity_scope::STATE_DOMAIN_ACTIVITY_SCOPE
-            {
-                Some((index, delta.server_sequence))
-            } else {
-                None
-            }
-        });
-        if let Some((index, sequence)) = replacement {
-            events
-                .extract_if(..index, |event| {
-                    if let SessionEvent::ServerMessage(delta) = event {
-                        delta.server_sequence != sequence
-                            || delta.base_revision != delta.new_revision
-                    } else {
-                        // Presentation cues are transient and never part of a join snapshot.
-                        matches!(event, SessionEvent::Presentation(_))
-                    }
-                })
-                .for_each(drop);
-        }
-        self.console_events(&events);
-        self.activity_scope_events(&events);
-        self.channel_list_events(&events);
-        self.appearance_events(&events);
-        self.pvp_expert_events(&events);
-        self.cyclopedia_discovery_events(&events);
-        self.inventory_events(&events);
-        self.container_events(&events);
-        super::super::feature_0060_player_trade::protocol::reduce(&mut self.player_trade, &events);
-        super::super::feature_local_spell_action_bar::protocol::vitals_events(self, &events);
-        self.death_protection_events(&events);
-        self.dialogue_events(&events);
-        self.npc_shop_events(&events);
-        for event in &events {
-            if let SessionEvent::ServerSaveCountdown(delta) = event {
-                let duration =
-                    std::time::Duration::from_secs(u64::from(delta.value.minutes_remaining) * 60);
-                // The server rounds the remaining interval up to a whole minute.
-                // Repeated notices for this epoch can tighten its upper bound.
-                let epoch = delta.value.ending_epoch;
-                if let Some(bound) = received_at.into_std().checked_add(duration) {
-                    let upper = self
-                        .reward_reset
-                        .filter(|(previous, _)| *previous == epoch)
-                        .map_or(bound, |(_, previous)| previous.min(bound));
-                    self.reward_reset = Some((epoch, upper));
-                }
-            }
-            if let SessionEvent::GatedSnapshotReplaced(delta) = event
-                && delta.value.domain_id == 1
-            {
-                self.pushed.motion_reset = true;
-            }
-            if let SessionEvent::ContainerViews(update) = event {
-                super::super::feature_0230_browse_field::protocol::replace_views(
-                    &mut self.browse_field,
-                    update.value.clone(),
-                );
-            }
-            if let SessionEvent::PlayerTyping(update) = event {
-                oteryn_client_ui::player_typing::protocol::reduce(
-                    &mut self.player_typing,
-                    update.value,
-                );
-            }
-        }
-        super::super::feature_0010_analyser::protocol::reduce(self, &events);
-        super::super::feature_0134_party_skull::protocol::reduce(
-            &mut self.properties.party_skull,
-            &events,
-        );
-        super::super::feature_0287_actor_spell_catalog::protocol::reduce(self, &events);
-        super::super::feature_0291_cast_chat::protocol::reduce(self, &events);
-        self.mount_actor_published(&events);
-        self.coalesce_events(events);
-        self.check_server_messages();
-        let notices = std::mem::take(&mut self.pushed.achievements);
-        self.reduce_achievement_notices(notices);
-        for text in std::mem::take(&mut self.pushed.notices.tutorial) {
-            // The server's walk refusal (USE-AUTOWALK-1 canonical text).
-            if text == "There is no way." {
-                oteryn_client_ui::target_move::no_way(&mut self.target_walk);
-            }
-            self.notices
-                .apply(oteryn_client_runtime::tutorial_notices::Notice::Tutorial(
-                    text,
-                ));
-        }
-        if let Some(minutes) = self.pushed.notices.save_minutes.take() {
-            self.notices
-                .apply(oteryn_client_runtime::tutorial_notices::Notice::ServerSave { minutes });
-        }
-        let deltas = std::mem::take(&mut self.pushed.quests);
-        super::super::feature_0016_quest_log::protocol::reduce(self, deltas);
-        super::super::feature_0240_chat_party_room::protocol::reset_if_replaced(self);
-        for line in std::mem::take(&mut self.pushed.chat_lines) {
-            oteryn_client_ui::party::push_feedback(&mut self.party, &line);
-            oteryn_client_ui::chat_party_room::push_line(&mut self.chat_party_room, line);
-        }
-        if let Some(rooms) = self.pushed.chat_rooms.take() {
-            oteryn_client_ui::chat_party_room::replace_rooms(&mut self.chat_party_room, rooms);
-        }
-        if let Some(presence) = self.pushed.vip_presence.take() {
-            if self.social_channel_selected {
-                let notices = oteryn_client_ui::social_channel::presence_notices(
-                    &self.party.channel_names,
-                    &self.vip_presence.presence,
-                    &presence,
-                );
-                for notice in notices {
-                    self.vip_channel_notice_serial += 1;
-                    let serial = self.vip_channel_notice_serial;
-                    self.vip_channel_notices.push((serial, notice));
-                }
-            }
-            self.chat.console.communication.vip_names = presence
-                .entries
-                .iter()
-                .map(|entry| entry.name.to_lowercase())
-                .collect();
-            self.chat_private.communication = self.chat.console.communication.clone();
-            self.chat_party_room.communication = self.chat.console.communication.clone();
-            self.vip_presence_confirmed_at = Some(received_at);
-            oteryn_client_ui::vip_presence::replace(&mut self.vip_presence, presence);
-        }
-        if let Some(position) = self.pushed.own
-            && let (Ok(x), Ok(y), Ok(floor)) = (
-                u16::try_from(position.x),
-                u16::try_from(position.y),
-                i8::try_from(position.floor),
-            )
-        {
-            self.hireling.target = Some((x, y, floor));
-        }
-    }
-}
-
 impl Outbox {
     pub(in crate::play) fn entities(&self, entities: Vec<WorldSpatialEntity>) {
         lock(&self.0).entities(entities);
     }
 
-    pub(in crate::play) fn logout_refused(&self, result: Option<LogoutResult>) {
-        let mut mailbox = lock(&self.0);
-        mailbox.logout_requested = None;
-        mailbox.logout_refused = Some(result);
+    /// The first end wins.
+    #[cfg(test)]
+    pub(in crate::play) fn end(&self, class: PublicClass) {
+        if lock(&self.0).claim_fault(class, None) {
+            self.clear_end_panels();
+        }
     }
 
-    /// The first end wins.
-    pub(in crate::play) fn end(&self, class: PublicClass) {
+    pub(in crate::play) fn end_with_error(&self, error: &oteryn_session::SessionError) {
+        if lock(&self.0).claim_fault(crate::play::public_class(error), Some(error)) {
+            self.clear_end_panels();
+        }
+    }
+
+    pub(super) fn clear_end_panels(&self) {
         self.market_details_end();
         self.performance_reset();
+        self.flush_support_settlements();
         self.inventory_end();
         self.container_end();
         let mut mailbox = lock(&self.0);
@@ -221,6 +63,7 @@ impl Outbox {
         mailbox.arena.end();
         mailbox.discovery.end();
         mailbox.properties.end();
+        mailbox.subarea = Default::default();
         mailbox.task_board = Default::default();
         mailbox.premium_game = Default::default();
         mailbox.end_wheel_visuals();
@@ -228,7 +71,7 @@ impl Outbox {
         mailbox.weapon_proficiency = Default::default();
         mailbox.imbue = Default::default();
         mailbox.analyser = Default::default();
-        mailbox.capture_attackers.clear();
+        mailbox.capture_player_hits = Default::default();
         mailbox.combat_capture = Default::default();
         mailbox.cast_chat = Default::default();
         mailbox.cast_control = Default::default();
@@ -242,6 +85,8 @@ impl Outbox {
         mailbox.boss_encounter_end();
         mailbox.player_trade = Default::default();
         mailbox.battle_end();
+        mailbox.actor_live_state = Default::default();
+        mailbox.player_status = Default::default();
         mailbox.stash_end();
         mailbox.depot = Default::default();
         mailbox.depot_shutdown = true;
@@ -253,12 +98,14 @@ impl Outbox {
         mailbox.highscores = Default::default();
         mailbox.highscores_shutdown = true;
         mailbox.sanctions = Default::default();
+        mailbox.notices.tutorial.clear();
         mailbox.tutorial_vocation = Default::default();
         mailbox.chat.guild = Default::default();
         mailbox.chat.guild_selected = false;
         mailbox.chat.guild_open = false;
         mailbox.npc_shop = Default::default();
         mailbox.dialogue = Default::default();
+        mailbox.npc_reply_expected = None;
         mailbox.dialogue_shutdown = true;
         mailbox.chat_public.speech_selected = false;
         mailbox.chat_public.pending = false;
@@ -271,72 +118,6 @@ impl Outbox {
         mailbox.skill_progress = Default::default();
         mailbox.party_effects = Default::default();
         mailbox.potion_durations = Default::default();
-        mailbox.ended.get_or_insert(PlayEvent::Ended(class));
-    }
-
-    pub(in crate::play) fn logged_out(&self) {
-        self.market_details_end();
-        self.performance_reset();
-        self.inventory_end();
-        self.container_end();
-        let mut mailbox = lock(&self.0);
-        mailbox.end_custom_hotkeys();
-        if let Some(launcher) = &mailbox.connection.coin_shop {
-            launcher.end();
-        }
-        mailbox.arena.end();
-        mailbox.properties.end();
-        mailbox.task_board = Default::default();
-        mailbox.premium_game = Default::default();
-        mailbox.end_wheel_visuals();
-        mailbox.item_forge.resource_dialog.reset();
-        mailbox.weapon_proficiency = Default::default();
-        mailbox.imbue = Default::default();
-        mailbox.analyser = Default::default();
-        mailbox.capture_attackers.clear();
-        mailbox.combat_capture = Default::default();
-        mailbox.cast_chat = Default::default();
-        mailbox.cast_control = Default::default();
-        mailbox.spellbook_details = Default::default();
-        mailbox.server_info = Default::default();
-        mailbox.quest_info_revision = None;
-        mailbox.spell_catalog = Default::default();
-        mailbox.hud_resource = Default::default();
-        mailbox.spell_bar = Default::default();
-        mailbox.bar_actions = Default::default();
-        mailbox.boss_encounter_end();
-        mailbox.player_trade = Default::default();
-        mailbox.battle_end();
-        mailbox.stash_end();
-        mailbox.depot = Default::default();
-        mailbox.depot_shutdown = true;
-        mailbox.imbue_shutdown = true;
-        #[cfg(bevy_shell)]
-        mailbox.achievement_banners.clear();
-        mailbox.achievement_notices = Default::default();
-        mailbox.achievements = Default::default();
-        mailbox.highscores = Default::default();
-        mailbox.highscores_shutdown = true;
-        mailbox.sanctions = Default::default();
-        mailbox.tutorial_vocation = Default::default();
-        mailbox.chat.guild = Default::default();
-        mailbox.chat.guild_selected = false;
-        mailbox.chat.guild_open = false;
-        mailbox.npc_shop = Default::default();
-        mailbox.dialogue = Default::default();
-        mailbox.dialogue_shutdown = true;
-        mailbox.chat_public.speech_selected = false;
-        mailbox.chat_public.pending = false;
-        mailbox.animus = Default::default();
-        mailbox.loyalty_skills = Default::default();
-        mailbox.condition_status = Default::default();
-        mailbox.mechanics_status = Default::default();
-        mailbox.rest_status = Default::default();
-        mailbox.battle_instinct_status = Default::default();
-        mailbox.skill_progress = Default::default();
-        mailbox.party_effects = Default::default();
-        mailbox.potion_durations = Default::default();
-        mailbox.ended.get_or_insert(PlayEvent::LoggedOut);
     }
 }
 
@@ -349,6 +130,27 @@ pub struct PlayLink {
 }
 
 impl PlayLink {
+    pub(crate) fn admitted_play_channel(
+        world: &str,
+        character: &str,
+    ) -> (Self, UnboundedReceiver<PlayCommand>, Outbox) {
+        let character = oteryn_platform_client::native_login::parse_uuid_v7(world)
+            .filter(|_| !character.is_empty())
+            .map(|world| (world, character.to_owned()));
+        play_channel_with_proficiency_character(character)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn market_finish_open_book(&self, present: bool) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        let mailbox = &mut *mailbox;
+        let opened = mailbox.market_shortcut.finish(&mut mailbox.market, present);
+        if opened {
+            mailbox.publish_market_statistics();
+        }
+        opened
+    }
+
     /// Select a shared desktop frontend before presenting any admitted game UI.
     /// Stored in the connection mailbox so all non-owning links use the same presenter.
     pub fn use_shared_frontend(&self) {
@@ -375,14 +177,7 @@ impl PlayLink {
     }
 
     pub fn request(&self, direction: StepDir) {
-        let mut mailbox = lock(&self.mailbox);
-        if mailbox.world_input_blocked() {
-            return;
-        }
-        // A manual step ends a click or minimap walk.
-        oteryn_client_ui::target_move::cancel(&mut mailbox.target_walk);
-        // A closed task has already reported or will report `Ended`.
-        let _ = self.commands.send(PlayCommand::Step(direction));
+        self.try_ordered_step(direction);
     }
 
     pub fn request_combat(&self, command: CombatCommand) {
@@ -393,22 +188,12 @@ impl PlayLink {
         }
     }
 
-    pub fn request_logout(&self) {
-        let mut mailbox = lock(&self.mailbox);
-        oteryn_client_ui::target_move::cancel(&mut mailbox.target_walk);
-        if !mailbox.scope_pending
-            && mailbox.logout_requested.is_none()
-            && self.commands.send(PlayCommand::Logout).is_ok()
-        {
-            mailbox.logout_requested = Some(std::time::Instant::now());
-        }
-    }
-
     #[cfg(bevy_shell)]
     pub(crate) fn stalled_logout(&self, now: std::time::Instant) -> Option<std::time::Instant> {
         let mailbox = lock(&self.mailbox);
         mailbox
-            .logout_requested
+            .logout_gate()
+            .requested_at()
             .filter(|sent| {
                 now.saturating_duration_since(*sent) >= std::time::Duration::from_secs(5)
             })
@@ -427,17 +212,20 @@ impl PlayLink {
 
     #[cfg(bevy_shell)]
     pub(crate) fn force_disconnect(&self, sent: std::time::Instant) -> bool {
-        let mailbox = lock(&self.mailbox);
-        let current = mailbox.logout_requested == Some(sent)
+        let mut mailbox = lock(&self.mailbox);
+        let current = mailbox.logout_gate().requested_at() == Some(sent)
             || mailbox
                 .traffic
                 .as_ref()
                 .and_then(|traffic| traffic.last_read())
                 == Some(sent);
-        if current && let Some(task) = &mailbox.connection.session_task {
+        if !current || !mailbox.claim_fault(PublicClass::SessionUnavailable, None) {
+            return false;
+        }
+        if let Some(task) = &mailbox.connection.session_task {
             task.abort();
         }
-        current
+        true
     }
 
     /// The next event: pushes older than the step outcome, the outcome, coalesced pushes, then end.
@@ -452,6 +240,11 @@ impl PlayLink {
         if let Some(outcome) = mailbox.stepped.take() {
             return Some(PlayEvent::Stepped(outcome));
         }
+        // Retire the local step prediction before presenting authoritative movement
+        // received while Logout was pending.
+        if let Some(result) = mailbox.logout_refused.take() {
+            return Some(PlayEvent::LogoutRefused(result));
+        }
         if mailbox.pushed != Pushed::default() {
             return Some(PlayEvent::Pushed(Box::new(std::mem::take(
                 &mut mailbox.pushed,
@@ -463,17 +256,27 @@ impl PlayLink {
         if let Some(report) = mailbox.combat.pop_front() {
             return Some(PlayEvent::Combat(report));
         }
-        if let Some(result) = mailbox.logout_refused.take() {
-            return Some(PlayEvent::LogoutRefused(result));
-        }
-        mailbox.ended.take()
+        mailbox.take_terminal_event()
     }
 }
 
 /// The channel pair between the shell and `run_session`.
 pub fn play_channel() -> (PlayLink, UnboundedReceiver<PlayCommand>, Outbox) {
+    play_channel_with_proficiency_character(None)
+}
+
+fn play_channel_with_proficiency_character(
+    proficiency_character: Option<Character>,
+) -> (PlayLink, UnboundedReceiver<PlayCommand>, Outbox) {
     let (commands, command_rx) = tokio::sync::mpsc::unbounded_channel();
-    let mailbox = SharedMailbox::default();
+    let mailbox = Arc::new(Mutex::new(Mailbox {
+        connection: ConnectionInputs {
+            proficiency_character,
+            ..ConnectionInputs::default()
+        },
+        ..Mailbox::default()
+    }));
+    lock(&mailbox).cyclopedia_commands = Some(commands.downgrade());
     let link = PlayLink {
         owns_session: true,
         commands,
@@ -490,6 +293,7 @@ impl Drop for PlayLink {
         if !self.owns_session {
             return;
         }
+        lock(&self.mailbox).terminate_exchanges();
         self.channel_switch_close();
         let mut mailbox = lock(&self.mailbox);
         mailbox.end_custom_hotkeys();
@@ -497,6 +301,7 @@ impl Drop for PlayLink {
             launcher.end();
         }
         mailbox.properties.end();
+        mailbox.subarea = Default::default();
         mailbox.task_board = Default::default();
         mailbox.premium_game = Default::default();
         mailbox.end_wheel_visuals();
@@ -504,7 +309,7 @@ impl Drop for PlayLink {
         mailbox.weapon_proficiency = Default::default();
         mailbox.imbue = Default::default();
         mailbox.analyser = Default::default();
-        mailbox.capture_attackers.clear();
+        mailbox.capture_player_hits = Default::default();
         mailbox.combat_capture = Default::default();
         mailbox.cast_chat = Default::default();
         mailbox.cast_control = Default::default();
@@ -521,6 +326,7 @@ impl Drop for PlayLink {
         mailbox.highscores_shutdown = true;
         mailbox.npc_shop = Default::default();
         mailbox.dialogue = Default::default();
+        mailbox.npc_reply_expected = None;
         mailbox.dialogue_shutdown = true;
         mailbox.vip.open = false;
         mailbox.inventory_shutdown = true;

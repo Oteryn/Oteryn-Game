@@ -136,7 +136,7 @@ fn srx3_weeping_actual_death_step_outfit_and_later_item_replay_postgres() -> Tes
             assert_eq!(sqlx::query_scalar::<_,i64>(
                 "SELECT count(*) FROM game_item_mint_receipts WHERE loot_purpose_key='CORPSE_MATERIALIZATION'"
             ).fetch_one(&h.pool).await?,2);
-            let permit = owner.spell_lane_permit().await.ok_or("actual Item lane")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("actual Item lane")?;
             let fence = owner
                 .current_quest_fence(admitted.game_session_id)
                 .await
@@ -327,7 +327,7 @@ fn srx3_weeping_actual_death_step_outfit_and_later_item_replay_postgres() -> Tes
                     .ok_or("current replay Player")?
                     .clone()
             };
-            let permit = owner.spell_lane_permit().await.ok_or("real replay lane")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("real replay lane")?;
             let replay = owner
                 .root
                 .commit_source_ground_step(&permit, owner.character, owner.holder, &input)
@@ -720,7 +720,7 @@ fn spite_source_step_case(cancel_during_cleanup: bool) -> TestResult {
                 .qualify_spite_global_event(&scene.room)
                 .ok_or("real registered Spite source")?;
             let permit = owner
-                .spell_lane_permit()
+                .optional_spell_lane_permit()
                 .await
                 .ok_or("physical Item lane")?;
             let (callback, prepared) = {
@@ -815,7 +815,7 @@ fn spite_source_step_case(cancel_during_cleanup: bool) -> TestResult {
                 // or synthetic receipt substitutes for the retained source read.
                 tokio::time::timeout(std::time::Duration::from_secs(10), async {
                     loop {
-                        assert!(owner.spell_lane_permit().await.is_none());
+                        assert!(owner.optional_spell_lane_permit().await.is_none());
                         if owner.retained_spite_step_for_test().await.is_some() {
                             break;
                         }
@@ -908,7 +908,7 @@ fn spite_source_step_case(cancel_during_cleanup: bool) -> TestResult {
             drop(direct_permit);
             owner.quest_catalogue = Some(std::sync::Arc::clone(&catalogue));
             let permit = owner
-                .spell_lane_permit()
+                .optional_spell_lane_permit()
                 .await
                 .ok_or("retained Source STEP resolves through sole writer")?;
             assert!(owner.retained_spite_step_for_test().await.is_none());
@@ -1169,7 +1169,7 @@ fn registered_global_case(reserve_target: bool, expire: bool) -> TestResult {
                 .qualify_spite_global_event(&scene.room)
                 .ok_or("actual retained registered Spite GlobalEvent DATA")?;
             let permit = owner
-                .spell_lane_permit()
+                .optional_spell_lane_permit()
                 .await
                 .ok_or("actual physical lane")?;
             let mut runtime = owner.runtime.lock().await;

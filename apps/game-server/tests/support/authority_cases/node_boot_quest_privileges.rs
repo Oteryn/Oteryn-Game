@@ -88,7 +88,7 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
         .open_character_authority(&seal)
         .await
         .map_err(fixture::debug)?;
-    let mut connection = h.root.try_acquire_ready().map_err(fixture::debug)?;
+    let mut connection = (match h.root.checkout_ready().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy)), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), }).map_err(fixture::debug)?;
     sqlx::query("SET ROLE oteryn_game_runtime")
         .execute(&mut *connection)
         .await?;

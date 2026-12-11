@@ -28,6 +28,7 @@ pub struct AdmissionRefusalInfo {
     pub code: u32,
     pub queue: Option<AdmissionQueue>,
     pub channel_full: bool,
+    pub premium_trigger: Option<oteryn_session::premium_refusal::PremiumTriggerKind>,
 }
 
 /// One real TCP/TLS admission preserving authenticated capacity wait metadata.
@@ -90,16 +91,25 @@ pub async fn admit_detailed_optimized_wrapped<S: oteryn_session::SessionStream>(
                 code,
                 queue: None,
                 channel_full: true,
+                premium_trigger: None,
+            }),
+            SessionError::PremiumRequired(trigger) => Some(AdmissionRefusalInfo {
+                code: oteryn_session::FoundationProtocolError::AdmissionPremiumRequired.code(),
+                queue: None,
+                channel_full: false,
+                premium_trigger: Some(trigger),
             }),
             SessionError::AdmissionRefused { code } => Some(AdmissionRefusalInfo {
                 code,
                 queue: None,
                 channel_full: false,
+                premium_trigger: None,
             }),
             SessionError::AdmissionQueued { code, queue } => Some(AdmissionRefusalInfo {
                 code,
                 queue: Some(queue),
                 channel_full: false,
+                premium_trigger: None,
             }),
             _ => None,
         })

@@ -1,0 +1,17 @@
+{
+  "id": 673,
+  "name": "TIMED_ITEM_REFUSAL_REVISION_V1",
+  "constant": "timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1",
+  "requires": [
+    39
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

@@ -25,7 +25,10 @@ pub(super) enum Field {
     Quantity,
 }
 #[derive(Component)]
-struct Summary;
+enum Preview {
+    Summary,
+    PriceWarning,
+}
 #[derive(Resource, Default)]
 struct Pending(Option<(Entity, Control, Vec<Entity>)>);
 #[derive(Resource, Default)]
@@ -66,6 +69,7 @@ pub(super) fn current(owner: &HostOwner, state: &State, key: Key) -> Option<Mark
         && !play.view.gameplay_input_blocked(&play.link)
         && panel.open
         && panel.selected
+        && !play.link.market_shortcut_busy()
         && panel.pending.is_none()
         && panel.details.pending.is_none()
         && state.seen.as_ref() == Some(&panel))
@@ -73,21 +77,16 @@ pub(super) fn current(owner: &HostOwner, state: &State, key: Key) -> Option<Mark
 }
 fn selected<'a>(state: &State, panel: &'a MarketPanel) -> Option<&'a MarketRow> {
     panel.rows.get(state.offer?).filter(|row| {
-        row.state == 1 && row.amount > 0 && row.price > 0 && matches!(row.side, 1 | 2)
+        panel.offer_selectable(row) && row.amount > 0 && row.price > 0 && matches!(row.side, 1 | 2)
     })
 }
 fn limit(panel: &MarketPanel, row: &MarketRow) -> u32 {
-    let mut maximum = row.amount.min(64_000);
-    if row.side == 1
-        && let Some(ware) = panel
-            .details
-            .items
-            .iter()
-            .find(|ware| ware.definition == row.definition)
-    {
-        maximum = maximum.min(u32::try_from(ware.depot_units).unwrap_or(u32::MAX));
+    let maximum = row.amount.min(64_000);
+    if row.side == 1 {
+        panel.sale_limit(row.definition, maximum)
+    } else {
+        maximum
     }
-    maximum
 }
 fn amount(panel: &MarketPanel, row: &MarketRow, value: &str) -> Option<u32> {
     let maximum = limit(panel, row);
@@ -120,8 +119,20 @@ fn create(
         anonymous,
         page: 0,
     };
+    if request.action == 6 && panel.sale_limit(request.definition, request.amount) < request.amount
+    {
+        return None;
+    }
     market::encode_request(request).ok()?;
     Some(request)
+}
+fn side_enabled(state: &State, panel: &MarketPanel, sell: bool) -> bool {
+    panel.view == MarketView::Browse
+        && (!sell
+            || state
+                .selected
+                .as_ref()
+                .is_some_and(|ware| panel.sale_limit(ware.definition, 1) > 0))
 }
 fn required(operation: Operation) -> &'static [Field] {
     match operation {
@@ -149,24 +160,29 @@ fn activate(
     let Ok(control) = controls.get(event.entity) else {
         return;
     };
-    if !guard.allows(event.entity) || current(&owner, &state, control.key).is_none() {
+    let Some(panel) = current(&owner, &state, control.key).filter(|_| guard.allows(event.entity))
+    else {
         return;
-    }
+    };
     pending.0 = None;
     match control.operation {
         Operation::Select(index) => {
-            let Some(panel) = current(&owner, &state, control.key) else {
-                return;
-            };
             if state.offer != Some(index)
                 && panel.view != MarketView::History
-                && panel.rows.get(index).is_some_and(|row| row.state == 1)
+                && panel
+                    .rows
+                    .get(index)
+                    .is_some_and(|row| panel.offer_selectable(row))
             {
                 state.offer = Some(index);
                 state.dirty = true;
             }
         }
-        Operation::Sell(sell) => state.sell = Some(sell),
+        Operation::Sell(sell) => {
+            if side_enabled(&state, &panel, sell) {
+                state.sell = Some(sell);
+            }
+        }
         operation => {
             let mut editors = Vec::new();
             for needed in required(operation) {
@@ -215,7 +231,7 @@ fn finish(
     let Some(play) = &owner.play else {
         return;
     };
-    let intent = match control.operation {
+    match control.operation {
         Operation::Create => {
             let [quantity, price] = values.as_slice() else {
                 return;
@@ -229,50 +245,23 @@ fn finish(
             ) else {
                 return;
             };
-            if !play.link.market_details(
-                &request.definition.to_string(),
-                quantity,
-                price,
-                request.action == 6,
-                request.anonymous,
-            ) {
-                return;
-            }
-            Intent::CreateOffer
+            play.link.market_create_bound(&panel, request);
         }
-        Operation::Accept | Operation::Cancel => {
+        Operation::Accept => {
             let Some(row) = selected(&state, &panel) else {
                 return;
             };
-            let intent = if matches!(control.operation, Operation::Cancel) {
-                if panel.view != MarketView::Own {
-                    return;
-                }
-                Intent::CancelOffer
-            } else {
-                if panel.view != MarketView::Browse || row.definition != panel.definition {
-                    return;
-                }
-                let [quantity] = values.as_slice() else {
-                    return;
-                };
-                let Some(amount) = amount(&panel, row, quantity) else {
-                    return;
-                };
-                if row.side == 2 {
-                    play.link.market_buy_bound(&panel, row, amount);
-                    return;
-                }
-                if !play.link.market_details(
-                    &row.definition.to_string(),
-                    &amount.to_string(),
-                    "1",
-                    panel.sell,
-                    panel.anonymous,
-                ) {
-                    return;
-                }
-                Intent::AcceptOffer
+            let [quantity] = values.as_slice() else {
+                return;
+            };
+            if let Some(amount) = amount(&panel, row, quantity) {
+                play.link.market_accept_bound(&panel, row, amount);
+            }
+        }
+        Operation::Cancel => {
+            let Some(row) = selected(&state, &panel).filter(|_| panel.view == MarketView::Own)
+            else {
+                return;
             };
             let Some(index) = oteryn_client_ui::market::visible_rows(&panel)
                 .iter()
@@ -281,22 +270,21 @@ fn finish(
                 return;
             };
             play.link.market_select_offer(index);
-            if play.link.market_panel().selected_offer != Some(row.offer) {
-                return;
+            if play.link.market_panel().selected_offer == Some(row.offer) {
+                play.link.market_request(Intent::CancelOffer);
             }
-            intent
         }
-        Operation::Select(_) | Operation::Sell(_) => return,
-    };
-    play.link.market_request(intent);
+        Operation::Select(_) | Operation::Sell(_) => {}
+    }
 }
+
 fn validate(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     state: Res<State>,
     controls: Query<(Entity, &Control, Has<InteractionDisabled>)>,
     mut fields: Query<(&Field, &mut EditableText)>,
-    mut summary: Query<&mut Text, With<Summary>>,
+    mut preview: Query<(&Preview, &mut Text)>,
     anonymity: Res<Anonymity>,
 ) {
     let Some(key) = state.key else {
@@ -323,16 +311,37 @@ fn validate(
             .filter(|(_, text)| !editing(text))
             .map(|(_, text)| text.value().to_string())
     };
+    let piece_price = value(Field::Price);
     let request = panel.as_ref().and_then(|panel| {
         create(
             &state,
             panel,
             &value(Field::Amount)?,
-            &value(Field::Price)?,
+            piece_price.as_deref()?,
             anonymity.value(owner.generation()),
         )
     });
-    for mut text in &mut summary {
+    let warning = panel.as_ref().and_then(|panel| {
+        let ware = state.selected.as_ref()?;
+        let stats = panel.details.statistics.as_ref()?;
+        if stats.definition != ware.definition {
+            return None;
+        }
+        let average = u128::from(stats.average?);
+        let price = piece_price.as_deref()?.trim().parse::<u64>().ok()?;
+        let scaled_price = u128::from(price) * 100;
+        // soc-008 applies the Tibia trading manual's 25% deviation to draft prices with strict bounds.
+        (price > 0 && (scaled_price < average * 75 || scaled_price > average * 125))
+            .then_some("Piece price is far from the market average.")
+    });
+    for (kind, mut text) in &mut preview {
+        if matches!(kind, Preview::PriceWarning) {
+            let message = warning.unwrap_or_default();
+            if text.0 != message {
+                text.0 = message.into();
+            }
+            continue;
+        }
         text.0 = if let Some(request) = request {
             let gross = u128::from(request.amount) * u128::from(request.price);
             // Same accepted placement rule as gameplay/economy::market::placement_fee.
@@ -370,9 +379,12 @@ fn validate(
                     }
                     Operation::Select(index) => {
                         panel.view != MarketView::History
-                            && panel.rows.get(index).is_some_and(|row| row.state == 1)
+                            && panel
+                                .rows
+                                .get(index)
+                                .is_some_and(|row| panel.offer_selectable(row))
                     }
-                    Operation::Sell(_) => panel.view == MarketView::Browse,
+                    Operation::Sell(sell) => side_enabled(&state, panel, sell),
                 }
         });
         if enabled && disabled {
@@ -479,7 +491,7 @@ fn finish_filter(
     else {
         return;
     };
-    if fields.iter().count() != 4
+    if fields.iter().count() != 4 + usize::from(panel.details.presentation_selected)
         || depot.0 != key
         || !guard.allows(depot_id)
         || !guard.allows(search_id)
@@ -500,6 +512,9 @@ fn finish_filter(
         pending.0 = Some((key, source));
         return;
     }
+    let Some(play) = &owner.play else {
+        return;
+    };
     let mut filter = panel.details.filter;
     filter.search = search.value().to_string();
     filter.depot_only = checked;
@@ -530,11 +545,17 @@ fn finish_filter(
                 };
                 filter.forge_class = value;
             }
+            FilterKind::Tier => {
+                let Some(value) = optional_number(&value) else {
+                    play.link
+                        .market_filter_error("Enter a forge tier from 0 to 255 or leave it blank.");
+                    return;
+                };
+                filter.forge_tier = value;
+            }
         }
     }
-    if filter.valid()
-        && let Some(play) = &owner.play
-    {
+    if filter.valid() {
         play.link
             .market_query(MarketQuery::Catalogue { filter, page: 0 });
     }

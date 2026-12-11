@@ -51,7 +51,7 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
-            let digest=if house_only {receipts::binding(b"legacy-query-client-input-v1\0")} else {receipts::binding(&Request::List.encode())};
+            let digest=if house_only {super::legacy_query_binding()} else {receipts::binding(&Request::List.encode())};
             if let Some(reply)=receipts::replay(&mut tx,&current,command,&digest).await? {
                 commit_semantic_transaction(tx,deadline).await?;return Ok(reply)
             }
@@ -74,6 +74,7 @@ impl DurabilityRoot {
             let entries=rows.iter().map(|r|model::decode(r).map(receipts::entry)).collect::<Result<Vec<_>,_>>()?;
             let reply=Reply::State(entries);
             receipts::write(&mut tx,&current,command,None,digest,&reply,None).await?;
+            super::super::db::house_command_ordinal_issued(current.game_session_id, command);
             commit_semantic_transaction(tx,deadline).await?;Ok(reply)
         })).await
     }
@@ -135,6 +136,7 @@ impl DurabilityRoot {
                 }
             };
             receipts::write(&mut tx,&current,command,snapshot.as_ref().map(|h|h.id),digest,&reply,snapshot.and_then(|h|h.position)).await?;
+            super::super::db::house_command_ordinal_issued(current.game_session_id, command);
             commit_semantic_transaction(tx,deadline).await?;Ok(reply)
         })).await
     }

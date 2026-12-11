@@ -484,7 +484,7 @@ async fn scenario(admin: String) -> TestResult {
     assert!(crate::ai_think::targeting::sees(visible_from, before));
     let now = destination.owner_now();
     assert!(
-        destination.spell_lane_permit().await.is_some(),
+        destination.optional_spell_lane_permit().await.is_some(),
         "the actual Instance has its fenced spell lane"
     );
     {
@@ -737,7 +737,7 @@ async fn read_activity_equipment(
             {
                 Err(EquipmentError::Durability(
                     DurabilityError::Unavailable
-                    | DurabilityError::RootUnavailable
+                    | DurabilityError::RootNotReady
                     | DurabilityError::RootPassDeadlineExceeded,
                 )) => Err(AdmissionRefusal::Unavailable),
                 result => Ok(result),

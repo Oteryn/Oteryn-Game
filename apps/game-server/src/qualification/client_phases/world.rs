@@ -5,6 +5,9 @@ use crate::map::overlay::TilePos;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
+#[path = "client_row_wheel.rs"]
+mod client_row_wheel;
+
 #[path = "full_e2ef3.rs"]
 mod full_e2ef3;
 
@@ -831,7 +834,7 @@ async fn walk_with_landings(
     path: &[StepDirection],
     landing: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
 ) -> TestResult {
-    walk_with_landing_budget(client, path, landing, None, None).await
+    walk_with_landing_budget(client, path, landing, None, None, |_| {}).await
 }
 
 fn visible_blocking_tiles(
@@ -860,6 +863,7 @@ async fn walk_with_landing_budget(
     landing: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
     step_budget: Option<Duration>,
     detour_center: Option<TilePos>,
+    mut observe: impl FnMut(&oteryn_dev_client::SessionEvent),
 ) -> TestResult {
     let mut path = VecDeque::from(path.to_vec());
     let mut blocked = std::collections::BTreeSet::new();
@@ -937,7 +941,9 @@ async fn walk_with_landing_budget(
             )
             .into());
         }
-        client.take_events();
+        for event in client.take_events() {
+            observe(&event);
+        }
     }
     Ok(())
 }
@@ -3340,7 +3346,7 @@ pub(super) async fn journeys(
     shop_journey(&mut client, world, &metadata.npcs, clients).await?;
     client_hotkey_equip::hotkey_equip(&mut client).await?;
     client_item_forge::item_forge(&mut client).await?;
-    client_store::store(&mut client).await?;
+    client_store::store(&mut client, clients.url, true).await?;
     let after = destination(
         world,
         tile(client.world_spatial().actor_position)?,
@@ -4392,9 +4398,10 @@ fn qualification_npc_trade_window(
     oteryn_protocol_oteryn::npc_service::NpcTradeWindow,
     oteryn_protocol_oteryn::npc_service::NpcServiceWireError,
 > {
-    oteryn_protocol_oteryn::npc_service::decode_npc_trade_window_for(
+    oteryn_protocol_oteryn::npc_service::decode_npc_trade_window_selected(
         payload,
         selected.contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1),
+        selected.contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1),
     )
 }
 
@@ -4417,6 +4424,7 @@ fn node_boot_codec_npc_window_decodes_negotiated_quotes() -> TestResult {
         }],
         details: vec![trade_details::NpcQuoteDetails {
             name: "Shield".to_owned(),
+            packed: None,
             maximum_quantity: 1,
         }],
     };
@@ -4424,7 +4432,26 @@ fn node_boot_codec_npc_window_decodes_negotiated_quotes() -> TestResult {
     assert!(qualification_npc_trade_window(&payload, &[]).is_err());
     assert_eq!(
         qualification_npc_trade_window(&payload, &[trade_details::CAPABILITY_TRADE_DETAILS_V1]),
-        Ok(window)
+        Ok(window.clone())
+    );
+
+    let mut packed_window = window;
+    packed_window.details[0].packed = Some(trade_details::NpcPackedQuote {
+        maximum_quantity: 40,
+        stack_maximum: std::num::NonZeroU32::MIN,
+    });
+    let payload = wire::encode_npc_trade_window_selected(&packed_window, true, true)
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(
+        qualification_npc_trade_window(&payload, &[trade_details::CAPABILITY_TRADE_DETAILS_V1])
+            .is_err()
+    );
+    let selected =
+        select_world_join_capabilities(oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES)?;
+    assert!(selected.contains(&trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1));
+    assert_eq!(
+        qualification_npc_trade_window(&payload, &selected),
+        Ok(packed_window)
     );
     Ok(())
 }

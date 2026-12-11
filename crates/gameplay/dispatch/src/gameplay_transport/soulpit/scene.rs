@@ -146,6 +146,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(super) async fn reset_soulpit_obelisk(&self) -> Result<(), ()> {
+        // Only pinned Soulpit source rooms activate an obelisk on entry.
+        if self
+            .rooms()
+            .gate_wire_position()
+            .is_some_and(|room| room.pinned_activity_source_room().is_none())
+        {
+            return Ok(());
+        }
         self.set_soulpit_obelisk(false).await
     }
 
@@ -209,7 +217,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

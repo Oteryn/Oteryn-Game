@@ -1,9 +1,10 @@
 """Exact pinned source bindings for the QENGINE-1 shared access operations."""
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
+
+from quest_native_witness import source_shard_digest
 
 ROOT = Path(__file__).resolve().parents[3]
 OUTPUT = ROOT / "content/quests/shared-access-callbacks.json"
@@ -267,7 +268,7 @@ def document():
     )
     quest_shard = "content/quests/definitions/quests-00000-00099.json"
     quest_bytes = (ROOT / quest_shard).read_bytes()
-    quest_digest = hashlib.sha256(quest_bytes).hexdigest()
+    quest_digest = source_shard_digest(quest_bytes)
     quest_indices = {
         row["definition"]["identity"]["key"]: index
         for index, row in enumerate(json.loads(quest_bytes)["records"])

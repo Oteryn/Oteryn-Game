@@ -1,0 +1,30 @@
+{
+  "recipes": [
+    {
+      "wiki_title": "Quarry Survey",
+      "stages": [
+        {
+          "key": "accept",
+          "kind": "talk",
+          "targets": [
+            "Neris Vale"
+          ]
+        },
+        {
+          "key": "inspect",
+          "kind": "explore",
+          "targets": [
+            "The quarry floor below the Warrens"
+          ]
+        },
+        {
+          "key": "report",
+          "kind": "talk",
+          "targets": [
+            "Neris Vale"
+          ]
+        }
+      ]
+    }
+  ]
+}

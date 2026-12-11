@@ -16,6 +16,7 @@ fn id() -> [u8; 16] {
 struct Peer {
     member: bool,
     login_member: bool,
+    close_after_leave: bool,
 }
 impl Stepper for Peer {
     fn feature_selected(&self, capability: u32) -> bool {
@@ -39,6 +40,10 @@ impl Stepper for Peer {
     async fn guild(&mut self, command: &GuildCommand) -> Result<GuildReply, SessionError> {
         match command {
             GuildCommand::Query(query) => {
+                if self.close_after_leave && !self.member {
+                    assert_eq!(*query, guild::GuildQuery::Own);
+                    return Err(SessionError::SessionUnusable);
+                }
                 let bytes =
                     guild::encode_guild_query(query).map_err(|_| SessionError::SessionUnusable)?;
                 let decoded =
@@ -162,6 +167,7 @@ fn guild_controls_use_real_codecs_and_apply_server_state() -> Result<(), Error> 
                         Peer {
                             member: false,
                             login_member,
+                            close_after_leave: false,
                         },
                         incoming,
                         outbox,
@@ -214,4 +220,54 @@ fn guild_controls_use_real_codecs_and_apply_server_state() -> Result<(), Error> 
         })?
         .join()
         .map_err(|_| "Guild UI test thread panicked")?
+}
+
+#[test]
+fn recovered_guild_membership_refreshes_own_invitations_and_roster_after_lost_reply()
+-> Result<(), Error> {
+    // audit row L04-008
+    let (recovered, _incoming, outbox) = play_channel();
+    outbox.guild_initialize(true);
+    let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+    let mut peer = Peer {
+        member: true,
+        login_member: true,
+        close_after_leave: false,
+    };
+    runtime.block_on(outbox.guild_run(
+        &mut peer,
+        &GuildCommand::Query(guild::GuildQuery::Own),
+    ))??;
+    let panel = recovered.guild_panel();
+    assert_eq!(panel.own.as_ref().map(|own| own.guild), Some(id()));
+    assert!(panel.invitations.is_empty());
+    assert_eq!(
+        panel
+            .roster
+            .iter()
+            .map(|member| member.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Alice"]
+    );
+    Ok(())
+}
+
+#[cfg(bevy_shell)]
+#[tokio::test(start_paused = true)]
+async fn guild_leave_survives_eof_during_own_refresh() -> Result<(), Error> {
+    let (link, _, outbox) = play_channel();
+    let mut peer = Peer {
+        member: true,
+        login_member: true,
+        close_after_leave: true,
+    };
+    let command = GuildCommand::Intent(guild::GuildIntent::Leave { guild: id() });
+    assert!(matches!(
+        outbox.guild_run(&mut peer, &command).await,
+        Err(SessionError::SessionUnusable)
+    ));
+    assert!(!peer.member);
+    outbox.end(oteryn_platform_client::native_login::PublicClass::SessionUnavailable);
+    assert!(link.terminal_outcomes().contains("Guild action accepted"));
+    Ok(())
 }

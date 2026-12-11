@@ -106,6 +106,9 @@ pub enum CatalogueSchedule {
         #[serde(default)]
         repeat: bool,
     },
+    PostSave {
+        window: CatalogueWindow,
+    },
     Unknown,
 }
 
@@ -388,6 +391,7 @@ impl CatalogueRaid {
                     return Err(RaidError::InvalidCalendar);
                 }
             }
+            CatalogueSchedule::PostSave { window } => window.window().validate()?,
             _ => {}
         }
         let mut variants = BTreeSet::new();
@@ -522,9 +526,9 @@ impl CatalogueRaid {
                 mean_interval_s: interval_s,
                 min_gap_s: 0,
             },
-            CatalogueSchedule::Lua { .. } | CatalogueSchedule::Calendar { .. } => {
-                RaidPolicy::SourceScheduled
-            }
+            CatalogueSchedule::Lua { .. }
+            | CatalogueSchedule::Calendar { .. }
+            | CatalogueSchedule::PostSave { .. } => RaidPolicy::SourceScheduled,
             CatalogueSchedule::Unknown => return Err(RaidError::InvalidDefinition),
         };
         let definition = RaidDefinition {
@@ -563,7 +567,7 @@ mod tests {
         // Svargrond Barbarians, Ghazbaran, Thais Orcs, Venore Hunters and Old Widow (9).
         // Regenerate pins: tools/content-migration/refresh_season_creature_inventory.py.
         assert_eq!(catalogue.records().len(), 240);
-        assert_eq!(catalogue.active().count(), 157);
+        assert_eq!(catalogue.active().count(), 158);
         for record in catalogue.records() {
             if record.active {
                 record.select([7; 32], [9; 16])?.definition.validate()?;
@@ -633,46 +637,53 @@ mod tests {
     fn halloween_raids_keep_source_cells_and_require_anchored_schedule()
     -> Result<(), Box<dyn std::error::Error>> {
         let catalogue = RaidCatalogue::embedded()?;
-        for (key, last_day, inactive_reason, cells) in [
+        for (key, last_day, post_save, cells) in [
             (
                 "kazordoon_raids.the_halloween_hare",
                 (10, 31),
-                "calendar_firing_anchor_unbound:immediate_post_save",
+                true,
                 &[(32624, 32018)][..],
             ),
             (
                 "northern_darama_raids.the_mutated_pumpkin",
                 (11, 2),
-                "calendar_firing_anchor_unbound:server_open",
+                false,
                 &[(33115, 32398), (33095, 32381), (33092, 32418)][..],
             ),
         ] {
             let key = ProductionKey::new(&format!("oteryn:raid.{key}"))?;
             let raid = catalogue.get(&key).ok_or("Halloween raid")?;
-            let CatalogueSchedule::Calendar {
-                window: Some(window),
-                interval_ms,
-                repeat,
-            } = raid.schedule
-            else {
-                return Err("Halloween calendar window".into());
+            let window = match raid.schedule {
+                CatalogueSchedule::PostSave { window } if post_save => {
+                    assert!(raid.active);
+                    assert!(raid.inactive_reasons.is_empty());
+                    window
+                }
+                CatalogueSchedule::Calendar {
+                    window: Some(window),
+                    interval_ms,
+                    repeat,
+                } if !post_save => {
+                    assert_eq!(interval_ms, None);
+                    assert!(!repeat);
+                    assert!(
+                        raid.inactive_reasons
+                            .iter()
+                            .any(|reason| reason == "calendar_firing_anchor_unbound:server_open")
+                    );
+                    window
+                }
+                _ => return Err("Halloween calendar window".into()),
             };
             assert_eq!((window.start_month, window.start_day), (10, 31));
             assert_eq!((window.end_month, window.end_day), last_day);
-            assert_eq!(interval_ms, None);
-            assert!(!repeat);
-            assert!(
-                raid.inactive_reasons
-                    .iter()
-                    .any(|reason| reason == inactive_reason)
-            );
             assert_eq!(raid.variants.len(), cells.len());
             for (variant, &(x, y)) in raid.variants.iter().zip(cells) {
                 let area = &variant.waves[0].entries[0].area;
                 assert_eq!((area.from.x, area.from.y, area.from.floor), (x, y, 7));
                 assert_eq!((area.to.x, area.to.y, area.to.floor), (x, y, 7));
             }
-            assert!(raid.select([1; 32], [2; 16]).is_err());
+            assert_eq!(raid.select([1; 32], [2; 16]).is_ok(), post_save);
             for variant in &raid.variants {
                 assert_eq!(variant.announcements.len(), 1);
                 assert_eq!(variant.waves.len(), 1);

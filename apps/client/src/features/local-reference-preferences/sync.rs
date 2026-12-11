@@ -30,6 +30,11 @@ pub struct SettingsState {
     unconfirmed_rooms: [Option<bool>; 8],
     restore_closed_rooms: bool,
     restore_guild_channel: bool,
+    /// The mailbox and scope where the Guild tab was automatically opened.
+    guild_channel_session: Option<(
+        std::sync::Weak<std::sync::Mutex<crate::play::mailbox::Mailbox>>,
+        u64,
+    )>,
     chat_context: Option<bool>,
     pub custom_choices: Vec<(String, super::CustomAction)>,
     pub(super) custom_choices_refreshed: Option<std::time::Instant>,
@@ -42,7 +47,7 @@ pub struct SettingsState {
     minimap_edit: u64,
     hud_edit: u64,
     spellbook_edit: u64,
-    stash_sort_edit: u64,
+    stash_preferences_edit: u64,
     archive_edit: u64,
     hud_toggle: Option<crate::play::HudPanel>,
     battle_edit: u64,

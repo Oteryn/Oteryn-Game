@@ -11,6 +11,9 @@ impl PlayLink {
     /// Presentation visibility only; confirmed quest/tracker state is retained.
     pub fn quest_set_open(&self, open: bool) {
         let mut mailbox = lock(&self.mailbox);
+        if open && !mailbox.quest.open {
+            mailbox.quest.tracker.defer_list_poll(std::time::Instant::now());
+        }
         mailbox.quest.open = open;
         if !open {
             mailbox.quest.tracker_selection = None;
@@ -54,10 +57,7 @@ impl PlayLink {
     #[must_use]
     pub fn quest_panel(&self) -> QuestPanel {
         let mut panel = lock(&self.mailbox).quest.clone();
-        if let Some(line) = panel
-            .tracker_selection
-            .and_then(|id| panel.state.log.tracked.iter().find(|l| l.quest_index == id))
-        {
+        if let Some(line) = panel.tracker_line() {
             panel.state.log.view = Some(oteryn_client_ui::quest_log::QuestLogView::Line(
                 line.clone(),
             ));
@@ -83,12 +83,21 @@ impl PlayLink {
         {
             panel.tracker_selection = Some(quest);
             panel.mission = Some(mission);
+            if !panel.open {
+                panel.tracker.defer_list_poll(std::time::Instant::now());
+            }
             panel.open = true;
         }
     }
     pub fn open_quest_tracker(&self) {
-        self.quest_request(&oteryn_client_ui::quest_log::QuestLogQuery::ListOnly);
-        lock(&self.mailbox).quest.tracker_open = true;
+        lock(&self.mailbox).open_panel_read(
+            crate::play::activity_scope::PanelRead::QuestTracker,
+            &self.commands,
+            |mailbox, commands| {
+                Self::enqueue_quest_request(commands, mailbox,
+                    &oteryn_client_ui::quest_log::QuestLogQuery::ListOnly, std::time::Instant::now());
+            },
+        );
     }
 }
 
@@ -99,6 +108,25 @@ impl crate::play::Outbox {
         state: oteryn_client_runtime::quest_log::QuestState,
     ) {
         self.quest_initialize(state);
+    }
+
+    pub(crate) fn bevy_journal_auto_track_fixture(
+        &self,
+        list: &[oteryn_client_runtime::quest_log::QuestListEntry],
+        line: &oteryn_client_runtime::quest_log::QuestLine,
+    ) -> bool {
+        use oteryn_client_ui::quest_log::{QuestLogQuery, tracker_query};
+        use std::time::{Duration, Instant};
+
+        let panel = &mut lock(&self.0).quest;
+        panel.tracker.auto_add = true;
+        panel.tracker.observe(list);
+        let sent = tracker_query(panel, Instant::now() - Duration::from_secs(1));
+        panel.tracker.auto_add = false;
+        panel.tracker.confirm(std::slice::from_ref(line));
+        sent == Some(QuestLogQuery::Track {
+            quest_indexes: vec![line.quest_index],
+        })
     }
 }
 #[cfg(all(test, bevy_shell))]

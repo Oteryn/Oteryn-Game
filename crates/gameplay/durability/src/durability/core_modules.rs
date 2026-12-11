@@ -128,6 +128,7 @@ pub mod npc_purchase;
 pub mod npc_trade;
 pub mod npc_trade_audit;
 pub mod npc_travel;
+pub mod offline_character;
 pub mod offline_training_state;
 pub mod party_pz_fact;
 pub mod player_trade;
@@ -175,12 +176,63 @@ pub mod world_reset;
 
 pub use admission_journal::AdmissionReconnectJournal;
 #[cfg(any(test, feature = "test-support"))]
-pub use db::with_stalled_commit_response;
+pub use db::{with_store_commit_ack_loss, with_store_write_commit_barrier, with_commit_transport_loss, with_stalled_commit_response, with_stalled_food_mint_response};
 pub use db::{
-    DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderWaiter,
-    IssuedSemanticPass, ROOT_RECOVERY_WINDOW, with_holder_trace,
+    DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderPoolMetrics, HolderWaiter,
+    IssuedSemanticPass, ROOT_RECOVERY_WINDOW, SemanticPassReturn, fresh_pass_issuance_deadline, holder_deadline,
+    holder_wait_forbidden, observe_checkout_refusal, observe_house_command_commit, observe_store_command_commit, outside_holder_deadline,
+    with_holder_contention, with_holder_deadline, with_pass_issuance_deadline, with_holder_trace,
 };
 pub use schema::{MigrationExecutor, SchemaCompatibility};
+
+#[must_use]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HolderBusy(pub(crate) ());
+
+impl HolderBusy {
+    #[doc(hidden)]
+    pub fn deadline() -> Self {
+        Self(())
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_test() -> Self {
+        Self(())
+    }
+}
+
+pub fn classify_checkout_error(error: &DurabilityError) -> Option<HolderBusy> {
+    error.is_holder_unavailable().then_some(HolderBusy(()))
+}
+
+#[must_use = "handle holder contention before dropping a checkout"]
+pub struct CheckoutResult<T, E = DurabilityError>(CheckoutOutcome<T, E>);
+
+pub enum CheckoutOutcome<T, E = DurabilityError> {
+    Acquired(T),
+    Busy(HolderBusy),
+    Failed(E),
+}
+
+impl<T, E> CheckoutResult<T, E> {
+    pub fn from_outcome(outcome: CheckoutOutcome<T, E>) -> Self {
+        Self(outcome)
+    }
+
+    pub fn checkout_outcome(self) -> CheckoutOutcome<T, E> {
+        self.0
+    }
+}
+
+impl<T> CheckoutResult<T> {
+    pub fn classify(result: Result<T, DurabilityError>) -> Self {
+        Self(match result {
+            Ok(value) => CheckoutOutcome::Acquired(value),
+            Err(error) if error.is_holder_unavailable() => CheckoutOutcome::Busy(HolderBusy(())),
+            Err(error) => CheckoutOutcome::Failed(error),
+        })
+    }
+}
 
 #[cfg(test)]
 include!("core_modules_linkage_tests.rs");
@@ -311,7 +363,8 @@ pub enum DurabilityError {
     Migration(MigrationFailureClass),
     SchemaIncompatible(SchemaCompatibility),
     InvalidConfiguration,
-    RootUnavailable,
+    RootNotReady,
+    HolderBusy(HolderBusy),
     RootPassDeadlineExceeded,
     CommitRejected,
     CommitTransactionTimeout,
@@ -348,7 +401,8 @@ impl Display for DurabilityError {
             Self::InvalidConfiguration => {
                 formatter.write_str("game durability root configuration is invalid")
             }
-            Self::RootUnavailable => formatter.write_str("game durability root is not ready"),
+            Self::RootNotReady => formatter.write_str("game durability root is not ready"),
+            Self::HolderBusy(_) => formatter.write_str("game durability holder is busy"),
             Self::RootPassDeadlineExceeded => {
                 formatter.write_str("game durability semantic pass deadline expired")
             }
@@ -372,6 +426,17 @@ impl Display for DurabilityError {
 impl std::error::Error for DurabilityError {}
 
 impl DurabilityError {
+    /// A transient holder checkout failure. Neither variant proves a semantic pass ran.
+    #[must_use]
+    pub const fn is_holder_unavailable(&self) -> bool {
+        matches!(self, Self::RootNotReady | Self::HolderBusy(_))
+    }
+
+    #[must_use]
+    pub fn holder_busy(&self) -> Option<HolderBusy> {
+        classify_checkout_error(self)
+    }
+
     /// The registered SQLSTATE kind the database raised, kept when the error was converted.
     #[must_use]
     pub fn sqlstate(&self) -> Option<sqlstate_codes::SqlstateKind> {

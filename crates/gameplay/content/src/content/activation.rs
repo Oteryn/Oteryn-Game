@@ -123,6 +123,12 @@ impl ActiveGeneration {
     pub fn native_gameplay(&self) -> Option<&super::native_gameplay::NativeGameplayState> {
         self.runtime_state.native_gameplay()
     }
+    /// The immutable item profiles used by live projections of this exact pin.
+    pub fn shared_native_gameplay(
+        &self,
+    ) -> Option<std::sync::Arc<super::native_gameplay::NativeGameplayState>> {
+        self.runtime_state.shared_native_gameplay()
+    }
     /// The generation's pinned Character progression content (ARCH-PROGRESSION-SOURCE-0 §1.4);
     /// `None` for a pin without the `progression` section.
     pub fn progression(

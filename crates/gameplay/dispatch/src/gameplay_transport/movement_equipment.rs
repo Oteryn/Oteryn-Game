@@ -1,9 +1,12 @@
 //! Movement reads the actual initialized Character equipment owner without a
 //! cast command. Detached SQL data is rechecked against the current actor turn.
 use super::super::ComposedFreshAdmission;
+use super::super::equipment_move::equipment_effects_owner::{
+    WornEquipmentSpeed, speed_term_with_imbuements,
+};
 use super::ChannelSpellStates;
 use crate::content::native_gameplay::NativeGameplayState;
-use crate::durability::character_equipment::{EquipmentSnapshot, MovementEquipmentSnapshot};
+use crate::durability::character_equipment::MovementEquipmentSnapshot;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{
@@ -19,7 +22,7 @@ pub(in crate::gameplay_transport) struct MovementEquipmentRead {
     position: MovementPositionSnapshot,
     before: PlayerSpellState,
     read: MovementEquipmentSnapshot,
-    delta: i32,
+    delta: WornEquipmentSpeed,
 }
 impl MovementEquipmentRead {
     pub(in crate::gameplay_transport) fn observed_delta(
@@ -63,15 +66,24 @@ impl MovementEquipmentRead {
         {
             return None;
         }
-        Some(self.delta)
+        i32::try_from(self.delta.current()).ok()
     }
 }
 
-fn equipment_delta(equipment: &EquipmentSnapshot, source: &NativeGameplayState) -> Option<i32> {
-    super::super::equipment_move::equipment_effects_owner::speed_term(equipment, source)
-}
-
 impl ComposedFreshAdmission<'_, '_, '_> {
+    fn equipment_delta(
+        &self,
+        read: &MovementEquipmentSnapshot,
+        source: &NativeGameplayState,
+    ) -> Option<WornEquipmentSpeed> {
+        speed_term_with_imbuements(
+            read.equipment(),
+            source,
+            read.imbuements(),
+            self.imbuement_availability(Some(read.fence().game_session_id)),
+        )
+    }
+
     pub(in crate::gameplay_transport) async fn read_movement_equipment(
         &self,
         actor: ExactActorRef,
@@ -127,7 +139,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .observe_movement_equipment(self.character, self.holder, session, digest)
                 .await
                 .ok()?;
-            let delta = equipment_delta(read.equipment(), source)?;
+            let delta = self.equipment_delta(&read, source)?;
             return Some(MovementEquipmentRead {
                 actor,
                 session,
@@ -139,16 +151,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let store = FreshAdmissionStore::from_root(self.root.clone());
         use crate::gameplay_transport::connection::AdmissionRefusal::{Rejected, Unavailable};
-        // All three reads share the bounded durability holder. Retry an
-        // unavailable holder without turning a missing policy or stale fence
-        // into an equipment grant. The physical predecessor is checked again
-        // by current_delta before the actual Movement commit.
+        // A busy checkout can recover. An absent or invalid equipment snapshot
+        // contributes no modifier and must leave time for the actual step.
+        let checkout_refusal = |error: crate::durability::DurabilityError| {
+            if error.is_holder_unavailable() {
+                Unavailable
+            } else {
+                Rejected
+            }
+        };
         let (read, delta) = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root)
             .retry_unavailable(async || {
                 let current = store
                     .current_session_at(session)
                     .await
-                    .map_err(|_| Unavailable)?
+                    .map_err(checkout_refusal)?
                     .0;
                 if current.session_state() != GameSessionState::Active
                     && !(forced && current.session_state() == GameSessionState::Reconnectable)
@@ -174,10 +191,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .read_movement_equipment(self.character, self.holder, &fence, digest)
                     .await
                     .map_err(|error| match error {
-                        crate::durability::character_equipment::EquipmentError::Rejected(_) => {
-                            Rejected
-                        }
-                        _ => Unavailable,
+                        crate::durability::character_equipment::EquipmentError::Durability(
+                            error,
+                        ) => checkout_refusal(error),
+                        _ => Rejected,
                     })?;
                 if read.fence() != &fence
                     || read.equipment().character != *fence.character_id.as_bytes()
@@ -190,7 +207,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let after = store
                     .current_session_at(session)
                     .await
-                    .map_err(|_| Unavailable)?
+                    .map_err(checkout_refusal)?
                     .0;
                 if (after.session_state() != GameSessionState::Active
                     && !(forced && after.session_state() == GameSessionState::Reconnectable))
@@ -203,7 +220,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return Err(Rejected);
                 }
-                let delta = equipment_delta(read.equipment(), source).ok_or(Rejected)?;
+                let delta = self.equipment_delta(&read, source).ok_or(Rejected)?;
                 Ok((read, delta))
             })
             .await

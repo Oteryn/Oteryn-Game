@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 pub const COMMAND_BYTES: usize = 1024;
 pub const PAGE_BYTES: usize = 262_144;
+pub(super) const ADMIN_CAPABILITY: &str = "admin-control.v1";
 pub const CAPABILITY: &str = "enforcement.1";
 macro_rules! enumeration {
     ($name:ident {$($variant:ident => $wire:literal),+ $(,)?}) => {
@@ -226,6 +227,8 @@ impl EnforcementResult {
                 StreamState::Pending | StreamState::Active
             ) {
                 self.effective_until_ms.is_some_and(positive)
+                    || (self.capability_revision == ADMIN_CAPABILITY
+                        && self.effective_until_ms.is_none())
             } else {
                 self.effective_until_ms.is_none()
             }

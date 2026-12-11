@@ -57,9 +57,10 @@ holistic whole-diff run, model `gpt-6.2-sol`, reasoning effort `high`, plus,
 the `gpt-6.2-astra` runs at effort `high` that the run-selection table of
 `.claude/skills/oteryn-review/references/batch-review.md` §1 names for the PR
 on the same head, never at effort `medium` and never `codex exec` on the PC,
-per owner rule 2026-11-17 and the calibration decision of 2026-11-25; or, from
-a session without Codex Cloud, one native `@codex review` PR comment naming
-the exact head) of every Game PR before it merges. The sol and astra runs of
+per owner rule 2026-11-17 and the calibration decision of 2026-11-25; a
+session without Codex Cloud hands the review to the coordinator and never opens
+a PR for an `@codex review` comment, owner 2026-12-02) of every Game PR before
+it merges. The sol and astra runs of
 one head are together that one review. An astra P0/P1 is fixed only after the
 review owner traced it to a REAL verdict (input, caller, wrong result);
 an astra finding the review owner disproves is recorded FALSE and closed, and
@@ -69,19 +70,27 @@ a launch relay (owner rule 2026-11-25). This
 replaces the 2026-10-29 trial and its "at most 5 a day" limit. These reviews
 are owner-authorized, not optional extras:
 
-- the first review runs once, after the PR's first push, over the whole diff
-  against `main`, in parallel with CI;
-- a second review is authorized only when a substantial logic change (server
-  code, persistence, session fencing, protocol, durable value) lands after the
-  first one, and covers only the new diff. At most 2 reviews per PR; a third is
-  never started: the coordinator reports to the owner instead;
+- the first review runs once, over the whole diff against the PR's base, on the
+  candidate head before CI: the head is pushed to its review branch
+  `<branch>-rv`, which has no PR, and only the reviewed SHA then goes to the PR
+  (owner 2026-12-02, "review first, CI last"). A cosmetic or metadata-only
+  repair (a regenerated pin, generator output, a typo) goes to the PR without
+  another review by the owner's explicit exemption (2026-12-02): its SHA counts
+  as approved, and the CI run on it is the one CI run. A session without Codex Cloud
+  does not open the PR for an `@codex review` comment: it hands the review to
+  the coordinator, so no unreviewed SHA reaches a PR;
+- delta reviews are authorized until the change is clean (owner 2026-12-02,
+  "review until it finds no real defects"): every P0/P1 repair is pushed to
+  the `-rv` branch and gets a review of only that repair, round after round,
+  until a review finds no P0/P1. There is no round cap. Only the approved SHA
+  goes to the PR, so CI runs once on fully reviewed code;
 - P0/P1 findings are fixed at once; P2/P3 findings are collected and fixed
   together in one grouped PR at the end.
 
 The binding, live readback, de-duplication and single review-dispatch owner rules
-of this file apply unchanged: one invocation per exact head, never a loop. A head
-that only answers this review's findings is reviewed again only when it meets the
-second-review rule above. This authorization covers the review alone, not
+of this file apply unchanged: one invocation per exact head. A head that only
+answers this review's findings gets the delta review above, round after round,
+until clean; that is the only repetition, never a second run on the same head. This authorization covers the review alone, not
 implementation, repair or any other Codex use.
 
 Owner decision 2026-11-11 (fix of confirmed findings): the review run itself stays
@@ -109,8 +118,8 @@ for that head; they never add a review to the per-PR count.
 The owner authorizes, when the owner asks for it by name for an area or product,
 a review loop over merged code on `main`, run as rounds of read-only Codex Cloud
 tasks (model `gpt-6.2-sol`, effort `high`) under
-`.claude/skills/oteryn-review/references/review-loop.md`. This is the one
-exception to "never a loop" above and is limited to it:
+`.claude/skills/oteryn-review/references/review-loop.md`. It is separate
+from the per-PR delta rounds above and is limited to it:
 
 - only the active coordinator starts a round, and only for a loop the owner
   asked for; a round is never counted as, or used in place of, the review of an

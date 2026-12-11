@@ -11,15 +11,15 @@ use crate::gameplay_transport::connection::{
 use oteryn_protocol_oteryn::{CommandStatus, MessageType, item_view::ItemHandle, stash::*};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
+fn fixture_filter() -> StashFilter {
+    StashFilter {
+        search: "i3028".into(),
+        ..StashFilter::default()
+    }
+}
+
 async fn send(client: &mut DuplexStream, command_id: u64, intent: StashIntent) -> TestResult {
-    let payload = encode_stash_query(
-        intent,
-        Some(&StashFilter {
-            search: "i3028".into(),
-            ..StashFilter::default()
-        }),
-    )
-    .map_err(debug)?;
+    let payload = encode_stash_query(intent, Some(&fixture_filter())).map_err(debug)?;
     let frame = oteryn_protocol_oteryn::encode_client_command(
         1,
         &oteryn_protocol_oteryn::ClientCommandValue {
@@ -60,6 +60,347 @@ async fn result(client: &mut DuplexStream, id: u64, deltas: &mut usize) -> TestR
             return decode_stash_reply(result.payload).map_err(debug);
         }
     }
+}
+
+pub(super) async fn stack_maximum(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    pool: &sqlx::PgPool,
+    items: [&crate::durability::item_transfer::ItemDefinitionFacts; 2],
+) -> TestResult {
+    use super::write_text_depot_session::exchange;
+    use oteryn_gameplay_items::stacking::stack_maximum;
+
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let mut cases = Vec::new();
+    for (index, item) in items.into_iter().enumerate() {
+        let (maximum, stackable) = stack_maximum(item.stack).map_err(debug)?;
+        assert_eq!(stackable, index == 0);
+        let excessive = MAX_STASH_OUTPUTS * maximum + 1;
+        let handle = id(85 + u8::try_from(index)?);
+        sqlx::query("INSERT INTO game_character_stash_balances(character_id,world_id,definition_key,definition_revision,quantity,last_entry_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,$5,encode($6,'hex')::uuid)")
+            .bind(id(41).as_slice()).bind(id(42).as_slice())
+            .bind(&item.definition.production_key).bind(&item.definition.revision_ref)
+            .bind(i64::from(excessive)).bind(handle.as_slice()).execute(&mut *tx).await?;
+        cases.push((handle, maximum, excessive));
+    }
+    tx.commit().await?;
+    runtime_role(owner.root).await?;
+    let browse_intent = StashIntent {
+        page: 0,
+        action: StashAction::Browse,
+    };
+    let browse = encode_stash_intent(browse_intent).map_err(debug)?;
+    let mut legacy = Vec::new();
+    exchange(owner, &mut admitted, async |client| {
+        send_bytes(client, 1, COMMAND_TYPE_STASH_INTENT, &browse).await?;
+        legacy = raw_result(client, 1, CommandStatus::Accepted).await?;
+        let reply = decode_stash_reply(&legacy).map_err(debug)?;
+        assert_eq!(reply.outcome, StashOutcome::Opened);
+        assert_eq!(reply.rows.len(), cases.len());
+        assert!(reply.rows.iter().all(|row| row.stack_maximum.is_none()));
+        assert_eq!(stash_delta(client).await?, reply);
+        Ok(())
+    })
+    .await?;
+
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(),
+        &[
+            4,
+            6,
+            18,
+            37,
+            CAPABILITY_STASH_V1,
+            CAPABILITY_STASH_STACK_MAXIMUM_V1,
+        ],
+    )
+    .ok_or("stash maximum selection")?;
+    exchange(owner, &mut admitted, async |client| {
+        send_bytes(client, 2, COMMAND_TYPE_STASH_INTENT, &browse).await?;
+        let payload = raw_result(client, 2, CommandStatus::Accepted).await?;
+        assert_ne!(payload, legacy, "735 must extend the stash reply");
+        let opened = decode_stash_reply(&payload).map_err(debug)?;
+        assert_eq!(opened.outcome, StashOutcome::Opened);
+        assert_eq!(stash_delta(client).await?, opened);
+        let mut without_maximum = opened.clone();
+        for row in &mut without_maximum.rows {
+            row.stack_maximum = None;
+        }
+        assert_eq!(legacy, encode_stash_reply(&without_maximum).map_err(debug)?);
+
+        let filtered =
+            encode_stash_query(browse_intent, Some(&StashFilter::default())).map_err(debug)?;
+        send_bytes(client, 3, COMMAND_TYPE_STASH_INTENT, &filtered).await?;
+        let filtered = decode_stash_reply(&raw_result(client, 3, CommandStatus::Accepted).await?)
+            .map_err(debug)?;
+        assert_eq!(stash_delta(client).await?, filtered);
+        for (index, &(handle, maximum, excessive)) in cases.iter().enumerate() {
+            let row = filtered
+                .rows
+                .iter()
+                .find(|row| row.handle == handle)
+                .ok_or("stash row")?;
+            assert_eq!(row.stack_maximum, Some(maximum));
+            assert_eq!(row.withdraw_maximum(), excessive - 1);
+            let command = 4 + 2 * u64::try_from(index)?;
+            let refusal = conversion_result(
+                client,
+                command,
+                StashAction::Withdraw {
+                    row: handle,
+                    amount: excessive,
+                },
+                CommandStatus::Accepted,
+            )
+            .await?;
+            assert_eq!(refusal.outcome, StashOutcome::AmountLimit);
+            assert_eq!(refusal.rows, opened.rows);
+            let at_limit = conversion_result(
+                client,
+                command + 1,
+                StashAction::Withdraw {
+                    row: handle,
+                    amount: row.withdraw_maximum(),
+                },
+                CommandStatus::Accepted,
+            )
+            .await?;
+            // Twenty output slots are needed and the fixture already carries items.
+            assert_eq!(at_limit.outcome, StashOutcome::NoRoom);
+            assert_eq!(at_limit.rows, opened.rows);
+        }
+        eprintln!("stash stack maximum: verified both PostgreSQL balances through the wire route");
+        Ok(())
+    })
+    .await
+}
+
+async fn stash_delta(client: &mut DuplexStream) -> TestResult<StashReply> {
+    loop {
+        let frame = crate::gameplay_transport::tcp_tls::read_frame(client).await?;
+        let wire = oteryn_protocol_oteryn::decode_wire_envelope(&frame).map_err(debug)?;
+        if wire.message_type() == MessageType::StateDelta {
+            let delta =
+                oteryn_protocol_oteryn::decode_state_delta(wire.payload()).map_err(debug)?;
+            if delta.domain_id == DOMAIN_STASH {
+                assert_eq!(delta.delta_type, 1);
+                return decode_stash_reply(delta.payload).map_err(debug);
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum FailureCase {
+    Browse,
+    Withdraw,
+    Refresh,
+}
+
+pub(super) async fn read_or_write_failure(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    pool: &sqlx::PgPool,
+    source: ItemHandle,
+    case: FailureCase,
+) -> TestResult {
+    use super::write_text_depot_session::exchange;
+
+    runtime_role(owner.root).await?;
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 18, 37, 62])
+            .ok_or("stash capability")?;
+    exchange(owner, &mut admitted, async |client| {
+        let opened = conversion_result(client, 1, StashAction::Browse, CommandStatus::Accepted).await?;
+        assert_eq!(opened.outcome, StashOutcome::Opened);
+        assert_eq!(stash_delta(client).await?, opened);
+        let stowed = conversion_result(client, 2, StashAction::Stow(source), CommandStatus::Accepted).await?;
+        assert_eq!(stowed.outcome, StashOutcome::Committed);
+        assert_eq!(stowed.rows[0].quantity, 100);
+        assert_eq!(stash_delta(client).await?, stowed);
+
+        let withdraw = StashAction::Withdraw { row: stowed.rows[0].handle, amount: 37 };
+        let (action, filter, status) = match case {
+            FailureCase::Browse => {
+                sqlx::query("REVOKE SELECT ON game_character_stash_balances FROM oteryn_game_runtime")
+                    .execute(pool).await?;
+                (StashAction::Browse, None, CommandStatus::Rejected)
+            }
+            FailureCase::Withdraw => {
+                // Leave receipt reads available and fail the withdrawal writer before COMMIT.
+                sqlx::query("REVOKE INSERT ON game_character_stash_operations FROM oteryn_game_runtime")
+                    .execute(pool).await?;
+                (withdraw, None, CommandStatus::Rejected)
+            }
+            FailureCase::Refresh => {
+                // Only the filtered page read depends on this function in the stash path.
+                sqlx::query("REVOKE EXECUTE ON FUNCTION pg_catalog.jsonb_to_recordset(jsonb) FROM PUBLIC")
+                    .execute(pool).await?;
+                (withdraw, Some(StashFilter::default()), CommandStatus::Accepted)
+            }
+        };
+        let payload = encode_stash_query(StashIntent { page: 0, action }, filter.as_ref())
+            .map_err(debug)?;
+        send_bytes(client, 3, COMMAND_TYPE_STASH_INTENT, &payload).await?;
+        let wire_reply = raw_result(client, 3, status).await;
+        let transaction: Option<Vec<u8>> = sqlx::query_scalar(
+            "SELECT uuid_send(transaction_id) FROM game_character_stash_operations WHERE command_id=3",
+        ).fetch_optional(pool).await?;
+        assert_eq!(transaction.is_some(), case == FailureCase::Refresh);
+        let reply = decode_stash_reply(&wire_reply?).map_err(debug)?;
+        assert_eq!(stash_delta(client).await?, reply);
+        assert!(reply.rows.is_empty());
+        assert!(!reply.has_more);
+
+        match case {
+            FailureCase::Browse => {
+                sqlx::query("GRANT SELECT ON game_character_stash_balances TO oteryn_game_runtime")
+                    .execute(pool).await?;
+            }
+            FailureCase::Withdraw => {
+                sqlx::query("GRANT INSERT ON game_character_stash_operations TO oteryn_game_runtime")
+                    .execute(pool).await?;
+            }
+            FailureCase::Refresh => {
+                sqlx::query("GRANT EXECUTE ON FUNCTION pg_catalog.jsonb_to_recordset(jsonb) TO PUBLIC")
+                    .execute(pool).await?;
+            }
+        }
+        if case == FailureCase::Refresh {
+            assert_eq!(reply.outcome, StashOutcome::Committed);
+            assert_eq!(reply.transaction.ok_or("wire receipt")?.as_slice(), transaction.ok_or("durable receipt")?);
+        } else {
+            assert_eq!(reply.outcome, StashOutcome::Rejected);
+            assert_eq!(reply.transaction, None);
+            assert_eq!(transaction, None);
+        }
+        let reopened = conversion_result(client, 4, StashAction::Browse, CommandStatus::Accepted).await?;
+        assert_eq!(reopened.outcome, StashOutcome::Opened);
+        assert_eq!(reopened.rows[0].quantity, if case == FailureCase::Refresh { 63 } else { 100 });
+        Ok(())
+    }).await
+}
+
+pub(super) async fn lost_ack(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    pool: &sqlx::PgPool,
+    source: ItemHandle,
+    read_fails: bool,
+) -> TestResult {
+    use super::super::stash_commit_loss;
+    use super::write_text_depot_session::exchange;
+    use crate::gameplay_transport::stash::commit_fault::CommitFault;
+    let selected = &[4, 6, 18, 37, 62];
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), selected).ok_or("stash capability")?;
+    let initial = admitted;
+    let fault = std::sync::Arc::new(CommitFault::default());
+    let mut observed = None;
+    let exchange = fault.scope(exchange(owner, &mut admitted, async |client| {
+        let _ = conversion_result(client, 1, StashAction::Browse, CommandStatus::Accepted).await?;
+        stash_delta(client).await?;
+        let stowed = conversion_result(client, 2, StashAction::Stow(source), CommandStatus::Accepted).await?;
+        assert_eq!(stowed.outcome, StashOutcome::Committed);
+        stash_delta(client).await?;
+        observed = Some(stash_commit_loss::withdraw(
+            owner, pool, &fault, client, initial, (3, stowed.rows[0].handle), read_fails,
+        ).await?);
+        Ok(())
+    }));
+    tokio::time::timeout(std::time::Duration::from_secs(25), exchange).await??;
+    let (wire, transaction) = observed.ok_or("post-COMMIT observation")?;
+    stash_commit_loss::verify(owner, pool, admitted, 3, &wire, transaction, read_fails).await
+}
+
+pub(super) async fn receipt_identity(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    pool: &sqlx::PgPool,
+    source: ItemHandle,
+    instance: [u8; 16],
+) -> TestResult {
+    use super::write_text_depot_session::exchange;
+
+    runtime_role(owner.root).await?;
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 18, 37, 62])
+            .ok_or("stash capability")?;
+    let stow = StashIntent {
+        page: 0,
+        action: StashAction::Stow(source),
+    };
+    // Seed a real conversion while the Channel command stream is still unused.
+    let actor = admitted.runtime_actor.ok_or("stash actor")?;
+    let seeded = owner.stash_filtered(
+        actor,
+        UseCommand { game_session_id: admitted.game_session_id, command_id: 1, item_fence: admitted.item_fence },
+        stow, None, Some(crate::gameplay_transport::item_view::ItemKey::Instance(instance)), true,
+    ).await?;
+    assert_eq!(seeded.outcome, StashOutcome::Committed);
+    let committed = seeded.transaction.ok_or("original stash receipt")?;
+    let command_streams = owner.session_commands().ok_or("stash command stream owner")?;
+    let original = encode_stash_intent(stow).map_err(debug)?;
+    let changed = encode_stash_query(stow, Some(&StashFilter::default())).map_err(debug)?;
+    command_streams.forget(admitted.game_session_id);
+    let mut retry = admitted;
+    exchange(owner, &mut retry, async |client| {
+        send_bytes(client, 1, COMMAND_TYPE_STASH_INTENT, &changed).await?;
+        let reply = decode_stash_reply(&raw_result(client, 1, CommandStatus::Rejected).await?).map_err(debug)?;
+        assert_eq!((reply.outcome, reply.transaction), (StashOutcome::Rejected, None));
+        assert!(reply.rows.is_empty());
+        assert_eq!(stash_delta(client).await?, reply);
+        Ok(())
+    }).await?;
+
+    command_streams.forget(admitted.game_session_id);
+    let mut retry = admitted;
+    exchange(owner, &mut retry, async |client| {
+        send_bytes(client, 1, COMMAND_TYPE_STASH_INTENT, &original).await?;
+        let reply = decode_stash_reply(&raw_result(client, 1, CommandStatus::Accepted).await?).map_err(debug)?;
+        assert_eq!(reply.transaction, Some(committed));
+        assert_eq!(reply.stowed_quantity, 100);
+        assert!(reply.rows.is_empty(), "the early receipt cannot grant page access");
+        Ok(())
+    }).await?;
+
+    let fence = admitted.item_fence.ok_or("stash item fence")?;
+    command_streams.forget(admitted.game_session_id);
+    let mut wrong_fence = admitted;
+    wrong_fence.item_fence = Some(CurrentCharacterItemFence {
+        character_lease_generation: fence.character_lease_generation + 1,
+        ..fence
+    });
+    exchange(owner, &mut wrong_fence, async |client| {
+        send_bytes(client, 1, COMMAND_TYPE_STASH_INTENT, &original).await?;
+        let reply = decode_stash_reply(&raw_result(client, 1, CommandStatus::Rejected).await?).map_err(debug)?;
+        assert_eq!((reply.outcome, reply.transaction), (StashOutcome::Rejected, None));
+        Ok(())
+    }).await?;
+
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    let update = sqlx::query("UPDATE game_character_stash_operations SET original_fence=NULL, wire_intent=NULL, command_type=NULL WHERE transaction_id=encode($1,'hex')::uuid")
+        .bind(committed.as_slice()).execute(&mut *tx).await?;
+    assert_eq!(update.rows_affected(), 1);
+    tx.commit().await?;
+    command_streams.forget(admitted.game_session_id);
+    let mut retry = admitted;
+    exchange(owner, &mut retry, async |client| {
+        send_bytes(client, 1, COMMAND_TYPE_STASH_INTENT, &original).await?;
+        let reply = decode_stash_reply(&raw_result(client, 1, CommandStatus::Rejected).await?).map_err(debug)?;
+        assert_eq!((reply.outcome, reply.transaction), (StashOutcome::Rejected, None));
+        assert!(reply.rows.is_empty());
+        Ok(())
+    }).await?;
+    let balance: (i64, i64) = sqlx::query_as("SELECT quantity,(SELECT count(*) FROM game_character_stash_operations) FROM game_character_stash_balances")
+        .fetch_one(pool).await?;
+    assert_eq!(balance, (100, 1));
+    Ok(())
 }
 
 pub(super) async fn stackable_only(
@@ -216,6 +557,7 @@ pub(super) async fn exercise(
     source: [u8; 16],
     actor: ExactActorRef,
     fence: CurrentCharacterItemFence,
+    suspended: bool,
 ) -> TestResult {
     // Production stash writes run as the runtime role; the admin role hid a missing
     // UPDATE privilege on backpack slot rows (node boot run 79).
@@ -229,6 +571,23 @@ pub(super) async fn exercise(
             .selected_capabilities
             .contains(CAPABILITY_STASH_V1)
     );
+    if suspended {
+        use crate::gameplay_transport::item_view::ItemKey;
+        let command = |command_id| UseCommand {
+            game_session_id: admitted.game_session_id, command_id, item_fence: Some(fence),
+        };
+        let stowed = owner.stash(actor, command(1), StashIntent {
+            page: 0, action: StashAction::Stow(handle),
+        }, Some(ItemKey::Instance(source)), true).await.ok_or("stow")?;
+        assert_eq!(stowed.outcome, StashOutcome::Committed);
+        super::super::suspended_capacity_fixture::suspend(pool, owner, admitted, true).await?;
+        let withdrawn = owner.stash(actor, command(2), StashIntent {
+            page: 0, action: StashAction::Withdraw { row: stowed.rows[0].handle, amount: 37 },
+        }, None, true).await.ok_or("withdraw")?;
+        assert_eq!(withdrawn.outcome, StashOutcome::Overweight);
+        assert_eq!(withdrawn.rows[0].quantity, 100);
+        return Ok(());
+    }
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let server_run = serve_admitted(&mut server, admitted, owner, SCENARIO_LIVENESS);
     let client_run = async {
@@ -343,6 +702,8 @@ pub(super) async fn exercise(
                         depot: 0,
                         stash: 62,
                         inbox: 0,
+                        locations: Vec::new(),
+                        locations_truncated: false,
                         tiers: vec![search::TierCount { tier: 0, count: 62 }],
                     }]
                 );
@@ -508,9 +869,8 @@ pub(super) async fn exercise(
     assert_eq!(refused, 1, "unselected stash command must be refused");
     // Lost reply/restart: the native owner probes durable history before expired view handles.
     let replay = owner
-        .stash(actor, command(2), stow, None, false)
-        .await
-        .ok_or("stow replay")?;
+        .stash_filtered(actor, command(2), stow, Some(fixture_filter()), None, false)
+        .await?;
     assert_eq!(
         (replay.transaction, replay.outcome),
         (stowed.transaction, stowed.outcome)
@@ -518,15 +878,14 @@ pub(super) async fn exercise(
     assert_eq!(replay.stowed_quantity, 100);
     assert_eq!(replay.message(), "Stowed 100 objects.");
     let replay = owner
-        .stash(actor, command(5), withdraw, None, false)
-        .await
-        .ok_or("withdraw replay")?;
+        .stash_filtered(actor, command(5), withdraw, Some(fixture_filter()), None, false)
+        .await?;
     assert_eq!(
         (replay.transaction, replay.outcome),
         (withdrawn.transaction, withdrawn.outcome)
     );
     let replay = owner
-        .stash(
+        .stash_filtered(
             actor,
             command(3),
             StashIntent {
@@ -536,29 +895,30 @@ pub(super) async fn exercise(
                     amount: 2001,
                 },
             },
+            Some(fixture_filter()),
             None,
             false,
         )
-        .await
-        .ok_or("refusal replay")?;
+        .await?;
     assert_eq!(
         (replay.transaction, replay.outcome),
         (limit.transaction, limit.outcome)
     );
     let changed = owner
-        .stash(
+        .stash_filtered(
             actor,
             command(5),
             StashIntent {
                 page: 1,
                 ..withdraw
             },
+            Some(fixture_filter()),
             None,
             false,
         )
-        .await
-        .ok_or("conflict")?;
+        .await?;
     assert_eq!(changed.outcome, StashOutcome::Rejected);
+    assert!(changed.transaction.is_none());
     let balance:(i64,i64)=sqlx::query_as("SELECT quantity,(SELECT count(*) FROM game_character_stash_entries) FROM game_character_stash_balances").fetch_one(pool).await?;
     assert_eq!(balance, (0, 6));
     let source_state:(i64,i16)=sqlx::query_as("SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(source.as_slice()).fetch_one(pool).await?;
@@ -764,9 +1124,8 @@ pub(super) async fn exercise(
     assert_eq!(far.outcome.message(), "You can't use stash right now.");
     assert!(far.rows.is_empty());
     let replay = owner
-        .stash(actor, command(2), stow, None, false)
-        .await
-        .ok_or("distant replay")?;
+        .stash_filtered(actor, command(2), stow, Some(fixture_filter()), None, false)
+        .await?;
     assert_eq!(
         (replay.transaction, replay.outcome),
         (stowed.transaction, StashOutcome::Committed)
@@ -780,7 +1139,7 @@ pub(super) async fn exercise(
 
 /// Run the root's only connection as `oteryn_game_runtime`, as the node does.
 pub(super) async fn runtime_role(root: &crate::durability::DurabilityRoot) -> TestResult {
-    let mut connection = root.try_acquire_ready()?;
+    let mut connection = crate::gameplay_transport::fixture_checkout(root.checkout_ready())?;
     sqlx::query("SET ROLE oteryn_game_runtime")
         .execute(&mut *connection)
         .await?;
@@ -801,6 +1160,7 @@ pub(super) async fn runtime_role(root: &crate::durability::DurabilityRoot) -> Te
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ActionCase {
     Row,
+    MarketReadFailure,
     Quantity,
     Matching,
     Contents,
@@ -884,16 +1244,32 @@ pub(super) async fn actions(
         assert!(opened.rows.is_empty());
         command_id += 1;
         let action = match case {
-            ActionCase::Row => StashAction::Stow(handle),
+            ActionCase::Row | ActionCase::MarketReadFailure => StashAction::Stow(handle),
             ActionCase::Quantity => StashAction::StowQuantity { handle, amount: 37 },
             ActionCase::Matching => StashAction::StowMatching(handle),
             ActionCase::Contents => StashAction::StowContents(handle),
         };
         let stowed = conversion(&mut client, command_id, action, &mut deltas).await?;
         assert_eq!(stowed.outcome, StashOutcome::Committed);
+        if case == ActionCase::MarketReadFailure {
+            let payload = encode_stash_row_intent(StashRowIntent {
+                row: stowed.rows[0].handle,
+                action: StashRowAction::Market,
+            }).map_err(debug)?;
+            sqlx::query("REVOKE SELECT ON game_character_stash_balances FROM oteryn_game_runtime")
+                .execute(pool).await?;
+            send_bytes(&mut client, command_id + 1, COMMAND_TYPE_STASH_ROW_ACTION, &payload).await?;
+            assert!(raw_result(&mut client, command_id + 1, CommandStatus::Rejected).await?.is_empty());
+            sqlx::query("GRANT SELECT ON game_character_stash_balances TO oteryn_game_runtime")
+                .execute(pool).await?;
+            let reopened = conversion(&mut client, command_id + 2, StashAction::Browse, &mut deltas).await?;
+            assert_eq!(reopened.outcome, StashOutcome::Opened);
+            assert_eq!(reopened.rows, stowed.rows);
+            return Ok(());
+        }
         let transaction = stowed.transaction.ok_or("conversion receipt")?;
         let expected = match case {
-            ActionCase::Row => 100,
+            ActionCase::Row | ActionCase::MarketReadFailure => 100,
             ActionCase::Quantity => 37,
             ActionCase::Matching => 300,
             ActionCase::Contents => 200,
@@ -913,7 +1289,7 @@ pub(super) async fn actions(
         assert_eq!(replay.transaction, Some(transaction));
         assert_eq!(replay.stowed_quantity, expected);
         let quantities = match case {
-            ActionCase::Row => vec![0, 100, 100],
+            ActionCase::Row | ActionCase::MarketReadFailure => vec![0, 100, 100],
             ActionCase::Quantity => vec![63, 100, 100],
             ActionCase::Matching => vec![0, 0, 0],
             ActionCase::Contents => vec![0, 1, 0, 100],
@@ -973,6 +1349,49 @@ pub(super) async fn actions(
                 );
                 if action.changes_loot_list() {
                     count = i64::from(action == StashRowAction::LootAdd);
+                    let original = admitted.item_fence.ok_or("stash replay fence")?;
+                    super::super::set_receipt_replay_generation(
+                        pool,
+                        original,
+                        original.connection_generation.get() + 1,
+                    )
+                    .await?;
+                    let blocker = super::super::lock_character_root(pool).await?;
+                    let replay = owner
+                        .root
+                        .stash_row_action(
+                            &owner.optional_spell_lane_permit().await.ok_or("stash replay lane")?,
+                            owner.character,
+                            owner.holder,
+                            admitted.item_fence.ok_or("stash fence")?,
+                            crate::durability::character_stash::StashRowRequest {
+                                command: crate::foundation::CommandRef::new(
+                                    admitted.game_session_id,
+                                    crate::foundation::CommandId::new(command_id).map_err(debug)?,
+                                ),
+                                intent: StashRowIntent {
+                                    row: row.handle,
+                                    action,
+                                },
+                                wire: None,
+                                row_open: false,
+                                locker_reachable: false,
+                                steward: None,
+                            },
+                            owner
+                                .active_generation
+                                .and_then(|g| g.native_gameplay())
+                                .ok_or("native")?,
+                        )
+                        .await;
+                    blocker.rollback().await?;
+                    super::super::set_receipt_replay_generation(
+                        pool,
+                        original,
+                        original.connection_generation.get(),
+                    )
+                    .await?;
+                    assert_eq!(replay?, Some(expected_ref));
                 }
                 let actual: (i64, i64) = sqlx::query_as(
                     "SELECT count(*) FILTER (WHERE accepted),

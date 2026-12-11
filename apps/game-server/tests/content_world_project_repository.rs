@@ -18,17 +18,17 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "content.lock.json",
         433,
-        "856e53f548fd03b767a58ae608151e541a088109d8fb7673653469b56c120dd4",
+        "bf79f6d40fb60be86c7726b1761c4a5c98ef09a5e42b830e217cf3d1f7a006ab",
     ),
     (
         "definitions/declarations.json",
-        28_224_898,
-        "55c4b136b8afa2dbc7d633788f28f61512170fd7f75fae3b19779a8d7d2a77d4",
+        28_853_809,
+        "1c7f67dc67fd8551ddaf9338e3e126142c9a9d003a2b429fba3e8071f954c5ba",
     ),
     (
         "definitions/reference.json",
-        27_557_927,
-        "c2987b5134c6cf78108ddcaaee75bc8885cd35898060ec8e898c3135f44437e3",
+        27_955_049,
+        "bd79bc35fbd2f21a65f682c9625c3f03344fe2f711f37da92203e99ef8db091f",
     ),
     (
         "editor/author.json",
@@ -38,7 +38,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "manifest.json",
         1962,
-        "44b2bc1b143373390a7d6ce25476756781fca3c15c97f64c4ce644b53e94d5a9",
+        "80fca18fd0ec93a5e60bef332b735d757487c4e4773f4ec98437e696c1f09c4f",
     ),
     (
         "presentations/bindings.json",
@@ -48,17 +48,17 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "project.json",
         413,
-        "c4824558fbb23daae97abba8c8560952434e019e4af95d99ea105c59662c27ce",
+        "16d6acd73cd0215d19540161d26b8a7f8e0b3e8763b361b98beb332e62731674",
     ),
     (
         "provenance/imports.json",
-        6_777_146,
-        "f586dac1552fe9e027dd69a869b9fd2e3f33955f92df04b6efbc006a7bb9cfe7",
+        6_777_747,
+        "cca7ed6d698b687157fa2076eeb97158d683c3830f90e6436958f884ee89434a",
     ),
     (
         "provenance/sources.json",
-        1_685_650,
-        "b58230e5e3a52a3714a1c46a1627f7827628f307302c29ddc613dcff7e76313d",
+        1_759_115,
+        "6d5b18b84d4bca0be79bf1cb57ad5a82a197ae0c96e46703b8936958b97ebdb7",
     ),
     (
         "worlds/world.json",
@@ -145,7 +145,7 @@ const WORLD_CATALOGUE_SHARDS: [(&str, &str); 4] = [
 const TREE_CONTRACT: &str =
     "docs/agents/evidence/OTV2-20260925-full-game-content-ruleset-tree-v1.json";
 const TREE_DIRECTORY_NODES: usize = 97;
-const TREE_SHA256: &str = "21252c7c3bdbbcb8e56b070271bdc9931a466888c08ba9af869a23f191eb6f09";
+const TREE_SHA256: &str = "608a4c3328dd940ccba46506f075083a85f67aefeb5f8a43540cc9d513a6ce88";
 /// A12 (ITEM-ID-1b): the protected Item family less the 4,590 D149 records, on Tibia keys,
 /// plus the 404 donor epoch-2 records and the 62 appearance-only records (ITEM-ADD-1, Snowball 53855, r25 40450),
 /// plus the 68 client-only Crystal market Items minted by E06.
@@ -155,19 +155,20 @@ const FULL_FAMILY_MAX_DECODED_FIELDS: usize = 2_400_000;
 const FULL_FAMILY_MAX_STRING_BYTES: usize = 43_000_000;
 /// Canary creature admission pilot (OTERYN_WORLD_PROJECT_V2_CREATURE_ADMISSION_V1 §7 slice 3).
 /// Full generated population, including qualified source proxies and Wiki metadata.
-const CREATURES: usize = 1_893;
+const CREATURES: usize = 2_136;
 // Shared Creature definitions retain every distinct source receipt.
-const CREATURE_SOURCE_BINDINGS: usize = CREATURES + 16;
-const CREATURE_RECORDS: usize = 26_810;
-const CREATURE_PROFILES: usize = 25_657;
+const CREATURE_SOURCE_BINDINGS: usize = CREATURES + 17;
+const CTGAP_CREATURE_BATCH: &str = "ctgap-wiki-creatures-2026-12-02";
+const CREATURE_RECORDS: usize = 28_206;
+const CREATURE_PROFILES: usize = 26_996;
 /// NPC admission wave A (OTERYN_WORLD_PROJECT_V2_NPC_ADMISSION_V1 §7 slice 4).
-const NPCS: usize = 1292;
-const NPC_RECORDS: usize = 2_584;
+const NPCS: usize = 1296;
+const NPC_RECORDS: usize = 2_589;
 // Includes BANK-3's Henricus blessing Service.
 // S10 adds one bank, three promotion and six blessing Service declarations.
 // N3 adds Buddel’s travel Service.
-const NPC_DECLARATIONS: usize = 2549;
-const NPC_DIALOGUES: usize = 855;
+const NPC_DECLARATIONS: usize = 2559;
+const NPC_DIALOGUES: usize = 859;
 const NPC_BINDINGS: usize = 2747;
 /// Encounter admission (OTERYN_WORLD_PROJECT_V2_ENCOUNTER_ADMISSION_V1 §5 slice 4).
 const ENCOUNTERS: usize = 108;
@@ -193,7 +194,7 @@ fn limits() -> ProjectEvidenceLimits {
         max_locator_bytes: 160,
         max_locator_segments: 8,
         max_reference_records: CW2_B1_FULL_ITEM_FAMILY_COUNT + CREATURE_RECORDS + NPC_RECORDS,
-        max_import_records: 35,
+        max_import_records: 36,
         max_reimport_states: 404,
     }
 }
@@ -411,7 +412,7 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
         "cyclopedia-creatures-crystal-201189f-r1"
     );
     // Both Crystal admissions preserve the historical cohort.
-    assert_eq!(project.imports().len(), 41);
+    assert_eq!(project.imports().len(), 42);
     let legacy_imports: Vec<_> = project
         .imports()
         .iter()
@@ -419,6 +420,7 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
             !b.batch_id.starts_with("monster-full-mechanics-")
                 && b.batch_id != "cyclopedia-creatures-crystal-201189f-r1"
                 && b.batch_id != "g4-item-forge289-br-r1"
+                && b.batch_id != CTGAP_CREATURE_BATCH
                 && b.batch_id != "g4-item-fx-audio295-raw-evidence-r1"
                 && b.batch_id != "official-creature-balance-8918-8935-9024-9039"
                 && b.batch_id != "item-drown-protection-5460-13995"
@@ -934,14 +936,29 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
             ProjectV2Declaration::Npc {
                 identity,
                 presentation,
-                behavior: Some(_),
+                behavior,
+                dialogue,
                 ..
             } => {
-                presentation.is_some()
-                    || matches!(
-                        identity.key.as_str(),
-                        "oteryn:npc.hagor" | "oteryn:npc.a_sleeping_dragon"
-                    )
+                if matches!(
+                    identity.key.as_str(),
+                    "oteryn:npc.arden_cole" | "oteryn:npc.mira_sedge" | "oteryn:npc.zella_fenwick"
+                ) {
+                    behavior.is_none()
+                        && presentation.as_ref().is_some_and(|reference| {
+                            reference.family == ProjectV2Family::Presentation
+                        })
+                        && dialogue
+                            .as_ref()
+                            .is_some_and(|reference| reference.family == ProjectV2Family::Dialogue)
+                } else {
+                    behavior.is_some()
+                        && (presentation.is_some()
+                            || matches!(
+                                identity.key.as_str(),
+                                "oteryn:npc.hagor" | "oteryn:npc.a_sleeping_dragon"
+                            ))
+                }
             }
             ProjectV2Declaration::Dialogue {
                 identity, fields, ..
@@ -1324,7 +1341,7 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
     assert!(v2.placements.is_empty());
     assert!(v2.appearance_bindings.is_empty());
     assert!(v2.assets.is_empty());
-    assert_eq!(v2.sources.len(), 35);
+    assert_eq!(v2.sources.len(), 36);
     let source_for = |batch: &str| {
         v2.sources
             .iter()
@@ -1592,6 +1609,13 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
         wiki_creature_source.evidence,
         ProjectV2EvidenceClass::Derived
     );
+    let ctgap_import = import_for(CTGAP_CREATURE_BATCH);
+    let ctgap_source = source_for(CTGAP_CREATURE_BATCH);
+    assert_eq!(ctgap_import.source_repository, "tibia.fandom.com");
+    assert_eq!(ctgap_source.key, "oteryn:source.tibiawiki");
+    assert_eq!(ctgap_source.revision, ctgap_import.source_revision);
+    assert_eq!(ctgap_source.sha256, ctgap_import.source_artifact_sha256);
+    assert_eq!(ctgap_source.evidence, ProjectV2EvidenceClass::Derived);
     let thaian_source = source_for(&thaian.batch_id);
     assert_eq!(thaian_source.key, "oteryn:source.tibiawiki");
     assert_eq!(thaian_source.import_batch_id, thaian.batch_id);
@@ -1821,6 +1845,8 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
     let mut creature_files = BTreeSet::new();
     let mut d44_wiki_bindings = 0;
     let mut thaian_wiki_bindings = 0;
+    let mut ctgap_wiki_pages = BTreeSet::new();
+    let mut ctgap_wiki_creatures = BTreeSet::new();
     let mut npc_bindings = 0;
     let mut crystal_creatures = 0;
     let mut encounter_bindings = 0;
@@ -1916,6 +1942,16 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
         }
         if cyclopedia_bindings.contains(binding) {
             assert!(creature_files.insert((&binding.source_revision, &binding.external_id)));
+            continue;
+        }
+        if binding.source_revision == ctgap_source.revision {
+            assert_eq!(binding.source_key, ctgap_source.key);
+            assert_eq!(binding.identity_namespace, "mediawiki/page_id");
+            assert!(binding.external_id.parse::<u32>().is_ok());
+            assert_eq!(binding.target.family, ProjectV2Family::Creature);
+            assert_eq!(binding.target.revision, "definition-r1");
+            assert!(ctgap_wiki_pages.insert(&binding.external_id));
+            assert!(ctgap_wiki_creatures.insert(binding.target.key.as_str()));
             continue;
         }
         if binding.target.family == ProjectV2Family::Creature {
@@ -2060,11 +2096,17 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
     }
     assert_eq!(d44_wiki_bindings, 1);
     assert_eq!(thaian_wiki_bindings, 1);
+    assert_eq!(ctgap_wiki_pages.len(), 244);
+    assert_eq!(ctgap_wiki_creatures.len(), 244);
+    assert!(ctgap_wiki_creatures.contains("oteryn:creature.chayenne"));
     assert!(spawn_monsters.is_empty());
     assert!(crystal_spawn_bindings.is_empty());
     assert_eq!(
         creature_files.len(),
-        CREATURE_SOURCE_BINDINGS - d44_wiki_bindings - thaian_wiki_bindings
+        CREATURE_SOURCE_BINDINGS
+            - d44_wiki_bindings
+            - thaian_wiki_bindings
+            - ctgap_wiki_pages.len()
     );
     assert_eq!(npc_bindings, NPC_BINDINGS);
     assert_eq!(encounter_bindings, ENCOUNTERS);

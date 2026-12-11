@@ -1,0 +1,12 @@
+{
+  "mechanic": "0605-actor-live-state",
+  "kind": "handlers",
+  "id": "0605-actor-live-state-shield",
+  "status": "supported",
+  "entry": "protocol.rs::shield_request",
+  "capability": 605,
+  "commands": [
+    6372
+  ],
+  "direction": "client_to_server"
+}

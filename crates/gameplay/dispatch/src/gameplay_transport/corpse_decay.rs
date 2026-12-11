@@ -1,5 +1,5 @@
 //! D113/D135 and NIGHT-W1 decision 11: corpse deadlines are independent of ordinary Ground.
-use super::ComposedFreshAdmission;
+use super::{CheckoutOutcome, ComposedFreshAdmission};
 use crate::durability::item_decay_retire::CorpseDecayFence;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 
@@ -20,7 +20,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     async fn drain_corpse_deadline_unit(&self, budget: usize) {
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         let mut batch_fence = None;
@@ -55,11 +55,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> bool {
         let mut schedule = match self
             .root
-            .read_scoped_corpse_decay_schedule(self.character, fence.runtime_scope)
+            .checkout_corpse_schedule_page(self.character, fence.runtime_scope, None)
             .await
+            .checkout_outcome()
         {
-            Ok(schedule) => schedule,
-            Err(error) => {
+            CheckoutOutcome::Acquired(schedule) => schedule,
+            CheckoutOutcome::Busy(_) => return false,
+            CheckoutOutcome::Failed(error) => {
                 super::operator_event(&format!("corpse_decay_read_deferred reason={error}"));
                 return false;
             }
@@ -122,20 +124,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .filter(|item| !live.contains(item))
                 .collect();
             let cursor = self.background_start("corpse_projection", candidates.len());
-            if let Some(&item) = candidates.get(cursor)
-                && let Ok(mut exact) = self
+            if let Some(&item) = candidates.get(cursor) {
+                match self
                     .root
-                    .read_corpse_schedule_page(self.character, fence.runtime_scope, Some(item))
+                    .checkout_corpse_schedule_page(self.character, fence.runtime_scope, Some(item))
                     .await
-            {
-                if let Some(row) = exact.corpses.pop() {
-                    live.push(row.corpse_item_instance_id);
-                    schedule.corpses.push(row);
-                } else {
-                    confirmed_absent = Some(item);
-                }
-                if let Ok(mut cursors) = self.states.background_cursors.lock() {
-                    cursors.insert("corpse_projection", cursor + 1);
+                    .checkout_outcome()
+                {
+                    CheckoutOutcome::Acquired(mut exact) => {
+                        if let Some(row) = exact.corpses.pop() {
+                            live.push(row.corpse_item_instance_id);
+                            schedule.corpses.push(row);
+                        } else {
+                            confirmed_absent = Some(item);
+                        }
+                        if let Ok(mut cursors) = self.states.background_cursors.lock() {
+                            cursors.insert("corpse_projection", cursor + 1);
+                        }
+                    }
+                    CheckoutOutcome::Busy(_) => {}
+                    CheckoutOutcome::Failed(error) => super::operator_event(&format!(
+                        "corpse_decay_projection_deferred reason={error}"
+                    )),
                 }
             }
         }
@@ -145,6 +155,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .is_ok_and(|owner| owner.generation() == fence.scope_ownership_generation)
             && runtime.binding().runtime_scope() == fence.runtime_scope
         {
+            let removed_from_view = retired
+                || ((schedule.complete || confirmed_absent.is_some())
+                    && runtime.visible_corpses().iter().any(|corpse| {
+                        let item = corpse.item.item_instance_id;
+                        confirmed_absent == Some(item)
+                            || (schedule.complete && !live.contains(&item))
+                    }));
             // A cache containing off-page items must be rebuilt from Ground custody.
             self.states
                 .loop_ground
@@ -173,6 +190,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &corpse.definition.production_key,
                     &corpse.definition.revision_ref,
                 );
+            }
+            if removed_from_view {
+                // A connection holding the corpse open must also refresh its container.
+                self.states
+                    .item_deadline_epoch
+                    .fetch_add(1, std::sync::atomic::Ordering::Release);
             }
             return retired;
         }

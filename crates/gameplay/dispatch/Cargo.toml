@@ -14,7 +14,7 @@ release-role = "production"
 [features]
 # Disposable node-boot builds only; absent from production binaries.
 qualification-clock = ["oteryn-gameplay-world/qualification-clock"]
-test-support = ["dep:ed25519-dalek", "oteryn-gameplay-encounters/test-support", "oteryn-gameplay-entities/test-support"]
+test-support = ["oteryn-gameplay-encounters/test-support", "oteryn-gameplay-entities/test-support"]
 
 [dependencies]
 oteryn-gameplay-world-change = { version = "=0.1.0", path = "../world-change" }
@@ -29,7 +29,7 @@ oteryn-gameplay-spell-rules = { version = "=0.1.0", path = "../spell-rules" }
 oteryn-gameplay-social-rules = { version = "=0.1.0", path = "../social-rules" }
 oteryn-gameplay-npc = { version = "=0.1.0", path = "../npc" }
 base64.workspace = true
-ed25519-dalek = { workspace = true, optional = true }
+ed25519-dalek.workspace = true
 oteryn-error-codes = { version = "=0.1.0", path = "../../error-codes" }
 oteryn-foundation = { version = "=0.1.0", path = "../../foundation" }
 oteryn-gameplay-admission-evidence = { version = "=0.1.0", path = "../admission-evidence" }
@@ -62,6 +62,7 @@ tokio.workspace = true
 tokio-rustls.workspace = true
 
 [dev-dependencies]
+oteryn-client-runtime = { version = "=0.1.0", path = "../../client-runtime" }
 oteryn-session = { version = "=0.1.0", path = "../../session" }
 oteryn-client-ui = { version = "=0.1.0", path = "../../client-ui" }
 prost.workspace = true

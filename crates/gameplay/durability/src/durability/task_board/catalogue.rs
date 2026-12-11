@@ -123,6 +123,7 @@ impl TryFrom<&NativeGameplayState> for TaskBoardCatalogue {
             );
         }
         Ok(Self {
+            content_generation: Some(native.source_digest()),
             creatures,
             items,
             content_revision: native

@@ -26,12 +26,14 @@ fn is_agent_tool(key: &str) -> bool {
 enum FieldUse {
     Declined,
     OutOfReach,
+    Refused,
     Removed,
     Jam,
 }
 
 #[derive(Debug)]
 pub(super) struct PendingFieldRemoval {
+    pub(super) actor: crate::foundation::ExactActorRef,
     pub(super) fence: CurrentCharacterItemFence,
     pub(super) content: [u8; 32],
     pub(super) target: SpellGroundTarget,
@@ -60,6 +62,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<super::item_view::ItemKey>,
         target: Option<super::item_view::ItemKey>,
     ) -> Option<Option<super::connection::UseOutcome>> {
+        // Each attempt owns its lane permit: a busy holder releases it before
+        // queueing FIFO, and past the window the use is rejected (nothing committed).
+        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        loop {
+            let mut busy = None;
+            let result = self
+                .use_machete_once(actor, command, intent, source, target, &mut busy)
+                .await;
+            if busy.is_none() {
+                return result;
+            }
+            if !budget
+                .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                .await
+            {
+                // `busy` is a typed witness that this attempt issued no write.  Keep it
+                // retryable at command scope rather than manufacturing a USE rejection.
+                if let Some(busy) = busy {
+                    super::park_command(busy);
+                }
+                return None;
+            }
+        }
+    }
+
+    /// One machete attempt; `busy` is set when a holder checkout was refused.
+    async fn use_machete_once(
+        &self,
+        actor: crate::foundation::ExactActorRef,
+        command: super::connection::UseCommand,
+        intent: &oteryn_protocol_oteryn::world_object::UseIntent,
+        source: Option<super::item_view::ItemKey>,
+        target: Option<super::item_view::ItemKey>,
+        busy: &mut Option<super::HolderBusy>,
+    ) -> Option<Option<super::connection::UseOutcome>> {
         use super::item_view::ItemKey;
         use oteryn_protocol_oteryn::world_object::{UseDisposition, UseTarget};
         if intent.use_with_position.is_some()
@@ -76,14 +113,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let fence = command.item_fence?;
         // Tool classification reads the durable inventory too. Serialize it with
         // the pick owner so a competing probe cannot consume its semantic pass.
-        let Some(mut permit) = self.spell_lane_permit().await else {
-            return Some(None);
+        let mut permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+            super::CheckoutOutcome::Acquired(permit) => permit,
+            super::CheckoutOutcome::Busy(holder) => {
+                *busy = Some(holder);
+                return Some(None);
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return Some(Some(super::connection::UseOutcome::rejected()));
+            }
         };
-        let inventory = self
+        let inventory = match self
             .root
-            .read_item_use_inventory(self.character, self.holder, fence)
+            .checkout_item_use_inventory(self.character, self.holder, fence)
             .await
-            .ok()?;
+            .checkout_outcome()
+        {
+            super::CheckoutOutcome::Acquired(inventory) => inventory,
+            super::CheckoutOutcome::Busy(holder) => {
+                *busy = Some(holder);
+                return Some(None);
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::operator_event(&format!(
+                    "event=holder_checkout_failed error={error:?}"
+                ));
+                return Some(Some(super::connection::UseOutcome::rejected()));
+            }
+        };
         let tool = if let Some(definition) = hotkey {
             use crate::durability::item_mint::TypedDefinitionRef;
             let runtime = self.runtime.lock().await;
@@ -160,8 +218,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(position) = runtime.read_actor_position(actor) else {
             return refused();
         };
-        let Ok(pass) = self.root.try_issue_semantic_pass() else {
-            return Some(None);
+        let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
+            super::CheckoutOutcome::Acquired(pass) => pass,
+            super::CheckoutOutcome::Busy(holder_busy) => {
+                *busy = Some(holder_busy);
+                return Some(None);
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                super::report_checkout_failure(&error);
+                return Some(Some(super::connection::UseOutcome::rejected()));
+            }
         };
         let mut context = (
             self,
@@ -203,13 +269,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 read.items().iter().find(|row|row.item_instance_id==item)
             } else { read.items().first() };
             let Some(item)=item.filter(|row| field_definition(&row.definition.production_key, &row.definition.revision_ref)) else { return Ok(FieldUse::Declined) };
+            if !owner.bind_use_receipt_owner(command, Some(super::session_ingress::UseReceipt::FieldRemoval { tool, binding })) {
+                tx.rollback().await?;
+                return Ok(FieldUse::Refused);
+            }
             if super::item_craft::rope::agent_tool_jams(command, key, tool) {
                 tx.rollback().await?;
                 return Ok(FieldUse::Jam);
             }
             let item=item.item_instance_id;
-            crate::durability::field_removal::remove_field_in_transaction(&mut tx,owner.root,&read,item,Some(tool),Some(command.command_id),Some(binding)).await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-            let pending=PendingFieldRemoval{fence,content:native.source_digest(),target:address,item,tool:Some(tool),command:Some(command.command_id),binding:Some(binding)};
+            let write = read.authorize_write(&mut tx, permit, owner.root).await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+            crate::durability::field_removal::remove_field_in_transaction(&mut tx,owner.root,&write,item,Some(tool),Some(command.command_id),Some(binding)).await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
+            let pending=PendingFieldRemoval{actor,fence,content:native.source_digest(),target:address,item,tool:Some(tool),command:Some(command.command_id),binding:Some(binding)};
             let mut window=permit.open_commit_window(pending,park);
             *committing=true;
             crate::durability::pvp_live::commit_live_pvp_transaction(tx,deadline,&mut window).await?;
@@ -220,11 +291,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         match result {
             Ok(FieldUse::Jam) => {
                 drop((states, runtime));
-                Some(
-                    self.commit_agent_jam(&permit, command, tool, encoded)
-                        .await
-                        .ok(),
-                )
+                match self.commit_agent_jam(&permit, command, tool, encoded).await {
+                    Ok(outcome) => Some(Some(outcome)),
+                    Err(checkout) => {
+                        *busy = checkout;
+                        Some(None)
+                    }
+                }
             }
             Ok(FieldUse::Removed) => Some(Some(super::connection::UseOutcome {
                 disposition: UseDisposition::Committed,
@@ -234,7 +307,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(FieldUse::Declined) if is_agent_tool(&tool_item.item.definition.production_key) => {
                 None
             }
-            Ok(FieldUse::Declined | FieldUse::OutOfReach) => refused(),
+            Ok(FieldUse::Declined | FieldUse::OutOfReach | FieldUse::Refused) => refused(),
             Err(_) => {
                 if context.3 {
                     Some(None)
@@ -245,40 +318,132 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
+    pub(super) async fn read_field_removal_receipt(
+        &self,
+        fence: CurrentCharacterItemFence,
+        command: u64,
+        tool: [u8; 16],
+        binding: [u8; 32],
+    ) -> Option<bool> {
+        let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
+            super::CheckoutOutcome::Acquired(pass) => pass,
+            super::CheckoutOutcome::Busy(busy) => {
+                super::flag_busy(busy);
+                return None;
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                super::report_checkout_failure(&error);
+                return None;
+            }
+        };
+        let mut context = (fence, command, tool, binding);
+        let done = pass.run_with_context(&mut context, |holder, deadline, context| {
+            Box::pin(async move {
+                let mut tx = storage::begin_spell_owner_transaction(holder, deadline).await?;
+                let (fence, command, tool, binding) = context;
+                let done: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM game_field_removals WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric AND character_id=encode($3,'hex')::uuid AND tool_item_instance_id=encode($4,'hex')::uuid AND intent_binding=$5)",
+                )
+                .bind(fence.game_session_id.as_bytes().as_slice())
+                .bind(command.to_string())
+                .bind(fence.character_id.as_bytes().as_slice())
+                .bind(tool.as_slice())
+                .bind(binding.as_slice())
+                .fetch_one(&mut *tx)
+                .await?;
+                tx.rollback().await?;
+                Ok(done)
+            })
+        })
+        .await;
+        match done {
+            Ok(done) => Some(done),
+            Err(error) => {
+                super::flag_checkout_ref(&error);
+                None
+            }
+        }
+    }
+
     pub(super) async fn resolve_field_removal(
         &self,
         permit: &mut SpellLanePermit,
         pending: PendingFieldRemoval,
-    ) {
+    ) -> super::CheckoutResult<()> {
         let mut window = permit.open_commit_window(pending, park);
         window.mark_already_committed();
-        let Ok(pass) = self.root.try_issue_semantic_pass() else {
-            return;
+        let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
+            super::CheckoutOutcome::Acquired(pass) => pass,
+            super::CheckoutOutcome::Busy(busy) => {
+                return super::CheckoutResult::from_outcome(super::CheckoutOutcome::Busy(busy));
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                return super::CheckoutResult::from_outcome(super::CheckoutOutcome::Failed(error));
+            }
         };
         let mut context = (self, &mut window);
         let result = pass.run_with_context(&mut context, |holder, deadline, context| Box::pin(async move {
             let (owner, window) = context;
             let mut tx = storage::begin_spell_owner_transaction(holder, deadline).await?;
             let pending = window.attempt();
-            // The Channel lock serializes against the original unknown COMMIT.
-            let read = storage::read_standing_player_tile_in_transaction(&mut tx, window.permit(), owner.root, owner.character, owner.holder, &pending.fence, pending.content, &pending.target).await
-                .map_err(|_|crate::durability::DurabilityError::Unavailable)?;
+            let _retired_attempt = (pending.content, &pending.target);
             let done: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_field_removals WHERE item_instance_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid AND tool_item_instance_id IS NOT DISTINCT FROM CASE WHEN $3::bytea IS NULL THEN NULL ELSE encode($3,'hex')::uuid END AND command_id IS NOT DISTINCT FROM $4::text::numeric AND intent_binding IS NOT DISTINCT FROM $5)")
                 .bind(pending.item.as_slice()).bind(pending.fence.game_session_id.as_bytes().as_slice()).bind(pending.tool.as_ref().map(|id|id.as_slice())).bind(pending.command.map(|id|id.to_string())).bind(pending.binding.as_ref().map(|value|value.as_slice())).fetch_one(&mut *tx).await?;
-            if !done {
-                crate::durability::field_removal::remove_field_in_transaction(&mut tx, owner.root, &read, pending.item, pending.tool, pending.command, pending.binding).await
-                    .map_err(|_|crate::durability::DurabilityError::Unavailable)?;
+            if !done && pending.command.is_none() {
+                // A step has no independent USE receipt owner. Its runtime movement was
+                // retained before COMMIT, so retry the retirement under the step's fence
+                // rather than publishing a moved actor over a durable barrier.
+                let read = storage::read_standing_player_tile_in_transaction(
+                    &mut tx,
+                    window.permit(),
+                    owner.root,
+                    owner.character,
+                    owner.holder,
+                    &pending.fence,
+                    pending.content,
+                    &pending.target,
+                )
+                .await
+                .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                {
+                    let runtime = owner.runtime.try_lock().map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    if !runtime.bound_attacker_lease(pending.actor, pending.fence.game_session_id)
+                        .is_ok_and(|lease| {
+                            lease.generation() == pending.fence.character_lease_generation
+                                && lease.character_id().as_bytes() == pending.fence.character_id.as_bytes()
+                        })
+                    {
+                        return Err(crate::durability::DurabilityError::Unavailable);
+                    }
+                }
+                let write = read.authorize_write(&mut tx, window.permit(), owner.root)
+                    .await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                crate::durability::field_removal::remove_field_in_transaction(
+                    &mut tx,
+                    owner.root,
+                    &write,
+                    pending.item,
+                    pending.tool,
+                    pending.command,
+                    pending.binding,
+                )
+                .await
+                .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
             }
+            // A USE attempt retains a separate receipt owner which publishes Rejected
+            // when its removal receipt is absent; do not recreate that rejected write.
             crate::durability::pvp_live::commit_live_pvp_transaction(tx, deadline, window).await
         })).await;
-        if result.is_ok() {
-            window.install();
-            self.states.loop_ground.invalidate();
+        if let Err(error) = result {
+            return super::CheckoutResult::classify(Err(error));
         }
+        window.install();
+        self.states.loop_ground.invalidate();
+        super::CheckoutResult::from_outcome(super::CheckoutOutcome::Acquired(()))
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::is_machete;
 

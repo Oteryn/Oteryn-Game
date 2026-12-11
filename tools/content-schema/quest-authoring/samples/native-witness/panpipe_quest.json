@@ -1,0 +1,51 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.panpipe_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.kv.panpipe",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/kv/panpipe"
+      },
+      "recipe_digest": "sha256:3a70030414291141942b6f2bf0399770dd024df2d7bae56c711034c535817a1a",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.kv.panpipe"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.kv.panpipe"
+      },
+      "pg_case": "r4_c01_panpipe_quest_claims_use_refusal_and_replay",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.key.id4055",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/key/id4055"
+      },
+      "recipe_digest": "sha256:3a70030414291141942b6f2bf0399770dd024df2d7bae56c711034c535817a1a",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.quest.key.id4055"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.key.id4055"
+      },
+      "pg_case": "r4_c01_panpipe_quest_claims_use_refusal_and_replay",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

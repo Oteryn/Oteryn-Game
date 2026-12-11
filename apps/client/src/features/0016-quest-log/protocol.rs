@@ -25,11 +25,16 @@ pub(in crate::play) async fn send<S: SessionStream>(
 impl Outbox {
     pub(in crate::play) fn quest_initialize(&self, state: QuestState) {
         let mut mailbox = crate::play::mailbox::lock(&self.0);
+        mailbox.quest_last_reply = None;
+        mailbox.quest_last_automatic_reply = None;
+        mailbox.quest_automatic_pending = false;
         let panel = &mut mailbox.quest;
+        panel.request_busy = false;
         panel.pinned.clear();
         panel.hidden.clear();
         panel.show_hidden = false;
         panel.tracker_selection = None;
+        panel.pending_missions = None;
         if matches!(
             &state.log.view,
             Some(oteryn_client_runtime::quest_log::QuestLogView::List(_))
@@ -37,11 +42,30 @@ impl Outbox {
             panel.tracker.observe(&state.list);
         }
         panel.state = state;
+        if panel.open {
+            panel.tracker.defer_list_poll(std::time::Instant::now());
+        }
     }
 
     pub(in crate::play) fn quest_result(&self, result: &oteryn_session::GatedCommandResult) {
         let mut mailbox = crate::play::mailbox::lock(&self.0);
-        mailbox.quest_pending = false;
+        if std::mem::take(&mut mailbox.quest_pending) {
+            let acknowledged_at = std::time::Instant::now();
+            mailbox.quest_last_reply = Some(acknowledged_at);
+            if std::mem::take(&mut mailbox.quest_automatic_pending) {
+                mailbox.quest_last_automatic_reply = Some(acknowledged_at);
+            }
+        }
+        let panel = &mut mailbox.quest;
+        if panel.pending_missions.is_some() {
+            if let Err(refusal) = panel.state.record_result(result.status, &result.payload) {
+                panel.state.refusal = Some(refusal);
+            }
+            if panel.state.refusal.is_some() {
+                panel.pending_missions = None;
+            }
+            return;
+        }
         if result.status != oteryn_client_runtime::CommandStatus::Accepted {
             mailbox.quest.tracker.command_failed();
         }
@@ -154,6 +178,12 @@ pub(in crate::play) fn reduce(
         }
         if matches!(&delta, QuestUpdate::Snapshot(_)) {
             panel.tracker.reconcile();
+            panel.pending_missions = None;
+        }
+        if panel.pending_missions.as_ref().is_some_and(|expected| {
+            panel.confirmed_missions().eq(expected.iter().copied())
+        }) {
+            panel.pending_missions = None;
         }
         if matches!(
             &panel.state.log.view,
@@ -162,14 +192,7 @@ pub(in crate::play) fn reduce(
             panel.tracker.observe(&panel.state.list);
         }
         panel.tracker.confirm(&panel.state.log.tracked);
-        if panel.tracker_selection.is_some_and(|id| {
-            !panel
-                .state
-                .log
-                .tracked
-                .iter()
-                .any(|line| line.quest_index == id)
-        }) {
+        if panel.tracker_selection.is_some() && panel.tracker_line().is_none() {
             panel.tracker_selection = None;
         }
         let missions = panel

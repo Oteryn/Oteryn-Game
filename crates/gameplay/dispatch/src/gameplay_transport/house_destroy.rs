@@ -8,12 +8,35 @@ use crate::durability::house_furniture_destroy::{HouseDestroyCommand, HouseDestr
 use crate::durability::house_scope_handoff::HouseId;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::spell_item_transaction::begin_spell_owner_transaction;
+use crate::durability::{CheckoutOutcome, DurabilityError};
 use crate::foundation::ExactActorRef;
+use oteryn_gameplay_entities::carrier::ChannelRuntimeV1;
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget};
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 use sha2::{Digest, Sha256};
+
+fn furniture_actor_idle(
+    runtime: &ChannelRuntimeV1,
+    states: &super::actor_spell::ChannelSpellStates,
+    actor: ExactActorRef,
+    session: crate::foundation::GameSessionId,
+) -> bool {
+    if let Ok(facts) = runtime.house_player_control_facts(actor, session) {
+        facts.control_loss.is_none()
+            && runtime
+                .assert_house_actor_spell_unreserved(actor, session)
+                .is_ok()
+            && !states.has_pending_spell_commit(actor, session)
+    } else {
+        runtime
+            .player_control_facts(actor, session)
+            .is_ok_and(|facts| facts.control_loss.is_none())
+            && states.spell_idle(runtime, actor, session)
+    }
+}
 
 pub(super) mod wooden_bars;
 
@@ -36,7 +59,7 @@ pub(super) async fn dispatch_map_use<A: FreshAdmissionAuthority>(
     command: UseCommand,
     intent: UseIntent,
     view: Option<&SessionItemView>,
-) -> Option<UseOutcome> {
+) -> Option<Result<UseOutcome, DurabilityError>> {
     let UseTarget::Item(source_handle) = intent.target else {
         return None;
     };
@@ -52,13 +75,15 @@ pub(super) async fn dispatch_map_use<A: FreshAdmissionAuthority>(
                     source_key,
                     wooden_bars::Target::Object(target),
                 )
-                .await;
+                .await
+                .map(Ok);
         }
         MapUseTarget::Item(handle) => match view?.resolve(handle)? {
             key @ ItemKey::MapBase { .. } => {
                 return authority
                     .destroy_map_bars(actor, command, source_key, wooden_bars::Target::Handle(key))
-                    .await;
+                    .await
+                    .map(Ok);
             }
             ItemKey::Instance(instance) => instance,
             _ => return None,
@@ -116,6 +141,11 @@ fn destroy_roll(root: [u8; 32], occurrence: [u8; 16], label: &str) -> Option<u8>
         }
         draw_index = draw_index.checked_add(1)?;
     }
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static HOUSE_DESTROY_ACL_CHECKOUT: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -209,32 +239,115 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
         })
     }
+    async fn can_attempt_house_destroy(
+        &self,
+        fence: CurrentCharacterItemFence,
+        house: &HouseId,
+    ) -> CheckoutOutcome<bool> {
+        if house.runtime_scope().ok() != Some(fence.runtime_scope) {
+            return CheckoutOutcome::Acquired(false);
+        }
+        let Some(active) = self.active_generation else {
+            return CheckoutOutcome::Failed(DurabilityError::Unavailable);
+        };
+        #[cfg(test)]
+        if let Ok(barrier) = HOUSE_DESTROY_ACL_CHECKOUT.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+        let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => return CheckoutOutcome::Busy(busy),
+            CheckoutOutcome::Failed(error) => return CheckoutOutcome::Failed(error),
+        };
+        let world = *house.world_id().as_bytes();
+        let key = house.house_key().to_owned();
+        let content_digest = active.identity().server_artifact_digest();
+        // The ACL editor's item fence excludes named-House sessions. Use the same
+        // access owner as the destroy transaction, which rechecks under its write locks.
+        pass.run(move |holder, deadline| {
+            Box::pin(async move {
+                let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
+                let allowed = sqlx::query_scalar(
+                    "SELECT count(*) = 1 AND coalesce(bool_and(a.role IN ('OWNER','SUBOWNER')
+                        AND a.content_fenced IS FALSE AND p.content_digest = $4), false)
+                     FROM game_house_access(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid) a
+                     JOIN game_house_properties p ON p.world_id=encode($1,'hex')::uuid
+                         AND p.house_key=$2 AND p.state IN (3,4)",
+                )
+                .bind(world.as_slice())
+                .bind(key)
+                .bind(fence.character_id.as_bytes().as_slice())
+                .bind(content_digest.as_slice())
+                .fetch_one(&mut *tx)
+                .await?;
+                tx.rollback().await?;
+                Ok(allowed)
+            })
+        })
+        .await
+        .map_or_else(CheckoutOutcome::Failed, CheckoutOutcome::Acquired)
+    }
+
     pub(in crate::gameplay_transport) async fn destroy_house_furniture_impl(
         &self,
         actor: ExactActorRef,
         command: UseCommand,
         input: HouseDestroyCommand,
-    ) -> Option<UseOutcome> {
+    ) -> Option<Result<UseOutcome, DurabilityError>> {
         let fence = command.item_fence?;
-        let _permit = self.spell_lane_permit().await?;
+        let _permit = self.optional_spell_lane_permit().await?;
         {
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;
-            if !runtime
-                .player_control_facts(actor, command.game_session_id)
-                .is_ok_and(|f| f.control_loss.is_none())
-                || states.is_dead(actor)
-                || !states.spell_idle(&runtime, actor, command.game_session_id)
+            if states.is_dead(actor)
+                || !furniture_actor_idle(&runtime, &states, actor, command.game_session_id)
             {
-                return Some(UseOutcome::rejected());
+                return Some(Ok(UseOutcome::rejected()));
             }
         }
-        let result = self
+        match self.can_attempt_house_destroy(fence, &input.house).await {
+            CheckoutOutcome::Acquired(true) => {}
+            CheckoutOutcome::Acquired(false) => return Some(Ok(UseOutcome::rejected())),
+            CheckoutOutcome::Busy(busy) => {
+                super::park_command(busy);
+                return Some(Err(DurabilityError::HolderBusy(busy)));
+            }
+            CheckoutOutcome::Failed(error) => {
+                super::operator_event(&format!(
+                    "house furniture destroy ACL unavailable: {error:?}"
+                ));
+                super::command_write::record_read_failed();
+                return Some(Ok(UseOutcome::rejected()));
+            }
+        }
+        if !self.bind_use_receipt_owner(
+            command,
+            Some(super::session_ingress::UseReceipt::HouseDestroy(
+                std::sync::Arc::new(input.clone()),
+            )),
+        ) {
+            return Some(Ok(UseOutcome::rejected()));
+        }
+        let result = match self
             .root
             .destroy_house_furniture(self.holder, fence, input)
             .await
-            .ok()?;
-        Some(UseOutcome {
+        {
+            Ok(result) => result,
+            Err(error) => {
+                super::operator_event(&format!(
+                    "house furniture destroy acknowledgement unavailable: {error:?}"
+                ));
+                if let Some(busy) = super::checkout_outcome(&error) {
+                    super::park_command(busy);
+                } else if super::command_write::record_use_error(&error) {
+                    return None;
+                }
+                return Some(Ok(UseOutcome::rejected()));
+            }
+        };
+        Some(Ok(UseOutcome {
             disposition: match result {
                 HouseDestroyOutcome::Committed | HouseDestroyOutcome::FailedRoll => {
                     UseDisposition::Committed
@@ -243,7 +356,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 HouseDestroyOutcome::Stale => UseDisposition::StaleState,
             },
             ..UseOutcome::rejected()
-        })
+        }))
     }
 }
 
@@ -281,7 +394,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::super::connection::{AdmissionRefusal, AdmittedSession, FreshAdmissionAttempt};
     use super::*;
@@ -315,13 +428,13 @@ mod tests {
             _: ExactActorRef,
             _: UseCommand,
             input: HouseDestroyCommand,
-        ) -> Option<UseOutcome> {
+        ) -> Option<Result<UseOutcome, DurabilityError>> {
             assert!((1..=80).contains(&input.roll));
             self.calls.set(self.calls.get() + 1);
-            Some(UseOutcome {
+            Some(Ok(UseOutcome {
                 disposition: UseDisposition::Committed,
                 ..UseOutcome::rejected()
-            })
+            }))
         }
         async fn use_pick(
             &self,
@@ -417,7 +530,7 @@ mod tests {
             assert_eq!(authority.next_calls.get(), 1);
         } else {
             assert_eq!(
-                result.ok_or("destroy outcome")?.disposition,
+                result.transpose()?.ok_or("destroy outcome")?.disposition,
                 UseDisposition::Committed
             );
             assert_eq!(authority.next_calls.get(), 0);

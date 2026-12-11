@@ -1,0 +1,8 @@
+environment = "staging"
+# Replace the empty array on the host with one or two [[signers]] entries
+# using the staging Platform signer ID, public key and validity window.
+signers = []
+
+# Operation and World enablement are allowlists. An empty table disables
+# every operation. Add an explicit rule to opt in.
+[operations]

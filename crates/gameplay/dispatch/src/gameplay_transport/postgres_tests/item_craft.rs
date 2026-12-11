@@ -20,6 +20,11 @@ fn item_craft_cooking_wire_atomic_replay_restart_and_refusals() -> TestResult {
 }
 
 #[test]
+fn cooking_receipt_checkout_parks_on_a_busy_holder() -> TestResult {
+    run_scenario_with_busy_assertion(None, true)
+}
+
+#[test]
 fn cach1_baking_cookies_counts_one_tray() -> TestResult {
     run_scenario(Some((
         "oteryn:item.tibia.i8020",
@@ -42,12 +47,16 @@ fn cach1_baking_plain_cake_counts_one_cake() -> TestResult {
 type BakingAward = (&'static str, &'static str, &'static str, i64);
 
 fn run_scenario(award: Option<BakingAward>) -> TestResult {
+    run_scenario_with_busy_assertion(award, false)
+}
+
+fn run_scenario_with_busy_assertion(award: Option<BakingAward>, check_busy: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(award, None).map_err(|e| e.to_string()))?
+        .spawn(move || scenario(award, None, check_busy).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "craft e2e panic")??;
     Ok(())
@@ -68,11 +77,11 @@ fn cake_case(dough: &'static str, cake: &'static str) -> TestResult {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("slice-two-baking", move || {
-        scenario(None, Some((dough, cake)))
+        scenario(None, Some((dough, cake)), false)
     })
 }
 
-fn scenario(award: Option<BakingAward>, cake: Option<(&'static str, &'static str)>) -> TestResult {
+fn scenario(award: Option<BakingAward>, cake: Option<(&'static str, &'static str)>, check_busy: bool) -> TestResult {
     run(async move |admin| {
         let harness = Harness::create_with_admission_seed(admin, "item_craft", true, false).await?;
         super::reset();
@@ -195,6 +204,7 @@ fn scenario(award: Option<BakingAward>, cake: Option<(&'static str, &'static str
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        deps.bind_lease(fence).await?;
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 15, 18])
                 .ok_or("craft offer selectable")?;
@@ -247,7 +257,7 @@ fn scenario(award: Option<BakingAward>, cake: Option<(&'static str, &'static str
         // Hold the connection only after the earlier USE probes have completed.
         let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(2));
         let probing = crate::gameplay_transport::item_craft::CRAFT_RECEIPT_BARRIER.scope(
-            barrier.clone(),
+            std::cell::RefCell::new(Some(barrier.clone())),
             owner.use_craft(
                 deps.actor,
                 crate::gameplay_transport::connection::UseCommand {
@@ -262,9 +272,16 @@ fn scenario(award: Option<BakingAward>, cake: Option<(&'static str, &'static str
         );
         let holding = async {
             barrier.wait().await;
-            let holder = harness.root.try_acquire_ready();
+            let holder = crate::gameplay_transport::fixture_checkout(harness.root.checkout_ready());
             barrier.wait().await;
             holder
+        };
+        let probing = async {
+            if check_busy {
+                crate::gameplay_transport::detect_parked_command(probing).await
+            } else {
+                Ok(probing.await)
+            }
         };
         let (probe, holder) = tokio::time::timeout(
             std::time::Duration::from_secs(10),
@@ -277,10 +294,11 @@ fn scenario(award: Option<BakingAward>, cake: Option<(&'static str, &'static str
                 std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE,
             )
             .await;
-        assert!(
-            probe.is_none(),
-            "a failed craft receipt read must stay pending"
-        );
+        if check_busy {
+            assert!(probe.is_err(), "the refused receipt checkout must park USE");
+        } else {
+            assert!(probe.map_err(debug)?.is_none(), "a failed craft receipt read must stay pending");
+        }
 
         let (end, result, payload) = exchange(&owner, admitted, 1, &payload, reference(dough)).await?;
         assert_eq!(result, UseDisposition::Committed);

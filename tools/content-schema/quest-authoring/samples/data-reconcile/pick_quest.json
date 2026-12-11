@@ -1,0 +1,34 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.pick_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "keywords": [
+          "pick",
+          "small axe"
+        ],
+        "confirmation": "yes",
+        "requires_item_id": 3462,
+        "consume": {
+          "item_id": 3462,
+          "count": 1
+        },
+        "reward": {
+          "item_id": 3456,
+          "count": 1
+        },
+        "repeat": "Every confirmed exchange with a small axe."
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/npc/al_dee.lua",
+        "line": 155
+      }
+    }
+  ],
+  "unresolved": []
+}

@@ -43,6 +43,8 @@ pub const DELTA_TYPE_CONTAINER_VIEWS_V1: u32 = 1;
 pub const COMMAND_TYPE_CONTAINER_VIEW_INTENT: u32 = 21;
 pub const CAPABILITY_CONTAINER_PAGES_V1: u32 = 606;
 pub const COMMAND_TYPE_CONTAINER_VIEW_SEEK: u32 = 6375;
+pub const CAPABILITY_INBOX_CONTAINER_V1: u32 = 694;
+pub const COMMAND_TYPE_INBOX_CONTAINER_OPEN: u32 = 6467;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ContainerSeek {

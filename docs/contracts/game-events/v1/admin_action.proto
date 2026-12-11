@@ -1,0 +1,34 @@
+syntax = "proto3";
+
+package oteryn.events.v1;
+
+// ADM-01 committed effect evidence, source ADMIN. DURABLE_AUDIT and
+// RESTRICTED_PLAYER_LINKED under ADMIN_ACTION_AUDIT_RETENTION_V1.
+// The operation UUIDv7 matches the envelope operation and causation references.
+// The event, effect and receipt are written in the same transaction. Any
+// required domain event is a separate member of that transaction's event set.
+message AdminActionV1 {
+  bytes admin_operation_id = 1;
+  string operator_principal = 2; // Opaque ADM-01 actor.admin_id.
+  AdminActionTargetV1 target = 3; // Required. Empty for a global effect.
+  bytes receipt_id = 4;          // Non-nil 16-byte UUID.
+  AdminActionOutcome outcome = 5;
+  string operation = 6;         // ADM-01 operation name.
+
+  // The two strings are 1..128 ASCII letters, digits, underscores, periods
+  // or hyphens. Free text and signed request material stay in the ADM ledger.
+}
+
+message AdminActionTargetV1 {
+  // All populated IDs are non-nil 16-byte UUIDs.
+  optional bytes world_id = 1;
+  optional bytes node_id = 2;
+  optional bytes character_id = 3;
+  optional bytes account_ref = 4;
+}
+
+enum AdminActionOutcome {
+  ADMIN_ACTION_OUTCOME_UNSPECIFIED = 0;
+  // A successfully committed effect. Dry runs and no-effect decisions emit no event.
+  ADMIN_ACTION_OUTCOME_SUCCEEDED = 1;
+}

@@ -1,0 +1,21 @@
+{
+  "request_id": "019a5620-0000-7000-8000-000000000007",
+  "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+  "status": "succeeded",
+  "error": null,
+  "result": {
+    "prior_location_ref": "XReMTGwkjzhb6eet3LoZ2ShKKmlQBYckQlc59BIHySM",
+    "resolved_destination_id": "thais_temple",
+    "location_revision": "12:48",
+    "relocation_receipt": "019a5620-0000-7000-8000-000000000008"
+  },
+  "dry_run_preview": null,
+  "game_ledger_id": "019a5620-0000-7000-8000-00000000000a",
+  "audit_event_ids": [],
+  "effective_revision": null,
+  "progress": null,
+  "completed_at": "2026-11-28T12:00:02Z",
+  "agent_id": "gpo-5-agent-fixture",
+  "agent_build": "gpo-5-v1",
+  "signature": "aqQNDYHkqHcBgLMJLB2oo9GJjuiMPeWa4j94IQjcPrDaGH-_7C_JZg-zCymCS14moOmUP8kkfM1lBnhJXypJDA"
+}

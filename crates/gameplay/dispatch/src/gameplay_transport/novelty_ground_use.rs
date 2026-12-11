@@ -3,6 +3,7 @@ use super::*;
 use crate::durability::consume_transform::GroundActionContext;
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::gameplay_transport::actor_spell::NoveltyEffectRequest;
+use oteryn_protocol_oteryn::world_spatial::ActorPosition;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn use_ground_event_item(
@@ -62,7 +63,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             false
         };
         let context = {
-            let (runtime, mut states) = super::super::lock_runtime_and_spell_states(
+            let (mut runtime, mut states) = super::super::lock_runtime_and_spell_states(
                 &self.runtime,
                 &self.states.spell_states,
             )
@@ -96,26 +97,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     command,
                     Some(super::super::session_ingress::UseReceipt::CrystalPackage),
                 );
-                let receipt = self
-                    .root
-                    .consume_transform_on_ground(
-                        permit,
-                        self.character,
-                        self.holder,
-                        fence,
-                        request.clone(),
-                        native,
-                        &NativeItemWeights(native),
-                        &context,
-                    )
-                    .await
-                    .map_err(|_| ())?
-                    .ok_or(())?;
+                let content = NativeItemWeights(native).with_suspended_imbuements(self, None);
+                let write = self.root.consume_transform_on_ground(
+                    permit,
+                    self.character,
+                    self.holder,
+                    fence,
+                    request.clone(),
+                    native,
+                    &content,
+                    &context,
+                );
+                let receipt = self.crystal_write_result(command, write).await?.ok_or(())?;
                 if receipt.disposition == UseDisposition::Committed {
                     self.states.loop_ground.invalidate();
                 }
                 self.record_crystal_outcome(command, receipt.disposition);
                 return Ok(Some(outcome(receipt.disposition)));
+            }
+            let ground = context.effect_position();
+            if novelty_items::rule_for_key(&definition.production_key)
+                .is_some_and(|rule| rule.kind == NoveltyKind::Dice)
+                && bundle_map_position(&mut runtime, self.movement_cells(), actor).is_some_and(
+                    |at| {
+                        // GroundActionContext has already verified that both are on the same floor.
+                        let tile = ActorPosition {
+                            x: ground.x,
+                            y: ground.y,
+                            ..at.at
+                        };
+                        depot::locker_within(at.map, at.at, 1).is_some()
+                            || depot::locker_within(at.map, tile, 1).is_some()
+                    },
+                )
+            {
+                return Ok(Some(outcome(UseDisposition::NotPossible)));
             }
             let plan = if oteryn_gameplay_items::event_items::is_event_reward(
                 &definition.production_key,
@@ -126,7 +142,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     *command.game_session_id.as_bytes(),
                     command.command_id,
                     request.source,
-                    Some(context.effect_position()),
+                    Some(ground),
                 )
             } else {
                 novelty_items::plan_ground_for_actor(
@@ -135,7 +151,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     *command.game_session_id.as_bytes(),
                     command.command_id,
                     request.source,
-                    context.effect_position(),
+                    ground,
                     context.in_house(),
                     context.actor_position(),
                 )
@@ -196,7 +212,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             context
         };
-        let content = NativeItemWeights(native);
+        let content = NativeItemWeights(native).with_suspended_imbuements(self, None);
         let receipt = self
             .root
             .consume_transform_on_ground(

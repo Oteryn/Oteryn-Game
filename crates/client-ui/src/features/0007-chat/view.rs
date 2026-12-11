@@ -247,6 +247,22 @@ fn tab_text(
     text
 }
 
+/// Display text and keyword ranges in that text, shared by the NPC transcript and its plain view.
+pub fn npc_line(line: &str) -> (String, Vec<std::ops::Range<usize>>) {
+    let mut text = String::with_capacity(line.len());
+    let mut keywords = Vec::new();
+    let mut offset = 0;
+    for (source, word) in crate::npc_dialogue::keyword_spans(line) {
+        text.push_str(&line[offset..source.start]);
+        let start = text.len();
+        text.push_str(word);
+        keywords.push(start..text.len());
+        offset = source.end;
+    }
+    text.push_str(&line[offset..]);
+    (text, keywords)
+}
+
 /// The Loot, Server Log and NPC tabs are client-local views over messages the client already
 /// received: loot results, server notices and the latest NPC conversation.
 fn local_tab_text(panel: &ChatPanel, tab: &super::ChannelTab) -> String {
@@ -270,7 +286,7 @@ fn local_tab_text(panel: &ChatPanel, tab: &super::ChannelTab) -> String {
             .npc_lines
             .iter()
             .fold(String::new(), |mut text, line| {
-                let _ = writeln!(text, "{line}");
+                let _ = writeln!(text, "{}", npc_line(line).0);
                 text
             }),
     };
@@ -284,7 +300,11 @@ fn local_tab_text(panel: &ChatPanel, tab: &super::ChannelTab) -> String {
 }
 
 /// A channel tab shows its own lines; a dropped-lines marker belongs to every tab.
-fn channel_line(channel: &super::ChannelTab, line: &ChatLine, recipient: Option<&str>) -> bool {
+pub(super) fn channel_line(
+    channel: &super::ChannelTab,
+    line: &ChatLine,
+    recipient: Option<&str>,
+) -> bool {
     use super::ChannelTab;
     match (channel, line) {
         (ChannelTab::Room(room), ChatLine::Room { room: line, .. }) => room == line,
@@ -308,6 +328,7 @@ pub enum ChannelEntry {
         channel_id: u16,
         owner_name: String,
     },
+    Party,
     /// A client-local tab: Loot, Server Log or NPC.
     Local(super::ChannelTab),
 }
@@ -339,17 +360,21 @@ pub fn channel_entries(
     entries
 }
 
-/// The rows of the channel list dialog: the server's channels, then the three local tabs.
+/// The server's channels, the available social channels and the local tabs.
 #[must_use]
 pub fn dialog_entries(
     list: Option<&oteryn_client_runtime::chat_private_channel::ChatChannelList>,
     open_rooms: oteryn_client_runtime::chat_public_channels::ChatRoomSet,
     guild: bool,
+    party: bool,
 ) -> Vec<ChannelEntry> {
     use super::ChannelTab;
     let mut entries = channel_entries(list, open_rooms);
     if guild {
         entries.push(ChannelEntry::Local(ChannelTab::Guild));
+    }
+    if party {
+        entries.push(ChannelEntry::Party);
     }
     entries.extend(
         [ChannelTab::Loot, ChannelTab::ServerLog, ChannelTab::Npc]
@@ -404,6 +429,9 @@ pub(super) fn entry_text(entry: &ChannelEntry, console: &super::Console) -> Stri
         }
         ChannelEntry::Local(tab) => {
             let _ = writeln!(text, "{}: {}", tab.label(), state(tab.clone()));
+        }
+        ChannelEntry::Party => {
+            let _ = writeln!(text, "{}", tr!("Party Chat"));
         }
     }
     text

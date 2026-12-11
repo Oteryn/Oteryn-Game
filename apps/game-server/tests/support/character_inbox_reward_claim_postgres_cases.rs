@@ -47,7 +47,14 @@ async fn charge_native_attempt(
 ) -> TestResult<(Vec<u8>, Vec<u8>, i16)> {
     let (binding, intent, before) = reservation(h).await?;
     let plan = candidate.plan();
-    let mut connection = h.root.try_acquire_ready().map_err(debug)?;
+    let mut connection = (match h.root.checkout_ready().checkout_outcome() {
+        oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
+        oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
+            Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
+        }
+        oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
+    })
+    .map_err(debug)?;
     let used: i16 = sqlx::query_scalar("SELECT work_units_used FROM game_reward_claim_inbox_mint_charge(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,$4)")
         .bind(plan.command.game_session_id().as_bytes().as_slice())
         .bind(plan.command.command_id().get().to_string())

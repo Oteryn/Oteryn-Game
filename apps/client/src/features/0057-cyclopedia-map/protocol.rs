@@ -83,14 +83,15 @@ pub(in crate::play) fn apply(
     result: &GatedCommandResult,
 ) {
     if command.kind == wire::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY {
-        panel.speed_pending = false;
-        panel.speed_bonus = if accepted(result) {
-            <[u8; 2]>::try_from(result.payload.as_slice())
-                .map(u16::from_le_bytes)
-                .unwrap_or(0)
-        } else {
-            0
-        };
+        if panel.speed_pending {
+            panel.speed_pending = false;
+            panel.speed_bonus = if accepted(result) {
+                <[u8; 2]>::try_from(result.payload.as_slice()).ok().map(u16::from_le_bytes)
+            } else {
+                None
+            };
+            panel.speed_unavailable = panel.speed_bonus.is_none();
+        }
         return;
     }
     if super::input::atlas::apply(panel, command, result) {

@@ -28,9 +28,6 @@ fn quest_catalogue_chests_qchk5_to_blind_the_enemy_use_replay_and_refusal() -> T
 }
 
 #[test]
-fn quest_catalogue_chests_qchk5_newhaven_legion_helmet_use_replay_and_refusal() -> TestResult {
-    standalone_claim_cohort(
-        &["newhaven_legion_helmet_quest"],
-        "quest_catalogue_chests_qchk5_newhaven_legion_helmet_use_replay_and_refusal",
-    )
+fn quest_catalogue_chests_qchk5_sanctuary_legion_helmet_use_replay_and_refusal() -> TestResult {
+    phase_a_cohort(&["sanctuary_of_the_lizard_god"])
 }

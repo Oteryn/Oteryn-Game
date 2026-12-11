@@ -1,6 +1,45 @@
 use super::*;
 use crate::quest::{QuestComparison, QuestEffectKind};
 
+#[test]
+fn wyda_blood_herb_opening_is_offered_without_enabling_the_personal_event() -> Result<(), String> {
+    use crate::quest::{loader, reward_callbacks};
+
+    const QUEST: &str = "oteryn:quest.bored_mini_world_change";
+    const CALLBACK: &str = "oteryn:quest-reward/r4-d06-bored-wyda-mission";
+
+    let loaded =
+        loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let offered = reward_callbacks::offered_for(catalogue)?;
+    let wyda = offered
+        .iter()
+        .find(|callback| callback.key == CALLBACK)
+        .ok_or("missing Wyda opening offer")?;
+    assert_eq!(wyda.quest, QUEST);
+    assert_eq!(wyda.npc, "oteryn:npc.wyda");
+    assert_eq!(wyda.topic, 0);
+    assert_eq!(wyda.keywords, ["mission", "quest"]);
+    assert!(matches!(
+        personal_event_profile(QUEST),
+        Some(PersonalEventProfile::Unavailable { line: 1882, .. })
+    ));
+
+    let mut unrelated = wyda.clone();
+    unrelated.key.push_str("-other");
+    assert!(!personal_event_offered(&unrelated));
+    let mut wrong_npc = wyda.clone();
+    wrong_npc.npc = "oteryn:npc.carlos".into();
+    assert!(!personal_event_offered(&wrong_npc));
+    let mut altered_opening = wyda.clone();
+    altered_opening.completes = true;
+    assert!(!personal_event_offered(&altered_opening));
+    let mut other_unavailable_event = wyda.clone();
+    other_unavailable_event.quest = "oteryn:quest.authored.bank_robbery_mini_world_change".into();
+    assert!(!personal_event_offered(&other_unavailable_event));
+    Ok(())
+}
+
 fn document() -> Result<serde_json::Value, String> {
     let mut value: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/kill.json")).map_err(|e| e.to_string())?;
@@ -29,6 +68,20 @@ fn qm55_authored_daily_profile_binds_every_stage_and_resets_only_declared_missio
     let restart = catalogue
         .save_event_restart(quest)
         .ok_or("daily restart transition")?;
+    let callbacks = crate::quest::world_callbacks::load_for(&catalogue)?;
+    let validate = |transition, world| {
+        crate::quest::admission_binding::validate_resolved_world(
+            &catalogue, transition, world, &callbacks,
+        )
+    };
+    validate(restart, false)?;
+    assert!(validate(restart, true).is_err());
+    let mut renamed = restart.clone();
+    renamed.key.push_str("-alias");
+    assert!(validate(&renamed, false).is_err());
+    let mut changed = restart.clone();
+    changed.effects[0].effect = QuestEffectKind::Set(1);
+    assert!(validate(&changed, false).is_err());
     assert_eq!(restart.world_change.as_deref(), Some("grimvale"));
     assert!(!restart.completes);
     assert_eq!(restart.effects.len(), 2);

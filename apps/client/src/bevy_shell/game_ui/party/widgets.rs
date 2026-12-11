@@ -12,9 +12,9 @@ pub(super) fn build(
     commands: &mut Commands,
     skin: &Skins,
     dock: Entity,
-    generation: u64,
-    serial: u64,
+    (generation, serial): (u64, u64),
     panel: &PartyPanel,
+    outgoing: &[(EntityRef, String)],
     portraits: &std::collections::BTreeMap<EntityRef, Handle<Image>>,
 ) -> Entity {
     // TibiaStyle.sidebarWidth176; Party is an ordinary battle-list sidebar, not a modal.
@@ -39,7 +39,13 @@ pub(super) fn build(
         ))
         .id();
     commands.entity(dock).add_child(root);
-    source::dialog_caption(commands, root, "Party", skin.font.clone());
+    let caption = source::dialog_caption(commands, root, rename::title(panel), skin.font.clone());
+    commands
+        .entity(caption)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.overflow = Overflow::clip();
+        });
     let header = row(commands, root);
     button(
         commands,
@@ -73,6 +79,9 @@ pub(super) fn build(
     }
     let pending = panel.pending.is_some();
     if let Some(state) = &panel.state {
+        let elapsed_ms = panel.received_at.map_or(0, |received| {
+            u64::try_from(received.elapsed().as_millis()).unwrap_or(u64::MAX)
+        });
         label(
             commands,
             skin,
@@ -133,13 +142,17 @@ pub(super) fn build(
                     },
                     bevy::input_focus::tab_navigation::TabIndex(0),
                 ))
+                // Keep the accessibility role, then handle clicks with their actual button.
+                .remove::<Button>()
+                .observe(member_click)
+                .observe(super::super::actions::key_activate)
                 .observe(activate);
                 if pending {
                     row.insert(InteractionDisabled);
                 }
             }
             let button = row.id();
-            let caption = match (member.filter(|_| panel.own_channel.is_some()), combat_row) {
+            let mut caption = match (member.filter(|_| panel.own_channel.is_some()), combat_row) {
                 (Some(member), Some(row)) if !row.summon => Cow::Owned(format!(
                     "{member_name} — {}",
                     channel_text(&panel.channel_names, member.channel)
@@ -147,6 +160,31 @@ pub(super) fn build(
                 (Some(member), None) => Cow::Owned(party_member_text(&panel.channel_names, member)),
                 _ => Cow::Borrowed(member_name),
             };
+            if !summon
+                && let Some(durations) = member.and_then(|member| member.party_spell_remaining_ms)
+            {
+                for (name, duration) in [
+                    tr!("Train Party"),
+                    tr!("Protect Party"),
+                    tr!("Enchant Party"),
+                    tr!("Heal Party"),
+                    tr!("Enlighten Party"),
+                ]
+                .into_iter()
+                .zip(durations)
+                {
+                    let remaining = u64::from(duration).saturating_sub(elapsed_ms);
+                    if remaining > 0 {
+                        let caption = caption.to_mut();
+                        caption.push('\n');
+                        caption.push_str(&lfmt!(
+                            "{name}: {}s",
+                            remaining.div_ceil(1000),
+                            name = name
+                        ));
+                    }
+                }
+            }
             let name = if let Some(row) = combat_row {
                 combat::row(
                     commands,
@@ -194,6 +232,27 @@ pub(super) fn build(
                 if panel.selected_invitation == Some(invitation.handle) {
                     commands.entity(entry).insert(bevy::ui::Checked);
                 }
+            }
+        }
+        if !outgoing.is_empty() {
+            label(commands, skin, root, "Outgoing invitations");
+            let invitations = list(commands, root, 2);
+            for (entity, name) in outgoing {
+                let entry = row(commands, invitations);
+                label(commands, skin, entry, name);
+                button(
+                    commands,
+                    skin,
+                    entry,
+                    Control {
+                        generation,
+                        serial,
+                        kind: Kind::Revoke(*entity),
+                    },
+                    "Revoke",
+                    58.,
+                    panel.can_revoke(*entity),
+                );
             }
         }
         let actions = row(commands, root);
@@ -273,6 +332,9 @@ pub(super) fn build(
         label(commands, skin, root, feedback);
     }
     if let Some(feedback) = &panel.server_feedback {
+        label(commands, skin, root, feedback);
+    }
+    if let Some(feedback) = &panel.refresh_feedback {
         label(commands, skin, root, feedback);
     }
     root

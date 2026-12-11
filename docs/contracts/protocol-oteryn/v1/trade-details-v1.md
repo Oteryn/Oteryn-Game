@@ -60,13 +60,16 @@ requests a packed BUY. Command 97 field 7 requests inclusion of equipped
 items on SELL_ALL and also requires 81. Both tags are optional canonical
 varints of value 1. Omit the tag for a loose purchase or to exclude
 equipped items. Wrong actions, unsupported tags, duplicate tags and other
-values are refused. Legacy command results and inventory encoding still apply.
+values are refused. Inventory encoding and loose purchase results keep their
+existing wire format. Packed BUY can return `INSUFFICIENT_FUNDS` (7) or
+`INSUFFICIENT_CAPACITY` (8) in the command 8 result.
 
-Packed BUY uses one server-resolved 20-slot Shopping Bag (21411) and charges
-20 gold on top of the quoted total in the same fenced transaction. The
-shop purchase still observes the existing maximum of 20 item stacks.
-Purchased stacks go into the new bag. Its slot, weight and carried-tree
-space are checked together with the goods and payment. SELL_ALL with
+Packed BUY uses one server-resolved 20-slot Shopping Bag (21411) per group
+of up to 20 purchased stacks and charges 20 gold per bag on top of the quoted
+total in the same fenced transaction. A packed purchase supports up to 40
+bought stacks and budgets separately for two bags and the complete payment.
+The server checks the slots, weight and carried-tree space of
+the bags and goods together with the payment. SELL_ALL with
 equipment enabled includes matching eligible items from equipment slots as
 well as the existing direct-backpack sale scope. It leaves the main backpack,
 nondefault equipment and containers with contents outside the sale. Existing

@@ -90,6 +90,9 @@ class QuestTreeTests(unittest.TestCase):
         key = 'oteryn:reward-claim.kv.powerring2'
         self.assertEqual(live[key]['readiness'], 'ready')
         self.assertEqual(source[key]['readiness'], 'waiting_item_semantics')
+        key = 'oteryn:reward-claim.kv.legiondawnport'
+        self.assertEqual('canary:quest/sanctuary_of_the_lizard_god', live[key]['quest']['key'])
+        self.assertEqual('canary:quest/newhaven_legion_helmet_quest', source[key]['quest']['key'])
 
     def test_ready_keeps_source_aliases_and_existing_canonical_reference(self):
         record = tool.build_records([source_quest()], [source_claim()])[0]['definition']

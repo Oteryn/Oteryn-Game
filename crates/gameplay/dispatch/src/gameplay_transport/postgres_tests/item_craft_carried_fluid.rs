@@ -334,6 +334,7 @@ fn scenario(case: Case, name: &str) -> TestResult {
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        deps.bind_lease(fence).await?;
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 15, 18])
                 .ok_or("craft offer selectable")?;
@@ -422,7 +423,7 @@ fn scenario(case: Case, name: &str) -> TestResult {
 
                     assert_eq!(sqlx::query_scalar::<_,i32>("SELECT charges FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(72).as_slice()).fetch_one(&harness.pool).await?,498);
                     let before:serde_json::Value=sqlx::query_scalar("SELECT to_jsonb(t) FROM game_item_timed_states t WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(72).as_slice()).fetch_one(&harness.pool).await?;
-                    let permit=owner.spell_lane_permit().await.ok_or("move lane")?;
+                    let permit=owner.optional_spell_lane_permit().await.ok_or("move lane")?;
                     let weights=crate::gameplay_transport::item_ref_admission::NativeItemWeights(native);
                     let moved=owner.root.commit_item_loop_move(&permit,owner.character,owner.holder,&fence,
                         crate::foundation::CommandRef::new(fence.game_session_id,crate::foundation::CommandId::new(901).map_err(debug)?),&weights,
@@ -437,7 +438,7 @@ fn scenario(case: Case, name: &str) -> TestResult {
                     assert_eq!(sqlx::query_scalar::<_,i32>("SELECT charges FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(72).as_slice()).fetch_one(&harness.pool).await?,496);
                     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_timed_state_writes WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(72).as_slice()).fetch_one(&harness.pool).await?,2,"movement must not checkpoint or debit charges");
                     let frozen:serde_json::Value=sqlx::query_scalar("SELECT to_jsonb(t) FROM game_item_timed_states t WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(72).as_slice()).fetch_one(&harness.pool).await?;
-                    let permit=owner.spell_lane_permit().await.ok_or("storage lane")?;
+                    let permit=owner.optional_spell_lane_permit().await.ok_or("storage lane")?;
                     let ground={let runtime=owner.runtime.lock().await;
                         crate::durability::item_loop_move::LoopGround::from_native_owner(action_room,&runtime,
                             MovementLocalPosition{x:6,y:0,floor:7},&crate::map::overlay::map_revision(&base)).map_err(debug)?};

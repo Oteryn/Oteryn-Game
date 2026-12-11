@@ -120,7 +120,15 @@ fn cwarlock_live_owner_resumes_unpublished_party_payment_postgres() -> TestResul
     scenario(admin, 11)
 }
 
-fn scenario(_admin: String, mode: u8) -> TestResult {
+#[test]
+fn cwarlock_lever_preserves_occupied_refusal_for_retained_phase_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(admin, 10)
+}
+
+pub(super) fn scenario(_admin: String, mode: u8) -> TestResult {
     let started = std::time::Instant::now();
     super::kill_reward_e2e_fixtures::scenario_thread::run("cwarlock", move || {
         run(async |admin| {
@@ -388,7 +396,7 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                     .map_err(debug)?;
             }
             let handoff = matches!(mode, 8 | 9);
-            let mut peer = if matches!(mode, 5 | 10 | 12) || handoff {
+            let mut peer = if matches!(mode, 5 | 10 | 12 | 13 | 14) || handoff {
                 Some(
                     Box::pin(prepare_peer(
                         &h,
@@ -406,6 +414,22 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                 None
             };
             use std::sync::atomic::Ordering;
+            if matches!(mode, 13 | 14) {
+                stale_party_reconciliation(
+                    &h,
+                    &mut owner,
+                    admitted,
+                    peer.as_ref().ok_or("stale party peer")?,
+                    &placement,
+                    key,
+                    mode == 13,
+                )
+                .await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             if mode == 12 {
                 use super::source_boss_handoff_fixtures::{
                     PaidWireLeverFixture, recover_paid_wire_use,
@@ -462,9 +486,11 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
             } else if mode == 5 {
                 super::source_boss_handoff_fixtures::with_unrelated_admission(
                     &owner,
+                    // The observer must stay off the five staging pads so it cannot join
+                    // the captured party between preparation and payment.
                     MovementLocalPosition {
-                        x: 33842,
-                        y: 32144,
+                        x: 33843,
+                        y: 32146,
                         floor: 3,
                     },
                     use_command,
@@ -671,7 +697,7 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
             let cooldown: i64 = sqlx::query_scalar("SELECT available_at-floor(extract(epoch FROM clock_timestamp())*1000)::bigint FROM game_character_boss_cooldowns WHERE boss_key=$1")
                 .bind(source::BOSS).fetch_one(&h.pool).await?;
             assert!((71_990_000..=72_000_000).contains(&cooldown));
-            if mode == 1 {
+            if matches!(mode, 1 | 10) {
                 move_to(
                     &owner,
                     &admitted,
@@ -684,6 +710,23 @@ fn scenario(_admin: String, mode: u8) -> TestResult {
                     },
                 )
                 .await?;
+                if mode == 10 {
+                    // Leave the room without running its phase retirement turn.
+                    sqlx::query("UPDATE game_character_boss_cooldowns SET available_at=1 WHERE boss_key=$1")
+                        .bind(source::BOSS).execute(&h.pool).await?;
+                    owner.clock_origin = owner.clock_origin.checked_sub(
+                        crate::gameplay_transport::map_door::WORLD_ACTION_COOLDOWN,
+                    ).ok_or("clock")?;
+                    let revision = crate::map::view::MapFacts::object_revision(world.facts(), key);
+                    assert_eq!(
+                        use_lever(&owner, &admitted, &placement, revision, 5).await,
+                        UseDisposition::Occupied,
+                    );
+                    drop(owner);
+                    drop(authority);
+                    drop(seal);
+                    return h.cleanup().await;
+                }
                 tick(&owner, began).await;
                 owner.clock_origin = owner
                     .clock_origin
@@ -933,6 +976,11 @@ async fn use_lever(
     let Some(actor) = admitted.runtime_actor else {
         return UseDisposition::Rejected;
     };
+    // Direct owner calls bypass connection ingress. Run the same controller
+    // gate so the stale-transport case cannot execute a lever on the live actor.
+    if !owner.command_controller_current(*admitted).await {
+        return UseDisposition::Rejected;
+    }
     owner
         .use_object(
             actor,
@@ -1155,4 +1203,213 @@ fn cwarlock_donor_wave_clock_uses_twenty_two_and_forty_five_second_branches() {
     );
     assert_eq!(waves[21].count, 22);
     assert_eq!(waves[21].creatures, phases::FALCONS);
+}
+
+/// Both lever definitions use execute_source_boss_lever and finish_source_boss_payment.
+/// Exercise their two error exits with the production Court Warlock payment writer.
+async fn stale_party_reconciliation(
+    h: &Harness,
+    owner: &mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    peer: &crate::gameplay_transport::connection::AdmittedSession,
+    placement: &[u8],
+    key: u64,
+    wire: bool,
+) -> TestResult {
+    use crate::durability::boss_encounter::{
+        SourceBossAdmission, SourceBossLever, SourceBossReservation,
+    };
+    use crate::gameplay_transport::{
+        quest_callbacks::SOURCE_BOSS_COMMIT_ACK_LOST,
+        session_ingress::{CommandAction, SessionCommandStream},
+    };
+    use oteryn_protocol_oteryn::world_object::{decode_use_result, encode_use_intent};
+    use std::sync::atomic::Ordering;
+    let session = admitted.game_session_id;
+    let command = admitted.continuity.next_command_id;
+    let stale = || async {
+        // Model the durable generation change made by a peer reconnect, while
+        // keeping the retained party's original fences untouched.
+        let changed = sqlx::query("UPDATE game_durability_reconnect_sessions SET current_generation=current_generation+1 WHERE game_session_id=encode($1,'hex')::uuid AND current_generation=$2::text::numeric")
+            .bind(peer.game_session_id.as_bytes().as_slice()).bind(peer.continuity.connection_generation.to_string()).execute(&h.pool).await?;
+        assert_eq!(changed.rows_affected(), 1);
+        TestResult::Ok(())
+    };
+    let mut after = admitted;
+    if wire {
+        let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+        owner
+            .states
+            .quest_callbacks
+            .lose_source_boss_commit_ack
+            .store(true, Ordering::Release);
+        let payload = encode_use_intent(&WorldObjectTarget {
+            placement: placement.to_vec(),
+            expected_revision: 0,
+        })
+        .map_err(debug)?;
+        let exchange = SOURCE_BOSS_COMMIT_ACK_LOST.scope(
+            Arc::clone(&barrier),
+            super::event_object_uncertainty::exchange_uncertain(owner, admitted, &payload),
+        );
+        tokio::pin!(exchange);
+        tokio::select! {
+            result = &mut exchange => return Err(format!("lever missed lost-ack barrier: {result:?}").into()),
+            () = barrier.0.notified() => {}
+        }
+        let paid: i64 = sqlx::query_scalar("SELECT count(*) FROM game_source_boss_admissions")
+            .fetch_one(&h.pool)
+            .await?;
+        assert_eq!(
+            paid, 1,
+            "the payment committed before its acknowledgement was lost"
+        );
+        stale().await?;
+        barrier.1.notify_one();
+        // This real serve-loop fixture fails if any terminal refusal is sent.
+        after = exchange.await?;
+    } else {
+        owner
+            .states
+            .quest_callbacks
+            .interrupt_source_boss_before_projection
+            .store(true, Ordering::Release);
+        assert_eq!(
+            use_lever(owner, &admitted, placement, 0, command).await,
+            UseDisposition::Rejected
+        );
+        stale().await?;
+        owner.clock_origin -= std::time::Duration::from_secs(1);
+        assert_eq!(
+            use_lever(owner, &admitted, placement, 0, command + 1).await,
+            UseDisposition::Rejected
+        );
+    }
+    assert!(
+        owner.source_boss_use_unresolved(session),
+        "reconciliation authority rejection must retain the payment owner"
+    );
+    assert!(
+        owner.has_pending_paid_quest_callback(peer.game_session_id),
+        "the staged party publication remains reserved"
+    );
+    let cooldowns =
+        super::source_boss_handoff_fixtures::active_cooldowns(h, SourceBossLever::CourtWarlock)
+            .await?;
+    assert_eq!(cooldowns.len(), 2);
+    let admission = SourceBossReservation {
+        id: cooldowns[0].1.as_slice().try_into()?,
+        lever: SourceBossLever::CourtWarlock,
+        party: vec![
+            admitted.item_fence.ok_or("initiator fence")?,
+            peer.item_fence.ok_or("peer fence")?,
+        ],
+    };
+    assert!(
+        matches!(
+            owner
+                .root
+                .source_boss_lever_admission(
+                    owner.character,
+                    owner.holder,
+                    admission.clone(),
+                    owner.reset_epoch,
+                    SourceBossAdmission::Reconcile
+                )
+                .await,
+            Err(crate::durability::DurabilityError::CommitRejected)
+        ),
+        "the production receipt reader must reject the stale party before reading the receipt"
+    );
+    owner.clock_origin -= std::time::Duration::from_secs(1);
+    let map = owner.bundle_map().ok_or("lever map")?;
+    assert_eq!(
+        crate::map::view::MapFacts::object_revision(&map.facts, key),
+        0,
+        "publication must remain staged"
+    );
+    if wire {
+        let reference = CommandRef::new(session, CommandId::new(command).map_err(debug)?);
+        assert!(
+            owner
+                .states
+                .command_ingress
+                .pending_reconciliation(reference),
+            "the command stays IssuedUnknown"
+        );
+    }
+    let changed = sqlx::query("UPDATE game_durability_reconnect_sessions SET current_generation=$2::text::numeric WHERE game_session_id=encode($1,'hex')::uuid AND current_generation=$2::text::numeric+1")
+        .bind(peer.game_session_id.as_bytes().as_slice()).bind(peer.continuity.connection_generation.to_string()).execute(&h.pool).await?;
+    assert_eq!(changed.rows_affected(), 1);
+    if wire {
+        assert!(owner.reconcile_source_boss(None).await);
+        let ingress = &owner.states.command_ingress;
+        ingress
+            .recover_trade_continuity(&mut after)
+            .ok_or("recovered continuity")?;
+        let mut stream =
+            SessionCommandStream::open(Some(ingress), &after).ok_or("replay stream")?;
+        let CommandAction::Replay(frame, _) = stream
+            .begin(
+                command,
+                after.continuity.connection_generation,
+                after.continuity.server_sequence,
+                false,
+            )
+            .map_err(debug)?
+        else {
+            return Err("committed command must replay".into());
+        };
+        let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame).map_err(debug)?;
+        let result =
+            oteryn_protocol_oteryn::decode_command_result(envelope.payload()).map_err(debug)?;
+        assert_eq!(
+            result.status,
+            oteryn_protocol_oteryn::CommandStatus::DuplicateReplay
+        );
+        assert_eq!(
+            decode_use_result(result.payload).map_err(debug)?,
+            UseDisposition::Committed
+        );
+    } else {
+        assert_eq!(
+            use_lever(owner, &admitted, placement, 0, command + 2).await,
+            UseDisposition::Committed
+        );
+    }
+    assert!(!owner.source_boss_use_unresolved(session));
+    assert_eq!(
+        crate::map::view::MapFacts::object_revision(&map.facts, key),
+        1
+    );
+    assert!(owner.reconcile_source_boss(None).await);
+    assert_eq!(
+        crate::map::view::MapFacts::object_revision(&map.facts, key),
+        1,
+        "publication completes once"
+    );
+    assert_eq!(
+        super::source_boss_handoff_fixtures::active_cooldowns(h, SourceBossLever::CourtWarlock)
+            .await?,
+        cooldowns,
+        "reconciliation neither repays nor drops the original cooldowns"
+    );
+    super::source_boss_handoff_fixtures::assert_paid_receipt(h, &admission.id).await?;
+    Ok(())
+}
+
+#[test]
+fn source_boss_lost_ack_stale_party_retains_wire_owner_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(admin, 13)
+}
+
+#[test]
+fn source_boss_direct_retry_stale_party_retains_payment_owner_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(admin, 14)
 }

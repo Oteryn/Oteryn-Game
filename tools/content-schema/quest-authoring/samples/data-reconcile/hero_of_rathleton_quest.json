@@ -1,0 +1,22 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.hero_of_rathleton_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "Both donors use targetMonster:getPosition() in creaturescripts_glooth_horror.lua:14 without binding targetMonster in the death callback. A spawn receiver cannot be assigned from the encounter description. FastWay also has a read at movements_fast_way.lua:20 without a verified source writer."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Both donors use targetMonster:getPosition() in creaturescripts_glooth_horror.lua:14 without binding targetMonster in the death callback. A spawn receiver cannot be assigned from the encounter description. FastWay also has a read at movements_fast_way.lua:20 without a verified source writer."
+    },
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "Neither donor supplies a quest-wide level gate. Pinned TibiaWiki page 69694 revision 1078130 has lvl=? and recommends 200."
+    }
+  ]
+}

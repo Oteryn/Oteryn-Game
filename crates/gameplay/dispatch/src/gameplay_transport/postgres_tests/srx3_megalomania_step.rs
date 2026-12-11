@@ -207,7 +207,7 @@ fn srx3_megalomania_native_corpses_player_and_creature_steps_postgres() -> TestR
                 .map(|item| item.item_instance_id)
                 .collect();
             assert!(!later_ids.contains(&original));
-            let permit = view.spell_lane_permit().await.ok_or("real replay lane")?;
+            let permit = view.optional_spell_lane_permit().await.ok_or("real replay lane")?;
             let replay = h
                 .root
                 .commit_source_ground_step(&permit, view.character, view.holder, &first_input)
@@ -402,7 +402,7 @@ fn srx3_megalomania_native_corpses_player_and_creature_steps_postgres() -> TestR
                         .await?
                         .ok_or("actual33949 prefix before the original nil barrier")?;
                 let permit = view
-                    .spell_lane_permit()
+                    .optional_spell_lane_permit()
                     .await
                     .ok_or("actual Creature Item lane")?;
                 view.drain_source_creature_ground_steps(&permit, view.owner_now().get())
@@ -445,7 +445,7 @@ fn srx3_megalomania_native_corpses_player_and_creature_steps_postgres() -> TestR
                     .map(|item| item.item_instance_id)
                     .collect::<Vec<_>>();
                 let permit = view
-                    .spell_lane_permit()
+                    .optional_spell_lane_permit()
                     .await
                     .ok_or("actual Creature replay lane")?;
                 assert!(
@@ -593,7 +593,7 @@ async fn original_tile(
         )
         .map_err(debug)?
     };
-    let permit = owner.spell_lane_permit().await.ok_or("actual tile lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("actual tile lane")?;
     owner
         .root
         .read_standing_player_tile(
@@ -616,7 +616,7 @@ async fn actual_creature_step(
     target: MovementLocalPosition,
 ) -> TestResult<Option<SourceGroundStep>> {
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("real Creature map lane")?;
     let queue = Arc::clone(&owner.states.spell_states.lock().await.spite_steps.creatures);
@@ -706,6 +706,35 @@ async fn actual_corpse(
     key: &str,
     ordinal: u64,
 ) -> TestResult {
+    let child = {
+        let mut runtime = owner.runtime.lock().await;
+        owner
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+            .ok_or("native source")?
+            .install_companion_policies(&mut runtime)
+            .map_err(debug)?;
+        runtime
+            .spawn_arena_opponent(key, at, |runtime, position| {
+                Some(free_tile(owner, runtime, position))
+            })
+            .map_err(debug)?
+    };
+    let now = queue_actual_lethal(owner, admitted, child, ordinal).await?;
+    super::srx3_native_source_cast_fixtures::drain_source_death(owner, child, now).await?;
+    assert_eq!(
+        owner.drain_kill_rewards(admitted.game_session_id).await,
+        crate::gameplay_transport::kill_reward::DrainOutcome::Drained
+    );
+    Ok(())
+}
+
+async fn queue_actual_lethal(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    child: ExactActorRef,
+    ordinal: u64,
+) -> TestResult<oteryn_simulation_determinism::SemanticTimeMicros> {
     use crate::foundation::runtime_actor_spell_types::{
         OwnerCombatBatch, OwnerCombatChange, OwnerCombatEffect, SpellOccurrenceBinding,
     };
@@ -724,19 +753,8 @@ async fn actual_corpse(
         now.get(),
     )
     .await?;
-    let child = {
+    {
         let mut runtime = owner.runtime.lock().await;
-        owner
-            .active_generation
-            .and_then(|active| active.native_gameplay())
-            .ok_or("native source")?
-            .install_companion_policies(&mut runtime)
-            .map_err(debug)?;
-        let child = runtime
-            .spawn_arena_opponent(key, at, |runtime, position| {
-                Some(free_tile(owner, runtime, position))
-            })
-            .map_err(debug)?;
         let maximum = runtime
             .companion_snapshot(child)
             .map_err(debug)?
@@ -790,12 +808,9 @@ async fn actual_corpse(
             &receipt,
             now.get() / 1000,
         );
-        child
-    };
-    super::srx3_native_source_cast_fixtures::drain_source_death(owner, child, now).await?;
-    assert_eq!(
-        owner.drain_kill_rewards(admitted.game_session_id).await,
-        crate::gameplay_transport::kill_reward::DrainOutcome::Drained
-    );
-    Ok(())
+    }
+    Ok(now)
 }
+
+#[path = "srx3_megalomania_step/flood.rs"]
+mod flood;

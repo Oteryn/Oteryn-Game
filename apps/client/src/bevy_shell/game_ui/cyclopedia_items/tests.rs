@@ -156,7 +156,7 @@ fn cyclopedia_items_reaches_catalogue_and_renders_confirmed_details() -> TestRes
     );
     app.update();
     click(&mut app, Action::Prices)?;
-    reply_to_prices(&mut receiver, &outbox)?;
+    reply_to_prices(&mut receiver, &outbox, false)?;
     app.update();
     assert!(visible(&mut app).contains("average 19"));
     // Topmost modal owns activation, even for a directly triggered Bevy event.
@@ -238,9 +238,24 @@ fn drop_sources_continue_after_inventory_inspection() -> TestResult {
     drop_sources_pages(true)
 }
 
+#[test]
+fn cyclopedia_prices_shows_statistics_refusal_with_market_closed() -> TestResult {
+    let (mut app, link, mut receiver, outbox) = catalogue_window()?;
+    click(&mut app, Action::Select(42))?;
+    click(&mut app, Action::Prices)?;
+    reply_to_prices(&mut receiver, &outbox, true)?;
+    app.update();
+    assert!(!link.market_panel().open);
+    let text = visible(&mut app);
+    assert!(text.contains(RELATED_OFFER));
+    assert!(text.contains("Too many market statistics requests. Please wait and try again."));
+    Ok(())
+}
+
 fn reply_to_prices(
     receiver: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
     outbox: &crate::play::Outbox,
+    refuse_statistics: bool,
 ) -> TestResult {
     let PlayCommand::Market(command) = receiver
         .try_recv()
@@ -297,17 +312,24 @@ fn reply_to_prices(
             server_sequence: 2,
             status: oteryn_session::CommandStatus::Accepted,
             payload: oteryn_client_runtime::market::market_details::encode_reply(
-                &Reply::Statistics(Statistics {
-                    definition: 42,
-                    as_of_us: 2592000000000,
-                    trades: 1,
-                    units: 1,
-                    minimum: Some(19),
-                    maximum: Some(19),
-                    average: Some(19),
-                    sell: summary,
-                    ..default()
-                }),
+                &if refuse_statistics {
+                    Reply::Refused {
+                        code:
+                            oteryn_client_runtime::market::market_details::STATISTICS_RATE_LIMITED,
+                    }
+                } else {
+                    Reply::Statistics(Statistics {
+                        definition: 42,
+                        as_of_us: 2592000000000,
+                        trades: 1,
+                        units: 1,
+                        minimum: Some(19),
+                        maximum: Some(19),
+                        average: Some(19),
+                        sell: summary,
+                        ..default()
+                    })
+                },
             )
             .map_err(|e| format!("{e:?}"))?,
         },
@@ -379,7 +401,7 @@ fn drop_sources_pages(inspect_between_pages: bool) -> TestResult {
             app.update();
             click(&mut app, Action::Prices)?;
             assert_eq!(link.inspection_panel().catalogue_market, Some(42));
-            reply_to_prices(&mut receiver, &outbox)?;
+            reply_to_prices(&mut receiver, &outbox, false)?;
             app.update();
             assert!(visible(&mut app).contains("average 19"));
             assert!(
@@ -597,7 +619,7 @@ fn item_valuation_uses_confirmed_market_or_entered_unit_price() -> TestResult {
     outbox.bevy_analyser_initialize();
     click(&mut app, Action::Select(42))?;
     click(&mut app, Action::Prices)?;
-    reply_to_prices(&mut receiver, &outbox)?;
+    reply_to_prices(&mut receiver, &outbox, false)?;
     app.update();
     click(&mut app, Action::MarketValue)?;
     assert_eq!(link.analyser_panel().loot_prices.get(&42), Some(&19));

@@ -1,19 +1,28 @@
 //! Supply stash over the retained panel and its existing command owner.
+mod supply_filter;
 #[cfg(test)]
 mod tests;
 mod widgets;
+
+mod prices;
+
 use super::{
     super::{owner::HostOwner, ui::Skins},
     GameModal,
     modal::ModalGuard,
 };
+use bevy::picking::{events::PointerClick, pointer::PointerButton};
 use bevy::{input_focus::InputFocus, prelude::*, text::EditableText, ui_widgets::Activate};
-use oteryn_client_ui::stash::{Intent, StashPanel, visible_rows, visible_withdraw};
+use oteryn_client_ui::stash::{
+    ContainerStow, Intent, StashPanel, stash::StashRowAction, visible_rows, visible_withdraw,
+};
 use oteryn_client_ui_bevy as source;
+use oteryn_session::container_batch::Request as ContainerRequest;
+use supply_filter::{SupplyFilter, SupplyMenu, SupplySelection};
 #[derive(Component)]
 struct Quantity;
 #[derive(Component)]
-struct Row;
+struct Row([u8; 16]);
 #[derive(Component, Clone, Copy)]
 enum Field {
     Search,
@@ -25,6 +34,8 @@ type StashFields = Or<(With<Field>, With<Quantity>)>;
 enum Kind {
     Close,
     Filter,
+    SupplyMenu,
+    Supply(SupplySelection),
     ManageContainers,
     Sort,
     Reverse,
@@ -32,9 +43,18 @@ enum Kind {
     Next,
     Refresh,
     Row(usize),
+    RowAction([u8; 16], StashRowAction),
     Stow(usize),
+    StowAmount,
+    StowMatching,
+    StowContents,
+    StowStack,
+    PreviewContainer,
+    ConfirmContainer,
+    CancelContainer,
     Confirm,
     Cancel,
+    Market,
 }
 #[derive(Component)]
 struct Control {
@@ -42,8 +62,13 @@ struct Control {
     revision: u64,
     kind: Kind,
 }
+#[derive(Clone, Copy)]
+enum AmountTarget {
+    Withdraw(usize),
+    Stow(oteryn_client_runtime::stash::ItemHandle),
+}
 struct Amount {
-    row: usize,
+    target: AmountTarget,
     value: u32,
     max: u32,
 }
@@ -55,13 +80,17 @@ struct State {
     root: Option<Entity>,
     amount: Option<Amount>,
     dirty: bool,
-    filter: Option<Entity>,
+    filter: Option<(Entity, Kind)>,
     confirm: Option<Entity>,
+    market_available: bool,
+    row_menu: Option<[u8; 16]>,
+    carried_menu: Option<(usize, bool)>,
+    loot_available: bool,
 }
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
-        .add_systems(Update, (keyboard, project).chain())
+        .add_systems(Update, (keyboard, project, prices::hover).chain())
         .add_systems(
             PostUpdate,
             (finish_filter, finish_confirm).after(bevy::text::EditableTextSystems),
@@ -76,12 +105,41 @@ fn valid(owner: &HostOwner, state: &State) -> bool {
         })
 }
 fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
+    if matches!(kind, Kind::Previous | Kind::Next) {
+        if state.amount.is_none()
+            && !owner.modal_active()
+            && owner.generation() == state.generation
+            && let (Some(play), Some(displayed)) = (&owner.play, &state.panel)
+            && !play.view.gameplay_input_blocked(&play.link)
+            && !matches!(displayed.container_stow, ContainerStow::Quoted { .. })
+        {
+            let intent = if kind == Kind::Next {
+                Intent::Next
+            } else {
+                Intent::Previous
+            };
+            play.link.stash_page(displayed, intent);
+        }
+        return;
+    }
     if !valid(owner, state) {
         return;
     }
     let Some(play) = &owner.play else {
         return;
     };
+    if let Some(panel) = &state.panel
+        && let ContainerStow::Quoted { id, .. } = panel.container_stow
+    {
+        match kind {
+            Kind::ConfirmContainer => play
+                .link
+                .stash_container_request(panel, ContainerRequest::Confirm { preview: id }),
+            Kind::CancelContainer | Kind::Close => play.link.stash_container_cancel(panel),
+            _ => return,
+        }
+        return;
+    }
     match kind {
         Kind::ManageContainers if state.amount.is_none() => {
             if !play.link.quick_loot_panel().selected {
@@ -90,11 +148,26 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
             play.link.stash_close();
             play.link.discovery_open(98);
         }
+        Kind::Market if state.amount.is_none() && play.link.market_available() => {
+            play.link.market_set_open(true);
+        }
         Kind::Close => {
             play.link.stash_close();
             state.amount = None;
         }
+        Kind::RowAction(row, action) if state.row_menu == Some(row) && state.amount.is_none() => {
+            if let Some(panel) = &state.panel {
+                play.link.stash_row_action(
+                    panel,
+                    oteryn_client_ui::stash::stash::StashRowIntent { row, action },
+                );
+            }
+            state.row_menu = None;
+            state.dirty = true;
+        }
         Kind::Row(row) => {
+            state.row_menu = None;
+            state.carried_menu = None;
             if state.amount.is_some() {
                 return;
             }
@@ -108,14 +181,15 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
                 && let Some(item) = panel.rows.get(*index).filter(|item| item.quantity > 0)
             {
                 state.amount = Some(Amount {
-                    row,
+                    target: AmountTarget::Withdraw(row),
                     value: 1,
-                    max: item.quantity,
+                    max: item.withdraw_maximum(),
                 });
                 state.dirty = true;
             }
         }
         Kind::Cancel => {
+            state.carried_menu = None;
             state.amount = None;
             state.confirm = None;
             state.dirty = true;
@@ -123,24 +197,108 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
         Kind::Confirm => {
             if let Some(amount) = state.amount.take()
                 && let Some(panel) = &state.panel
-                && let Some(intent) = visible_withdraw(panel, amount.row, amount.value)
             {
-                play.link.stash_request_bound(panel, intent);
+                let intent = match amount.target {
+                    AmountTarget::Withdraw(row) => visible_withdraw(panel, row, amount.value),
+                    AmountTarget::Stow(handle) => Some(Intent::StowQuantity {
+                        handle,
+                        amount: amount.value,
+                    }),
+                };
+                if let Some(intent) = intent {
+                    play.link.stash_request_bound(panel, intent);
+                }
                 state.dirty = true;
             }
         }
         Kind::Stow(row) if state.amount.is_none() => {
-            if let Some(panel) = &state.panel
-                && let Some(intent) =
-                    oteryn_client_ui::stash::carried_intent(panel, &panel.carried, row)
-            {
-                play.link.stash_request_bound(panel, intent);
+            let Some(panel) = state
+                .panel
+                .as_ref()
+                .filter(|panel| panel.selected && !panel.pending)
+            else {
+                return;
+            };
+            let Some(item) = panel.carried.get(row) else {
+                return;
+            };
+            let container = panel.backpack == Some(item.handle)
+                || play.view.scene().container_flag(item.appearance_id) == Some(true)
+                || play
+                    .link
+                    .container_panel()
+                    .views
+                    .as_ref()
+                    .is_some_and(|views| {
+                        views.views.iter().any(|view| {
+                            view.browse.is_none() && view.container_handle == item.handle
+                        })
+                    });
+            if panel.actions_selected || (panel.container_selected && container) {
+                state.row_menu = None;
+                state.carried_menu =
+                    (state.carried_menu != Some((row, container))).then_some((row, container));
+                state.dirty = true;
+            } else {
+                play.link
+                    .stash_request_bound(panel, Intent::Stow(item.handle));
             }
+        }
+        Kind::StowAmount | Kind::StowMatching | Kind::StowContents | Kind::StowStack
+            if state.amount.is_none() =>
+        {
+            let Some((row, container)) = state.carried_menu else {
+                return;
+            };
+            let Some(panel) = state.panel.as_ref().filter(|panel| panel.actions_selected) else {
+                return;
+            };
+            let Some(item) = panel.carried.get(row) else {
+                return;
+            };
+            let handle = item.handle;
+            match kind {
+                Kind::StowAmount if !container => {
+                    state.amount = Some(Amount {
+                        target: AmountTarget::Stow(handle),
+                        value: 1,
+                        max: item.count.get().min(100),
+                    });
+                }
+                Kind::StowMatching if !container => {
+                    play.link
+                        .stash_request_bound(panel, Intent::StowMatching(handle));
+                }
+                Kind::StowContents if container => {
+                    play.link
+                        .stash_request_bound(panel, Intent::StowContents(handle));
+                }
+                Kind::StowStack if !container => {
+                    play.link.stash_request_bound(panel, Intent::Stow(handle));
+                }
+                _ => return,
+            }
+            state.carried_menu = None;
+            state.dirty = true;
+        }
+        Kind::PreviewContainer if state.amount.is_none() => {
+            if let Some((row, true)) = state.carried_menu
+                && let Some(panel) = &state.panel
+                && let Some(item) = panel.carried.get(row)
+            {
+                play.link.stash_container_request(
+                    panel,
+                    ContainerRequest::Preview {
+                        source: item.handle,
+                        recursive: true,
+                    },
+                );
+            }
+            state.carried_menu = None;
+            state.dirty = true;
         }
         Kind::Reverse if state.amount.is_none() => play.link.stash_reverse(),
         Kind::Sort if state.amount.is_none() => play.link.stash_sort(),
-        Kind::Previous if state.amount.is_none() => play.link.stash_request(Intent::Previous),
-        Kind::Next if state.amount.is_none() => play.link.stash_request(Intent::Next),
         Kind::Refresh if state.amount.is_none() => play.link.stash_request(Intent::Refresh),
         _ => {
             return;
@@ -148,24 +306,75 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
     }
     state.filter = None;
 }
+fn open_row_menu(
+    mut event: On<PointerClick>,
+    rows: Query<(&Row, &Control)>,
+    guard: ModalGuard,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+) {
+    if event.button != PointerButton::Secondary || !guard.allows(event.entity) {
+        return;
+    }
+    let Ok((row, control)) = rows.get(event.entity) else {
+        return;
+    };
+    if control.generation != state.generation
+        || control.revision != state.revision
+        || state.amount.is_some()
+        || !valid(&owner, &state)
+        || !state.panel.as_ref().is_some_and(|panel| {
+            panel.selected
+                && panel.actions_selected
+                && !panel.pending
+                && panel
+                    .rows
+                    .iter()
+                    .any(|item| item.handle == row.0 && !item.migration_required)
+        })
+    {
+        return;
+    }
+    event.propagate(false);
+    state.carried_menu = None;
+    state.row_menu = (state.row_menu != Some(row.0)).then_some(row.0);
+    state.dirty = true;
+}
+
 fn activate(
     event: On<Activate>,
     controls: Query<&Control>,
-    guard: ModalGuard,
+    mut ui: ParamSet<(ModalGuard, Query<&mut Node, With<SupplyMenu>>)>,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
 ) {
     let Ok(control) = controls.get(event.entity) else {
         return;
     };
-    if !guard.allows(event.entity)
+    if !ui.p0().allows(event.entity)
         || control.generation != state.generation
         || control.revision != state.revision
     {
         return;
     }
-    if control.kind == Kind::Filter && state.amount.is_none() && valid(&owner, &state) {
-        state.filter = Some(event.entity);
+    if matches!(
+        control.kind,
+        Kind::Filter | Kind::Supply(_) | Kind::SupplyMenu
+    ) {
+        if state.amount.is_some() || !valid(&owner, &state) {
+            return;
+        }
+        if control.kind == Kind::SupplyMenu {
+            if let Ok(mut node) = ui.p1().single_mut() {
+                node.display = if node.display == Display::None {
+                    Display::Flex
+                } else {
+                    Display::None
+                };
+            }
+        } else {
+            state.filter = Some((event.entity, control.kind));
+        }
     } else if control.kind == Kind::Confirm {
         state.confirm = Some(event.entity);
     } else {
@@ -178,7 +387,7 @@ fn finish_filter(
     fields: Query<(&Field, &EditableText)>,
     guard: ModalGuard,
 ) {
-    let Some(entity) = state.filter else {
+    let Some((entity, kind)) = state.filter else {
         return;
     };
     if !guard.allows(entity) || !valid(&owner, &state) {
@@ -205,7 +414,14 @@ fn finish_filter(
     }
     state.filter = None;
     if let Some(play) = &owner.play {
-        play.link.stash_filter(search, category, trader);
+        let mut supply = SupplyFilter::parse(&play.link.stash_panel().category);
+        if !category.is_empty() || supply.special_label().is_none() {
+            supply.category = category;
+        }
+        if let Kind::Supply(selection) = kind {
+            supply.select(selection);
+        }
+        play.link.stash_filter(search, supply.encode(), trader);
     }
 }
 fn keyboard(
@@ -267,7 +483,12 @@ fn keyboard(
                 }
             }
         } else if event.key_code == KeyCode::Escape && !event.repeat {
-            perform(&owner, &mut state, Kind::Close);
+            let menu_open = state.row_menu.take().is_some() | state.carried_menu.take().is_some();
+            if menu_open {
+                state.dirty = true;
+            } else {
+                perform(&owner, &mut state, Kind::Close);
+            }
         }
     }
 }
@@ -293,12 +514,35 @@ fn project(
     mut focus: ResMut<InputFocus>,
     fields: Query<(), StashFields>,
 ) {
+    if !owner.modal_active()
+        && let Some(play) = &owner.play
+        && !play.view.gameplay_input_blocked(&play.link)
+    {
+        play.link.stash_open_row_market();
+    }
     let panel = owner
         .play
         .as_ref()
         .map(|play| play.link.stash_panel())
         .filter(|panel| panel.open);
+    if let (Some(panel), Some(play)) = (&panel, &owner.play) {
+        play.link.stash_container_refresh(panel);
+    }
+    let market_available = panel.is_some()
+        && owner
+            .play
+            .as_ref()
+            .is_some_and(|play| play.link.market_available());
     let changed = state.generation != owner.generation() || panel != state.panel;
+    let loot_available = panel.is_some()
+        && owner
+            .play
+            .as_ref()
+            .is_some_and(|play| play.link.quick_loot_panel().selected);
+    state.dirty |=
+        state.market_available != market_available || state.loot_available != loot_available;
+    state.loot_available = loot_available;
+    state.market_available = market_available;
     if !changed && !state.dirty {
         return;
     }
@@ -309,6 +553,8 @@ fn project(
         commands.entity(root).despawn();
     }
     if changed {
+        state.row_menu = None;
+        state.carried_menu = None;
         state.amount = None;
         state.filter = None;
         state.confirm = None;

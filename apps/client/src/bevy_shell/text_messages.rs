@@ -1,6 +1,9 @@
 //! OTClient screen areas over confirmed messages; chat retains its independent history.
 use super::{game_ui::GameRegions, owner::HostOwner, ui::Skins};
-use crate::play::{PlayView, feature_local_text_messages::view::LookMessage};
+use crate::play::{
+    PlayView,
+    feature_local_text_messages::view::{LookMessage, NoticeKind},
+};
 use bevy::prelude::*;
 use oteryn_session::ServerMessage;
 use std::time::Duration;
@@ -13,28 +16,33 @@ enum Area {
     Center,
     Bottom,
     Private,
+    WorldInfo,
 }
 impl Area {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Top,
         Self::Look,
         Self::Center,
         Self::Bottom,
         Self::Private,
         Self::Loot,
+        Self::WorldInfo,
     ];
 }
 #[derive(Component)]
 struct ScreenArea(Area);
+#[derive(Component)]
+struct TrackedDropAlert;
 struct ScreenMessage {
     text: String,
     colour: [u8; 3],
     expires: Duration,
-    kind: Option<crate::play::feature_local_text_messages::view::NoticeKind>,
+    kind: Option<NoticeKind>,
 }
 #[derive(Resource, Default)]
 struct ScreenMessages {
-    slots: [Option<ScreenMessage>; 6],
+    slots: [Option<ScreenMessage>; Area::ALL.len()],
+    tracked_drop: Option<(String, Duration)>,
     generation: Option<u64>,
     dismissals: u64,
     last_sequence: Option<u64>,
@@ -72,6 +80,7 @@ impl ScreenMessages {
             self.namespace = namespace;
             self.last_sequence = None;
             self.slots = default();
+            self.tracked_drop = None;
         }
         for message in view.server_messages() {
             if self
@@ -80,14 +89,24 @@ impl ScreenMessages {
             {
                 continue;
             }
-            let (area, text, colour) = match &message.value {
-                ServerMessage::StatusText(text) => (Area::Bottom, text, [255; 3]),
-                ServerMessage::Warning(text) => (Area::Center, text, [245, 94, 94]),
-                ServerMessage::Advance(text) => (Area::Top, text, [255; 3]),
-                ServerMessage::BossDefeated(_) => continue,
-            };
-            self.show(area, text, colour, now);
             self.last_sequence = Some(message.server_sequence);
+            use std::borrow::Cow;
+            let (area, text, colour) = match &message.value {
+                ServerMessage::StatusText(text) => {
+                    (Area::Bottom, Cow::Borrowed(text.as_str()), [255; 3])
+                }
+                ServerMessage::Warning(text) => {
+                    (Area::Center, Cow::Borrowed(text.as_str()), [245, 94, 94])
+                }
+                ServerMessage::Advance(text) => (Area::Top, Cow::Borrowed(text.as_str()), [255; 3]),
+                ServerMessage::BossDefeated(creature) => (
+                    Area::Top,
+                    Cow::Owned(oteryn_client_ui::boss_defeated::defeat_text(creature)),
+                    [255; 3],
+                ),
+                ServerMessage::LeaderMonsterKilled { .. } => continue,
+            };
+            self.show(area, &text, colour, now);
         }
     }
     fn observe_look(&mut self, message: &LookMessage, now: Duration) {
@@ -101,13 +120,37 @@ impl ScreenMessages {
 pub(super) fn install(app: &mut App) {
     app.init_resource::<ScreenMessages>()
         .add_systems(Startup, setup.after(super::game_ui::setup))
-        .add_systems(Update, (project, loot::project).chain());
+        .add_systems(
+            Update,
+            (
+                bind_alert_dismissals.before(super::input::route),
+                (project, loot::project).chain(),
+            ),
+        );
 }
+#[cfg(test)]
+pub(super) fn install_test_presenter(app: &mut App) {
+    app.init_resource::<ScreenMessages>()
+        .add_systems(Update, project);
+}
+
+// Attach the view's counter once when the connection is presented to the shell.
+fn bind_alert_dismissals(owner: NonSend<HostOwner>, mut generation: Local<Option<u64>>) {
+    let Some(play) = &owner.play else {
+        *generation = None;
+        return;
+    };
+    let current = Some(owner.generation());
+    if *generation != current {
+        play.view.bind_tracked_drop_dismissals(&play.link);
+        *generation = current;
+    }
+}
+
 fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions>) {
-    for area in Area::ALL {
+    let mut mount_text = |top, bottom| {
         let text = commands
             .spawn((
-                ScreenArea(area),
                 oteryn_client_ui_bevy::text(
                     "",
                     oteryn_client_ui_bevy::font(skins.font.clone(), false),
@@ -116,19 +159,8 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions>) {
                     position_type: PositionType::Absolute,
                     left: percent(10.),
                     width: percent(80.),
-                    top: match area {
-                        Area::Loot => percent(50.),
-                        Area::Top => percent(15.),
-                        Area::Private => percent(27.),
-                        Area::Look => percent(40.),
-                        Area::Center => percent(60.),
-                        Area::Bottom => Val::Auto,
-                    },
-                    bottom: if area == Area::Bottom {
-                        px(8.)
-                    } else {
-                        Val::Auto
-                    },
+                    top,
+                    bottom,
                     ..default()
                 },
                 GlobalZIndex(30),
@@ -136,17 +168,45 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions>) {
             .insert(TextLayout::justify(Justify::Center))
             .id();
         commands.entity(regions.world).add_child(text);
+        text
+    };
+    let areas = Area::ALL.map(|area| {
+        let top = match area {
+            Area::Loot => percent(50.),
+            Area::Top => percent(15.),
+            Area::WorldInfo => percent(6.),
+            Area::Private => percent(27.),
+            Area::Look => percent(40.),
+            Area::Center => percent(60.),
+            Area::Bottom => Val::Auto,
+        };
+        let bottom = if area == Area::Bottom {
+            px(8.)
+        } else {
+            Val::Auto
+        };
+        (area, mount_text(top, bottom))
+    });
+    let tracked_drop = mount_text(percent(33.), Val::Auto);
+    for (area, entity) in areas {
+        commands.entity(entity).insert(ScreenArea(area));
     }
+    commands
+        .entity(tracked_drop)
+        .insert((TrackedDropAlert, TextColor(Color::srgb_u8(255, 215, 0))));
 }
+
 fn project(
     owner: NonSend<HostOwner>,
     time: Res<Time<Real>>,
     mut state: ResMut<ScreenMessages>,
-    mut texts: Query<(&ScreenArea, &mut Text, &mut TextColor)>,
+    mut texts: Query<(&ScreenArea, &mut Text, &mut TextColor), Without<TrackedDropAlert>>,
+    mut drop_alerts: Query<&mut Text, With<TrackedDropAlert>>,
 ) {
     let now = time.elapsed();
     let (banners, popups) = if let Some(play) = &owner.play {
         let generation = Some(owner.generation());
+        let (banners, popups, dismissals, _) = play.view.screen_message_controls();
         if state.generation != generation {
             *state = ScreenMessages {
                 generation,
@@ -158,10 +218,7 @@ fn project(
         if reset
             && state.slots[Area::Private as usize]
                 .as_ref()
-                .is_some_and(|slot| {
-                    slot.kind
-                        == Some(crate::play::feature_local_text_messages::view::NoticeKind::Private)
-                })
+                .is_some_and(|slot| slot.kind == Some(NoticeKind::Private))
         {
             state.slots[Area::Private as usize] = None;
         }
@@ -170,9 +227,8 @@ fn project(
                 continue;
             }
             let (area, colour) = match notice.kind {
-                crate::play::feature_local_text_messages::view::NoticeKind::Private => {
-                    (Area::Private, [95, 247, 247])
-                }
+                NoticeKind::Private => (Area::Private, [95, 247, 247]),
+                NoticeKind::WorldInfo => (Area::WorldInfo, [255; 3]),
                 _ => (Area::Bottom, [255; 3]),
             };
             state.show(area, &notice.text, colour, now);
@@ -183,24 +239,51 @@ fn project(
         if let Some(message) = play.link.look_message() {
             state.observe_look(&message, now);
         }
-        let (banners, popups, dismissals, _) = play.view.screen_message_controls();
         if state.dismissals != dismissals {
             state.slots = default();
+            state.tracked_drop = None;
             state.dismissals = dismissals;
+        }
+        if owner.settings.preferences.game_window.messages
+            && state
+                .tracked_drop
+                .as_ref()
+                .is_none_or(|(_, expires)| now >= *expires)
+            && let Some(text) = play.link.take_tracked_drop_alert()
+        {
+            let expires = now.saturating_add(visible_time(&text));
+            state.tracked_drop = Some((text, expires));
         }
         let feedback = play.view.take_minimap_feedback();
         if !feedback.is_empty() {
             state.show(Area::Bottom, &feedback, [255; 3], now);
+        }
+        if banners && owner.settings.preferences.game_window.messages {
+            if let Some(receipts) = play.link.take_live_receipt_results() {
+                state.show(Area::Bottom, &receipts, [255; 3], now);
+            }
+        } else if owner.settings.preferences.panel_visible("chat") {
+            play.link.present_receipt_results_in_chat();
         }
         (banners, popups)
     } else {
         *state = ScreenMessages::default();
         (false, false)
     };
+    let alert = state
+        .tracked_drop
+        .as_ref()
+        .filter(|(_, expires)| now < *expires && owner.settings.preferences.game_window.messages)
+        .map_or("", |(text, _)| text.as_str());
+    for mut text in &mut drop_alerts {
+        if text.0 != alert {
+            text.0 = alert.into();
+        }
+    }
     for (area, mut text, mut colour) in &mut texts {
         let enabled = match area.0 {
             Area::Loot => continue,
-            Area::Top | Area::Bottom => banners,
+            Area::Top | Area::Bottom | Area::WorldInfo => banners,
             Area::Center => popups,
             Area::Look => true,
             Area::Private => owner.settings.preferences.game_window.private_messages,

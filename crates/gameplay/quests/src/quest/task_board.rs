@@ -21,6 +21,7 @@ pub const SELECTED: &str = "oteryn:taskboard/weekly/selected";
 pub const KILLS: &str = "oteryn:taskboard/weekly/kills";
 pub const POINTS: &str = "oteryn:taskboard/weekly/points";
 pub const BOUNTY_POINTS: &str = "oteryn:taskboard/bounty/points";
+pub const ELITE_BOUNTY_POINTS: &str = "oteryn:taskboard/bounty/elite-points";
 pub const TALISMAN_DAMAGE: &str = "oteryn:taskboard/bounty/talisman/damage";
 pub const TALISMAN_LIFE_LEECH: &str = "oteryn:taskboard/bounty/talisman/life-leech";
 pub const TALISMAN_LOOT: &str = "oteryn:taskboard/bounty/talisman/loot";
@@ -182,6 +183,7 @@ pub fn tracks() -> Vec<QuestTrack> {
         // persisted values and definition pins are not rewritten.
         track(POINTS, i64::MAX),
         track(BOUNTY_POINTS, i64::from(full::MAX_BOUNTY_POINTS)),
+        track(ELITE_BOUNTY_POINTS, i64::from(full::MAX_BOUNTY_POINTS)),
         track(full::SOULSEALS, i64::from(full::MAX_SOULSEALS)),
         track(full::BOARD_REVISION, i64::MAX),
     ];
@@ -250,7 +252,21 @@ pub fn transitions() -> Vec<QuestTransition> {
 
 /// The boot catalogue with the Task Board quest added.
 pub fn extend(catalogue: &QuestStateCatalogue) -> Result<QuestStateCatalogue, QuestCatalogueError> {
-    catalogue.with_quest(tracks(), transitions())
+    let mut extended = catalogue.with_quest(tracks(), transitions())?;
+    // The pre-Winter character definition is identical except for the new balance.
+    // Keep previously pinned boards admissible while their missing balance reads zero.
+    let previous = super::published_quest_pins::hash(
+        b"36845d4c6bb4ecd42e6cfe44997804d4a8359c230a39e9f4dff0eefb3fa3016c",
+    );
+    extended
+        .predecessors
+        .entry(QUEST.to_owned())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash: previous,
+            defaults: BTreeMap::from([(ELITE_BOUNTY_POINTS.to_owned(), 0)]),
+        });
+    Ok(extended)
 }
 
 /// The board as one Character's stored track values show it; a missing row reads as 0.

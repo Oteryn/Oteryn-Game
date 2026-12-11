@@ -77,7 +77,83 @@ struct CraftContext<'a, C> {
     node: &'a NodeIncarnationProof,
 }
 
+/// Soul Core craft tools are identified by their exact pinned Item definition.
+pub fn is_soul_core_craft_source(
+    native: &NativeGameplayState,
+    definition: &TypedDefinitionRef,
+) -> bool {
+    native_source_id(native, definition).is_some_and(|id| {
+        is_soul_core(id) || matches!(id, SOUL_PRISM_SOURCE_ID | EXALTED_CORE_SOURCE_ID)
+    })
+}
+
 impl DurabilityRoot {
+    /// Observe applicability without claiming authority for the caller's item scope.
+    /// An existing Soul Core receipt covers retries whose original handles are gone.
+    pub async fn has_soul_core_craft_candidate(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        world: crate::foundation::WorldId,
+        command: CommandRef,
+        source: Option<[u8; 16]>,
+        native: &NativeGameplayState,
+    ) -> Result<bool, DurabilityError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let (has_receipt, family, key, revision): (
+            bool,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        ) = self
+            .try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = super::super::db::begin_observation_transaction(holder, deadline).await?;
+                    crate::durability::character_authority::observe_recovery_fence(
+                        &mut tx, &recovery,
+                    )
+                    .await?;
+                    let candidate = sqlx::query_as(
+                        "SELECT r.present, i.definition_family, i.definition_production_key, i.definition_revision_ref
+                         FROM (SELECT EXISTS (
+                            SELECT 1 FROM game_item_craft_records
+                            WHERE game_session_id=encode($1,'hex')::uuid
+                              AND command_id=$2::text::numeric
+                              AND recipe IN ('oteryn:soulpit.fuse', 'oteryn:soulpit.prism', 'oteryn:soulpit.exalted')
+                         ) AS present) r
+                         LEFT JOIN game_item_instances i
+                           ON i.item_instance_id=encode($3,'hex')::uuid
+                          AND i.world_id=encode($4,'hex')::uuid",
+                    )
+                    .bind(command.game_session_id().as_bytes().as_slice())
+                    .bind(command.command_id().get().to_string())
+                    .bind(source.as_ref().map(|id| id.as_slice()))
+                    .bind(world.as_bytes().as_slice())
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    super::super::db::commit_semantic_transaction(tx, deadline).await?;
+                    Ok(candidate)
+                })
+            })
+            .await?;
+        Ok(has_receipt
+            || match (family, key, revision) {
+                (Some(family), Some(production_key), Some(revision_ref)) => {
+                    is_soul_core_craft_source(
+                        native,
+                        &TypedDefinitionRef {
+                            family,
+                            production_key,
+                            revision_ref,
+                        },
+                    )
+                }
+                _ => false,
+            })
+    }
+
     /// One exact USE receipt covers both inputs, random selection, output placement and audit.
     /// Probe before resolving live handles: a retired source still replays its committed result.
     #[allow(

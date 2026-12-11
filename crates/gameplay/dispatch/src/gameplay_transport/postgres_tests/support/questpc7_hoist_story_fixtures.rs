@@ -317,7 +317,7 @@ pub(super) async fn exercise(
                 movement_revision: expected.revision(),
             }
         };
-        let permit = owner.spell_lane_permit().await.ok_or("permit")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("permit")?;
         let allowed = owner
             .root
             .check_character_world_callback(

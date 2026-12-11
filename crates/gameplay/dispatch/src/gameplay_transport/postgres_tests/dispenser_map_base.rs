@@ -16,6 +16,8 @@ enum CaskCase {
     Fill,
     Capacity,
     Step,
+    BusyAfterCommit,
+    CommitRollback,
 }
 
 #[test]
@@ -31,6 +33,11 @@ fn retired_map_cask_allows_the_next_step_after_a_lost_acknowledgement() -> TestR
 #[test]
 fn flask_on_map_base_cask_spends_only_available_charges_and_replays() -> TestResult {
     run_case(CaskCase::Fill, "flask_on_map_base_cask_spends_only_available_charges_and_replays")
+}
+
+#[test]
+fn map_cask_last_charge_stays_committed_while_collision_holder_expires_postgres() -> TestResult {
+    run_case(CaskCase::BusyAfterCommit, "map_cask_last_charge_stays_committed_while_collision_holder_expires_postgres")
 }
 
 fn run_case(case: CaskCase, test: &'static str) -> TestResult {
@@ -202,6 +209,10 @@ async fn scenario(admin: String, case: CaskCase, test: &str) -> TestResult {
         command_id,
         item_fence: Some(fence),
     };
+    if case == CaskCase::CommitRollback {
+        sqlx::raw_sql("CREATE FUNCTION receipt_rollback() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'definitive COMMIT rollback' USING ERRCODE='25P04'; END $$;
+CREATE CONSTRAINT TRIGGER receipt_rollback AFTER INSERT ON game_item_consume_transform_records DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION receipt_rollback();").execute(&harness.pool).await?;
+    }
     let first = owner
         .use_craft(
             deps.actor,
@@ -212,6 +223,12 @@ async fn scenario(admin: String, case: CaskCase, test: &str) -> TestResult {
         )
         .await
         .ok_or("map cask USE-WITH outcome")?;
+    if case == CaskCase::CommitRollback {
+        assert_eq!(first.disposition, UseDisposition::Rejected);
+        let effects: (i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM game_item_consume_transform_records), (SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid)").bind(id(71).as_slice()).fetch_one(&harness.pool).await?;
+        assert_eq!(effects, (0, 2), "COMMIT rollback keeps the source and writes no receipt");
+        return Ok(());
+    }
     if case == CaskCase::Capacity {
         assert_eq!(first.disposition, UseDisposition::NotPossible);
         let effects: (i64, i64, i64, i64) = sqlx::query_as(
@@ -237,7 +254,7 @@ async fn scenario(admin: String, case: CaskCase, test: &str) -> TestResult {
         use crate::durability::spell_item_transaction as items;
         use crate::durability::spell_items_abi::SpellGroundTarget;
 
-        let permit = owner.spell_lane_permit().await.ok_or("item lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
         let target = SpellGroundTarget::for_native_tile_read(
             &room,
             &*owner.runtime.lock().await,
@@ -326,24 +343,56 @@ async fn scenario(admin: String, case: CaskCase, test: &str) -> TestResult {
         use_with_map_item: Some(MapUseTarget::Item(3_u64.try_into()?)),
         ..map_intent.clone()
     };
-    let acknowledged = std::sync::Arc::new(tokio::sync::Notify::new());
-    {
-        let fill = owner.use_craft(
-            deps.actor,
-            command(2),
-            last_intent.clone(),
-            Some(ItemKey::Instance(id(72))),
-            Some(ItemKey::Instance(cask_id)),
+    if case == CaskCase::BusyAfterCommit {
+        use crate::gameplay_transport::{
+            COMMAND_HOLDER_WINDOW, detect_parked_command, item_craft::DISPENSER_COLLISION_BARRIER,
+        };
+        use std::sync::Arc;
+        use tokio::sync::Notify;
+
+        let barrier = Arc::new((Notify::new(), Notify::new()));
+        let fill = DISPENSER_COLLISION_BARRIER.scope(Arc::clone(&barrier), detect_parked_command(
+            owner.use_craft(
+                deps.actor, command(2), last_intent.clone(),
+                Some(ItemKey::Instance(id(72))), Some(ItemKey::Instance(cask_id)),
+            ),
+        ));
+        let contend = async {
+            barrier.0.notified().await;
+            let holder = owner.root.issue_ready_semantic_pass().await?;
+            barrier.1.notify_one();
+            tokio::time::sleep(COMMAND_HOLDER_WINDOW).await;
+            holder.run(|_, _| Box::pin(async { Ok(()) })).await
+        };
+        let (result, returned) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            tokio::join!(fill, contend)
+        }).await?;
+        returned?;
+        assert_eq!(
+            result.map_err(debug)?.ok_or("last cask charge result")?.disposition,
+            UseDisposition::Committed,
         );
-        let fill = crate::gameplay_transport::item_craft::DISPENSER_ACK_BARRIER
-            .scope(std::sync::Arc::clone(&acknowledged), fill);
-        tokio::pin!(fill);
-        tokio::select! {
-            result = &mut fill => return Err(format!("last charge returned before cancellation: {result:?}").into()),
-            ready = tokio::time::timeout(std::time::Duration::from_secs(5), acknowledged.notified()) => ready?,
+    } else {
+        let acknowledged = std::sync::Arc::new(tokio::sync::Notify::new());
+        {
+            let fill = owner.use_craft(
+                deps.actor,
+                command(2),
+                last_intent.clone(),
+                Some(ItemKey::Instance(id(72))),
+                Some(ItemKey::Instance(cask_id)),
+            );
+            let fill = crate::gameplay_transport::item_craft::DISPENSER_ACK_BARRIER
+                .scope(std::sync::Arc::clone(&acknowledged), fill);
+            tokio::pin!(fill);
+            tokio::select! {
+                result = &mut fill => return Err(format!("last charge returned before cancellation: {result:?}").into()),
+                ready = tokio::time::timeout(std::time::Duration::from_secs(5), acknowledged.notified()) => ready?,
+            }
         }
     }
     if case == CaskCase::Step {
+        deps.bind_lease(fence).await?;
         let retired: bool = sqlx::query_scalar(
             "SELECT lifecycle=2 FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
         ).bind(&cask).fetch_one(&harness.pool).await?;
@@ -412,4 +461,10 @@ async fn scenario(admin: String, case: CaskCase, test: &str) -> TestResult {
         "depletion clears the authored collision"
     );
     Ok(())
+}
+
+#[test]
+fn receipt_all_dispenser_commit_25p04_is_definitive_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() { return Ok(()); }
+    run_case(CaskCase::CommitRollback, "receipt_all_dispenser_commit_25p04_is_definitive_postgres")
 }

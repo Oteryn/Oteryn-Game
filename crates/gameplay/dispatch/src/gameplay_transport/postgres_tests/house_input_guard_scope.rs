@@ -20,6 +20,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
 const MARKER_ONCE: &str = "house_input_marker_written_once_for_transfer_destination";
 const OLD_VIEWS: &str = "house_recovery_fences_old_vitals_and_cooldowns";
+const LOST_RECOVERY_ACK: &str = "house_recovery_fences_views_until_lost_commit_ack_is_reconciled";
+const INSTALL_BUSY: &str = "house_recovery_retries_a_busy_runtime_installation";
 const OLD_TRANSPORT: &str = "house_input_old_transport_refused_after_replacement";
 
 #[test]
@@ -35,6 +37,16 @@ fn house_input_old_transport_refused_after_replacement() -> TestResult {
 #[test]
 fn house_recovery_fences_old_vitals_and_cooldowns() -> TestResult {
     scenario(OLD_VIEWS)
+}
+
+#[test]
+fn house_recovery_fences_views_until_lost_commit_ack_is_reconciled() -> TestResult {
+    scenario(LOST_RECOVERY_ACK)
+}
+
+#[test]
+fn house_recovery_retries_a_busy_runtime_installation() -> TestResult {
+    scenario(INSTALL_BUSY)
 }
 
 fn scenario(name: &'static str) -> TestResult {
@@ -71,13 +83,13 @@ async fn exercise(h: &Harness, name: &str) -> TestResult {
     let (destination, _) = owner
         .house_transfer(source, 1, &body)
         .await
-        .ok_or("house transfer")?;
+        .into_result().map_err(|_| "house transfer")?;
     let destination = destination.ok_or("house transfer destination")?;
     assert_ne!(source.game_session_id, destination.game_session_id);
     assert_eq!(marker_count(h, destination.game_session_id).await?, 0);
 
-    if name == OLD_VIEWS {
-        return check_replaced_views(h, &owner, destination).await;
+    if matches!(name, OLD_VIEWS | INSTALL_BUSY | LOST_RECOVERY_ACK) {
+        return check_replaced_views(h, &owner, destination, name).await;
     }
 
     let probe = Probe {
@@ -121,7 +133,7 @@ async fn exercise(h: &Harness, name: &str) -> TestResult {
 
             // The real writer cannot enter while this pass is checked out.
             // A second INSERT ON CONFLICT would defer the command as well.
-            let held = h.root.try_issue_semantic_pass()?;
+            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
             send_step(&mut client, generation, 2).await?;
             expect_step(&mut client, 2).await?;
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
@@ -135,10 +147,17 @@ async fn exercise(h: &Harness, name: &str) -> TestResult {
         tokio::try_join!(async { Ok(serving.await) }, commands)
     })
     .await??;
-    assert!(
-        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
-        "{end:?}"
-    );
+    if name == OLD_TRANSPORT {
+        assert!(
+            matches!(end, ConnectionEnd::AdmittedThenControlLost(_)),
+            "{end:?}"
+        );
+    } else {
+        assert!(
+            matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+            "{end:?}"
+        );
+    }
     Ok(())
 }
 
@@ -247,7 +266,10 @@ async fn check_replaced_views(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     destination: AdmittedSession,
+    scenario: &str,
 ) -> TestResult {
+    let hold_runtime_during_install = scenario == INSTALL_BUSY;
+    let lose_commit_ack = scenario == LOST_RECOVERY_ACK;
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
     use oteryn_protocol_oteryn::presentation as wire;
     let offered =
@@ -309,16 +331,103 @@ async fn check_replaced_views(
     }
 
     let token = RecoverySource::token(7)?;
-    let mut replacement = owner
-        .resume(ResumeAttempt {
-            game_session_id: destination.game_session_id,
-            recovery_material: token.as_bytes(),
-            last_applied_server_sequence: 0,
-            supported_capabilities: destination.continuity.selected_capabilities.as_slice(),
-            transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[8; 16])?,
-        })
-        .await
-        .map_err(debug)?;
+    use crate::gameplay_transport::house_transfer::{
+        RECOVERED_HOUSE_TEST_BARRIER, RecoveredHouseTestBarrier,
+    };
+    let barrier = std::sync::Arc::new(RecoveredHouseTestBarrier {
+        lose_commit_ack,
+        ..Default::default()
+    });
+    use crate::gameplay_transport::connection::join_recovery::{JOIN_RECOVERY, JoinRecovery};
+    let resume = JOIN_RECOVERY.scope(JoinRecovery::default(), async {
+        let result = RECOVERED_HOUSE_TEST_BARRIER.scope(
+            barrier.clone(),
+            owner.resume(ResumeAttempt {
+                game_session_id: session,
+                recovery_material: token.as_bytes(),
+                last_applied_server_sequence: 0,
+                supported_capabilities: destination.continuity.selected_capabilities.as_slice(),
+                transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[8; 16])
+                    .map_err(|_| AdmissionRefusal::Rejected)?,
+            }),
+        ).await;
+        let pending = JOIN_RECOVERY.with(JoinRecovery::take_pending);
+        Ok::<_, AdmissionRefusal>((result, pending))
+    });
+    let mut resume = std::pin::pin!(resume);
+    let limit = crate::durability::ROOT_RECOVERY_WINDOW;
+    let mut replacement = if lose_commit_ack {
+        tokio::select! {
+            _ = resume.as_mut() => return Err("recovery ended before its deciding transaction".into()),
+            result = tokio::time::timeout(limit, barrier.deciding.notified()) => result?,
+        }
+        let mut blocker = h.pool.begin().await?;
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *blocker).await?;
+        sqlx::query("SELECT 1 FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid FOR UPDATE")
+            .bind(session.as_bytes().as_slice()).fetch_one(&mut *blocker).await?;
+        barrier.decide.notify_one();
+        let waiting = async {
+            loop {
+                let blocked: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid)))",
+                ).bind(pid).fetch_one(&h.pool).await?;
+                if blocked {
+                    return Ok::<_, sqlx::Error>(());
+                }
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::select! {
+            _ = resume.as_mut() => return Err("recovery ended before waiting for the reconnect lock".into()),
+            result = tokio::time::timeout(limit, waiting) => result??,
+        }
+        // These are the shared locks acquired in order by the House vitals reader.
+        {
+            let _runtime = owner.runtime.try_lock().map_err(debug)?;
+            assert!(owner.states.spell_states.try_lock().is_ok(), "recovery held the shared spell lock while waiting for SQL");
+        }
+        assert!(owner.observe_house_vitals(actor, old).await.is_none());
+        assert!(feed.take(generation, None).is_none());
+        blocker.rollback().await?;
+        let (result, pending) = resume.await.map_err(debug)?;
+        assert!(matches!(result, Err(AdmissionRefusal::Unavailable)));
+        h.root.await_ready().await?;
+        let current = FreshAdmissionStore::from_root(h.root.clone()).current_session(session).await?;
+        assert_eq!(current.current_connection_generation().get(), generation + 1, "COMMIT reached storage");
+        assert!(owner.tick_house_vitals(actor, old).await.is_none());
+        assert!(feed.take(generation, None).is_none(), "unacknowledged COMMIT must leave the mailbox fenced");
+        let mut pending = pending.ok_or("unpublished House resume")?;
+        owner.reconcile_unpublished_join(&mut pending, old).await.map_err(|()| "reconcile lost House COMMIT")?
+    } else {
+        tokio::select! {
+            _ = resume.as_mut() => return Err("recovery ended before durable commit".into()),
+            result = tokio::time::timeout(limit, barrier.committed.notified()) => result?,
+        }
+        if !hold_runtime_during_install {
+            assert!(
+                feed.take(generation, None).is_none(),
+                "the old mailbox must be fenced before installation",
+            );
+            assert!(owner.tick_house_vitals(actor, old).await.is_none());
+        }
+        barrier.read_current.notify_one();
+        tokio::select! {
+            _ = resume.as_mut() => return Err("recovery ended before actor installation".into()),
+            result = tokio::time::timeout(limit, barrier.installing.notified()) => result?,
+        }
+        if hold_runtime_during_install {
+            let runtime = owner.runtime.try_lock().map_err(debug)?;
+            barrier.install.notify_one();
+            let pending = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(std::future::Future::poll(resume.as_mut(), cx).is_pending())
+            }).await;
+            assert!(pending, "the committed recovery must retry a busy actor installation");
+            drop(runtime);
+        } else {
+            barrier.install.notify_one();
+        }
+        resume.await.map_err(debug)?.0.map_err(debug)?
+    };
     assert_eq!(replacement.runtime_actor, Some(actor));
     assert_eq!(replacement.continuity.connection_generation, generation + 1);
     let stale_drain = feed.take(generation, None).is_some();

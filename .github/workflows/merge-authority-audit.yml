@@ -26,9 +26,9 @@ jobs:
       contents: read
       pull-requests: read
     env:
-      EXPECTED_MERGE_GROUP_GATE_BLOB: "a64a1a0ad2fdbdd6f8d3bdf470c66e5659b29faf"
+      EXPECTED_MERGE_GROUP_GATE_BLOB: "9a2b9c55bb596417d92f7467eba57078ef6a0cd0"
       EXPECTED_AGENT_GOVERNANCE_BLOB: "42d84c9089cdef928c6cb17268269156c87c0abb"
-      EXPECTED_MERGE_GATE_BLOB: "6064cf59f4dec0d7317b5c8a9aa8987a7d4b4711"
+      EXPECTED_MERGE_GATE_BLOB: "bacbbfb72002c5c822ebac9a8d64e5f876f7cb82"
     steps:
       - name: Validate control-plane candidate as inert data
         shell: bash
@@ -262,6 +262,7 @@ jobs:
 
           merge_group_head_expression = '$' + '{{ github.event.merge_group.head_sha || github.sha }}'
           durability_result_expression = '$' + '{{ needs.durability_postgres.result }}'
+          linux_client_result_expression = '$' + '{{ needs.rust_linux_client.result }}'
           world_bundle_result_expression = '$' + '{{ needs.world_bundle.result }}'
           world_bundle_required_expression = '$' + '{{ needs.candidate.outputs.world_bundle }}'
           archive_matrix_expression = '$' + '{{ matrix.archive }}'
@@ -270,7 +271,7 @@ jobs:
               '  merge_group:\n    types: [checks_requested]\n  push:\n    branches: [main]\n',
               '    name: game-gate\n',
               '    if: always()\n',
-              '    needs: [candidate, dependency_review, codeql, atlas_fullworld, world_bundle, rust_linux, rust_dispatch, durability_postgres, rust_windows, rust_supply_chain, node_boot, server_seam]\n',
+              '    needs: [candidate, dependency_review, codeql, atlas_fullworld, world_bundle, rust_linux, rust_dispatch, durability_postgres, rust_windows, rust_linux_client, rust_supply_chain, node_boot, server_seam]\n',
               '    name: Merge Queue / candidate and governance\n',
               '          python tools/agents/tests/test_governance_lifecycle_discovery.py\n',
               '          python tools/repository/test_validate_merge_group_pg_sim.py\n',
@@ -296,12 +297,12 @@ jobs:
               '              test "$(git hash-object -- "$path")" = "$(git rev-parse "$HEAD_SHA:$path")"\n',
               '              verify_registered_target_binding "$name" "$path"\n',
               '              archived_targets+=(--test "$name")\n',
-              '          cargo +1.100.0 nextest archive --locked --workspace "${archived_targets[@]}" --archive-file "$RUNNER_TEMP/pg-archives/pg-e2e.tar.zst"\n',
-              '        archive: $' + '{{ fromJSON(needs.candidate.outputs.postgres == \'false\' && \'["e2e","lib-1","lib-2","lib-3"]\' || \'["e2e","lib","lib-1","lib-2","lib-3"]\') }}\n',
+              '          cargo +1.100.1 nextest archive --locked --workspace "${archived_targets[@]}" --archive-file "$RUNNER_TEMP/pg-archives/pg-e2e.tar.zst"\n',
+              '        archive: $' + '{{ fromJSON(needs.candidate.outputs.builds) }}\n',
               "    if: needs.candidate.outputs.rust == 'true' && needs.candidate.outputs.postgres != 'false'\n",
               '          PG_REQUIRED: $' + '{{ needs.candidate.outputs.postgres }}\n',
               '            test "$DURABILITY_POSTGRES" = success\n',
-              '          cargo +1.100.0 nextest archive --locked -p oteryn-gameplay-durability -p oteryn-game-server \\\n',
+              '          cargo +1.100.1 nextest archive --locked -p oteryn-gameplay-durability -p oteryn-game-server \\\n',
               '            --features oteryn-gameplay-quests/test-support --lib --archive-file "$RUNNER_TEMP/pg-archives/pg-lib.tar.zst"\n',
               "            --config 'profile.dev.package.oteryn-gameplay-dispatch.debug=0' -p oteryn-gameplay-dispatch --features test-support --lib \\\n",
               '          sha256sum head-sha workspace "pg-$ARCHIVE.tar.zst" "pg-$ARCHIVE.json" > SHA256SUMS\n',
@@ -310,7 +311,7 @@ jobs:
               f'          name: mq-postgres-test-inventory-{archive_matrix_expression}\n',
               '          pattern: mq-postgres-test-inventory-*\n',
               f'          name: mq-postgres-test-archives-{affinity_archive_expression}\n',
-              "          echo '84a076b61932722644423a5fa05e3e68edeb210b1480fb8076dc9a2d39404a8c  tools/ci/pg_archive_affinity.py' | sha256sum -c -\n",
+              '          echo "$PG_AFFINITY_SHA  tools/ci/pg_archive_affinity.py" | sha256sum -c -\n',
               '          python3 tools/ci/pg_archive_affinity.py route "$PG_ARCHIVES" "$JOB_INDEX" "$JOB_TOTAL"\n',
               '          python3 tools/ci/pg_archive_affinity.py verify "$RUNNER_TEMP" mq \\\n',
               '            "$PG_ARCHIVES" "$SELECTED_ARCHIVE" "$EXPECTED_SHA" "$GITHUB_WORKSPACE" tools/ci/plan_pg_partitions.py\n',
@@ -341,14 +342,17 @@ jobs:
               f'          WORLD_BUNDLE: {world_bundle_result_expression}\n',
               '          if [[ "${WORLD_BUNDLE_REQUIRED:-}" == "false" ]]; then\n',
               '            test "${WORLD_BUNDLE:-}" = success\n',
+              '  rust_linux_client:\n',
+              '    name: Merge Queue / Rust Linux client release\n',
+              f'          RUST_LINUX_CLIENT: {linux_client_result_expression}\n',
               '    name: Merge Queue / Rust Windows client\n',
               "          $ErrorActionPreference = 'Stop'\n",
               '          $PSNativeCommandUseErrorActionPreference = $true\n',
               '          $client = ".\\target\\x86_64-pc-windows-msvc\\release\\oteryn-client.exe"\n',
               '          if (-not (Test-Path -LiteralPath $client -PathType Leaf)) {\n',
               '          & $client --smoke\n',
-              '          cargo +1.100.0 run --locked -p oteryn-synthetic-client-harness --target x86_64-pc-windows-msvc\n',
-              '        run: cargo +1.100.0 test --locked -p oteryn-simulation-determinism --target x86_64-pc-windows-msvc\n',
+              '          cargo +1.100.1 run --locked -p oteryn-synthetic-client-harness --target x86_64-pc-windows-msvc\n',
+              '        run: cargo +1.100.1 test --locked -p oteryn-simulation-determinism --target x86_64-pc-windows-msvc\n',
               f'          DURABILITY_POSTGRES: {durability_result_expression}\n',
               '            test "$result" = success\n',
           )

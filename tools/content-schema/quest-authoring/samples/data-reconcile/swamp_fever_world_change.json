@@ -1,0 +1,12 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.swamp_fever_world_change",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Ottokar supplies NPC effects. The event scheduler and medicine acquisition required by the coverage hold are absent from that route."
+    }
+  ]
+}

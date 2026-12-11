@@ -61,6 +61,9 @@ impl Outbox {
         );
         if refused && management {
             mailbox.chat.console.focus = None;
+            if matches!(intent, oteryn_session::ChatIntent::OpenRoom(_)) {
+                mailbox.chat.feedback = mailbox.chat_public.feedback.clone();
+            }
         }
         if mailbox.chat.pending && matches!(intent, oteryn_session::ChatIntent::Room { .. }) {
             oteryn_client_ui::chat::apply_result(&mut mailbox.chat, outcome);

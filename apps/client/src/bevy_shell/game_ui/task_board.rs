@@ -1,7 +1,11 @@
 //! Task Board presentation over the retained session owner.
+mod delivery_market;
 mod extras;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(super) use tests::delivery_market::click_delivery_market_fixture;
+mod weekly_results;
 use super::{
     super::{owner::HostOwner, ui::Skins},
     GameModal,
@@ -28,8 +32,10 @@ enum Kind {
     Tab(Tab),
     Refresh,
     OpenBounty,
+    Elite(bool),
     Select(u8),
     Claim,
+    ClaimDailyBountyToken,
     Difficulty(u8),
     Reroll,
     ConfirmReroll,
@@ -51,11 +57,13 @@ const TALISMAN_PURCHASE_GOLD: u64 = 5_000;
 struct Entry {
     text: String,
     action: Option<Kind>,
+    delivery_market: Option<u32>,
 }
 fn entry(rows: &mut Vec<Entry>, text: impl Into<String>, action: Option<Kind>) {
     rows.push(Entry {
         text: text.into(),
         action,
+        delivery_market: None,
     });
 }
 fn completed(panel: &TaskBoardPanel) -> bool {
@@ -163,7 +171,8 @@ struct State {
 }
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
-        .add_systems(Update, (keyboard, project).chain());
+        .init_resource::<super::market::shortcut::ShortcutFocus>()
+        .add_systems(Update, (keyboard, project, weekly_results::project).chain());
 }
 fn project(
     mut commands: Commands,
@@ -173,12 +182,13 @@ fn project(
     roots: Query<Entity, With<Root>>,
     edits: Query<(&SearchField, &bevy::text::EditableText)>,
 ) {
+    let generation_changed = state.generation != owner.generation();
     let panel = owner
         .play
         .as_ref()
         .map(|p| p.link.task_board_panel())
-        .filter(|p| p.open);
-    if state.seen == panel && state.generation == owner.generation() && !state.dirty {
+        .filter(|panel| panel.open);
+    if state.seen == panel && !generation_changed && !state.dirty {
         return;
     }
     let draft = edits
@@ -189,7 +199,7 @@ fn project(
     for root in &roots {
         commands.entity(root).despawn();
     }
-    if state.generation != owner.generation() || panel.is_none() {
+    if generation_changed || panel.is_none() {
         *state = State::default();
     }
     if state.seen.is_none() && panel.as_ref().is_some_and(|p| p.open_weekly) {
@@ -353,8 +363,13 @@ fn project(
     } else {
         entries(panel, state.tab, state.confirm)
     };
+    let feedback = panel.feedback().filter(|feedback| {
+        !rows
+            .iter()
+            .any(|row| row.action.is_none() && row.text == *feedback)
+    });
     for row in rows {
-        widget(
+        let entity = widget(
             &mut commands,
             &skins,
             frame,
@@ -362,19 +377,15 @@ fn project(
             &row.text,
             row.action.filter(|_| panel.selected && !panel.pending),
         );
+        delivery_market::attach(&mut commands, entity, &state, row.delivery_market, panel);
     }
-    if let Some(feedback) = panel.feedback {
+    if let Some(feedback) = feedback {
         widget(&mut commands, &skins, frame, &state, feedback, None);
     }
-    if panel.pending {
-        widget(
-            &mut commands,
-            &skins,
-            frame,
-            &state,
-            "Waiting for the server",
-            None,
-        );
+    if state.tab == Tab::Weekly
+        && let Some(feedback) = panel.weekly_market_feedback
+    {
+        widget(&mut commands, &skins, frame, &state, feedback, None);
     }
     widget(
         &mut commands,
@@ -400,7 +411,7 @@ fn widget(
     state: &State,
     text: &str,
     kind: Option<Kind>,
-) {
+) -> Entity {
     let entity = if let Some(kind) = kind {
         let button = commands
             .spawn((
@@ -432,7 +443,9 @@ fn widget(
             .id()
     };
     commands.entity(parent).add_child(entity);
+    entity
 }
+
 fn activate(
     event: On<Activate>,
     actions: Query<&Action>,
@@ -497,6 +510,14 @@ fn activate(
             }
             state.dirty = true;
         }
+        Kind::Elite(enabled) if state.tab == Tab::Bounty && can_toggle_elite(&panel) => {
+            play.link
+                .task_board_action_bound(&panel, FullIntent::Elite(enabled));
+        }
+        Kind::ClaimDailyBountyToken if state.tab == Tab::Bounty => {
+            play.link
+                .task_board_action_bound(&panel, FullIntent::ClaimDailyBountyToken);
+        }
         Kind::ConfirmShop(index) => {
             if state.shop_selection.take() == Some(index)
                 && let Some(buy) = intent(&panel, &mut state.confirm, &Kind::Buy(index))
@@ -509,20 +530,7 @@ fn activate(
             play.link.task_board_set_open(false);
             state.confirm = false;
         }
-        Kind::Tab(tab) => {
-            if tab == Tab::Soulseals {
-                play.link.soulseal_catalogue_request(0);
-            }
-            state.extra = None;
-            state.tab = tab;
-            state.search.clear();
-            state.category = None;
-            state.fight_cursor = 0;
-            state.restart_fights = false;
-            state.confirm = false;
-            state.buy_talisman = false;
-            state.dirty = true;
-        }
+        Kind::Tab(tab) => extras::select_tab(&play.link, &mut state, tab),
         Kind::Extra(ref extra) => {
             state.extra = Some(extra.clone());
             state.dirty = true;
@@ -566,6 +574,7 @@ fn activate(
 fn keyboard(
     mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,
     roots: Query<Entity, With<Root>>,
+    results: Query<(Entity, &weekly_results::Dialog)>,
     owner: NonSend<HostOwner>,
     guard: ModalGuard,
 ) {
@@ -574,10 +583,16 @@ fn keyboard(
             && !event.repeat
             && event.key_code == KeyCode::Escape
             && !owner.modal_active()
-            && roots.iter().any(|root| guard.allows(root))
-            && let Some(play) = &owner.play
         {
-            play.link.task_board_set_open(false);
+            if let Ok((root, dialog)) = results.single()
+                && guard.allows(root)
+            {
+                dialog.dismiss(&owner);
+            } else if roots.iter().any(|root| guard.allows(root))
+                && let Some(play) = &owner.play
+            {
+                play.link.task_board_set_open(false);
+            }
         }
     }
 }

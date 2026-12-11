@@ -5,6 +5,7 @@
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence,
+    observe_gameplay_fence,
 };
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
@@ -165,18 +166,27 @@ impl DurabilityRoot {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
-                    if let Err(error) = assert_gameplay_fence(&mut tx, &fence, &node).await? {
+                    let mut replay = replay_command(&mut tx, fence, command, &payload).await?;
+                    let receipt_exists = replay.is_some();
+                    let current = if receipt_exists {
+                        observe_gameplay_fence(&mut tx, &fence, &node).await?
+                    } else {
+                        assert_gameplay_fence(&mut tx, &fence, &node).await?
+                    };
+                    if let Err(error) = current {
                         return Ok(Err(error));
                     }
                     let now = now(&mut tx, test_clock.as_deref()).await?;
                     let rotation = now / ROTATION_SECONDS;
-                    let state = load(&mut tx, fence).await?;
+                    let state = load_state(&mut tx, fence, !receipt_exists).await?;
                     let rotation_points_eligible = state.progress.rotation >= rotation
                         || rotation_eligible(&mut tx, fence.character_id, state.progress.rotation)
                             .await?;
-                    let replay = replay(&mut tx, fence, command, &payload).await?;
-                    publish(&mut tx, fence.character_id, rotation).await?;
-                    let potion = next_potion(&mut tx, fence).await?;
+                    if !receipt_exists {
+                        replay = replay_command(&mut tx, fence, command, &payload).await?;
+                        publish(&mut tx, fence.character_id, rotation).await?;
+                    }
+                    let potion = next_potion_with_lock(&mut tx, fence, !receipt_exists).await?;
                     let (rank, potions) = standing(&mut tx, fence, rotation).await?;
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(Ok(Read {
@@ -222,8 +232,15 @@ impl DurabilityRoot {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             lock_admission_relations(&mut tx).await?;
+            if let Some(reply) = replay_command(&mut tx, fence, command, &payload).await? {
+                if let Err(error) = observe_gameplay_fence(&mut tx, &fence, &node).await? {
+                    return Ok(Err(error));
+                }
+                super::db::commit_semantic_read(tx, deadline).await?;
+                return Ok(Ok(reply));
+            }
             if let Err(error)=assert_gameplay_fence(&mut tx,&fence,&node).await? {return Ok(Err(error));}
-            if let Some(reply)=replay(&mut tx,fence,command,&payload).await? {
+            if let Some(reply)=replay_command(&mut tx,fence,command,&payload).await? {
                 commit_semantic_transaction(tx,deadline).await?; return Ok(Ok(reply));
             }
             if load(&mut tx,fence).await?!=before {return Ok(Err(CharacterProgressionError::ConflictingOccurrence));}
@@ -289,22 +306,44 @@ pub(super) async fn load(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: CurrentCharacterGameplayFence,
 ) -> Result<Record, DurabilityError> {
-    let body:Option<serde_json::Value>=sqlx::query_scalar("SELECT body FROM game_character_tibiadrome WHERE character_id=encode($1,'hex')::uuid FOR UPDATE").bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
+    load_state(tx, fence, true).await
+}
+
+async fn load_state(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: CurrentCharacterGameplayFence,
+    lock: bool,
+) -> Result<Record, DurabilityError> {
+    let query = if lock {
+        "SELECT body FROM game_character_tibiadrome WHERE character_id=encode($1,'hex')::uuid FOR UPDATE"
+    } else {
+        "SELECT body FROM game_character_tibiadrome WHERE character_id=encode($1,'hex')::uuid"
+    };
+    let body: Option<serde_json::Value> = sqlx::query_scalar(query)
+        .bind(fence.character_id.as_bytes().as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
     body.map(serde_json::from_value)
         .transpose()
         .map(|v| v.unwrap_or_default())
         .map_err(|_| DurabilityError::InvalidStoredState)
 }
-pub(super) async fn replay(
+pub(super) async fn replay_command(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: CurrentCharacterGameplayFence,
     command: CommandRef,
     payload: &[u8],
 ) -> Result<Option<Vec<u8>>, DurabilityError> {
-    let row=sqlx::query("SELECT payload,reply FROM game_tibiadrome_receipts WHERE character_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric")
-        .bind(fence.character_id.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_optional(&mut **tx).await?;
-    if let Some(row) = row {
-        if row.try_get::<Vec<u8>, _>("payload")? != payload {
+    let row = super::db::read_command_receipt(
+        tx,
+        "SELECT payload,reply,uuid_send(character_id) AS character FROM game_tibiadrome_receipts
+         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+        command,
+        fence.character_id,
+    )
+    .await?;
+    if let Some((matches_character, row)) = row {
+        if !matches_character || row.try_get::<Vec<u8>, _>("payload")? != payload {
             return Err(DurabilityError::InvalidStoredState);
         }
         return Ok(Some(row.try_get("reply")?));
@@ -407,8 +446,23 @@ pub(super) async fn next_potion(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     fence: CurrentCharacterGameplayFence,
 ) -> Result<Option<(u32, u32, u16)>, DurabilityError> {
-    let row=sqlx::query("SELECT rotation,claimed FROM game_tibiadrome_awards WHERE character_id=encode($1,'hex')::uuid AND claimed<potions ORDER BY rotation,world_id LIMIT 1 FOR UPDATE")
-        .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
+    next_potion_with_lock(tx, fence, true).await
+}
+
+async fn next_potion_with_lock(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: CurrentCharacterGameplayFence,
+    lock: bool,
+) -> Result<Option<(u32, u32, u16)>, DurabilityError> {
+    let query = if lock {
+        "SELECT rotation,claimed FROM game_tibiadrome_awards WHERE character_id=encode($1,'hex')::uuid AND claimed<potions ORDER BY rotation,world_id LIMIT 1 FOR UPDATE"
+    } else {
+        "SELECT rotation,claimed FROM game_tibiadrome_awards WHERE character_id=encode($1,'hex')::uuid AND claimed<potions ORDER BY rotation,world_id LIMIT 1"
+    };
+    let row = sqlx::query(query)
+        .bind(fence.character_id.as_bytes().as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
     row.map(|row| {
         use sha2::{Digest, Sha256};
         let rotation = u32::try_from(row.try_get::<i64, _>("rotation")?)

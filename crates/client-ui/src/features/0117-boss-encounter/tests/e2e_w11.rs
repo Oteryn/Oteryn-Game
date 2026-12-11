@@ -9,6 +9,7 @@ use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
 
 type Error = Box<dyn std::error::Error>;
 const BOSS: &str = "oteryn:creature.goshnar_s_cruelty";
+const ROOM: &str = "oteryn:boss.goshnar_s_cruelty";
 
 fn captured() -> Result<(Vec<u8>, Vec<u8>, String), Error> {
     if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
@@ -119,7 +120,7 @@ fn e2e_w11_replays_taint_projection_and_lever_refusal() -> Result<(), Error> {
     assert_eq!(enter.kind, 178);
     assert_eq!(
         enter.payload,
-        encode_boss_key(BOSS).map_err(|error| format!("{error:?}"))?
+        encode_boss_key(ROOM).map_err(|error| format!("{error:?}"))?
     );
     assert!(apply_result(
         &mut panel,

@@ -541,6 +541,8 @@ mod tests {
             cast_index: 1, name: "Conjure Arrow".into(), words: "exevo con".into(), level: 13,
             mana: 100, mana_percent: false, soul: 1, learned: true, available: true,
             cooldown_groups: vec![], rune_item: None,
+            needs_direction: None,
+            target_or_direction: None,
         };
         let catalog = [entry];
         assert!(select_soul_spell(&catalog, 55, 100).is_none());

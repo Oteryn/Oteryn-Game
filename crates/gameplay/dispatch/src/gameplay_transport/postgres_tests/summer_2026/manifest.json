@@ -1,0 +1,404 @@
+{
+  "sources": {
+    "canary_tree": "https://api.github.com/repos/opentibiabr/canary/git/trees/666a60f6fef803b043cbaf1c7b5fab219da9bfa9?recursive=1",
+    "crystal_boss_profiles": "https://github.com/zimbadev/crystalserver/tree/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/summer_update_2026/bosses",
+    "crystal_magnolia_scripts": "https://github.com/zimbadev/crystalserver/tree/b8268351ca60e6675836e2f0785897ced13f20dc/data-global/scripts/quests/shards_of_a_broken_moon",
+    "crystal_saraki": "https://github.com/zimbadev/crystalserver/tree/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/saraki.lua",
+    "crystal_wayland": "https://github.com/zimbadev/crystalserver/tree/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/wayland_smythers.lua",
+    "tibiadata_creatures": "https://api.tibiadata.com/v4/creatures",
+    "wiki_make_believe": "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest",
+    "wiki_radiant_scraps": "https://www.tibiawiki.com.br/wiki/Scraps_of_a_Radiant_Attire",
+    "wiki_shards": "https://www.tibiawiki.com.br/wiki/Shards_of_a_Broken_Moon_Quest"
+  },
+  "quests": [
+    {
+      "key": "oteryn:quest.authored.illuminated_warrior_outfits_quest",
+      "title": "Illuminated Warrior Outfits Quest",
+      "shard": "quests-00300-00351.json",
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=111140&oldid=1197521",
+        "https://tibia.fandom.com/index.php?curid=111141&oldid=1196354"
+      ],
+      "tasks": [
+        {
+          "stage": "s1",
+          "kind": "talk",
+          "task": "Ask Wayland about the outfit",
+          "coverage": "Wayland outfit menu PG case"
+        },
+        {
+          "stage": "s2",
+          "kind": "collect",
+          "task": "Acquire scraps for the outfit",
+          "coverage": "partial: difficulty 4/5 PG cases exercise Maior Domus and Mimar Haffar loot and collection in isolated rooms; source entry, Phosphorus loot and full outfit quantities remain open"
+        },
+        {
+          "stage": "s3",
+          "kind": "use",
+          "task": "Exchange scraps for the base outfit",
+          "coverage": "Wayland turn-in PG case with fixture payment"
+        },
+        {
+          "stage": "s4",
+          "kind": "collect",
+          "task": "Acquire scraps for the insignia",
+          "coverage": "partial: difficulty 4/5 PG cases exercise Maior Domus and Mimar Haffar loot and collection in isolated rooms; source entry, Phosphorus loot and full outfit quantities remain open"
+        },
+        {
+          "stage": "s5",
+          "kind": "use",
+          "task": "Exchange scraps for the insignia",
+          "coverage": "Wayland turn-in PG case with fixture payment"
+        },
+        {
+          "stage": "s6",
+          "kind": "collect",
+          "task": "Acquire scraps for the halo",
+          "coverage": "partial: difficulty 4/5 PG cases exercise Maior Domus and Mimar Haffar loot and collection in isolated rooms; source entry, Phosphorus loot and full outfit quantities remain open"
+        },
+        {
+          "stage": "s7",
+          "kind": "use",
+          "task": "Exchange scraps for the halo",
+          "coverage": "Wayland turn-in PG case with fixture payment"
+        },
+        {
+          "stage": "s8",
+          "kind": "complete",
+          "task": "Persist commission completion",
+          "coverage": "Wayland turn-in PG case asserts durable completion"
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest.authored.make_believe_quest",
+      "title": "Make Believe Quest",
+      "shard": "quests-00300-00351.json",
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=110962&oldid=1196603",
+        "https://tibia.fandom.com/index.php?curid=110968&oldid=1202338"
+      ],
+      "tasks": [
+        {
+          "stage": "s1",
+          "kind": "talk",
+          "task": "Accept Wayland’s mission",
+          "coverage": "Make Believe briefing PG case"
+        },
+        {
+          "stage": "s2",
+          "kind": "use",
+          "task": "Cross the Venore storehouse in disguise",
+          "coverage": "open: briefing PG case ends before passage"
+        },
+        {
+          "stage": "s3",
+          "kind": "talk",
+          "task": "Ask Mayor Pocaro about Salgadora",
+          "coverage": "open: gated by the storehouse passage"
+        },
+        {
+          "stage": "s4",
+          "kind": "kill",
+          "task": "Damage a Moonspawn Juggernaut during the invasion",
+          "coverage": "open: damage participation credit"
+        },
+        {
+          "stage": "s5",
+          "kind": "talk",
+          "task": "Report the defence to Pocaro",
+          "coverage": "open: qualified invasion result"
+        },
+        {
+          "stage": "s6",
+          "kind": "kill",
+          "task": "Kill a Cult Initiate for a disguise",
+          "coverage": "open: quest kill qualification"
+        },
+        {
+          "stage": "s7",
+          "kind": "use",
+          "task": "Use the disguise and enter the cult portal",
+          "coverage": "open: item and portal binding"
+        },
+        {
+          "stage": "s8",
+          "kind": "use",
+          "task": "Repeat the displayed five-colour gong sequence",
+          "coverage": "open: puzzle state and placements"
+        },
+        {
+          "stage": "s9",
+          "kind": "collect",
+          "task": "Collect short-lived Moonsilver Crystals",
+          "coverage": "open: quest acquisition and decay"
+        },
+        {
+          "stage": "s10",
+          "kind": "use",
+          "task": "Charge both Energy Cannons",
+          "coverage": "open: item uses and shield cycle"
+        },
+        {
+          "stage": "s11",
+          "kind": "kill",
+          "task": "Defeat Mimar Haffar",
+          "coverage": "open: encounter completion"
+        },
+        {
+          "stage": "s12",
+          "kind": "talk",
+          "task": "Find and talk to Doctor Marrow",
+          "coverage": "open: quest dialogue binding"
+        },
+        {
+          "stage": "s13",
+          "kind": "kill",
+          "task": "Defeat Maior Domus",
+          "coverage": "open: encounter completion"
+        },
+        {
+          "stage": "s14",
+          "kind": "use",
+          "task": "Petrify eight Elite Fanatics simultaneously on their floors",
+          "coverage": "open: simultaneous placement check"
+        },
+        {
+          "stage": "s15",
+          "kind": "kill",
+          "task": "Defeat the vocation Rivals and force Phosphorus to retreat",
+          "coverage": "open: ordered encounter phases"
+        },
+        {
+          "stage": "s16",
+          "kind": "kill",
+          "task": "Win the Maior Domus rematch",
+          "coverage": "open: encounter completion"
+        },
+        {
+          "stage": "s17",
+          "kind": "kill",
+          "task": "Win the Mimar Haffar rematch",
+          "coverage": "open: encounter completion"
+        },
+        {
+          "stage": "s18",
+          "kind": "kill",
+          "task": "Defeat final Phosphorus",
+          "coverage": "open: encounter completion"
+        },
+        {
+          "stage": "s19",
+          "kind": "talk",
+          "task": "Unlock the Fate Forge and shortcuts with Wayland",
+          "coverage": "open: permanent access delivery"
+        },
+        {
+          "stage": "s20",
+          "kind": "complete",
+          "task": "Persist quest completion",
+          "coverage": "open: terminal binding"
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+      "title": "Shards of a Broken Moon Quest",
+      "shard": "quests-00300-00351.json",
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=110935&oldid=1195699",
+        "https://tibia.fandom.com/index.php?curid=110936&oldid=1202455"
+      ],
+      "tasks": [
+        {
+          "stage": "s1",
+          "kind": "talk",
+          "task": "Accept Saraki’s investigation",
+          "coverage": "open: NPC progress binding"
+        },
+        {
+          "stage": "s2",
+          "kind": "talk",
+          "task": "Ask Sundara about Yukti",
+          "coverage": "open: NPC progress binding"
+        },
+        {
+          "stage": "s3",
+          "kind": "use",
+          "task": "Use Tarisu’s Shell Gauge at three Tide Markers",
+          "coverage": "open: item and marker binding"
+        },
+        {
+          "stage": "s4",
+          "kind": "collect",
+          "task": "Collect and refine both samples",
+          "coverage": "open: acquisition and refiner binding"
+        },
+        {
+          "stage": "s5",
+          "kind": "talk",
+          "task": "Report the clues to Saraki and ask Udu",
+          "coverage": "open: NPC progress binding"
+        },
+        {
+          "stage": "s6",
+          "kind": "talk",
+          "task": "Ask Sharai for cave access",
+          "coverage": "open: access delivery"
+        },
+        {
+          "stage": "s7",
+          "kind": "talk",
+          "task": "Obtain lab access and the key from Javala",
+          "coverage": "open: item delivery and gate"
+        },
+        {
+          "stage": "s8",
+          "kind": "explore",
+          "task": "Inspect the laboratory objects",
+          "coverage": "open: world interaction bindings"
+        },
+        {
+          "stage": "s9",
+          "kind": "talk",
+          "task": "Ask Niral about Rakesh Moonfang",
+          "coverage": "open: NPC progress binding"
+        },
+        {
+          "stage": "s10",
+          "kind": "kill",
+          "task": "Defeat Rakesh and report to Niral",
+          "coverage": "open: encounter result"
+        },
+        {
+          "stage": "s11",
+          "kind": "use",
+          "task": "Fill the flask with Blue Lava using the Moon Mirror",
+          "coverage": "open: transform and disputed night restriction"
+        },
+        {
+          "stage": "s12",
+          "kind": "talk",
+          "task": "Have Niral bless the filled flask",
+          "coverage": "open: NPC item transform"
+        },
+        {
+          "stage": "s13",
+          "kind": "use",
+          "task": "Draw the four runes with blessed lava",
+          "coverage": "open: tile use bindings"
+        },
+        {
+          "stage": "s14",
+          "kind": "kill",
+          "task": "Defeat The Moonsnow Magnolia",
+          "coverage": "open: two-phase encounter result"
+        },
+        {
+          "stage": "s15",
+          "kind": "use",
+          "task": "Escape the ice prison",
+          "coverage": "open: torch and icicle interactions"
+        },
+        {
+          "stage": "s16",
+          "kind": "complete",
+          "task": "Return to Saraki for Skewered Fish",
+          "coverage": "open: terminal reward and completion"
+        }
+      ]
+    }
+  ],
+  "encounters": [
+    {
+      "creature": "oteryn:creature.maior_domus",
+      "quest": "oteryn:quest.authored.make_believe_quest",
+      "stage": "s13",
+      "coverage": "open: charge/platform cycles and admission; difficulty 4/5 PG guard and private scrap collection in an isolated room"
+    },
+    {
+      "creature": "oteryn:creature.maior_domus_final",
+      "quest": "oteryn:quest.authored.make_believe_quest",
+      "stage": "s16",
+      "coverage": "open: rematch activation and outcome"
+    },
+    {
+      "creature": "oteryn:creature.mimar_haffar",
+      "quest": "oteryn:quest.authored.make_believe_quest",
+      "stage": "s11",
+      "coverage": "open: cannon/shield cycles and admission; native mana-drain PG case exists; difficulty 4/5 PG guard and private scrap collection in an isolated room"
+    },
+    {
+      "creature": "oteryn:creature.mimar_haffar_final",
+      "quest": "oteryn:quest.authored.make_believe_quest",
+      "stage": "s17",
+      "coverage": "open: rematch activation and outcome"
+    },
+    {
+      "creature": "oteryn:creature.moonspawn_juggernaut",
+      "quest": "oteryn:quest.authored.make_believe_quest",
+      "stage": "s4",
+      "coverage": "open: invasion scheduling and damage-participation credit"
+    },
+    {
+      "creature": "oteryn:creature.phosphorus",
+      "quest": "oteryn:quest.authored.make_believe_quest",
+      "stage": "s15",
+      "coverage": "open: vocation rival waves and vulnerability windows"
+    },
+    {
+      "creature": "oteryn:creature.phosphorus_final",
+      "quest": "oteryn:quest.authored.make_believe_quest",
+      "stage": "s18",
+      "coverage": "open: final admission and hazards; scheduled curse PG case exists"
+    },
+    {
+      "creature": "oteryn:creature.radiant_acolyte",
+      "quest": null,
+      "stage": null,
+      "coverage": "summer_population_radiant_spawn_kill_claim_each"
+    },
+    {
+      "creature": "oteryn:creature.radiant_inquisitor",
+      "quest": null,
+      "stage": null,
+      "coverage": "summer_population_radiant_spawn_kill_claim_each"
+    },
+    {
+      "creature": "oteryn:creature.radiant_paragon",
+      "quest": null,
+      "stage": null,
+      "coverage": "summer_population_radiant_spawn_kill_claim_each"
+    },
+    {
+      "creature": "oteryn:creature.radiant_templar",
+      "quest": null,
+      "stage": null,
+      "coverage": "summer_population_radiant_spawn_kill_claim_each"
+    },
+    {
+      "creature": "oteryn:creature.radiant_warden",
+      "quest": null,
+      "stage": null,
+      "coverage": "summer_population_radiant_spawn_kill_claim_each"
+    },
+    {
+      "creature": "oteryn:creature.radiant_zealot",
+      "quest": null,
+      "stage": null,
+      "coverage": "summer_population_radiant_spawn_kill_claim_each"
+    },
+    {
+      "creature": "oteryn:creature.rakesh_moonfang",
+      "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+      "stage": "s10",
+      "coverage": "open: admission and Shards kill outcome"
+    },
+    {
+      "creature": "oteryn:creature.the_moonsnow_magnolia",
+      "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+      "stage": "s14",
+      "coverage": "open: admission, second phase and Shards outcome; newer Crystal restores to its existing maximum, while accepted Oteryn phase two sets maximum HP to 60000"
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 //! Persisted heterogeneous slot assignments; every active action uses an existing command path.
 use super::item_actions::item_source;
+use super::super::protocol::{parameterless_cast_selected, send_parameter_cast, send_text_cast};
 use crate::combat_input::{BarFallback, PlayCommand};
 #[path = "readiness.rs"]
 mod readiness;
@@ -9,34 +10,43 @@ pub(in crate::play) use multiaction::bar_cast_current;
 use multiaction::activate_multi;
 use crate::play::feature_0287_actor_spell_catalog::view::ArchiveBindings;
 use crate::play::{
-    PlayLink, SettingsState,
+    PlayLink,
     mailbox::{Mailbox, lock},
 };
+use oteryn_session::spell_catalog::SpellCatalogEntry;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, num::NonZeroU32};
+use std::{collections::BTreeMap, num::NonZeroU32, time::Instant};
+
+use oteryn_session::wheel_presentation::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PassiveAbility {
     BattleInstinct,
     Harmony,
     Serene,
+    GiftOfLife,
+    /// A saved passive that this client does not recognize.
+    #[serde(other)]
+    Unknown,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SpellAim {
     Facing,
     Cursor,
+    SelfOrigin,
     #[default]
     Target,
 }
 impl SpellAim {
     /// Dialog order of "Target Options".
-    pub const ALL: [Self; 3] = [Self::Target, Self::Facing, Self::Cursor];
+    pub const ALL: [Self; 4] = [Self::Target, Self::Facing, Self::Cursor, Self::SelfOrigin];
     pub fn option(self) -> oteryn_client_ui::spell_action_bar::TargetOption {
         use oteryn_client_ui::spell_action_bar::TargetOption;
         match self {
             Self::Target => TargetOption::TowardsTarget,
             Self::Facing => TargetOption::FacingDirection,
             Self::Cursor => TargetOption::TowardsCursor,
+            Self::SelfOrigin => TargetOption::SelfOrigin,
         }
     }
 }
@@ -94,7 +104,8 @@ mod cursor_direction_tests {
             [
                 "Cast towards target",
                 "Cast in facing direction",
-                "Cast towards cursor position"
+                "Cast towards cursor position",
+                "Center on my tile"
             ]
         );
     }
@@ -202,6 +213,11 @@ pub(crate) struct ItemCooldownRead {
 pub(crate) struct BarActionsState {
     pub scope: u64,
     pub saved: BarActions,
+    gift_status_scope: Option<u64>,
+    pub parameters_selected: bool,
+    pub self_origin_selected: bool,
+    pub parameter_feedback: Option<(String, std::time::Instant)>,
+    pub equip_pending: bool,
     pub item_cooldowns_selected: bool,
     pub item_cooldowns: BTreeMap<u32, (std::time::Instant, u64)>,
     pub item_cooldown_read: Option<ItemCooldownRead>,
@@ -241,19 +257,55 @@ impl PlayLink {
         clear_extra(&mut lock(&self.mailbox), slot);
     }
 }
+// These ordinary position spells also accept self origin when the session has selected
+// capability 724.
+fn ordinary_position_spell(entry: &SpellCatalogEntry) -> bool {
+    entry.rune_item.is_none()
+        && [
+            "exevo mort ora",
+            "exori dir san",
+            "exevo tempo mas san",
+            "exori dir moe",
+            "exori mas amp pug",
+        ]
+        .iter()
+        .any(|words| words.eq_ignore_ascii_case(&entry.words))
+}
+
+fn cursor_aim_supported(entry: &SpellCatalogEntry) -> bool {
+    // Older sessions omit target_or_direction and use the shipped spell definitions.
+    const TARGET_OR_DIRECTION_WORDS: &[&str] =
+        include!(concat!(env!("OUT_DIR"), "/spell_target_or_direction.rs"));
+    entry.needs_direction == Some(true)
+        || entry.target_or_direction.unwrap_or_else(|| {
+            entry.rune_item.is_none()
+                && TARGET_OR_DIRECTION_WORDS
+                    .iter()
+                    .any(|words| words.eq_ignore_ascii_case(&entry.words))
+        })
+}
+
+fn aim_supported(mailbox: &Mailbox, aim: SpellAim, entry: &SpellCatalogEntry) -> bool {
+    aim != SpellAim::SelfOrigin
+        || (mailbox.bar_actions.self_origin_selected && ordinary_position_spell(entry))
+}
+
 pub(in crate::play) fn set_action(mailbox: &mut Mailbox, slot: usize, action: BarAction) -> bool {
-    // An Equip action, alone or inside a multiaction, names a carried object.
-    let carried = |action: &BarAction| match action {
+    let can_assign = |action: &BarAction| match action {
         BarAction::Equip { definition, .. } => {
             mailbox.hotkey_equip.items.contains(&definition.get())
         }
+        BarAction::Spell { name, words, aim } if *aim == SpellAim::SelfOrigin => {
+            ArchiveBindings::matching_spell(name, words, mailbox.spell_catalog.catalog.entries())
+                .is_some_and(|entry| aim_supported(mailbox, *aim, entry))
+        }
         _ => true,
     };
-    let carried = match &action {
-        BarAction::Multi { actions } => actions.iter().all(carried),
-        other => carried(other),
+    let assignable = match &action {
+        BarAction::Multi { actions } => actions.iter().all(can_assign),
+        other => can_assign(other),
     };
-    if !carried {
+    if !assignable {
         return false;
     }
     let mut next = mailbox.bar_actions.saved.clone();
@@ -265,30 +317,6 @@ pub(in crate::play) fn set_action(mailbox: &mut Mailbox, slot: usize, action: Ba
     mailbox.bar_actions.edited();
     true
 }
-impl SettingsState {
-    pub fn sync_bar_actions(&mut self, link: &PlayLink) {
-        let mut mailbox = lock(&link.mailbox);
-        let state = &mut mailbox.bar_actions;
-        state.reserved = super::hotkeys::reservations(&self.preferences);
-        if state.dirty && state.edit > self.bar_actions_edit {
-            let edit = state.edit;
-            let mut preferences = self.preferences.clone();
-            preferences.bar_actions = state.saved.clone();
-            preferences.bar_layout = state.layout.clone();
-            preferences.action_keys = state.keys.clone();
-            state.dirty = false;
-            drop(mailbox);
-            self.apply(preferences);
-            self.bar_actions_edit = edit;
-        } else {
-            state.dirty = false;
-            state.saved.clone_from(&self.preferences.bar_actions);
-            state.layout.clone_from(&self.preferences.bar_layout);
-            state.keys.clone_from(&self.preferences.action_keys);
-        }
-    }
-}
-
 fn action_ready(mailbox: &Mailbox, action: &BarAction, preview: bool) -> bool {
     action.equip_tier_supported(mailbox.hotkey_equip.tiered)
         && readiness::action_ready(mailbox, action, preview)
@@ -352,6 +380,130 @@ fn activate_inner(
     true
 }
 
+/// Called under the mailbox lock so admission, enqueue and provenance share one scope.
+pub(in crate::play) fn refresh_gift_status(
+    mailbox: &mut Mailbox,
+    commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
+) {
+    use oteryn_session::activity_scope::ActivityScope;
+
+    if mailbox.wheel_shutdown
+        || mailbox.world_input_blocked()
+        || mailbox.server_modal.is_active()
+        || mailbox
+            .activity_scope
+            .as_ref()
+            .is_some_and(|snapshot| matches!(snapshot.scope, ActivityScope::Instance { .. }))
+    {
+        return;
+    }
+    let panel = &mut mailbox.wheel;
+    if panel.retry.is_some()
+        || panel.gems.review.is_some()
+        || panel.gems.pending.is_some()
+        || panel.diagram.pending.is_some()
+    {
+        return;
+    }
+    let Some(command) = oteryn_client_ui::wheel_allocation::gift_status_query(panel) else {
+        return;
+    };
+    if commands.send(PlayCommand::Wheel(command)).is_ok() {
+        mailbox.bar_actions.gift_status_scope = Some(mailbox.chat.scope);
+    } else {
+        panel.pending = None;
+    }
+}
+
+enum GiftStatus {
+    Unavailable,
+    Unknown,
+    Checking,
+    Inactive,
+    Ready(u8),
+    Cooldown { stage: u8, seconds: u64 },
+}
+
+fn gift_status_at(mailbox: &Mailbox, now: Instant) -> GiftStatus {
+    let panel = &mailbox.wheel;
+    if !panel.selected {
+        return GiftStatus::Unavailable;
+    }
+    if mailbox.bar_actions.gift_status_scope != Some(mailbox.chat.scope)
+        || mailbox.wheel_shutdown
+        || mailbox.logout_pending()
+    {
+        return GiftStatus::Unknown;
+    }
+    if panel
+        .pending
+        .as_ref()
+        .is_some_and(|request| request.kind == COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS)
+    {
+        return GiftStatus::Checking;
+    }
+    match panel.gift_status {
+        Some((0, _)) => GiftStatus::Inactive,
+        Some((stage @ 1..=3, seconds)) => {
+            let Some(deadline) = panel
+                .gift_status_refresh_at
+                .filter(|deadline| *deadline > now)
+            else {
+                return GiftStatus::Unknown;
+            };
+            if seconds == 0 {
+                GiftStatus::Ready(stage)
+            } else {
+                let remaining = deadline.duration_since(now);
+                GiftStatus::Cooldown {
+                    stage,
+                    seconds: remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0),
+                }
+            }
+        }
+        _ => GiftStatus::Unknown,
+    }
+}
+
+pub(super) fn gift_status_label(mailbox: &Mailbox, compact: bool, numbers: bool) -> String {
+    use oteryn_client_ui::localization::tr as translate;
+
+    let name = if compact {
+        translate("Gift")
+    } else {
+        translate("Gift of Life")
+    };
+    let status: String = match gift_status_at(mailbox, Instant::now()) {
+        GiftStatus::Unavailable if compact => tr!("Unavailable").into(),
+        GiftStatus::Unavailable => tr!("Unavailable in this session").into(),
+        GiftStatus::Unknown if compact => tr!("Unknown").into(),
+        GiftStatus::Unknown => format!(
+            "{}\n{}",
+            tr!("Unknown"),
+            translate("Press to refresh status.")
+        ),
+        GiftStatus::Checking => translate("Checking status…").into(),
+        GiftStatus::Inactive => tr!("Inactive").into(),
+        GiftStatus::Ready(_) if compact => tr!("Ready").into(),
+        GiftStatus::Ready(stage) => {
+            translate("Stage {stage} · Ready").replace("{stage}", &stage.to_string())
+        }
+        GiftStatus::Cooldown { .. } if compact && !mailbox.local_preferences.action_bar.cooldowns => {
+            return name.into();
+        }
+        GiftStatus::Cooldown { seconds, .. } if compact && numbers => {
+            translate("{seconds} s").replace("{seconds}", &seconds.to_string())
+        }
+        GiftStatus::Cooldown { .. } if compact => tr!("Cooldown").into(),
+        GiftStatus::Cooldown { stage, seconds } => {
+            translate("Stage {stage} · Cooldown {seconds} s")
+                .replace("{stage}", &stage.to_string())
+                .replace("{seconds}", &seconds.to_string())
+        }
+    };
+    format!("{name}\n{status}")
+}
+
 fn activate_action(
     mailbox: &mut Mailbox,
     commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
@@ -367,33 +519,63 @@ fn activate_action(
             ) && entry.available
                 && let Some(index) = NonZeroU32::new(entry.cast_index)
             {
-                let cursor_aim = if aim == SpellAim::Cursor {
+                if !aim_supported(mailbox, aim, entry) {
+                    mailbox.spell_bar.feedback =
+                        "This spell cannot be centered on your tile.".into();
+                    return;
+                }
+                if aim != SpellAim::SelfOrigin
+                    && fallback.is_none()
+                    && parameterless_cast_selected(mailbox, &entry.words)
+                {
+                    send_parameter_cast(mailbox, commands, index, None);
+                    return;
+                }
+                let command = if aim == SpellAim::Cursor {
                     let Some((_, cursor)) = &mailbox.bar_actions.cursor else {
                         mailbox.spell_bar.feedback =
                             "Cursor is outside the game window or battle list".into();
                         return;
                     };
-                    let Some(actor) = mailbox.bar_actions.own_actor else {
+                    let position = oteryn_session::SpellTargetPosition {
+                        x: cursor.position.x,
+                        y: cursor.position.y,
+                        floor: cursor.position.floor,
+                    };
+                    if entry.target_or_direction != Some(true) && ordinary_position_spell(entry) {
+                        crate::combat_input::CombatCommand::CastAt {
+                            spell: index,
+                            position,
+                        }
+                    } else {
+                        let Some(actor) = mailbox.bar_actions.own_actor else {
+                            return;
+                        };
+                        let direction = cursor_direction(
+                            (actor.position.x, actor.position.y),
+                            (position.x, position.y),
+                        );
+                        if cursor_aim_supported(entry) {
+                            crate::combat_input::CombatCommand::CastCursor {
+                                spell: index,
+                                position,
+                                direction,
+                            }
+                        } else {
+                            // Keep the legacy turn-and-cast for other spells and older catalogues.
+                            crate::combat_input::CombatCommand::CastFacing {
+                                spell: index,
+                                direction,
+                            }
+                        }
+                    }
+                } else {
+                    let Some(command) =
+                        oteryn_client_ui::spell_aim_mode::cast_command(aim.option(), index, None)
+                    else {
                         return;
                     };
-                    Some(oteryn_client_ui::spell_aim_mode::CursorAim {
-                        position: oteryn_session::SpellTargetPosition {
-                            x: cursor.position.x,
-                            y: cursor.position.y,
-                            floor: cursor.position.floor,
-                        },
-                        direction: cursor_direction(
-                            (actor.position.x, actor.position.y),
-                            (cursor.position.x, cursor.position.y),
-                        ),
-                    })
-                } else {
-                    None
-                };
-                let Some(command) =
-                    oteryn_client_ui::spell_aim_mode::cast_command(aim.option(), index, cursor_aim)
-                else {
-                    return;
+                    command
                 };
                 let request = match fallback {
                     Some(fallback) => PlayCommand::BarCast(command, fallback),
@@ -439,14 +621,16 @@ fn activate_action(
         } => {
             mailbox.hotkey_equip.item_definition = definition.get();
             mailbox.hotkey_equip.upgrade_tier = upgrade_tier;
-            if let Some(command) =
+            let Some(command) =
                 oteryn_client_ui::hotkey_equip::control_request(&mut mailbox.hotkey_equip)
-                && commands
-                    .send(crate::combat_input::PlayCommand::ServerMechanic(command))
-                    .is_err()
-            {
+            else {
+                return;
+            };
+            let sent = commands.send(PlayCommand::ServerMechanic(command)).is_ok();
+            mailbox.bar_actions.equip_pending = sent;
+            if !sent {
                 mailbox.hotkey_equip.pending = false;
-                mailbox.spell_bar.feedback = "Session unavailable".into();
+                mailbox.spell_bar.feedback = tr!("Session unavailable").into();
             }
         }
         BarAction::Text {
@@ -461,7 +645,12 @@ fn activate_action(
             }
         }
         BarAction::Text { text, .. } => {
-            crate::play::feature_0007_chat::input::enqueue_hotkey_text(mailbox, commands, text);
+            send_text_cast(mailbox, commands, text);
+        }
+        BarAction::Passive {
+            ability: PassiveAbility::GiftOfLife,
+        } => {
+            refresh_gift_status(mailbox, commands);
         }
         BarAction::Passive { .. } => {
             mailbox.spell_bar.feedback = "Passive status: no cast command is sent".into();
@@ -515,6 +704,8 @@ pub(in crate::play) fn label(mailbox: &Mailbox, action: &BarAction) -> String {
             if *send_automatically { "Say" } else { "Insert" }
         ),
         BarAction::Passive { ability } => match ability {
+            PassiveAbility::GiftOfLife => gift_status_label(mailbox, false, true),
+            PassiveAbility::Unknown => tr!("Unknown").into(),
             PassiveAbility::BattleInstinct => mailbox.battle_instinct_status.snapshot.map_or_else(
                 || "Battle Instinct\nUnknown".into(),
                 |state| {

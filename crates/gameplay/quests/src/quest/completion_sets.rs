@@ -69,14 +69,59 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-fn parse(text: &str) -> Result<BTreeMap<String, CompletionSet>, String> {
-    let rules: BTreeMap<String, CompletionSet> =
-        serde_json::from_str(text).map_err(|e| e.to_string())?;
+struct Declarations(BTreeMap<String, CompletionSet>);
+
+impl<'de> Deserialize<'de> for Declarations {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct UniqueQuests;
+
+        impl<'de> serde::de::Visitor<'de> for UniqueQuests {
+            type Value = Declarations;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a map of unique claim-set quests")
+            }
+
+            fn visit_map<M: serde::de::MapAccess<'de>>(
+                self,
+                mut map: M,
+            ) -> Result<Declarations, M::Error> {
+                let mut rules = BTreeMap::new();
+                while let Some((quest, rule)) = map.next_entry::<String, CompletionSet>()? {
+                    if rules.insert(quest, rule).is_some() {
+                        return Err(serde::de::Error::custom("duplicate completion quest"));
+                    }
+                }
+                Ok(Declarations(rules))
+            }
+        }
+
+        deserializer.deserialize_map(UniqueQuests)
+    }
+}
+
+fn parse_entries(
+    shared: &str,
+    entries: &[(&str, &str)],
+) -> Result<BTreeMap<String, CompletionSet>, String> {
+    let Declarations(mut rules) = serde_json::from_str(shared).map_err(|e| e.to_string())?;
+    for &(name, text) in entries {
+        let Declarations(entry) = serde_json::from_str(text).map_err(|e| format!("{name}: {e}"))?;
+        if entry.len() != 1 {
+            return Err(format!("{name}: expected one completion quest"));
+        }
+        for (quest, rule) in entry {
+            if rules.insert(quest, rule).is_some() {
+                return Err(format!("{name}: duplicate completion quest"));
+            }
+        }
+    }
     if rules.len() > super::QUESTSTATE0_RL_05 {
         return Err("completion owner bounds".into());
     }
     let mut seen = BTreeSet::new();
     let mut claims = BTreeSet::new();
+    let mut events = BTreeSet::new();
     for (quest, rule) in &rules {
         if !super::valid_quest_key(quest) || rule.groups.is_empty() || rule.groups.len() > 32 {
             return Err("completion set bounds".into());
@@ -92,6 +137,11 @@ fn parse(text: &str) -> Result<BTreeMap<String, CompletionSet>, String> {
         }) {
             return Err("completion finish bounds".into());
         }
+        if let Some(finish) = &rule.finish
+            && !events.insert(finish.transition.clone())
+        {
+            return Err("duplicate completion event".into());
+        }
         for group in &rule.groups {
             if group.is_empty() || group.len() > 32 {
                 return Err("completion group bounds".into());
@@ -100,6 +150,7 @@ fn parse(text: &str) -> Result<BTreeMap<String, CompletionSet>, String> {
                 if !super::valid_quest_key(&format!("oteryn:quest-progress/{marker}/claimed"))
                     || !seen.insert(marker.clone())
                     || !claims.insert(marker.replace('/', "."))
+                    || !events.insert(format!("oteryn:quest-transition/{marker}/chest"))
                 {
                     return Err("invalid or duplicate completion member".into());
                 }
@@ -108,15 +159,18 @@ fn parse(text: &str) -> Result<BTreeMap<String, CompletionSet>, String> {
     }
     Ok(rules)
 }
+const SHARED_CLAIM_SETS: &str = include_str!("../../../../../content/quests/claim-sets.json");
+
+#[cfg(test)]
+fn parse(text: &str) -> Result<BTreeMap<String, CompletionSet>, String> {
+    parse_entries(text, &[])
+}
+
 fn declarations() -> Result<&'static BTreeMap<String, CompletionSet>, String> {
     static RULES: std::sync::OnceLock<Result<BTreeMap<String, CompletionSet>, String>> =
         std::sync::OnceLock::new();
     RULES
-        .get_or_init(|| {
-            parse(include_str!(
-                "../../../../../content/quests/claim-sets.json"
-            ))
-        })
+        .get_or_init(|| parse_entries(SHARED_CLAIM_SETS, crate::r4_entries::R4_CLAIM_SETS))
         .as_ref()
         .map_err(Clone::clone)
 }
@@ -498,6 +552,10 @@ impl QuestStateCatalogue {
 }
 
 #[cfg(test)]
+#[path = "r4a5_claim_sets.rs"]
+mod r4a5_claim_sets;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
@@ -541,8 +599,11 @@ mod tests {
             .map_err(|e| format!("{e:?}"))?;
         let catalogue = lowered.catalogue();
         // Devil Helmet and Dragon Corpse add two source claim sets.
-        assert_eq!(catalogue.completion_sets.len(), 28);
-        for (quest, rule) in &catalogue.completion_sets {
+        let shared = parse(SHARED_CLAIM_SETS)?;
+        assert_eq!(shared.len(), 28);
+        assert_eq!(catalogue.completion_sets.len(), declarations()?.len());
+        for quest in shared.keys() {
+            let rule = &catalogue.completion_sets[quest];
             if quest == "oteryn:quest.fanfare_quest" {
                 // Crystal chest.lua:1680-1687: the access key is not final loot.
                 assert_eq!(

@@ -16,7 +16,7 @@ fn command(
     };
     Ok(command)
 }
-fn click(app: &mut App, kind: Kind) -> Result {
+pub(super) fn click(app: &mut App, kind: Kind) -> Result {
     let entity = app
         .world_mut()
         .query::<(Entity, &Control)>()
@@ -27,7 +27,7 @@ fn click(app: &mut App, kind: Kind) -> Result {
     app.world_mut().trigger(Activate { entity });
     Ok(())
 }
-fn labels(app: &mut App) -> String {
+pub(super) fn labels(app: &mut App) -> String {
     app.world_mut()
         .query::<&Text>()
         .iter(app.world())
@@ -35,7 +35,10 @@ fn labels(app: &mut App) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
-fn enabled(app: &mut App, kind: Kind) -> std::result::Result<bool, Box<dyn std::error::Error>> {
+pub(super) fn enabled(
+    app: &mut App,
+    kind: Kind,
+) -> std::result::Result<bool, Box<dyn std::error::Error>> {
     app.world_mut()
         .query::<(&Control, Has<bevy::ui::InteractionDisabled>)>()
         .iter(app.world())
@@ -324,7 +327,7 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
     );
     Ok(())
 }
-fn charm_reply(
+pub(super) fn charm_reply(
     outcome: progression::CharmProgressionOutcome,
     fee_gold: u64,
     first: (u8, Option<u32>, u32),
@@ -496,7 +499,7 @@ fn bestiary_charms_unlock_assign_remove_and_reset_through_the_progression_owner(
         )?,
     );
     app.update();
-    assert!(labels(&mut app).contains("Completed: Unlock(Unlocked)"));
+    assert!(labels(&mut app).contains("Charm unlocked."));
     assert!(labels(&mut app).contains("> Dodge (Major) — stage 1/3, next cost 200"));
     click(&mut app, Kind::Select(9))?;
     let detail = command(&mut receiver).map_err(|error| format!("detail: {error}"))?;
@@ -544,6 +547,33 @@ fn bestiary_charms_unlock_assign_remove_and_reset_through_the_progression_owner(
     );
     app.update();
     assert!(labels(&mut app).contains("Assign Dodge to Frog?"));
+    let link = &app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link;
+    assert!(link.refresh_capture_bestiary());
+    let capture = command(&mut receiver)?;
+    assert_eq!((capture.capability, capture.kind), (67, 84));
+    assert_eq!(
+        progression::decode_charm_progression_request(&capture.payload)
+            .map_err(|error| format!("{error:?}"))?,
+        Action::Query,
+    );
+    outbox.bevy_bestiary_result(
+        &capture,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Rejected,
+            payload: Vec::new(),
+        },
+    );
+    app.update();
+    assert!(labels(&mut app).contains("The server refused the Bestiary capture refresh."));
+    assert!(labels(&mut app).contains("Assign Dodge to Frog?"));
     click(&mut app, Kind::Confirm(Intent::Assign))?;
     let assign = command(&mut receiver).map_err(|error| format!("assign: {error}"))?;
     assert_eq!(
@@ -564,7 +594,7 @@ fn bestiary_charms_unlock_assign_remove_and_reset_through_the_progression_owner(
         )?,
     );
     app.update();
-    assert!(labels(&mut app).contains("Completed: Assign(Assigned)"));
+    assert!(labels(&mut app).contains("Charm assigned."));
     assert!(labels(&mut app).contains("stage 1/3, next cost 200, Frog"));
     click(&mut app, Kind::CharmAction(Intent::Remove))?;
     assert!(
@@ -602,7 +632,7 @@ fn bestiary_charms_unlock_assign_remove_and_reset_through_the_progression_owner(
         )?,
     );
     app.update();
-    assert!(labels(&mut app).contains("Completed: Remove(Removed); fee: 3000 gold"));
+    assert!(labels(&mut app).contains("Charm assignment removed. Paid 3000 gold."));
     assert!(!labels(&mut app).contains("for 3000 gold?"));
     // No charm is assigned, but unlocked stages remain to be refunded.
     assert!(enabled(&mut app, Kind::CharmAction(Intent::ResetAll))?);
@@ -636,7 +666,7 @@ fn bestiary_charms_unlock_assign_remove_and_reset_through_the_progression_owner(
         )?,
     );
     app.update();
-    assert!(labels(&mut app).contains("Completed: ResetAll(Removed); fee: 100000 gold"));
+    assert!(labels(&mut app).contains("All charm assignments reset. Paid 100000 gold."));
     assert!(
         labels(&mut app)
             .contains("Gut (Minor) — stage 1/3, next cost 50, unassigned, not yet active")
@@ -860,4 +890,72 @@ fn refused_capture_query_after_a_credited_kill_retries_without_losing_the_baseli
         );
     }
     Ok(())
+}
+
+#[test]
+fn bestiary_reconnect_recovers_each_reveal_threshold_without_another_kill() -> Result {
+    // audit row L12-219
+    use crate::play::{SettingsState, screenshot::CaptureAction};
+    let now = std::time::Instant::now();
+    let (link, mut commands, outbox) = play_channel();
+    outbox.bevy_bestiary_initialize();
+    outbox.bevy_analyser_initialize();
+    let mut settings = SettingsState::new(None);
+    settings.preferences.screenshots.on_bestiary_unlock = true;
+    for (step, count) in [(0, 9), (3, 10), (6, 10)] {
+        let time = now + std::time::Duration::from_secs(step);
+        if step == 3 {
+            outbox.push(vec![oteryn_session::SessionEvent::AnalyserFacts(
+                oteryn_session::AppliedDelta {
+                    server_sequence: 2,
+                    base_revision: 1,
+                    new_revision: 2,
+                    value: vec![oteryn_session::analyser_transport::AnalyserFact::Kill {
+                        race: std::num::NonZeroU32::new(9),
+                    }],
+                },
+            )]);
+        }
+        settings.prepare_screenshots(time, Some(&link));
+        let query = command(&mut commands)?;
+        let result = progression::CharmProgressionReply {
+            outcome: progression::CharmProgressionOutcome::Query,
+            fee_gold: 0,
+            bestiary: vec![progression::bestiary::BestiaryRaceProgress {
+                race: std::num::NonZeroU32::new(9).ok_or("race")?,
+                kill_count: count,
+                kill_thresholds: [10, 20, 30],
+            }],
+            charms: default(),
+        };
+        outbox.bevy_bestiary_result(
+            &query,
+            &GatedCommandResult {
+                command_id: step + 1,
+                server_sequence: step + 2,
+                status: if step == 3 {
+                    oteryn_session::CommandStatus::Rejected
+                } else {
+                    oteryn_session::CommandStatus::Accepted
+                },
+                payload: progression::encode_charm_progression_reply(&result)
+                    .map_err(|err| format!("{err:?}"))?,
+            },
+        );
+        assert_eq!(
+            matches!(
+                settings.prepare_screenshots(time, Some(&link)),
+                CaptureAction::Save
+            ),
+            step == 6
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn cgap_0001_bestiary_charms() -> Result {
+    bestiary_charms_unlock_assign_remove_and_reset_through_the_progression_owner()
+        .map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0001-bestiary-charms", "retired", &[4, 5])
 }

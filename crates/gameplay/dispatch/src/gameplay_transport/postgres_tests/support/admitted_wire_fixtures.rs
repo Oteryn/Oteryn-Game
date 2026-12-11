@@ -19,6 +19,17 @@ pub(super) struct Peer {
 
 impl Peer {
     pub(super) async fn send(&mut self, id: u64, kind: u32, payload: &[u8]) -> TestResult<Vec<u8>> {
+        self.send_result(id, kind, payload)
+            .await
+            .map(|(_, payload)| payload)
+    }
+
+    pub(super) async fn send_result(
+        &mut self,
+        id: u64,
+        kind: u32,
+        payload: &[u8],
+    ) -> TestResult<(CommandStatus, Vec<u8>)> {
         let frame = encode_client_command(
             self.generation,
             &ClientCommandValue {
@@ -42,7 +53,7 @@ impl Peer {
                         assert!(id < self.next);
                         assert_eq!(result.status, CommandStatus::DuplicateReplay);
                     }
-                    return Ok(result.payload.to_vec());
+                    return Ok((result.status, result.payload.to_vec()));
                 }
                 MessageType::LivenessProbe => {
                     super::qengine_rewards_fixtures::acknowledge_probe(

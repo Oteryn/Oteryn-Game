@@ -1,6 +1,6 @@
 # ADM-02: Admin console design, analytics catalog and delivery plan
 
-- Status: Candidate plan under ADR-0023; `ImplementationStatus: NOT_STARTED`
+- Status: Candidate plan under ADR-0023; `ImplementationStatus: IN_PROGRESS` (ADM-G1/G2 landed in #2996, ADM-G3 in #3451 and #3456; #3836 landed the ADM-G4 `player.kick` and `world.state.set`; the other packets are in progress, see §10)
 - Date: 2026-11-05
 - Related: ADR-0023, ADM-01, ADR-0006, ANL-01, ANL-02, ANL-03
 
@@ -33,7 +33,7 @@ crates/admin/agent       oteryn-admin-agent binary      app/Admin/GameControl/* 
   ├─ verifier (signature, nonce, policy)                 Blade modules (§3), Chart.js (vendored)
   ├─ executors:                                          admin_control_requests / _results / _agents
   │    node admin socket  → GameNode runtime             admin_approvals, admin_audit_events (+cols)
-  │    oteryn_game (admin procedures, admin_read views)  analytics_cache (rollups)
+  │    oteryn_game (admin_read views)                     analytics_cache (rollups)
   │    host supervisor (systemd / supervisor.sh)
   │    backup tooling (pg_dump / pgBackRest)
   │    oteryn_analytics (read-only role)
@@ -44,7 +44,7 @@ apps/game-server               admin socket listener + runtime admin command han
 
 **GameNode admin socket**: a second Unix socket `admin.socket_path`, peer credential must be the agent's service user (not root, not the game user). It accepts only `crates/admin/contracts` node commands (kick, teleport, broadcast, save, drain, world state, event start/stop, live item/stat changes for online characters). Each handler runs inside the runtime's normal ordering and durability path, writes the ledger row and ANL event in the same transaction as the effect, and returns the effect list. The existing root bootstrap control socket is unchanged.
 
-**Offline path**: when the target character is offline, the agent calls typed SQL procedures in schema `game_admin` (security definer, owned by a NOLOGIN role, granted to `oteryn_game_admin_agent` login role) that apply the same fencing/revision checks as the runtime and refuse if the character is online (`ADM_PRECONDITION_FAILED`, retry via the online path).
+**Offline path** (superseded by the owner decision of 2026-12-07, §10 decision 3; offline emergency actions are planned `oteryn-game-ops` subcommands and there are no `game_admin` procedures; the original text follows for history): when the target character is offline, the agent calls typed SQL procedures in schema `game_admin` (security definer, owned by a NOLOGIN role, granted to `oteryn_game_admin_agent` login role) that apply the same fencing/revision checks as the runtime and refuse if the character is online (`ADM_PRECONDITION_FAILED`, retry via the online path).
 
 ## 3. Console modules (Platform)
 
@@ -111,7 +111,7 @@ Every query returns `metric_revision`, `watermark` (latest complete minute), `co
 
 ## 7. Security requirements
 
-- Agent runs as its own service user; its DB login has only `game_admin` procedures, `admin_read` views, backup role where needed, never superuser; superuser actions (restore, migrations) use a separate short-lived credential fetched for the duration of an R4 operation.
+- Agent runs as its own service user; its DB login has only the grants of the durable owners it calls, `admin_read` views, backup role where needed, never superuser; superuser actions (restore, migrations) use a separate short-lived credential fetched for the duration of an R4 operation.
 - No secrets ever cross the channel (no passwords, keys, connection strings); results are filtered by an allowlist per operation.
 - Abuse tests before production enablement: every row of ADM-01 §10 plus fuzzing of the envelope parser and the SQL-read guard.
 - Platform: step-up TOTP, R4 approvals by a distinct admin, all admin pages rate-limited, session bound to IP class, CSRF as today.
@@ -137,7 +137,7 @@ ADR-0023, ADM-01, ADM-02 (Game); Platform ADR 0047 accepting the channel, signer
 | Packet | Repo | Content |
 |---|---|---|
 | ADM-G4 node admin socket | Game | listener, peer-credential check, handlers: kick (with real session fence), teleport, message, broadcast, MOTD, save now, drain, world state, restart orchestration |
-| ADM-G5 sanctions | Game | ban (character/account), mute/unmute, revoke, notation via Enforcement Command semantics; session fence; PG tests |
+| ADM-G5 sanctions | Game | Character ban apply and lift, mute/unmute, and notation via Enforcement Command semantics, with session fencing and PG tests. New account-ban applies and lifts use Platform enforcement (§10). |
 | ADM-G6 metrics | Game | Prometheus exporter on loopback for node (tick time, sessions, queues, pool, errors) scraped by the agent; `ops.metrics.series`, `ops.alerts.*`, `ops.logs.tail` |
 | ADM-G7 backups | Game | `db.backup.list/run/verify` around existing backup tooling; restore-test job |
 | ADM-G8 analytics foundation | Game | `oteryn_analytics` DB and roles, `oteryn-analytics-worker` with checkpoints, pseudonymiser, session/death/level/item/currency/market facts, rollups, `analytics.catalog/query` with Activity, Economy, Operations groups; registry purpose entries for consumed families |
@@ -156,5 +156,60 @@ ADM-G16 world create/retire with Platform Registry orchestration; ADM-G17 node e
 ## 9. Open decisions for the owner
 
 1. Backup tooling: keep `pg_dump` (current scripts) or adopt pgBackRest with point-in-time recovery (recommended before Phase 4).
-2. Whether account-level bans are decided in Platform (account owner) and mirrored to Game, or issued from Game sanctions (recommended: Platform decides account bans, Game decides character bans; both through Enforcement Command semantics).
+2. Decided 2026-12-07 (§10, decision 1).
 3. Production enablement order of phases.
+
+## 10. Owner decisions of 2026-12-07 and the gap register
+
+Owner, 2026-12-07: "tak, akceptuje 1 2 3".
+
+1. **Ban source of truth.**
+   - Account bans are decided in Platform and reach Game through the enforcement stream.
+   - Character bans, mute, jail and namelock live in the Game Enforcement store.
+   - Every entry point writes to one of those two stores: the panel `staff.*` profile, ADM `sanction.*`, the Platform enforcement stream and the in-game staff action.
+   - Login admission reads only those two stores.
+
+   This is the **target policy**. Staging does not hold it yet. Open gaps:
+   - Game still contains the legacy local writer for `sanction.ban.account` and the `ban_account` revoke (`crates/admin/agent/src/store/sanctions.rs:54`, `:155`). The pinned Platform ADM issuer refuses both for new issuance.
+   - Migration `3624_admin_enforcement.sql:24` makes those local rows count at admission.
+   - Login and resume still read `game_staff_bans` (`crates/gameplay/durability/src/durability/staff/tools/live.rs:140`).
+   - The Platform enforcement wire accepts only MUTE and JAIL (`platform_streams/enforcement_wire.rs:18`), so account bans have no stream delivery yet.
+
+   Closing it needs three changes:
+   - account-ban delivery over the enforcement stream;
+   - routing new account-ban applies and lifts through Platform enforcement at each operator entry point;
+   - moving the legacy admission reads onto the two stores.
+
+   Use the legacy ADM account-ban apply and lift entries for verified historical receipt recovery under the delivery disposition rules.
+2. **ADM-03 host lifecycle** is accepted for test/staging only. Production stays refused until a separate owner decision.
+3. **Offline path.** There are no `game_admin` security-definer SQL procedures. Offline emergency actions are planned subcommands of the root CLI `oteryn-game-ops`, reusing the online durable owners and receipts. This replaces the offline path in §2.
+4. **GPO-3 session disconnect** (owner, 2026-12-07, "tak"). `character.session.disconnect` is an R3 admin command, and the Enforcement session rule may be amended for it (Platform `OTERYN_V2_GAME_ENFORCEMENT_COMMAND_CONTRACT.md` L165-169 at `c5780e2c`).
+   - An offline target gets an idempotent no-op receipt.
+   - Live-session authority is per World and Channel.
+   - It is distinct from the ADM-01 R2 `player.kick`.
+
+Production enablement of any ADM operation follows a separate owner decision. It comes after the browser-to-receipt conformance tests pass on staging and a security review.
+
+Gaps found on 2026-12-07, with the packet that closes each:
+
+| Gap | Packet |
+| --- | --- |
+| Node exposes no metrics endpoint, so the agent scrape (ADM-G6) returns nothing | adm-met |
+| No queryable boot report, scheduler/worker status or log file for `ops.logs.tail`; some load paths fail without an error code | adm-boot |
+| No browser-to-receipt conformance; `ops.overview.get` lacks online-per-channel and scheduler status | adm-e2e |
+| No agent service unit, service user, trust configuration or start-up self-check | adm-enable |
+| ADM-G8 analytics foundation (worker, pseudonymiser, facts, rollups, Activity queries) and the telemetry spool contract | adm-g8 |
+| ADM-01 §10 abuse tests and envelope fuzzing | adm-fuzz |
+| `staff.*` executors (Platform GPO-15) | adm-staff |
+| ADM-03 executor | adm-host |
+| Offline emergency subcommands | adm-offline |
+| MUTE: Platform-stream apply/replace/revoke/expiry receipts (the chat-path mute runtime already exists, `gameplay_transport/staff.rs:173`) | adm-mj |
+| JAIL: destination, fenced relocation, confinement and release | adm-mj |
+| NAMELOCK: forced rename at next login | open, no packet yet |
+| Remaining node socket handlers (ADM-G4) | adm-g4r |
+| Packets ADM-G7, G9..G18 | adm-g7, adm-g9..adm-g18 |
+| Panel operations from Platform `PANEL_PROPOSED_GAME_OPERATIONS.md` | gpo-0..gpo-14b |
+
+Rules for these packets:
+- The legacy ADM operations and the new GPO operations for one game effect call one shared Game effect function.
+- Every runtime lever an operation changes, such as rates or raid triggers, must exist at runtime.

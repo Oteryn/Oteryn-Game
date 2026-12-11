@@ -546,12 +546,44 @@ data is 3.25 GB as JSON sectors and about 22 MB in the format below.
     Nargor and Upper Roshamuul keep every base and fill tile; only the missing ones are drafted.
     Totals and counts per floor are validated (`validate_world_base.py`,
     `test_minimap_draft.py`).
-- **Not imported / deferred:** `access.otbm`, `asura_resp.otbm`, `boss_rooms_-_part_2.otbm`
-  and `final.otbm` of `data-global/world/15.30/` are unreferenced local-coordinate drafts (x
-  about 945-1173, y about 999-1096, floors 5-7, 17,801 tiles, absent from the base). No
-  script, XML or C++ file at the pin loads them and no boss uses their coordinates. They
-  overlap the Movement Trainer area of `custom/global-custom.otbm`, which is off by default
-  (`toggleMapCustom=false`). Owner decision: not imported, deferred. The other six files of
+- **Make Believe room placements (Crystal 15.30).** Four stand-alone files use a
+  local coordinate frame that overlaps the optional Movement Trainer. The converter
+  leaves the stand-alone files out. Three have identifiable room geometry already
+  present at global coordinates in the published Oteryn B3 regions.
+  The offsets below add to Crystal `(x, y, z)`. The comparison used the ordered
+  source item IDs on each tile, including the ground. It did not use item attributes.
+
+  | Crystal file under `data-global/world/15.30/` | Global offset (x, y, z) | Tiles with identical stacks |
+  | --- | --- | --- |
+  | `access.otbm` | +32948, +31592, +1 | 1,769 of 1,769 |
+  | `boss_rooms_-_part_2.otbm` | +32722, +31672, +8 | 11,147 of 11,246 |
+  | `final.otbm` | +32665, +31723, +8 | 1,818 of 1,818 |
+
+  The two rooms in `final.otbm` coincide with two of the rooms in
+  `boss_rooms_-_part_2.otbm`. The table leaves `asura_resp.otbm` unclassified.
+  The source hashes are in the [pinned map inventory](../quest-authoring/donor_sources/maps/inputs.normalized.json).
+
+  The access room contains lever 8911 at (34000,32649,8) and six richly ornamented
+  floors (51636) at x33995/34001, y32623/32627/32631 on floor 8. Two return
+  portals lead to (33990,32623,1), and another leads to (33990,32617,1).
+  In the final rooms, lever 8911 is at (33679,32749,15), and five 2×2 vocation
+  pedestals stand between (33732,32748,15) and (33753,32760,15).
+  The castle west portal tiles at (33973,32635/32636,1) lead to the Maior Domus
+  lobby at (33681,32685,15). The lobby matches the [lever still](https://media.itemlevel.net/wp-content/uploads/2026/07/14183918/firefox_L7RMq2M7s7.jpg),
+  with lever 8911 at (33679,32686,15), a return portal two tiles north, and five
+  contiguous floor tiles (18013) immediately south through y32691.
+  The separate combat island has three decorative plate footprints centered at
+  (33735,32690,15), (33751,32690,15), and (33743,32696,15). Each spans five by
+  five tiles, with items 32984–32987 along the four edges. The [combat still](https://media.itemlevel.net/wp-content/uploads/2026/07/14183955/firefox_WpAspZuv4Z.jpg)
+  links this layout to Maior Domus. The [placement regression](test_make_believe_map.py)
+  reads the lobby and footprint landmarks from B3.
+
+  For encounter authoring, the castle portal pair at (33990/33991,32621,1)
+  has no destination in B3. The global access and final-room levers have no
+  action or unique ID. Active plate tiles, actor spawns, party destinations and
+  quest gates still require native bindings ([Maior Domus](https://github.com/Oteryn/Oteryn-Game/issues/3621),
+  [Phosphorus](https://github.com/Oteryn/Oteryn-Game/issues/3622)).
+- The other six files of
   `15.30/` (Thalassara,
   castle, asura_sanctuary, asura_sanctuary_boss, mimar_haffar, werepanther_boss_map) are
   already contained in `world.otbm` (0 missing tiles); only water ground and decoration

@@ -7,12 +7,37 @@ use crate::foundation::{
     ChannelId, ChannelRuntimeV1, GameSessionId, MovementLocalPosition, NodeId, WorldId,
 };
 use crate::spell::Vocation;
+use oteryn_gameplay_combat_rules::resolution::{
+    equipped_offence::{CRITICAL_ROLL_MAX, CRITICAL_ROLL_MIN, EquippedOffence, FATAL_ROLL_MAX},
+    swing_draw,
+};
 use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+use oteryn_simulation_determinism::GameplayDecisionRoot;
+use sha2::{Digest, Sha256};
 use std::time::Duration;
 use tokio::sync::Mutex;
+#[path = "client_e2e/c02.rs"]
+mod c02;
+
+fn client_bow() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("client-e2e-c02", || {
+        ranged_scenario(
+            3350,
+            4,
+            true,
+            100,
+            false,
+            false,
+            None,
+            (3447, false, None),
+            true,
+        )
+    })
+}
+
 const OPEN_RAT: MovementLocalPosition = MovementLocalPosition {
     x: 1,
     y: 11,
@@ -88,6 +113,26 @@ fn quick_loot_quiver_empty_postgres_refuses_without_cost() -> TestResult {
     })
 }
 #[test]
+fn quick_loot_quiver_postgres_uses_first_arrow_allowed_at_character_level() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("quick-quiver-level", || {
+        for at_required_level in [false, true] {
+            ranged_scenario(
+                3350,
+                4,
+                true,
+                100,
+                false,
+                false,
+                Some(10),
+                (15793, false, Some(at_required_level)),
+                false,
+            )?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn quick_loot_quiver_replay_postgres_does_not_spend_twice() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("quick-quiver-replay", || {
         scenario_with_quiver(3350, 4, true, 100, false, true, Some(10))
@@ -121,7 +166,8 @@ fn scenario_with_quiver(
         blocked,
         reconcile,
         quiver_slot,
-        (3447, false),
+        (3447, false, None),
+        false,
     )
 }
 
@@ -147,7 +193,17 @@ fn scripted_arrow_postgres_black_skull_burst_spends_without_damage() -> TestResu
 
 fn scripted_arrow(projectile: u32, black: bool) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("scripted-arrow", move || {
-        ranged_scenario(3350, 3, true, 100, false, false, None, (projectile, black))
+        ranged_scenario(
+            3350,
+            3,
+            true,
+            100,
+            false,
+            false,
+            None,
+            (projectile, black, None),
+            false,
+        )
     })
 }
 
@@ -160,9 +216,11 @@ fn ranged_scenario(
     blocked: bool,
     reconcile: bool,
     quiver_slot: Option<i16>,
-    (projectile, black): (u32, bool),
+    (projectile, black, at_required_level): (u32, bool, Option<bool>),
+    client_bow: bool,
 ) -> TestResult {
-    let scripted = projectile != 3447;
+    let scripted = matches!(projectile, 3448 | 3449 | 35901);
+    let area = matches!(projectile, 3449 | 35901) && !black;
     let starter_element = match weapon {
         21348 => Some(("fire", ProjectV2RangedElement::Fire)),
         21350 => Some(("ice", ProjectV2RangedElement::Ice)),
@@ -206,6 +264,27 @@ fn ranged_scenario(
             );
         let active = controller.active().expect("activated generation");
         let native = active.native_gameplay().expect("native gameplay state");
+        let level = if let Some(at_required_level) = at_required_level {
+            use crate::content::ReferenceItemField::Known;
+            let ammo_policy = native
+                .item_policy_for_source_id(projectile)
+                .ok_or("quiver arrow policy")?;
+            let Known(requirements) = &ammo_policy.record().semantics.use_requirements else {
+                return Err("quiver arrow requirements".into());
+            };
+            let Known(required) = requirements.min_level else {
+                return Err("quiver arrow level requirement".into());
+            };
+            u32::from(
+                required
+                    .checked_sub(u16::from(!at_required_level))
+                    .ok_or("positive arrow level")?,
+            )
+        } else if scripted {
+            150
+        } else {
+            crate::gameplay_transport::actor_spell::tests::FACTS.level
+        };
         let room = pin.qualified_room().clone();
         // The Thalom entry start is a protection-zone cell, where no swing is legal: enter the
         // Channel on the open cell beside it instead (as the owner auto-attack tests do).
@@ -366,6 +445,10 @@ fn ranged_scenario(
                 rat.maximum_health = 1000;
             } else {
                 rat.damage_immunities.push("physical".into());
+            }
+            if area {
+                rat.armor = Some(0);
+                rat.defense = Some(0);
             }
             if let Some((element, _)) = starter_element {
                 // The kill must come from the starter's own element.
@@ -541,11 +624,7 @@ fn ranged_scenario(
                         session,
                         crate::spell::cast::CharacterCastFacts {
                             vocation: cast_vocation,
-                            level: if scripted {
-                                150
-                            } else {
-                                crate::gameplay_transport::actor_spell::tests::FACTS.level
-                            },
+                            level,
                             ..crate::gameplay_transport::actor_spell::tests::FACTS
                         },
                         (0, 0),
@@ -555,6 +634,7 @@ fn ranged_scenario(
             );
         }
 
+        let mut command = 1;
         {
             let runtime = owner.runtime.lock().await;
             let mut states = owner.states.spell_states.lock().await;
@@ -569,8 +649,52 @@ fn ranged_scenario(
             state
                 .enable_owned_training(&build, native.training_formula().ok_or("training formula")?)
                 .map_err(debug)?;
+            if area {
+                let offence = EquippedOffence {
+                    weapon_tier: 10,
+                    ..EquippedOffence::default()
+                };
+                let (_, neighbour) = splash.ok_or("area targets")?;
+                let digest = runtime.content_pin().server_artifact_digest();
+                let root = GameplayDecisionRoot::from_bytes(digest);
+                let neighbour_root = GameplayDecisionRoot::from_bytes(
+                    Sha256::new()
+                        .chain_update(digest)
+                        .chain_update(neighbour.placement_identity())
+                        .finalize()
+                        .into(),
+                );
+                // Pick a direct hit that crits and is fatal, with a nonfatal draw
+                // under the neighbour's mitigation root.
+                command = (1..=2_000_000)
+                    .find(|&command| {
+                        let actor = actor.placement_identity();
+                        let lineage = (*session.as_bytes(), command);
+                        let draw = |root, tag: &[u8], key: &str, min, max| {
+                            swing_draw(root, actor, lineage, 0, tag, key, min, max)
+                        };
+                        let fatal = |root| {
+                            draw(root, b"fatal-hit", "attack.fatal-hit", 0, FATAL_ROLL_MAX)
+                                .and_then(|roll| u64::try_from(roll).ok())
+                                .map(|roll| offence.fatal(100, roll))
+                        };
+                        draw(&root, b"hit-chance", "attack.hit-chance", 0, 99) == Some(0)
+                            && draw(
+                                &root,
+                                b"critical-hit",
+                                "attack.critical-hit",
+                                CRITICAL_ROLL_MIN as i64,
+                                CRITICAL_ROLL_MAX as i64,
+                            )
+                            .is_some_and(|roll| roll <= i64::from(offence.player_critical().0))
+                            && fatal(&root) == Some(160)
+                            && fatal(&neighbour_root) == Some(100)
+                    })
+                    .ok_or("shared critical and fatal blast command")?;
+                state.install_equipped_offence(offence);
+            }
         }
-        if quiver_slot.is_some() || starter {
+        if quiver_slot.is_some() || starter || client_bow {
             use crate::gameplay_transport::connection::{
                 AdmittedSession, ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority,
                 SessionContinuity,
@@ -595,6 +719,13 @@ fn ranged_scenario(
                     &[6, 17],
                 )
                 .ok_or("attack capabilities")?;
+            if client_bow {
+                c02::exercise(&harness, &owner, admitted, rat, initial_ammo).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return harness.cleanup().await;
+            }
             let payload = oteryn_protocol_oteryn::attack::encode_attack_target_intent(Some(&rat))
                 .map_err(debug)?;
             let frame = oteryn_protocol_oteryn::encode_client_command(
@@ -639,19 +770,6 @@ fn ranged_scenario(
             }
             assert!(accepted, "attack travelled through serve_admitted: {end}");
         } else {
-            // A missed area arrow can still damage the primary when it lands one
-            // tile off-centre. Exercise the centred blast with an actual hit draw.
-            let command_id = if matches!(projectile, 3449 | 35901) && !black {
-                let root = oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(native.source_digest());
-                (1..=4096).find(|command| {
-                    oteryn_gameplay_combat_rules::resolution::swing_draw(
-                        &root, actor.placement_identity(), (*session.as_bytes(), *command),
-                        0, b"hit-chance", "attack.hit-chance", 0, 99,
-                    ) == Some(0)
-                }).ok_or("no centred shot in the fixture command range")?
-            } else {
-                1
-            };
             let runtime = owner.runtime.lock().await;
             assert_eq!(
                 owner.states.attack.lock().await.set_target(
@@ -661,7 +779,7 @@ fn ranged_scenario(
                     session,
                     owner.owner_now(),
                     Some(rat),
-                    command_id
+                    command
                 ),
                 AttackIntentDisposition::Ok
             );
@@ -703,6 +821,27 @@ fn ranged_scenario(
                 "direct quiver entries"
             );
         }
+        if let Some(at_required_level) = at_required_level {
+            owner.refresh_attack_weapon(actor, session).await;
+            owner.drain_auto_attacks().await;
+            for (seed, consumed) in [(71, at_required_level), (76, !at_required_level)] {
+                let quantity: i64 = sqlx::query_scalar(
+                    "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+                )
+                .bind(id(seed).as_slice())
+                .fetch_one(&harness.pool)
+                .await?;
+                assert_eq!(
+                    quantity,
+                    i64::from(initial_ammo) - i64::from(consumed),
+                    "only the first eligible arrow stack pays for the swing at level {level}"
+                );
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if let Some((primary, other)) = splash {
             use crate::foundation::DotElement;
             use oteryn_gameplay_domain::domain::condition::ConflictKey;
@@ -716,7 +855,8 @@ fn ranged_scenario(
             for _ in 0..8 {
                 owner.refresh_attack_weapon(actor, session).await;
                 owner.drain_auto_attacks().await;
-                if black
+                if area
+                    || black
                     || runtime
                         .lock()
                         .await
@@ -794,9 +934,10 @@ fn ranged_scenario(
                         assert_eq!(result.health_before - result.health_after, expected);
                     }
                 } else {
-                    assert!(
-                        runtime.companion_snapshot(other).map_err(debug)?.health < initial,
-                        "scripted arrow {projectile} damaged its splash target"
+                    assert_eq!(
+                        runtime.companion_snapshot(other).map_err(debug)?.health,
+                        runtime.companion_snapshot(primary).map_err(debug)?.health,
+                        "scripted arrow {projectile} shares critical and fatal damage"
                     );
                 }
             }

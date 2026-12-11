@@ -1,0 +1,29 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.triangle_tower_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.kv.triangletower",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/kv/triangletower"
+      },
+      "recipe_digest": "sha256:8a2cd61f56d95d943d391396579d7442ad3fb57fc6dc588c3d1458e5c3f0429c",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.kv.triangletower"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.kv.triangletower"
+      },
+      "pg_case": "r4_c02_triangle_tower_quest_source_claims_refuse_and_replay",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

@@ -23,6 +23,7 @@ import hashlib
 import json
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import otbm_reader
@@ -75,6 +76,24 @@ GENERATOR = "tools/content-schema/world-authoring/convert_world_metadata.py"
 CLASSIC_QUEST_CAPTURE = (
     "tools/content-schema/world-authoring/samples/classic-quest-placements.json"
 )
+
+WARRENS_DESCRIPTOR = (
+    "tools/content-schema/world-authoring/samples/drift-watch-warrens.json"
+)
+WARRENS_PORTAL_SCHEMA = "OTERYN_DRIFT_WATCH_WARRENS/v1"
+WARRENS_PORTAL_NAMESPACE = "oteryn/drift-watch-warrens-portal"
+WARRENS_PORTAL_SOURCE = "oteryn:source.oteryn_authored"
+WARRENS_PORTAL_ITEM = 1949
+QUARRY_PORTAL_NAMESPACE = "oteryn/drift-watch-quarry-portal"
+CISTERN_PORTAL_CAPTURE = "siltglass_cistern_teleports"
+CISTERN_PORTAL_NAMESPACE = "oteryn/authored-map-item-position"
+CISTERN_PORTAL_SOURCE = "oteryn:source.siltglass_cistern"
+AUTHORED_PORTAL_OWNERS = {
+    WARRENS_PORTAL_NAMESPACE: WARRENS_PORTAL_SOURCE,
+    QUARRY_PORTAL_NAMESPACE: WARRENS_PORTAL_SOURCE,
+    CISTERN_PORTAL_NAMESPACE: CISTERN_PORTAL_SOURCE,
+}
+AUTHORED_PORTAL_NAMESPACES = tuple(AUTHORED_PORTAL_OWNERS)
 
 FAMILIES = {
     "Area.HuntingPlace": {
@@ -381,8 +400,292 @@ def shard_files(
     return out
 
 
+def authored_portals(
+    root: Path,
+    extent: dict,
+    descriptor: str,
+    schema: str,
+    namespace: str,
+    portal_floors: tuple[tuple[int, int], ...],
+    *,
+    validate: Callable[[dict], None] | None = None,
+) -> tuple[list[dict], dict | None]:
+    """Read first-party transitions from a bounded terrain descriptor."""
+    path = root / descriptor
+    if not path.is_file():
+        return [], None
+    raw = path.read_bytes()
+    try:
+        document = json.loads(raw)
+    except (UnicodeError, json.JSONDecodeError) as error:
+        raise ConvertError(f"{descriptor}: unreadable descriptor") from error
+    if (
+        not isinstance(document, dict)
+        or document.get("schema") != schema
+        or document.get("basis") != "ORIGINAL_OTERYN"
+        or document.get("portal_item") != WARRENS_PORTAL_ITEM
+        or not isinstance(document.get("portals"), list)
+        or len(document["portals"]) != len(portal_floors)
+    ):
+        raise ConvertError(f"{descriptor}: wrong scope or count for original portals")
+    if validate is not None:
+        try:
+            validate(document)
+        except ValueError as error:
+            raise ConvertError(f"{descriptor}: {error}") from error
+    revision = hashlib.sha256(raw).hexdigest()
+    rows = []
+    cells = set()
+    for portal, floors in zip(document["portals"], portal_floors, strict=True):
+        if not isinstance(portal, dict) or set(portal) != {"from", "to"}:
+            raise ConvertError(f"{descriptor}: malformed portal")
+        for edge, floor in zip(("from", "to"), floors, strict=True):
+            point = portal[edge]
+            if (
+                not isinstance(point, list)
+                or len(point) != 3
+                or any(type(axis) is not int for axis in point)
+                or not 0 <= point[0] < min(extent["width"], 65536)
+                or not 0 <= point[1] < min(extent["height"], 65536)
+                or point[2] != floor
+                or tuple(point) in cells
+            ):
+                raise ConvertError(f"{descriptor}: invalid or overlapping {edge} cell")
+            cells.add(tuple(point))
+        x, y, z = portal["from"]
+        key = f"oteryn:transition.teleport.x{x}_y{y}_z{z}"
+        rows.append(
+            {
+                "declaration": {
+                    "from": position(x, y, z),
+                    "identity": {"key": key, "revision": REVISION},
+                    "kind": "Transition",
+                    "object": ref("Item", f"oteryn:item.tibia.i{WARRENS_PORTAL_ITEM}"),
+                    "to": position(*portal["to"]),
+                    "transition_kind": "teleport",
+                },
+                "source_bindings": [
+                    {
+                        "disposition": "EXACT",
+                        "external_id": f"{x},{y},{z}:{WARRENS_PORTAL_ITEM}",
+                        "identity_namespace": namespace,
+                        "source_key": WARRENS_PORTAL_SOURCE,
+                        "source_revision": revision,
+                        "target": ref("Transition", key),
+                    }
+                ],
+            }
+        )
+    return rows, {
+        "basis": document["basis"],
+        "path": descriptor,
+        "sha256": revision,
+    }
+
+
+def cistern_portals(root: Path, extent: dict) -> tuple[list[dict], dict | None]:
+    from quarry_cistern import DESCRIPTOR, transition
+
+    descriptor = DESCRIPTOR.relative_to(ROOT).as_posix()
+    path = root / descriptor
+    if not path.is_file():
+        return [], None
+    raw = path.read_bytes()
+    try:
+        document = json.loads(raw)
+        x, y, z = document["origin"]
+        quarry = document["quarry"]
+        qz = quarry["z"]
+        seam = quarry["seam"]
+        access_x, access_y = seam["ingress_z10"][-1]
+        return_x, return_y = seam["return_z10"][0]
+        access = (access_x, access_y, qz)
+        return_pad = (return_x, return_y, qz)
+        pads = [
+            (x + dx, y + dy, z)
+            for dx, dy in (document["pads"]["access"], document["pads"]["return"])
+        ]
+    except (IndexError, KeyError, TypeError, ValueError) as error:
+        raise ConvertError(f"{descriptor}: malformed Cistern portal source") from error
+    if (
+        (qz, z) != (10, 11)
+        or any(
+            type(px) is not int
+            or type(py) is not int
+            or type(floor) is not int
+            or not 0 <= px < min(extent["width"], 65536)
+            or not 0 <= py < min(extent["height"], 65536)
+            for px, py, floor in (access, return_pad, *pads)
+        )
+        or len({access, return_pad, *pads}) != 4
+        or [(*access[:2], z), (*return_pad[:2], z)] != pads
+    ):
+        raise ConvertError(f"{descriptor}: invalid Cistern portal anchors")
+    revision = hashlib.sha256(raw).hexdigest()
+    portal = ref("Item", f"oteryn:item.tibia.i{WARRENS_PORTAL_ITEM}")
+    rows = []
+    for source, target in ((access, pads[0]), (pads[1], return_pad)):
+        declaration = transition(source, target, portal)
+        sx, sy, sz = source
+        rows.append(
+            {
+                "declaration": declaration,
+                "source_bindings": [
+                    {
+                        "disposition": "EXACT",
+                        "external_id": f"{sx},{sy},{sz}:{WARRENS_PORTAL_ITEM}",
+                        "identity_namespace": CISTERN_PORTAL_NAMESPACE,
+                        "source_key": CISTERN_PORTAL_SOURCE,
+                        "source_revision": revision,
+                        "target": ref("Transition", declaration["identity"]["key"]),
+                    }
+                ],
+            }
+        )
+    return rows, {"basis": "ORIGINAL_OTERYN", "path": descriptor, "sha256": revision}
+
+
+def authored_portal_sources(root: Path, extent: dict):
+    from drift_watch_quarry import DESCRIPTOR, SCHEMA, validate_return_portal
+
+    return {
+        "drift_watch_warrens_teleports": authored_portals(
+            root,
+            extent,
+            WARRENS_DESCRIPTOR,
+            WARRENS_PORTAL_SCHEMA,
+            WARRENS_PORTAL_NAMESPACE,
+            ((7, 8), (8, 7)),
+        ),
+        "drift_watch_quarry_teleports": authored_portals(
+            root,
+            extent,
+            DESCRIPTOR,
+            SCHEMA,
+            QUARRY_PORTAL_NAMESPACE,
+            ((10, 9),),
+            validate=validate_return_portal,
+        ),
+        CISTERN_PORTAL_CAPTURE: cistern_portals(root, extent),
+    }
+
+
+def transition_outputs(
+    records: list[dict], summary: dict, root: Path, items: dict
+) -> dict[str, bytes]:
+    sources = {
+        (pos["x"], pos["y"], pos["floor"])
+        for row in records
+        for pos in [row["declaration"]["from"]]
+    }
+    for name, (authored, pin) in authored_portal_sources(root, summary["map"]).items():
+        if pin is None:
+            if name in summary:
+                raise ConvertError(f"{name}: retained authored descriptor missing")
+            continue
+        if (
+            items.get(WARRENS_PORTAL_ITEM)
+            != f"oteryn:item.tibia.i{WARRENS_PORTAL_ITEM}"
+        ):
+            raise ConvertError(
+                "Authored portal needs the canonical Item 1949 definition"
+            )
+        if name == CISTERN_PORTAL_CAPTURE:
+            for row in authored:
+                target = row["declaration"]["to"]
+                if (target["x"], target["y"], target["floor"]) in sources:
+                    raise ConvertError(
+                        f"{name}: inert landing conflicts with a retained transition"
+                    )
+        for row in authored:
+            source = row["declaration"]["from"]
+            cell = (source["x"], source["y"], source["floor"])
+            if cell in sources:
+                raise ConvertError(
+                    f"{name}: portal source conflicts with a retained transition: {cell}"
+                )
+            sources.add(cell)
+        records.extend(authored)
+        summary[name] = pin
+    family = "Transition.Teleport"
+    unique(records, family)
+    summary["families"][family] = len(records)
+    counts = {"Item": 0, "Terrain": 0, "WorldObject": 0}
+    for record in records:
+        counts[record["declaration"]["object"]["family"]] += 1
+    summary["teleport_object_families"] = counts
+    out = shard_files(family, records, summary["source"])
+    out[str(SUMMARY.relative_to(ROOT))] = canonical(summary)
+    return out
+
+
+def authored_teleport_rows(root: Path, catalogue: dict, items: dict):
+    import authored_teleport_placements as authored
+
+    capture, digest = authored.capture(root)
+    if capture is None:
+        return [], None
+    revision = capture["revision"]
+    records = []
+    for row in capture["placements"]:
+        x, y, z = row["position"]
+        item = row["appearance"]
+        key = f"oteryn:transition.teleport.x{x}_y{y}_z{z}"
+        carrier = object_reference(item, catalogue, items)
+        if carrier != ref("Item", f"oteryn:item.tibia.i{item}"):
+            raise ConvertError(f"{key}: authored teleport requires a canonical Item")
+        records.append(
+            {
+                "declaration": {
+                    "from": position(x, y, z),
+                    "identity": {"key": key, "revision": REVISION},
+                    "kind": "Transition",
+                    "object": carrier,
+                    "to": position(*row["attributes"]["teleport"]),
+                    "transition_kind": "teleport",
+                },
+                "source_bindings": [
+                    {
+                        **binding(
+                            "Transition", key, authored.NAMESPACE, f"{x},{y},{z}:{item}"
+                        ),
+                        "source_key": authored.SOURCE_KEY,
+                        "source_revision": revision,
+                    }
+                ],
+            }
+        )
+    return unique(records, "authored teleports"), {
+        "path": authored.CAPTURE,
+        "sha256": digest,
+        "revision": revision,
+    }
+
+
+def mount_authored_teleports(root, records, summary, catalogue, items):
+    from authored_teleport_placements import NAMESPACE, SOURCE
+
+    authored, proof = authored_teleport_rows(root, catalogue, items)
+    resident = [
+        row
+        for row in records
+        if row["source_bindings"][0]["identity_namespace"] == NAMESPACE
+    ]
+    if resident and resident != authored:
+        raise ConvertError("resident authored teleports differ from their source")
+    if proof is not None:
+        if not resident:
+            records.extend(authored)
+        summary[SOURCE] = proof
+
+
 def classic_quest_teleports(
-    raw: bytes, records: list[dict], summary: dict, catalogue: dict, items: dict
+    raw: bytes,
+    records: list[dict],
+    summary: dict,
+    catalogue: dict,
+    items: dict,
+    root: Path,
 ) -> dict[str, bytes]:
     """Reconcile the same Crystal startup destinations as the B3 placement overlay."""
     capture = json.loads(raw)
@@ -416,21 +719,13 @@ def classic_quest_teleports(
         record = {"declaration": declaration, "source_bindings": [exact]}
         records.append(record)
         positions[(x, y, z)] = record
-    family = "Transition.Teleport"
-    unique(records, family)
-    summary["families"][family] = len(records)
+    mount_authored_teleports(root, records, summary, catalogue, items)
     summary["classic_quest_teleports"] = {
         "path": CLASSIC_QUEST_CAPTURE,
         "sha256": hashlib.sha256(raw).hexdigest(),
         "revision": capture["revision"],
     }
-    counts = {"Item": 0, "Terrain": 0, "WorldObject": 0}
-    for record in records:
-        counts[record["declaration"]["object"]["family"]] += 1
-    summary["teleport_object_families"] = counts
-    out = shard_files(family, records, summary["source"])
-    out[str(SUMMARY.relative_to(ROOT))] = canonical(summary)
-    return out
+    return transition_outputs(records, summary, root, items)
 
 
 def retained_portal_tiles(root, positions):
@@ -476,11 +771,17 @@ def retained_classic_quest_teleports(root: Path) -> dict[str, bytes]:
         record
         for shard in metadata["shards"]
         for record in json.loads((root / shard).read_bytes())["records"]
-        if record == traversal.get(record["declaration"]["identity"]["key"])
-        or not any(
-            row["identity_namespace"] == MAP_NAMESPACE
-            and row["source_revision"] == previous_revision
+        if not any(
+            AUTHORED_PORTAL_OWNERS.get(row["identity_namespace"]) == row["source_key"]
             for row in record["source_bindings"]
+        )
+        and (
+            record == traversal.get(record["declaration"]["identity"]["key"])
+            or not any(
+                row["identity_namespace"] == MAP_NAMESPACE
+                and row["source_revision"] == previous_revision
+                for row in record["source_bindings"]
+            )
         )
     ]
     capture = (root / CLASSIC_QUEST_CAPTURE).read_bytes()
@@ -490,12 +791,28 @@ def retained_classic_quest_teleports(root: Path) -> dict[str, bytes]:
         if target is not None:
             positions.update((tuple(row["position"]), tuple(target)))
     retained_portal_tiles(root, positions)
+    items = item_keys(root)
+    placement_index = json.loads(
+        (root / "content/world/placements/index.json").read_bytes()
+    )
+    placement_source = placement_index.get("source", {})
+    # Retained conversion may run with a fixture Transition index that shares
+    # the donor revision. Only a pinned map source owns the entrance replacement.
+    if (
+        metadata["source"]["revision"] == SOURCE["revision"]
+        and placement_source.get("revision") == SOURCE["revision"]
+        and SOURCE["files"][0] in placement_source.get("files", [])
+    ):
+        import maior_domus_lobby_portals
+
+        maior_domus_lobby_portals.patch_transitions(records, items)
     return classic_quest_teleports(
         capture,
         records,
         summary,
         catalogue_keys(root),
-        item_keys(root),
+        items,
+        root,
     )
 
 
@@ -573,12 +890,15 @@ def build(
         import crystal_traversal
 
         tp_records = crystal_traversal.patch_transitions(tp_records)
+        import maior_domus_lobby_portals
+
+        maior_domus_lobby_portals.patch_transitions(tp_records, items)
         crystal_traversal.transition_capture(summary, tp_records)
     if capture is not None:
-        return classic_quest_teleports(capture, tp_records, summary, catalogue, items)
-    out = shard_files("Transition.Teleport", tp_records, summary["source"])
-    out[str(SUMMARY.relative_to(ROOT))] = canonical(summary)
-    return out
+        return classic_quest_teleports(
+            capture, tp_records, summary, catalogue, items, root
+        )
+    return transition_outputs(tp_records, summary, root, items)
 
 
 def source_of(scripts=SCRIPT_TELEPORTS) -> dict:

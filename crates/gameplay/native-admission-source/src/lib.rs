@@ -8,13 +8,16 @@ pub mod character_services_projection;
 pub mod character_services_v2;
 pub mod coins;
 pub mod descriptor;
+pub mod event_instances;
 pub mod http1_mtls;
 pub mod journal;
 pub mod public_projections;
+pub mod recovery_locator;
 pub mod restore_notice;
 pub mod runtime_status;
 pub mod scope_assignment;
 pub mod store;
+pub mod transfer_placement;
 pub mod world_event_outcomes;
 pub(crate) fn character_services_consumer_limits(
     operation: descriptor::Operation,

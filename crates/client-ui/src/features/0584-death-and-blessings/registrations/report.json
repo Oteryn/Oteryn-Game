@@ -1,0 +1,18 @@
+{
+  "mechanic": "0584-death-and-blessings",
+  "kind": "handlers",
+  "id": "0584-death-and-blessings-6331",
+  "status": "supported",
+  "commands": [
+    6331
+  ],
+  "direction": "client_to_server",
+  "capability": 584,
+  "entry": "protocol.rs::request_death_report",
+  "not_applicable": {
+    "state": "The existing blessings panel and local death receipt retain the server reports.",
+    "view": "The blessing details and death notice render the holdings and committed penalty.",
+    "input": "The existing blessing and respawn actions request the associated report.",
+    "settings": "The reports add no client settings."
+  }
+}

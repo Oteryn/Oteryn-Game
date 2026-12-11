@@ -87,6 +87,6 @@ impl oteryn_gameplay_npc::npc_travel::TravelBinding for FrozenTravel {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "npc_travel_tests.rs"]
 mod tests;

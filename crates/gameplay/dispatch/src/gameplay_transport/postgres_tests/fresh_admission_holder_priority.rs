@@ -51,7 +51,7 @@ fn fresh_admission_keeps_bounded_holder_preference_and_releases_it_postgres() ->
 
         // The first read is genuinely busy. Return the holder and try the
         // scheduled checkout before polling admission again: no artificial gap.
-        let held = owner.root.try_issue_background_semantic_pass()?;
+        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass())?;
         let mut admitting = Box::pin(owner.admit(attempt));
         assert!(
             poll_fn(|cx| Poll::Ready(admitting.as_mut().poll(cx)))
@@ -64,20 +64,18 @@ fn fresh_admission_keeps_bounded_holder_preference_and_releases_it_postgres() ->
         assert!(owner.root.is_ready());
         for _ in 0..16 {
             assert!(matches!(
-                owner.root.try_issue_background_semantic_pass(),
-                Err(DurabilityError::RootUnavailable)
+                crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass()),
+                Err(DurabilityError::RootNotReady)
             ));
         }
         assert!(matches!(admitting.await, Err(AdmissionRefusal::Rejected)));
-        owner
-            .root
-            .try_issue_background_semantic_pass()?
+        crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass())?
             .run(|_, _| Box::pin(async { Ok(()) }))
             .await?;
         assert_eq!(admission_rows(&harness).await?, before);
 
         // Cancellation at the same pre-write boundary releases the demand.
-        let held = owner.root.try_issue_semantic_pass()?;
+        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
         let mut cancelled = Box::pin(owner.admit(attempt));
         assert!(
             poll_fn(|cx| Poll::Ready(cancelled.as_mut().poll(cx)))
@@ -87,13 +85,11 @@ fn fresh_admission_keeps_bounded_holder_preference_and_releases_it_postgres() ->
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
         assert!(owner.root.is_ready());
         assert!(matches!(
-            owner.root.try_issue_background_semantic_pass(),
-            Err(DurabilityError::RootUnavailable)
+            crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass()),
+            Err(DurabilityError::RootNotReady)
         ));
         drop(cancelled);
-        owner
-            .root
-            .try_issue_background_semantic_pass()?
+        crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass())?
             .run(|_, _| Box::pin(async { Ok(()) }))
             .await?;
         assert_eq!(admission_rows(&harness).await?, before);
@@ -101,7 +97,7 @@ fn fresh_admission_keeps_bounded_holder_preference_and_releases_it_postgres() ->
         // Keep a raw checkout through every retry. Its lifetime has no semantic
         // pass deadline; admission still ends within its original five-second
         // window, rather than renewing that window on each busy read.
-        let held = owner.root.try_acquire_ready()?;
+        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())?;
         let started = tokio::time::Instant::now();
         let result = tokio::time::timeout(
             ROOT_RECOVERY_WINDOW + Duration::from_secs(1),
@@ -118,9 +114,7 @@ fn fresh_admission_keeps_bounded_holder_preference_and_releases_it_postgres() ->
         assert!(owner.states.spell_states.try_lock().is_ok());
         drop(held);
         owner.root.await_ready().await?;
-        owner
-            .root
-            .try_issue_background_semantic_pass()?
+        crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass())?
             .run(|_, _| Box::pin(async { Ok(()) }))
             .await?;
         assert_eq!(admission_rows(&harness).await?, before);

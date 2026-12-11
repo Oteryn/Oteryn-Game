@@ -22,6 +22,7 @@ fn parse_expected(text: &str) -> Result<Vec<ActorVitals>, BoxError> {
                 soul: *soul,
                 harmony: *harmony,
                 serene: *serene != 0,
+                death_occurrence_id: None,
             })
         })
         .collect()
@@ -96,6 +97,7 @@ fn frames() -> Result<(Vec<Vec<u8>>, Vec<ActorVitals>), BoxError> {
         soul: 100,
         harmony: 0,
         serene: false,
+        death_occurrence_id: None,
     };
     let direct = ActorVitals {
         health: 143,

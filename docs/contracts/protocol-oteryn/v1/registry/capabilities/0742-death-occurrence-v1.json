@@ -1,0 +1,11 @@
+{
+  "id": 742,
+  "name": "DEATH_OCCURRENCE_V1",
+  "owner_decision": "deathocc",
+  "owner": "Game combat owner",
+  "requires": [],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES: extends the authoritative lethal ACTOR_VITALS delta."
+}

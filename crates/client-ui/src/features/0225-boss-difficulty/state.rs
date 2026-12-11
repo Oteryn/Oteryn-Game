@@ -6,6 +6,8 @@ pub struct BossDifficultyPanel {
     pub pity_selected: bool,
     pub pity: Option<PityTracker>,
     pub open: bool,
+    /// A Bosstiary progress query owns this window until a player prepares a choice.
+    pub browsing: bool,
     pub pending: bool,
     pub boss_key: String,
     pub difficulty: u16,

@@ -21,6 +21,21 @@ pub(super) async fn quote(
     {
         return Ok(Err(PurchaseRefusal::NotEligible));
     }
+    let vocation: Option<String> = sqlx::query_scalar(
+        "SELECT vocation FROM game_character_build_state
+          WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_bytes().as_slice())
+    .fetch_optional(&mut *connection)
+    .await?;
+    // Preserve the historical purchase rule for Characters without a saved build.
+    // https://tibia.fandom.com/wiki/Vocation_Promotion lists Enpa Rudra for Monks.
+    if vocation
+        .as_deref()
+        .is_some_and(|vocation| (vocation == "monk") != (npc == "oteryn:npc.enpa_rudra"))
+    {
+        return Ok(Err(PurchaseRefusal::NotEligible));
+    }
     Ok(Ok((
         oteryn_gameplay_progression::promotion::PROMOTION_PRICE,
         None,

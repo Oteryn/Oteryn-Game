@@ -126,6 +126,7 @@ pub(super) fn scenario_options_impl(
         .await?
         .0;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
+        deps.bind_lease(fence).await?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(generation.identity().server_artifact_digest().as_slice()).bind(generation.identity().client_artifact_digest().as_slice()).bind(frame_digest.as_slice()).execute(&harness.pool).await?;
@@ -641,7 +642,7 @@ pub(super) fn scenario_options_impl(
                         None,
                     )
                     .await,
-                    Some(ItemMoveOutcome::Moved),
+                    Ok(crate::gameplay_transport::ReceiptOutcome::Committed(ItemMoveOutcome::Moved)),
                 );
             }
             let source_main: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid")

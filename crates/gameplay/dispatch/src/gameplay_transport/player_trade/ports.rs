@@ -1,57 +1,178 @@
 use super::*;
+type InspectionTradeItem = (
+    [u8; 16],
+    crate::durability::item_mint::TypedDefinitionRef,
+    u32,
+);
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
     pub(in crate::gameplay_transport) async fn inspection_trade_item(
         &self,
-        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         admitted: AdmittedSession,
         id: u64,
         counter: bool,
         index: u8,
-    ) -> Option<(
-        [u8; 16],
-        crate::durability::item_mint::TypedDefinitionRef,
-        u32,
-    )> {
+    ) -> Option<InspectionTradeItem> {
+        preflight::read_retry(self.root, async || {
+            self.inspection_trade_item_once(admitted, id, counter, index)
+                .await
+        })
+        .await
+        .ok()
+    }
+
+    pub(in crate::gameplay_transport) async fn inspection_trade_item_once(
+        &self,
+        admitted: AdmittedSession,
+        id: u64,
+        counter: bool,
+        index: u8,
+    ) -> Result<InspectionTradeItem, CheckError> {
         let record = self
             .states
             .player_trades
             .0
             .lock()
-            .ok()?
-            .record(admitted.game_session_id)?;
+            .map_err(|_| ResultCode::Rejected)?
+            .record(admitted.game_session_id)
+            .ok_or(ResultCode::Stale)?;
         if record.request.is_some() {
-            return None;
+            return Err(ResultCode::Stale.into());
         }
-        let lives = self.trade_lives(&record)?;
+        let lives = self.trade_lives(&record).ok_or(ResultCode::Stale)?;
         let side = usize::from(record.sessions[1] == admitted.game_session_id);
         if lives[side].admitted.continuity.connection_generation
             != admitted.continuity.connection_generation
             || lives[side].admitted.item_fence != admitted.item_fence
         {
-            return None;
+            return Err(ResultCode::Stale.into());
         }
-        let command = CommandRef::new(admitted.game_session_id, CommandId::new(id).ok()?);
-        preflight::read_retry(self.root, async || {
-            let runtime = self.runtime.lock().await;
-            runtime.owner_fence().map_err(|_| ResultCode::Rejected)?;
-            if record.binding != runtime.binding()
-                || record.digest != runtime.content_pin().server_artifact_digest()
-            {
-                return Err(ResultCode::Stale.into());
-            }
-            self.trade_pair(permit, &runtime, &lives, command).await?;
-            drop(runtime);
-            self.trade_unchanged(&record, self.trade_fences(&lives).await?)
-                .await
-        })
-        .await
-        .ok()?;
-        let selected = if counter { 1 - side } else { side };
-        // A partner offer is disclosed only after this side also offered an item.
-        if counter && record.projections[side].is_none() {
-            return None;
+        let command = CommandRef::new(
+            admitted.game_session_id,
+            CommandId::new(id).map_err(|_| ResultCode::Rejected)?,
+        );
+        let Some(lane) = self.spell_lane.try_observe_read_fence() else {
+            return Err(self.trade_inspection_busy().await);
+        };
+        let room = self
+            .rooms()
+            .gate_attack_target()
+            .ok_or(ResultCode::Rejected)?;
+        let (positions, object_revision, sight) = self
+            .root
+            .without_holder_reservation(async {
+                let runtime = self.runtime.lock().await;
+                let states = self.states.spell_states.lock().await;
+                let objects = self.door.lock().await;
+                if record.binding != runtime.binding()
+                    || record.digest != runtime.content_pin().server_artifact_digest()
+                {
+                    return Err(ResultCode::Stale.into());
+                }
+                let positions = self.capture_trade_pair(&runtime, &states, &lives)?;
+                let sight = crate::durability::native_world_read::TradeSightRead::prepare(
+                    room,
+                    &runtime,
+                    &*objects,
+                    positions[0].position(),
+                    positions[1].position(),
+                )
+                .map_err(|_| ResultCode::TooFar)?;
+                Ok::<_, CheckError>((positions, objects.revision(), sight))
+            })
+            .await?;
+        let fences = self.trade_fences(&lives).await?;
+        if !sight
+            .read(
+                self.root,
+                self.character,
+                self.holder,
+                room,
+                &fences[side],
+                command,
+            )
+            .await
+            .map_err(CheckError::from)?
+        {
+            return Err(ResultCode::TooFar.into());
         }
-        record.offers[selected].as_ref()?.indexed_item(index).ok()?
+        self.trade_unchanged(&record, fences).await?;
+        self.trade_fences(&lives).await?;
+
+        let result = self
+            .root
+            .without_holder_reservation(async {
+                let _observation = self
+                    .spell_lane
+                    .try_observe_unchanged(&lane)
+                    .ok_or(CheckError::Unavailable)?;
+                let runtime = self
+                    .runtime
+                    .try_lock()
+                    .map_err(|_| CheckError::Unavailable)?;
+                let states = self
+                    .states
+                    .spell_states
+                    .try_lock()
+                    .map_err(|_| CheckError::Unavailable)?;
+                let objects = self.door.try_lock().map_err(|_| CheckError::Unavailable)?;
+                if objects.revision() != object_revision
+                    || record.binding != runtime.binding()
+                    || record.digest != runtime.content_pin().server_artifact_digest()
+                    || self.capture_trade_pair(&runtime, &states, &lives)? != positions
+                {
+                    return Err(ResultCode::Stale.into());
+                }
+                let book = self
+                    .states
+                    .player_trades
+                    .0
+                    .lock()
+                    .map_err(|_| ResultCode::Rejected)?;
+                let current = book
+                    .record(admitted.game_session_id)
+                    .ok_or(ResultCode::Stale)?;
+                if current.sessions != record.sessions
+                    || current.id != record.id
+                    || current.commands != record.commands
+                    || current.offers != record.offers
+                    || current.request.is_some()
+                    || !lives.iter().all(|live| {
+                        book.live
+                            .get(&live.admitted.game_session_id)
+                            .is_some_and(|held| {
+                                held.actor == live.actor
+                                    && held.admitted.item_fence == live.admitted.item_fence
+                                    && held.admitted.continuity.connection_generation
+                                        == live.admitted.continuity.connection_generation
+                            })
+                    })
+                {
+                    return Err(ResultCode::Stale.into());
+                }
+                let selected = if counter { 1 - side } else { side };
+                if counter && current.projections[side].is_none() {
+                    return Err(ResultCode::Rejected.into());
+                }
+                current.offers[selected]
+                    .as_ref()
+                    .and_then(|offer| offer.indexed_item(index).ok().flatten())
+                    .ok_or_else(|| ResultCode::Rejected.into())
+            })
+            .await;
+        if matches!(result, Err(CheckError::Unavailable)) {
+            return Err(self.trade_inspection_busy().await);
+        }
+        result
+    }
+
+    async fn trade_inspection_busy(&self) -> CheckError {
+        // An idle holder can return the FIFO turn immediately. Back off with the
+        // reservation suspended so the current lane owner can use the holder.
+        self.root
+            .without_holder_reservation(tokio::time::sleep(super::super::HOLDER_RETRY_FLOOR))
+            .await;
+        CheckError::Unavailable
     }
 }
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -124,7 +245,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         view: &mut super::super::item_view::SessionItemView,
         containers: Option<&mut super::super::container_view::ContainerViewState>,
     ) -> Option<Vec<super::super::item_view::ItemViewDelta>> {
-        let _permit = self.spell_lane_permit().await?;
+        let _permit = self.optional_spell_lane_permit().await?;
         let actor = admitted.runtime_actor?;
         let inventory =
             super::super::item_move::observe_inventory(self, actor, admitted.game_session_id, view)
@@ -153,7 +274,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session: GameSessionId,
     ) -> Option<(u64, State, bool)> {
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let runtime = self.runtime.lock().await;
         let record = self.states.player_trades.0.lock().ok()?.record(session);
         if let Some(mut record) = record {

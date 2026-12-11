@@ -116,8 +116,19 @@ impl ChannelRuntimeV1 {
         token: WriteFenceToken,
     ) -> Result<bool, CarrierError> {
         let index = self.house_lifecycle_index(actor, session)?;
-        self.carrier
-            .lift_player_fence_at(index, actor.actor_local_generation(), token)
+        let lifted =
+            self.carrier
+                .lift_player_fence_at(index, actor.actor_local_generation(), token)?;
+        if lifted
+            && let Some(resident) = self.carrier.house_custody.iter_mut().find(|resident| {
+                resident.actor == actor
+                    && resident.session == session
+                    && resident.exit.is_some_and(|exit| exit.fence == token)
+            })
+        {
+            resident.exit = None;
+        }
+        Ok(lifted)
     }
 
     /// Exact native retirement after the composition proves durable TERMINAL.

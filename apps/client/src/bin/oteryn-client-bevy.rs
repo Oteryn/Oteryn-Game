@@ -30,6 +30,14 @@ fn main() -> std::process::ExitCode {
             return std::process::ExitCode::FAILURE;
         }
     }
+    #[cfg(target_os = "linux")]
+    let _instance = match oteryn_client::linux_instance::acquire_client_instance() {
+        Ok(instance) => instance,
+        Err(error) => {
+            eprintln!("Oteryn: {error}");
+            return std::process::ExitCode::from(3);
+        }
+    };
     if std::env::args_os().any(|arg| arg == "--watch") {
         return match oteryn_client::cast_watch::run() {
             Ok(()) => std::process::ExitCode::SUCCESS,

@@ -87,7 +87,7 @@ class SharedBuilds(unittest.TestCase):
             executable.chmod(0o700)
             def identity(variant, _platform=None):
                 return {"head": "a" * 40, "workspace": str(root), "variant": variant,
-                        "toolchain": "1.100.0", "features": [],
+                        "toolchain": "1.100.1", "features": [],
                         "profile": "test" if variant == "server-seam" else "dev+test"}
             listing = "\n".join(f"qualification::{name}: test" for name in (
                 "server_seam_real_owners_over_tcp_tls", "node_boot_seam_against_running_node",
@@ -163,7 +163,7 @@ class SharedBuilds(unittest.TestCase):
             executable.chmod(0o700)
             identity = {
                 "head": "a" * 40, "workspace": str(root), "variant": "server-seam",
-                "toolchain": "1.100.0", "profile": "test", "features": [],
+                "toolchain": "1.100.1", "profile": "test", "features": [],
             }
             with patch.object(prebuilt, "identity", return_value=identity), patch.object(
                 prebuilt, "cargo_executables", return_value={"oteryn_game_server": executable},
@@ -215,7 +215,7 @@ class SharedBuilds(unittest.TestCase):
             executable.chmod(0o700)
             identity = {
                 "head": "a" * 40, "workspace": str(root), "variant": "platform",
-                "toolchain": "1.100.0", "profile": "dev", "features": [],
+                "toolchain": "1.100.1", "profile": "dev", "features": [],
                 "platform_head": "c" * 40, "platform_workspace": str(root / "_platform"),
             }
             with patch.object(prebuilt, "identity", return_value=identity), patch.object(

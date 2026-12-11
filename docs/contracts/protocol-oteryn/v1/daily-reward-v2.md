@@ -17,6 +17,10 @@ resumes on the same weekday, `1 + ((lane_day - 1) % 7)`.
 Migration 2763 admits the wrap in `game_daily_reward_projection_guard`: after a day 7
 claim the stored lane day is 1; states written before it (lane day 8 after day 7) still prove.
 
+New wall claims freeze zero Bounty Reroll Tokens. Migration 3443 preserves historical
+one-token receipts and requires every inserted token line to match its stored claim
+specification, including line inserts after the claim transaction.
+
 ## query
 
 Empty payload; read-only, requires no shrine to view.
@@ -76,7 +80,8 @@ node, character, scope, session and connection-generation fences apply to the re
 Bounded binary `DRD1`: four magic bytes; current reset epoch u64 LE; thirty days,
 each Free then Premium tier (six u8 values: cosmetic tokens, prey wildcards,
 temple scrolls, XP percent, XP minutes, bounty tokens; since WU26-07 only days 1..7
-carry the cycle and days 8..30 are all zero); history count u8 (0..30);
+carry the cycle and days 8..30 are all zero; the bounty token field is zero following
+the November 25 release adjustment); history count u8 (0..30);
 then each receipt: epoch u64 LE, reset day i64 LE, lane day u8, streak u32 LE,
 jokers spent u8, own-character boolean u8. Records are newest first. No trailing
 bytes. Maximum 1104 bytes.

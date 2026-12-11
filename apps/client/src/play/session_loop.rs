@@ -1,20 +1,53 @@
 //! Session task phases: receive one shell command, service the session, and publish its result.
-use super::feature_0450_server_modal::protocol::Completion as ModalCompletion;
-use super::{
-    Outbox, feature_0043_vip::protocol::send_vip, public_class, session_stepper::publish,
-    step_direction,
-};
+use super::feature_0195_weapon_proficiency::protocol::receipt;
+use super::mailbox::logout::{ExchangeCommand, ExchangeReply, ExchangeSlot, WireExchange};
+use super::{Outbox, feature_0043_vip::protocol::send_vip, session_stepper::publish};
 use crate::combat_input::PlayCommand;
-use oteryn_session::LogoutResult;
+#[cfg(all(test, bevy_shell))]
+use crate::combat_input::ProficiencySubmission;
+use oteryn_session::{
+    LogoutResult,
+    imbuement::COMMAND_TYPE_IMBUEMENT,
+    property_services::house::{COMMAND_TYPE_HOUSE_GUILD_ACL, COMMAND_TYPE_HOUSE_INTENT},
+};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
 /// How long the idle session task serves liveness probes; well inside the server's probe cadence.
 const IDLE_SLICE: Duration = Duration::from_millis(20);
 
-pub use super::stepper::Stepper;
+#[cfg(all(test, bevy_shell))]
+std::thread_local! {
+    pub(super) static SLEEP_ACK_BOUNDARY: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
 
+pub use super::stepper::{Stepper, SubmissionStamp};
+
+mod feature_result;
 mod scope_transition;
-use scope_transition::{publish_scope_transition, query_initial_returner, reset_modal};
+use scope_transition::{publish_scope_transition, reset_modal};
+
+#[cfg(bevy_shell)]
+impl super::PlayLink {
+    /// Delivers optional login information to this session whenever the probe completes.
+    pub(crate) fn receive_world_info(
+        &self,
+        mut updates: tokio::sync::watch::Receiver<Option<String>>,
+    ) -> impl std::future::Future<Output = ()> + use<> {
+        let mailbox = std::sync::Arc::downgrade(&self.mailbox);
+        async move {
+            let text = updates
+                .wait_for(Option::is_some)
+                .await
+                .ok()
+                .and_then(|value| value.clone());
+            if let (Some(mailbox), Some(text)) = (mailbox.upgrade(), text) {
+                use super::feature_local_text_messages::view::NoticeKind;
+                super::mailbox::lock(&mailbox).window_notice(NoticeKind::WorldInfo, text);
+            }
+        }
+    }
+}
 
 /// Initializes the live map, sends commands and services session liveness.
 pub async fn run_session<T: Stepper>(
@@ -38,6 +71,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
     outbox: Outbox,
     mut modal: super::feature_0450_server_modal::protocol::Driver,
 ) {
+    session.set_logout_gate(super::mailbox::lock(&outbox.0).logout_gate());
     modal = modal.with_outbox(&outbox);
     outbox.performance_reset();
     let commands = std::sync::Arc::new(std::sync::Mutex::new(commands));
@@ -46,18 +80,21 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
         return;
     }
     if let Err(error) = super::session_initialize::initialize_admission(&session, &outbox) {
-        outbox.end(public_class(&error));
+        outbox.end_with_error(&error);
         return;
     }
+    let mut proficiency_admission = receipt::registered::RecoveryAdmission::new(&outbox);
     let mut held = Vec::new();
     // Publish the admission queue before any query can append a new scope's
     // snapshot with the same initial sequence and revisions.
     publish(&mut session, &outbox, &mut held);
-    let mut personal_marks_refresh = std::time::Instant::now();
     let mut read_initial_features = !outbox.scope_waiting();
     let mut query_returner = true;
+    let mut read_command_receipts = true;
+    super::mailbox::lock(&outbox.0).surface_previous_resume_advice();
     let mut bar_fallback = None;
     'session: loop {
+        outbox.flush_support_settlements();
         if outbox.session_cancelled() {
             return;
         }
@@ -66,105 +103,132 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
         }
         if outbox.scope_needs_initialize() {
             if let Err(error) = super::session_initialize::initialize_scope(&session, &outbox) {
-                outbox.end(public_class(&error));
+                outbox.end_with_error(&error);
                 return;
             }
             read_initial_features = true;
         }
-        if std::mem::take(&mut read_initial_features) {
+        if !outbox.logout_pending() && std::mem::take(&mut read_initial_features) {
             // An initial recovery receipt clears the admission mailbox. Wait for
             // the destination to be presented and initialized before querying.
-            if query_initial_returner(
-                &mut session,
-                &outbox,
-                &mut held,
-                &mut modal,
-                &mut query_returner,
-            )
-            .await
-            {
-                continue 'session;
-            }
-            for command in outbox.server_info_initial_commands() {
-                let Some(query) = oteryn_session::server_info::Query::decode(&command.payload)
-                else {
-                    continue;
-                };
-                match session.feature(&command).await {
-                    Ok(result) => outbox.server_info_result(&query, &result),
+            if query_returner && let Some(id) = outbox.register_initial_returner() {
+                match admitted_exchange(&mut session, &outbox, &mut held, &mut modal, id).await {
+                    Ok(false) => query_returner = false,
+                    Ok(true) => {
+                        read_initial_features = !outbox.scope_waiting();
+                        continue 'session;
+                    }
                     Err(error) => {
-                        if publish_scope_transition(
-                            &error,
-                            &mut session,
-                            &outbox,
-                            &mut held,
-                            &mut modal,
-                        ) {
-                            continue 'session;
-                        }
-                        outbox.end(public_class(&error));
+                        outbox.end_with_error(&error);
+                        return;
+                    }
+                }
+            }
+            for id in outbox.register_initial_server_info() {
+                match admitted_exchange(&mut session, &outbox, &mut held, &mut modal, id).await {
+                    Ok(false) => {}
+                    Ok(true) => {
+                        read_initial_features = !outbox.scope_waiting();
+                        continue 'session;
+                    }
+                    Err(error) => {
+                        outbox.end_with_error(&error);
                         return;
                     }
                 }
             }
         }
         let scope_waiting = outbox.scope_waiting();
-        match if scope_waiting {
-            Ok(None)
-        } else {
-            modal.poll(&mut session).await
-        } {
-            Ok(Some(ModalCompletion::Answered(answer))) => outbox.store_modal_answered(answer),
-            Ok(Some(ModalCompletion::LoggedOut)) => {
-                outbox.logged_out();
-                return;
+        if !scope_waiting && !outbox.logout_pending() && std::mem::take(&mut read_command_receipts)
+        {
+            let recovered = async {
+                outbox.recover_npc_sale(&mut session).await?;
+                outbox.recover_bed_sleep(&mut session).await
             }
-            Ok(None) => {}
-            Err(error) => {
+            .await;
+            if let Err(error) = recovered {
+                read_command_receipts = matches!(
+                    error,
+                    oteryn_session::SessionError::LogoutInterrupted { .. }
+                        | oteryn_session::SessionError::ScopeChanged
+                        | oteryn_session::SessionError::ActivityScopeChanged
+                );
                 if publish_scope_transition(&error, &mut session, &outbox, &mut held, &mut modal) {
-                    continue;
+                    continue 'session;
                 }
-                outbox.end(public_class(&error));
+                outbox.end_with_error(&error);
                 return;
             }
+            publish(&mut session, &outbox, &mut held);
         }
         if !scope_waiting
-            && session.feature_selected(451)
-            && std::time::Instant::now() >= personal_marks_refresh
+            && !outbox.logout_pending()
+            && let Some(id) = proficiency_admission.register(&outbox)
         {
-            let command = oteryn_client_ui::personal_map_marks::request();
-            match session.feature(&command).await {
-                Ok(result) => {
-                    if let Err(error) = outbox.personal_map_marks_result(&result) {
-                        outbox.end(public_class(&error));
-                        return;
-                    }
-                    publish(&mut session, &outbox, &mut held);
-                }
+            match admitted_exchange(&mut session, &outbox, &mut held, &mut modal, id).await {
+                Ok(false) => {}
+                Ok(true) => continue 'session,
                 Err(error) => {
-                    if publish_scope_transition(
-                        &error,
-                        &mut session,
-                        &outbox,
-                        &mut held,
-                        &mut modal,
-                    ) {
-                        personal_marks_refresh = std::time::Instant::now() + Duration::from_secs(5);
-                        continue;
-                    }
-                    outbox.end(public_class(&error));
+                    outbox.end_with_error(&error);
                     return;
                 }
             }
-            personal_marks_refresh = std::time::Instant::now() + Duration::from_secs(5);
+        }
+        if !scope_waiting && !outbox.logout_pending() {
+            modal.drive_registered();
+        }
+        if !scope_waiting && !outbox.logout_pending() && session.feature_selected(451) {
+            outbox.register_personal_map_marks();
         }
 
-        if let Some(command) = outbox.server_info_quest_observation_command() {
-            match session.feature(&command).await {
-                Ok(result) => {
-                    outbox.server_info_result(&oteryn_session::server_info::Query::Quests, &result)
+        if !outbox.logout_pending() {
+            outbox.register_server_info_quest_observation();
+        }
+        let (exchange, command) = if let Some(exchange) = outbox.next_registered_exchange() {
+            (Some(exchange), None)
+        } else {
+            outbox.enqueue_eligible_ordered_exchange();
+            let command = bar_fallback
+                .take()
+                .and_then(|fallback| outbox.resume_bar_cast(fallback))
+                .map_or_else(|| outbox.scope_command(&commands), Ok);
+            if let Ok(PlayCommand::RegisteredExchange { epoch, serial }) = command {
+                (outbox.take_ordered_exchange(epoch, serial), None)
+            } else {
+                (None, Some(command))
+            }
+        };
+        if let Some(mut exchange) = exchange {
+            let proficiency_started = matches!(
+                &exchange.command,
+                ExchangeCommand::Feature(command) if matches!(command.capability, 195 | 448)
+            )
+            .then(std::time::Instant::now);
+            loop {
+                use super::feature_0450_server_modal::protocol::BedAnswerReceipt;
+                let mut receipt = BedAnswerReceipt::begin(&session, &outbox, &exchange);
+                let reply = registered_exchange(&mut session, &exchange).await;
+                if matches!(&reply, Ok(ExchangeReply::DecodeFailed { .. }))
+                    && matches!(&exchange.command, ExchangeCommand::Feature(command) if command.capability == 451)
+                {
+                    // A malformed source poll must not poison a destination already committed
+                    // by this transport. A current fatal reply still retires through hold().
+                    publish(&mut session, &outbox, &mut held);
                 }
-                Err(error) => {
+                let held_reply = if let Some(receipt) = receipt.as_mut() {
+                    outbox.hold_registered_reply_and_observe(
+                        exchange.id,
+                        reply,
+                        |mailbox, reply| {
+                            receipt.observe(mailbox, reply);
+                        },
+                    )
+                } else {
+                    outbox.hold_registered_reply(exchange.id, reply)
+                };
+                drop(receipt);
+                if let Err(error) = held_reply {
+                    session.poison_registered_exchange(&error);
                     if publish_scope_transition(
                         &error,
                         &mut session,
@@ -172,170 +236,157 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         &mut held,
                         &mut modal,
                     ) {
-                        continue;
+                        continue 'session;
                     }
-                    outbox.end(public_class(&error));
+                    outbox.end_with_error(&error);
                     return;
                 }
-            }
-            publish(&mut session, &outbox, &mut held);
-        }
-        if let Some(command) = outbox.highscores_continuation_command() {
-            match session.server_mechanic(&command).await {
-                Ok(result) => outbox.highscores_result(&result),
-                Err(error) => {
-                    if publish_scope_transition(
-                        &error,
-                        &mut session,
-                        &outbox,
-                        &mut held,
-                        &mut modal,
-                    ) {
-                        continue;
-                    }
-                    outbox.end(public_class(&error));
+                if outbox.terminal_claimed() {
                     return;
                 }
+                // Hold the correlated reply before a pushed handoff can retire it, and publish
+                // the post-reply inventory and scope before the reducer validates a child.
+                let scope_changed = publish(&mut session, &outbox, &mut held);
+                let (ended, child) = outbox.publish_exchange_reply_and_next(exchange.id);
+                if !scope_changed
+                    && matches!(&exchange.command,
+                    ExchangeCommand::Feature(command) if (command.capability, command.kind) == (195, 660))
+                {
+                    // The catalogue publishes weapon controls before the next admission
+                    // recovery check, as in the direct feature path.
+                    publish(&mut session, &outbox, &mut held);
+                }
+                if ended {
+                    return;
+                }
+                let Some(child) = child else {
+                    if let Some(started) = proficiency_started {
+                        outbox.performance_command_result(started.elapsed());
+                    }
+                    break;
+                };
+                exchange = child;
             }
-            publish(&mut session, &outbox, &mut held);
+            continue;
         }
-        let command = bar_fallback
-            .take()
-            .and_then(|fallback| outbox.resume_bar_cast(fallback))
-            .map_or_else(|| outbox.scope_command(&commands), Ok);
+        let Some(command) = command else { continue };
         let ended = super::feature_0014_container_tree::protocol::dispatch! {
             command, session, outbox, held, publish;
-            Ok(command @ (PlayCommand::SkillsCombat(_) | PlayCommand::HudStamina)) => match outbox.hud_character_query(&mut session, command).await {
+            Ok(PlayCommand::RegisteredExchange { .. }) => continue,
+            Ok(command @ (PlayCommand::SkillsCombat(_) | PlayCommand::HudStamina(_))) => match outbox.hud_character_query(&mut session, command).await {
                 Ok(()) => {
                     publish(&mut session, &outbox, &mut held);
                     continue;
                 }
                 Err(error) => error,
             },
-            Ok(PlayCommand::SupportDelivery(command, path)) => {
-                if !session.feature_selected(command.capability) {
-                    continue;
-                }
-                match session.feature(&command).await {
-                    Ok(result) => {
-                        crate::support_delivery::acknowledge(&path, &command, &result);
-                        continue;
-                    }
-                    Err(error) => error,
-                }
+            #[cfg(all(test, bevy_shell))]
+            Ok(PlayCommand::ProficiencySubmission(ProficiencySubmission { command, stamp })) => {
+                outbox.register_raw_proficiency(command, stamp);
+                continue;
             },
+            Ok(PlayCommand::Feature(command)) if matches!(command.capability, 195 | 448 | 736) => {
+                outbox.register_raw_proficiency(command, receipt::submission_stamp());
+                continue;
+            },
+            Ok(PlayCommand::Feature(command)) if matches!(
+                command.kind,
+                COMMAND_TYPE_HOUSE_INTENT | COMMAND_TYPE_HOUSE_GUILD_ACL | COMMAND_TYPE_IMBUEMENT
+            ) => continue,
             Ok(PlayCommand::Feature(command)) => {
+                if !outbox.live_status_preflight(&command) { continue; }
                 let item_scope = outbox.bar_action_scope();
+                use super::feature_0199_cyclopedia_character::input::is_cyclopedia_command;
+                let cyclopedia_reply = if is_cyclopedia_command(&command) {
+                    let Some(reply) = outbox.start_cyclopedia_exchange(&command) else { continue };
+                    Some(reply)
+                } else { None };
                 let started = std::time::Instant::now();
                 outbox.feature_sent(command.capability);
-                match session.feature(&command).await {
+                #[cfg(bevy_shell)]
+                let preflight = if command.capability == oteryn_session::stash::CAPABILITY_STASH_ACTIONS_V1
+                    && command.kind == oteryn_session::stash::COMMAND_TYPE_STASH_ROW_ACTION {
+                    outbox.stash_row_preflight(&mut session, &command).await
+                } else { Ok(true) };
+                #[cfg(not(bevy_shell))]
+                let preflight = Ok(true);
+                let (command, result) = match preflight {
+                    Ok(true) => super::session_stepper::exchange_feature(&mut session, &outbox, &mut held, command).await,
+                    Ok(false) => { publish(&mut session, &outbox, &mut held); continue; }
+                    Err(error) => (command, Err(error)),
+                };
+                match result {
                 Ok(result) => {
                     outbox.performance_command_result(started.elapsed());
                     let mount_accepted = command.capability == 502 && result.status == oteryn_session::CommandStatus::Accepted;
+                    let detailed = session.feature_selected(oteryn_session::refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1)
+                        && session.feature_selected(oteryn_session::refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1);
                     match command.capability {
-                        502 if !mount_accepted => outbox.mount_result(result.status),
-                        7 => outbox.console_result(&result),
-                        10 => outbox.analyser_result(&command, &result),
-                        63 => outbox.market_details_result(&command, &result),
-                        72 if command.kind==oteryn_client_runtime::task_board::task_board::soulpit::COMMAND_TYPE => outbox.soulseal_result(&command,&result),
-                        72 | 474 => outbox.task_board_full_result(&result),
-                        14 => outbox.player_trade_container_result(&result),
-                        25 | 67 | 87 => outbox.properties_result(&command, &result),
-                        53 => outbox.world_event_result(&result),
-                        54 | 55 | 115 | 150 | 207 | 511 => outbox.properties_result(&command, &result),
-                        39 | 49 | 57 | 134 => outbox.properties_result(&command, &result),
-                        97 if command.kind == 113 && command.payload == [5] => outbox.premium_game_result(&command,&result),
-                        97 | 149 => outbox.properties_result(&command, &result),
-                        59 | 86 | 99 => outbox.properties_result(&command, &result),
-                        76 | 103 | 146 | 152 | 447 => outbox.properties_result(&command, &result),
-                        117 => outbox.boss_encounter_result(&result),
-                        151 => outbox.daily_boost_result(&result),
-                        182 => match command.kind {
-                            738=>outbox.daily_reward_details_result(&result),
-                            oteryn_session::daily_reward::returner::QUERY | oteryn_session::daily_reward::returner::CLAIM =>outbox.daily_reward_returner_result(command.kind,&result),
-                            _ => {}
+                        502 if !mount_accepted => outbox.mount_result(&result, detailed),
+                        oteryn_client_runtime::pvp_expert::CAPABILITY_PVP_EXPERT_V1 => {
+                            outbox.pvp_expert_result(&command, &result, detailed);
                         },
-                        132 => outbox.trade_inspection_result(&command, &result),
-                        170 => outbox.arena_result(&result),
-                        195 | 448 => outbox.weapon_proficiency_result(&result),
-                        148 if command.kind == 6121 => outbox.gem_presentation_result(&command, &result),
-                        148 => outbox.wheel_presentation_result(&command, &result),
-                        197 => outbox.cyclopedia_tracker_result(&result),
-                        199 => outbox.cyclopedia_character_result(&result),
-                        225 => outbox.boss_difficulty_result(&result),
-                        497 => outbox.sanction_record_result(&result),
-                        512 => outbox.channel_switch_result(&command, &result),
-                        504 => outbox.tutorial_vocation_result(&result),
-                        250 => outbox.hireling_management_result(&result),
-                        272 => outbox.market_funds_result(&result),
-                        276 => outbox.condition_status_result(&result),
-                        384 => outbox.mechanics_status_result(&result),
-                        277 => outbox.rest_status_result(&result),
-                        278 => outbox.battle_instinct_status_result(&result),
-                        279 | 370 => outbox.skill_progress_result(&result),
-                        280 => outbox.party_effects_result(&result),
-                        381 => outbox.potion_durations_result(&result),
-                        382 => outbox.death_protection_result(&result),
-                        449 => {
-                            outbox.spellbook_details_result(&result);
-                            for info_command in outbox.server_info_spell_commands() {
-                                let query=oteryn_session::server_info::Query::decode(&info_command.payload);
-                                match session.feature(&info_command).await {
-                                    Ok(info_result)=>if let Some(query)=query {outbox.server_info_result(&query,&info_result);},
-                                    Err(error)=>{if publish_scope_transition(&error,&mut session,&outbox,&mut held,&mut modal) {break;}outbox.end(public_class(&error));return;}
-                                }
+                        463 => outbox.bar_item_cooldowns_result(item_scope, &result),
+                        oteryn_session::animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1
+                            if command.kind == oteryn_session::animus_mastery::COMMAND_TYPE_ANIMUS_MASTERY_XP_QUERY =>
+                                outbox.animus_result(&result),
+                        oteryn_session::animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1 =>
+                            outbox.bestiary_animus_xp_result(&command, &result),
+                        oteryn_session::daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1
+                            if command.kind == oteryn_session::daily_reward::details::COMMAND_TYPE_WITH_RESET =>
+                                outbox.daily_reward_details_result(&result),
+                        _ => {
+                            if let Some(reply) = cyclopedia_reply {
+                                outbox.cyclopedia_reply(reply, &result);
+                            } else {
+                                feature_result::apply_feature_result(&outbox, &command, &result);
                             }
                         },
-                        500 => if let Some(query)=oteryn_session::server_info::Query::decode(&command.payload) {outbox.server_info_result(&query,&result);},
-                        463 => outbox.bar_item_cooldowns_result(item_scope, &result),
-                        _ => {}
                     }
-                    publish(&mut session, &outbox, &mut held);
+                    if !publish(&mut session, &outbox, &mut held) {
+                        outbox.apply_live_status(&command, &result);
+                    }
                     // The exchange can drain own-actor motion received before the reply.
                     if mount_accepted {
-                        outbox.mount_result(result.status);
+                        outbox.mount_result(&result, false);
                     }
                     continue;
                 }
                 Err(error) => error,
             }},
-            Ok(PlayCommand::BrowseFieldMove(intent)) => match session.move_item(oteryn_client_runtime::inventory::MoveRequest {source:intent.source,destination:intent.destination,count:None}).await {
-                Ok(response) => {
-                    outbox.browse_field_moved(response);
-                    publish(&mut session, &outbox, &mut held);
-                    continue;
-                }
-                Err(error) => error,
-            },
-            Ok(PlayCommand::ServerMechanic(request)) => match session.server_mechanic(&request).await {
+            Ok(PlayCommand::ServerMechanic(request)) => {
+                if !outbox.retain_store_confirmation(&request) { continue; }
+                match session.server_mechanic(&request).await {
                 Ok(response) => {
                     match request.capability {
                         290 if request.command_type==505 => outbox.cast_chat_result(&response),
                         290 => outbox.cast_control_result(&response),
                         291 => outbox.cast_chat_result(&response),
-                        292 => outbox.cast_consent_result(&response),
+                        292 => outbox.cast_consent_result(&request, &response),
                         63 if request.command_type==oteryn_client_runtime::coin_market::COMMAND => outbox.coin_market_result(&response),
                         64 => outbox.target_move_result(&request, &response),
                         82 => outbox.creature_push_result(&response),
                         98 | 132 | 200 | 232 | 285 => outbox.discovery_result(request.capability, &response),
-                        9 | 507 => outbox.highscores_result(&response),
                         17 if request.command_type == oteryn_session::battle_metadata::COMMAND_TYPE_BATTLE_METADATA_QUERY => outbox.battle_metadata_result(&response),
                         14 => outbox.browse_field_result(&response),
                         152 => outbox.item_forge_result(&response),
                         153 => outbox.depot_search_result(&response),
-                        154 if request.command_type==oteryn_client_runtime::coin_transfer::COMMAND => outbox.coin_gift_result(&response),
                         154 | 479 => outbox.store_result(&response),
                         15 if request.command_type == oteryn_client_runtime::world_interaction::world_object::COMMAND_TYPE_USE_INTENT =>
                             outbox.store_lamp_result(&response),
                         450 if request.command_type == oteryn_client_runtime::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION => outbox.store_result(&response),
                         179 => outbox.hotkey_equip_result(&response),
                         230 => outbox.browse_field_result(&response),
+                        oteryn_client_runtime::cui3::store::browse::CAPABILITY_HOME_V1
+                        | oteryn_client_runtime::cui3::store::CAPABILITY_NAME_INPUT_V1 =>
+                            outbox.store_extension_result(request.command_type, &response),
                         _ => {}
                     }
                     publish(&mut session, &outbox, &mut held);
                     continue;
                 }
                 Err(error) => error,
+                }
             },
             Ok(PlayCommand::Animus(payload)) => match session.animus(&payload).await {
                 Ok(result) => {
@@ -345,7 +396,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
                 Err(error) => error,
             },
-            Ok(PlayCommand::Wheel(request)) => match session.wheel(&request).await {
+            Ok(PlayCommand::Wheel(request)) => match session.wheel_with_refresh(&request, || !outbox.logout_pending()).await {
                 Ok(response) => {
                     outbox.wheel_result(&response);
                     publish(&mut session, &outbox, &mut held);
@@ -362,14 +413,15 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             },
             Ok(PlayCommand::QuestLog(payload)) => match session.quest_log(&payload).await {
                 Ok(result) => {
-                    outbox.quest_result(&result);
-                    let query=oteryn_session::server_info::Query::Quests;
-                    if let Some(info_command)=outbox.server_info_command(query.clone()) {
-                        match session.feature(&info_command).await {
-                            Ok(info_result)=>outbox.server_info_result(&query,&info_result),
-                            Err(error)=>{if publish_scope_transition(&error,&mut session,&outbox,&mut held,&mut modal) {continue;}outbox.end(public_class(&error));return;}
-                        }
+                    use oteryn_client_runtime::quest_log::{QuestLogQuery, decode_quest_log_query};
+                    let list_only = decode_quest_log_query(&payload) == Ok(QuestLogQuery::ListOnly);
+                    // ListOnly carries the list in its reply and reads no trailing
+                    // delta. Publish earlier lines before installing the newer list.
+                    if list_only && publish(&mut session, &outbox, &mut held) {
+                        continue;
                     }
+                    outbox.quest_result(&result);
+                    outbox.register_explicit_quest_info();
                     publish(&mut session, &outbox, &mut held);
                     continue;
                 }
@@ -383,9 +435,9 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
                 Err(error) => error,
             },
-            Ok(PlayCommand::Stash(command)) => match outbox.stash_execute(&mut session, &command).await {
-                Ok(response) => {
-                    outbox.stash_result(&response);
+            #[cfg(any(test, bevy_shell))]
+            Ok(PlayCommand::StashPrices { row, serial }) => match outbox.stash_show_prices(&mut session, row, serial).await {
+                Ok(()) => {
                     publish(&mut session, &outbox, &mut held);
                     continue;
                 }
@@ -398,19 +450,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
                 Err(error) => error,
             },
-            Ok(PlayCommand::Step(direction)) => {
-                let started = std::time::Instant::now();
-                match session.step(step_direction(direction)).await {
-                    Ok(outcome) => {
-                        outbox.performance_command_result(started.elapsed());
-                        outbox.action_feedback(session.refusal_detail().map(|detail| detail.reference_message()));
-                        outbox.stepped(outcome);
-                        publish(&mut session, &outbox, &mut held);
-                        continue;
-                    }
-                    Err(error) => error,
-                }
-            }
             Ok(command @ (PlayCommand::Combat(_) | PlayCommand::Battle(_) | PlayCommand::StopAttacking(_))) => match outbox.battle_run(&mut session, command).await {
                 Ok(()) => {
                     publish(&mut session, &outbox, &mut held);
@@ -430,7 +469,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             Ok(PlayCommand::Logout) => match session.logout().await {
                 Ok(Some(LogoutResult::Accepted)) => {
                     // The server ended the session and closes the transport.
-                    outbox.logged_out();
+                    outbox.accepted_logout_request();
                     return;
                 }
                 Ok(refused) => {
@@ -442,7 +481,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             },
             Ok(PlayCommand::TaskBoard(command)) => match session.task_board(&command).await {
                 Ok(response) => {
-                    outbox.task_board_result(&response);
+                    outbox.task_board_result(&command, &response);
                     publish(&mut session, &outbox, &mut held);
                     continue;
                 }
@@ -493,14 +532,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 }
                 Err(error) => error,
             },
-            Ok(PlayCommand::Imbue(command)) => match session.imbue(&command).await {
-                Ok(response) => {
-                    outbox.imbue_result(&response);
-                    publish(&mut session, &outbox, &mut held);
-                    continue;
-                }
-                Err(error) => error,
-            },
             Ok(PlayCommand::PlayerTrade(request)) => match session.player_trade(&request).await {
                 Ok(response) => {
                     publish(&mut session, &outbox, &mut held);
@@ -517,13 +548,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 Err(error) => error,
             },
             Ok(PlayCommand::Guild(command)) => match outbox.guild_run(&mut session, &command).await {
-                Ok(()) => {
-                    publish(&mut session, &outbox, &mut held);
-                    continue;
-                }
-                Err(error) => error,
-            },
-            Ok(PlayCommand::Party(request)) => match outbox.party_run(&mut session, &request).await {
                 Ok(()) => {
                     publish(&mut session, &outbox, &mut held);
                     continue;
@@ -566,6 +590,19 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 publish(&mut session, &outbox, &mut held);
                 continue;
             }
+            Ok(PlayCommand::ChatComposer(intent, completion)) => {
+                match session.chat_public(&intent).await {
+                    Ok(outcome) => {
+                        outbox.chat_composer_result(&intent, &completion, &outcome);
+                        publish(&mut session, &outbox, &mut held);
+                        continue;
+                    }
+                    Err(error) => {
+                        completion.finish(false);
+                        error
+                    }
+                }
+            }
             Ok(PlayCommand::ChatPublic(intent)) => match session.chat_public(&intent).await {
                 Ok(outcome) => {
                     outbox.chat_result(&intent, &outcome);
@@ -586,7 +623,106 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
         if publish_scope_transition(&ended, &mut session, &outbox, &mut held, &mut modal) {
             continue;
         }
-        outbox.end(public_class(&ended));
+        outbox.end_with_error(&ended);
         return;
     }
 }
+
+async fn admitted_exchange(
+    session: &mut impl Stepper,
+    outbox: &Outbox,
+    held: &mut Vec<oteryn_session::WorldSpatialEntity>,
+    modal: &mut super::feature_0450_server_modal::protocol::Driver,
+    id: super::mailbox::logout::ExchangeId,
+) -> Result<bool, oteryn_session::SessionError> {
+    let Some(exchange) = outbox.take_worker_exchange(id) else {
+        return Ok(false);
+    };
+    let reply = registered_exchange(session, &exchange).await;
+    if let Err(error) = outbox.hold_registered_reply(id, reply) {
+        session.poison_registered_exchange(&error);
+        return if publish_scope_transition(&error, session, outbox, held, modal) {
+            Ok(!matches!(
+                error,
+                oteryn_session::SessionError::LogoutInterrupted { .. }
+            ))
+        } else {
+            Err(error)
+        };
+    }
+    let changed = publish(session, outbox, held);
+    let (_, child) = outbox.publish_exchange_reply_and_next(id);
+    debug_assert!(
+        child.is_none(),
+        "admission reads do not have adjacent children"
+    );
+    Ok(changed)
+}
+
+pub(super) async fn registered_exchange(
+    session: &mut impl Stepper,
+    exchange: &WireExchange<ExchangeCommand>,
+) -> Result<ExchangeReply, oteryn_session::SessionError> {
+    let progress = &exchange.progress;
+    match &exchange.command {
+        ExchangeCommand::Feature(command) | ExchangeCommand::FeatureRequiring { command, .. } => {
+            if let ExchangeCommand::FeatureRequiring { requires, .. } = &exchange.command
+                && !session.feature_selected(*requires)
+            {
+                return Err(oteryn_session::SessionError::CapabilityNotSelected {
+                    capability: *requires,
+                });
+            }
+            let reply = session
+                .feature_exchange(command, exchange.stamp, progress)
+                .await?;
+            Ok(
+                exchange.decode_feature_reply(command, reply, &|capability| {
+                    session.feature_selected(capability)
+                }),
+            )
+        }
+        ExchangeCommand::AccountAchievements { page, completion } => session
+            .account_achievements_exchange(*page, *completion, progress)
+            .await
+            .map(
+                |(command_id, response)| ExchangeReply::AccountAchievements {
+                    command_id,
+                    response,
+                },
+            ),
+        ExchangeCommand::Step { direction, .. } => {
+            let outcome = session.step_exchange(*direction, progress).await?;
+            Ok(ExchangeReply::Step {
+                outcome,
+                detail: session.refusal_detail(),
+            })
+        }
+        ExchangeCommand::Chat(intent) => session
+            .chat_exchange(intent, progress)
+            .await
+            .map(ExchangeReply::Chat),
+        ExchangeCommand::ItemMove(request) => session
+            .move_item_exchange(*request, progress)
+            .await
+            .map(|(command_id, response)| ExchangeReply::ItemMove {
+                command_id,
+                response,
+            }),
+    }
+}
+
+#[cfg(all(test, bevy_shell))]
+mod lane01_activity_tests;
+#[cfg(test)]
+mod lane01_end_tests;
+#[cfg(all(test, bevy_shell))]
+mod lane01_imbue_race_tests;
+#[cfg(test)]
+mod lane01_marks_control_tests;
+#[cfg(test)]
+mod lane01_marks_tests;
+#[cfg(all(test, bevy_shell))]
+mod lane01_move_tests;
+#[cfg(test)]
+mod lane01_outcome_tests;

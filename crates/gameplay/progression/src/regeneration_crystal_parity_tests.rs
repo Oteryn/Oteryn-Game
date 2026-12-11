@@ -70,7 +70,7 @@ fn c10_production_clocks_apply_percentage_with_the_global_floor() {
     // Crystal: a fed player gains 1 HP per `gainhpticks` and 2 MP per `gainmanaticks`; an
     // unfed one gains nothing. Oteryn (REGEN-PCT-4): always on, with fixed fed and hungry
     // clocks and percentage credit bounded below by the recorded Global speed.
-    assert_eq!((FED_HEALTH_PERIOD_MS, FED_MANA_PERIOD_MS), (3_000, 3_000));
+    assert_eq!((FED_HEALTH_PERIOD_MS, FED_MANA_PERIOD_MS), (3_000, 5_000));
     assert_eq!(
         (UNFED_HEALTH_PERIOD_MS, UNFED_MANA_PERIOD_MS),
         (4_000, 6_000)
@@ -102,11 +102,11 @@ fn c10_production_clocks_apply_percentage_with_the_global_floor() {
         let health_per_tick = u64::from(u32::MAX) * u64::from(bp.health_bp);
         let mana_per_tick = u64::from(u32::MAX) * u64::from(bp.mana_bp);
         let expected_fed = if vocation == Vocation::None {
-            (20, 40)
+            (20, 24)
         } else {
             (
                 (20 * health_per_tick / 10_000) as u32,
-                (20 * mana_per_tick / 10_000) as u32,
+                (12 * mana_per_tick / 10_000) as u32,
             )
         };
         let expected_hungry = if vocation == Vocation::None {

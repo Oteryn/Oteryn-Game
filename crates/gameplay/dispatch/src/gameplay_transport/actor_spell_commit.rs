@@ -30,6 +30,7 @@ pub struct PlayerBatchPreflight {
     analyser_element: oteryn_protocol_oteryn::damage_element::DamageElement,
     analyser_leech: u32,
     analyser_parts: Vec<DamageSplit>,
+    dodged: Vec<u16>,
     replacements: Vec<Replacement>,
     wheel_shielding: Vec<(ExactActorRef, u32)>,
     preprocessed_caster: Option<(usize, ExactActorRef, GameSessionId, PlayerSpellState)>,
@@ -315,7 +316,7 @@ impl PlayerBatchPreflight {
                 })
                 .and_then(|receipt| receipt.health.as_ref())
                 .ok_or(Error::InvalidBatch)?;
-            if !receipt.applied {
+            if !receipt.applied || self.dodged.contains(&effect.sub_ordinal) {
                 continue;
             }
             let damage = match input.damage {
@@ -462,6 +463,7 @@ impl PlayerBatchPreflight {
                 if aggression {
                     lock.on_aggression(now);
                 }
+                super::super::pvp_live::publish_imbuement_fight(states, actor, session, now);
             }
         }
         for replacement in &mut self.replacements {
@@ -899,6 +901,7 @@ fn stage_player_batch_inner(
         return Err(SpellCastDisposition::Rejected);
     }
     let mut analyser_parts = Vec::new();
+    let mut dodged = Vec::new();
     for effect in &batch.effects {
         let split = splits
             .iter()
@@ -966,7 +969,23 @@ fn stage_player_batch_inner(
                     .ok_or(SpellCastDisposition::Rejected)?
                     .shielding;
                 wheel_shielding.push((*actor, shielding));
-                let (next, damage) = if let Some(attack) = attack {
+                let dodge = magnitude > 0
+                    && attack.is_none()
+                    && preprocessed
+                    && crate::spell::actor_conditions::ruse_dodges(
+                        runtime,
+                        *actor,
+                        &replacement.next,
+                        batch.occurrence.id.as_bytes(),
+                        u64::from(effect.sub_ordinal),
+                    );
+                let (next, damage) = if dodge {
+                    dodged.push(effect.sub_ordinal);
+                    (
+                        replacement.next.clone(),
+                        crate::ability::creature_bite::floor_creature_damage(health_before, 0),
+                    )
+                } else if let Some(attack) = attack {
                     let (next, damage, primary) =
                         attack.stage_target_hit(&replacement.next, now)?;
                     let (first, second) = attack.component_kinds();
@@ -1082,10 +1101,21 @@ fn stage_player_batch_inner(
             _ => return Err(SpellCastDisposition::TargetIllegal),
         }
     }
+    // Clear paralysis on the final heal successor so qualified condition
+    // replacements still compare against the conditions captured before the cast.
+    for replacement in &mut replacements {
+        if batch.effects.iter().any(|effect| {
+            effect.target == replacement.actor
+                && matches!(effect.change, OwnerCombatChange::Heal { magnitude, .. } if magnitude > 0)
+        }) {
+            crate::spell::actor_conditions::remove_condition(&mut replacement.next, "paralyze")?;
+        }
+    }
     let preflight = PlayerBatchPreflight {
         analyser_element,
         analyser_parts,
         analyser_leech: 0,
+        dodged,
         batch: batch.clone(),
         replacements,
         wheel_shielding,
@@ -1206,7 +1236,7 @@ pub fn install_owner_batch(
     receipt
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "actor_spell_commit_tests.rs"]
 mod tests;
 

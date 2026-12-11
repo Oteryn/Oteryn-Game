@@ -23,7 +23,12 @@ impl PlayLink {
         panel.geometry.open.then(|| panel.clone())
     }
     pub fn cyclopedia_atlas_close(&self) {
-        lock(&self.mailbox).properties.cyclopedia_map.geometry.open = false;
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.properties.cyclopedia_map;
+        panel.geometry.open = false;
+        panel.raid_warnings.confirmed = None;
+        panel.raid_warnings.feedback = None;
+        panel.raid_warnings.refresh_at = None;
     }
     pub fn cyclopedia_map_panel(&self) -> oteryn_client_ui::cyclopedia_map::Panel {
         lock(&self.mailbox).properties.cyclopedia_map.clone()

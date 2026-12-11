@@ -7,17 +7,27 @@ import verify_item_delivery_reference as delivery
 
 
 class ItemDeliveryReferenceTests(unittest.TestCase):
-    def test_item_metadata_does_not_claim_native_or_client_admission(self):
+    def test_item_metadata_reports_native_items_and_holds_wheel_delivery(self):
         data = delivery.build_reference()
         self.assertFalse(data["runtime_admitted"])
         self.assertFalse(data["redistribution_authorized"])
         self.assertEqual(len(data["items"]), 18)
-        self.assertTrue(
-            all(
-                not row["native_materializable_observed"]
-                and row["native_stack_class_observed"] == "Unknown"
-                for row in data["items"].values()
-            )
+        self.assertEqual(
+            {
+                key: (
+                    row["native_materializable_observed"],
+                    row["native_stack_class_observed"],
+                )
+                for key, row in data["items"].items()
+            },
+            {
+                f"oteryn:item.tibia.i{item_id}": (
+                    True, "NonStackable" if item_id == 46627 else "StackCapable"
+                )
+                for item_id in (
+                    *range(44602, 44614), *range(46625, 46628), *range(49371, 49374)
+                )
+            },
         )
         gems = [
             row

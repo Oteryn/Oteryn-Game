@@ -110,6 +110,7 @@ fn scenario(protected: bool, fail_refresh: bool) -> TestResult {
         assert!(owner.states.server_messages.join(session, 1));
         let effects = &owner.bundle_map().ok_or("bundle map")?.facts;
         let fence = super::death_ml_loss_composed_fixtures::current_fence(&owner, session).await?;
+        deps.bind_lease(fence.item_fence()).await?;
         {
             let runtime = owner.runtime.lock().await;
             owner
@@ -179,7 +180,7 @@ fn scenario(protected: bool, fail_refresh: bool) -> TestResult {
         )
         .await;
         if fail_refresh {
-            assert!(matches!(moved, ItemMoveStep::Disconnect), "{moved:?}");
+            assert!(matches!(moved, ItemMoveStep::IssuedUnknown), "{moved:?}");
         } else {
             assert!(
                 matches!(moved, ItemMoveStep::Result(ItemMoveOutcome::Moved, _)),

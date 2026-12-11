@@ -124,13 +124,10 @@ async fn scenario(gold: bool) -> Result<(), Error> {
     wait_inventory(&link, 7, gold, 2).await?;
     link.npc_trade_request(sell, 3);
     pump(&link, || {
-        link.npc_shop_panel().live.feedback.contains("Rejected")
-            && (!gold
-                || link
-                    .npc_shop_panel()
-                    .live
-                    .balances
-                    .is_some_and(|b| b.carried_gold == 103))
+        let shop = link.npc_shop_panel().live;
+        shop.feedback
+            == "NPC shop request rejected\nTrade refused: The NPC could not complete the request"
+            && (!gold || shop.balances.is_some_and(|b| b.carried_gold == 103))
     })
     .await?;
     link.npc_trade_request(sell, 1);

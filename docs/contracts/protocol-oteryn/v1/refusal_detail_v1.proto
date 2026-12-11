@@ -8,6 +8,12 @@ package oteryn.protocol.v1;
 // the result bytes are unchanged and field 15 is never sent. Each result's byte bound grows by 2
 // (REFUSAL-DETAIL-RL-01). The client renders its own text for the code; the reference strings are
 // Canary getReturnMessage (src/utils/tools.cpp) and its door scripts.
+// Capability 744 COMMAND_REFUSAL_DETAIL_V1 requires 66. A result contract that opts in may
+// append the same field to a refusal, including an otherwise empty result. A client that
+// selects only the legacy capabilities continues to receive the legacy payload. The
+// command result's decoder checks whether the disposition permits a refusal detail.
+// The client checks a detail against the negotiated carrier on Rejected results only and ends
+// the session on a mismatch; a DuplicateReplay repeats the original result bytes unchanged.
 enum RefusalDetailV1 {
   REFUSAL_DETAIL_UNSPECIFIED = 0; // never sent
   NOT_POSSIBLE = 1; // RETURNVALUE_NOTPOSSIBLE "Sorry, not possible."
@@ -18,6 +24,58 @@ enum RefusalDetailV1 {
   FIRST_GO_UPSTAIRS = 6; // RETURNVALUE_FIRSTGOUPSTAIRS "First go upstairs."
   FIRST_GO_DOWNSTAIRS = 7; // RETURNVALUE_FIRSTGODOWNSTAIRS "First go downstairs."
   DOOR_LOCKED = 8; // key_door.lua "It is locked."
+  // Item Move only, when the session also selected 740 HOUSE_ITEM_MOVE_REFUSAL_V1.
+  // Capability 66 alone keeps NOT_POSSIBLE for the same denial.
+  HOUSE_ITEM_MOVE_DENIED = 9;
+  // Command refusals require capabilities 66 and 744.
+  BUSY = 10; // A busy guard refused the action before execution.
+  INVALID_REQUEST = 11;
+  AUTHORITY_CHANGED = 12;
+  UNAVAILABLE = 13;
+  NO_USABLE_MOUNT = 14;
+  NO_PLAYER_CONTROL = 15;
+  RATE_LIMITED = 16;
+  BLACK_SKULL_MODE_RESTRICTED = 17;
+  PACIFIED = 18;
+  TARGET_NOT_ALLOWED = 19;
+  NOT_IN_PARTY = 20;
+  NOT_PARTY_LEADER = 21;
+  INVALID_VALUATION_ITEM = 22;
+  VALUATION_UNAVAILABLE = 23;
+  UNKNOWN_ITEM = 24;
+  CATALOGUE_UNAVAILABLE = 25;
+  INVALID_CURSOR = 26;
+  PENDING_ACTION = 27;
+  CONTENT_UNAVAILABLE = 28;
+  FISHING_NO_CATCH = 29;
+  FISHING_MISSING_BAIT = 30;
+  EXHAUSTED = 31;
+  PREMIUM_REQUIRED = 32;
+  ATELIER_INELIGIBLE = 33;
+  LOCATION_RESTRICTED = 34;
+  STALE_REVISION = 35;
+  CONTENT_CHANGED = 36;
+  RESOLVE_PENDING_CHOICE = 37;
+  GEM_UNAVAILABLE = 38;
+  GEM_LOCKED = 39;
+  GEM_IN_VESSEL = 40;
+  ATELIER_FULL = 41;
+  MAX_GRADE = 42;
+  REQUIRED_ITEMS_UNAVAILABLE = 43;
+  INSUFFICIENT_FUNDS = 44;
+  SLOT_LOCKED = 45;
+  WRONG_SLOT_STATE = 46;
+  NOT_OFFERED = 47;
+  ALREADY_SELECTED = 48;
+  QUOTE_CHANGED = 49;
+  INSUFFICIENT_PREY_CARDS = 50;
+  REPLAY_CONFLICT = 51;
+  NOT_HOUSE_OWNER = 52;
+  INVALID_NOTICE_WINDOW = 53;
+  MOVE_OUT_ALREADY_PENDING = 54;
+  NO_CANCELLABLE_NOTICE = 55;
+  HOUSE_SALE_PENDING = 56;
+  ACCESS_DENIED = 57;
 }
 // Appended to a refused result: tag 0x78, one value byte.
 message RefusalDetailFieldV1 {

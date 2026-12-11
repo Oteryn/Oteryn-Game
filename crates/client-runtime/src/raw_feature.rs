@@ -1,9 +1,10 @@
 //! Bounded typed envelope used by native panels whose wire codecs live in `protocol-oteryn`.
 
 pub use oteryn_session::actor_motion;
+pub use oteryn_session::live_status;
 pub use oteryn_session::property_services::house_rotation;
 pub use oteryn_session::property_services::house_wrap;
-pub use oteryn_session::property_services::{staff, staff_tools};
+pub use oteryn_session::property_services::{loop_training, staff, staff_tools, training_result};
 pub use oteryn_session::{CommandStatus, GatedCommandResult};
 use oteryn_session::{Session, SessionError, SessionStream};
 
@@ -37,4 +38,20 @@ pub async fn send<S: SessionStream>(
             .await;
     }
     Ok(result)
+}
+
+/// Sends a proficiency mutation under the caller's device fence.
+pub async fn send_if<S: SessionStream, G>(
+    session: &mut Session<S>,
+    command: &FeatureCommand,
+    acquire: impl Fn() -> Option<G>,
+) -> Result<GatedCommandResult, SessionError> {
+    session
+        .gated_command_if(
+            command.capability,
+            command.kind,
+            &command.payload,
+            Some(acquire),
+        )
+        .await
 }

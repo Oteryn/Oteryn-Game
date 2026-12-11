@@ -20,17 +20,17 @@ use super::world_spatial::{ActorPosition, ChannelEntity, VisibleKind};
 use super::{
     AdmissionRefusal, AdmissionRetryBudget, FreshAdmissionStore, GameSessionId, GameSessionState,
 };
-use crate::combat_pickup::GroundPickupError;
 use crate::content::ActiveGeneration;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
-use crate::durability::DurabilityError;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{
     ItemStackClass, ItemTransferDestination, ItemTransferError, ItemTransferOutcome,
     ItemTransferRequest, ItemWeightLookup, ItemWeightRefused,
 };
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
+use crate::durability::{CheckoutOutcome, DurabilityError};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, VisibleRuntimeCorpse};
+use crate::gameplay_transport::item_move::CorpsePickupError;
 use std::num::NonZeroU32;
 
 /// The non-empty Item definition index of the active generation, if it pins one.
@@ -171,8 +171,23 @@ pub(super) fn visible_corpses(
         .collect()
 }
 
-/// MAP-ITEM-REF-1 Part B: `USE` on a domain-1 object (ITEM-MOVE-WIRE-0 §4.3). Only a bound corpse
-/// is an item target; an unbound or vanished one is `Gone`, so no corpse Item id is ever made up.
+/// Resolve either the spatial entity key or the world-map instance key against live custody.
+pub(super) fn bound_corpse_for_key(
+    runtime: &ChannelRuntimeV1,
+    key: ItemKey,
+) -> Option<VisibleRuntimeCorpse> {
+    match key {
+        ItemKey::Entity(identity) => runtime.bound_corpse(identity),
+        ItemKey::Instance(item_id) => runtime
+            .visible_corpses()
+            .into_iter()
+            .find(|corpse| corpse.item.item_instance_id == item_id),
+        _ => None,
+    }
+}
+
+/// MAP-ITEM-REF-1 Part B: `USE` on a corpse projected by the spatial or world-map view.
+/// A vanished spatial corpse is `Gone`; an instance outside the corpse bindings is unrecognized.
 /// Its contents are the durable corpse entries, each named by the pinned index; any it does not
 /// name, or a failed read, is `None` (`STALE`).
 pub(super) async fn observe_item_target(
@@ -180,9 +195,9 @@ pub(super) async fn observe_item_target(
     actor: ExactActorRef,
     target: ItemKey,
 ) -> Option<ItemTargetObservation> {
-    let ItemKey::Entity(identity) = target else {
+    if !matches!(target, ItemKey::Entity(_) | ItemKey::Instance(_)) {
         return None;
-    };
+    }
     let (position, corpse, index) = {
         let mut runtime = admission.runtime.lock().await;
         let index = pinned_index(&runtime, admission.active_generation)?;
@@ -191,7 +206,7 @@ pub(super) async fn observe_item_target(
             .read(actor)
             .ok()?
             .position();
-        (position, runtime.bound_corpse(identity), index)
+        (position, bound_corpse_for_key(&runtime, target), index)
     };
     let actor_position = ActorPosition {
         x: position.x,
@@ -199,7 +214,7 @@ pub(super) async fn observe_item_target(
         floor: position.floor,
     };
     let Some(corpse) = corpse else {
-        return Some(ItemTargetObservation {
+        return matches!(target, ItemKey::Entity(_)).then_some(ItemTargetObservation {
             actor: actor_position,
             target: UseItemTarget::Gone,
         });
@@ -212,11 +227,20 @@ pub(super) async fn observe_item_target(
             .await
         {
             Ok(entries) => break entries,
-            Err(ItemTransferError::Unavailable(
-                DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded,
-            )) if retry
-                .retries_unavailable(AdmissionRefusal::Unavailable)
-                .await => {}
+            Err(ItemTransferError::Unavailable(error)) => {
+                let busy = super::checkout_outcome(&error);
+                if (busy.is_some() || matches!(error, DurabilityError::RootPassDeadlineExceeded))
+                    && retry
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                {
+                    continue;
+                }
+                if let Some(busy) = busy {
+                    super::park_command(busy);
+                }
+                return None;
+            }
             Err(_) => return None,
         }
     };
@@ -274,18 +298,32 @@ impl ItemWeightLookup for NativeItemWeights<'_> {
 
 /// Inbox custody admits the pinned immovable Hireling lamp without widening
 /// ordinary carried-item admission. Existing carried definitions keep their facts.
-pub(super) struct NativeInboxItemWeights<'a>(
-    pub(super) &'a NativeGameplayState,
-    pub(super) Option<&'a super::spell_premium_coordinator::SpellPremiumCoordinator>,
-);
+pub(super) struct NativeInboxItemWeights<'a> {
+    native: &'a NativeGameplayState,
+    premium: Option<&'a super::spell_premium_coordinator::SpellPremiumCoordinator>,
+    imbuements: super::imbuement_clock::ImbuementAvailability,
+}
+
+impl<'a> NativeInboxItemWeights<'a> {
+    pub(super) fn new(
+        native: &'a NativeGameplayState,
+        owner: &ComposedFreshAdmission<'a, '_, '_>,
+    ) -> Self {
+        Self {
+            native,
+            premium: owner.premium_coordinator,
+            imbuements: owner.imbuement_availability(None),
+        }
+    }
+}
 
 impl ItemWeightLookup for NativeInboxItemWeights<'_> {
     fn generation_digest(&self) -> [u8; 32] {
-        self.0.source_digest()
+        self.native.source_digest()
     }
 
     fn weight_of(&self, definition: &TypedDefinitionRef) -> Result<u32, ItemWeightRefused> {
-        let facts = generation_inbox_item_facts(self.0, definition)
+        let facts = generation_inbox_item_facts(self.native, definition)
             .map_err(|_| ItemWeightRefused::DefinitionMismatch)?;
         if facts.stack == ItemStackClass::Unknown {
             return Err(ItemWeightRefused::DefinitionMismatch);
@@ -293,14 +331,18 @@ impl ItemWeightLookup for NativeInboxItemWeights<'_> {
         facts.weight.ok_or(ItemWeightRefused::Unknown)
     }
 
+    fn imbuement_suspended(&self, occurrence: &str) -> bool {
+        self.imbuements.is_suspended(occurrence)
+    }
+
     fn wheel_premium_current(&self, account: [u8; 16]) -> bool {
-        self.1
+        self.premium
             .is_some_and(|owner| owner.view(account).premium_gate().premium_current())
     }
 }
 
-/// The Channel half of a corpse take, decided before any durable call: the corpse is a bound
-/// D85 entity and the entry an Item instance, and a dead actor takes nothing. Gives the corpse's
+/// The Channel half of a corpse take, decided before any durable call: the corpse is a live
+/// binding and the entry an Item instance, and a dead actor takes nothing. Gives the corpse's
 /// bound Item id and the entry id. An unbound corpse is refused as `AuthorityRejected`; no Item
 /// id is ever derived for it.
 fn corpse_for_take(
@@ -308,16 +350,22 @@ fn corpse_for_take(
     dead: bool,
     corpse: ItemKey,
     entry: ItemKey,
-) -> Result<([u8; 16], [u8; 16]), GroundPickupError> {
-    let rejected = || GroundPickupError::Transfer(ItemTransferError::AuthorityRejected);
-    let (ItemKey::Entity(identity), ItemKey::Instance(entry_id)) = (corpse, entry) else {
+) -> Result<([u8; 16], [u8; 16]), CorpsePickupError> {
+    let rejected = || CorpsePickupError::Transfer(ItemTransferError::AuthorityRejected);
+    let ItemKey::Instance(entry_id) = entry else {
         return Err(rejected());
     };
     if dead {
         return Err(rejected());
     }
-    let corpse = runtime.bound_corpse(identity).ok_or_else(rejected)?;
+    let corpse = bound_corpse_for_key(runtime, corpse).ok_or_else(rejected)?;
     Ok((corpse.item.item_instance_id, entry_id))
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static CORPSE_PICKUP_LANE_BARRIER:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
 /// MAP-ITEM-REF-1 Part B: command 9's corpse-entry TRANSFER into the main backpack, one durable
@@ -331,16 +379,9 @@ pub(super) async fn take_corpse_entry(
     command: UseCommand,
     corpse: ItemKey,
     entry: ItemKey,
-) -> Result<ItemTransferOutcome, GroundPickupError> {
+) -> Result<ItemTransferOutcome, CorpsePickupError> {
     use crate::interaction_chest_use::entry_chest;
-    let rejected = || GroundPickupError::Transfer(ItemTransferError::AuthorityRejected);
-    // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard; the TRANSFER is a
-    // key-33 writer. `None` is retryable with no side effect while the lane is fenced.
-    let Some(permit) = admission.spell_lane_permit().await else {
-        return Err(GroundPickupError::Transfer(ItemTransferError::Unavailable(
-            crate::durability::DurabilityError::Unavailable,
-        )));
-    };
+    let rejected = || CorpsePickupError::Transfer(ItemTransferError::AuthorityRejected);
     if !admission
         .states
         .player_trades
@@ -348,7 +389,7 @@ pub(super) async fn take_corpse_entry(
     {
         return Err(rejected());
     }
-    let (corpse, entry_id, native) = {
+    let (corpse_id, entry_id, native) = {
         let runtime = admission.runtime.lock().await;
         let dead = admission.states.spell_states.lock().await.is_dead(actor);
         let (corpse, entry_id) = corpse_for_take(&runtime, dead, corpse, entry)?;
@@ -361,18 +402,18 @@ pub(super) async fn take_corpse_entry(
     };
     let fence = command.item_fence.ok_or_else(rejected)?;
     let command_id = crate::foundation::CommandId::new(command.command_id)
-        .map_err(|_| GroundPickupError::Transfer(ItemTransferError::InvalidInput))?;
+        .map_err(|_| CorpsePickupError::Transfer(ItemTransferError::InvalidInput))?;
     let contents = admission
         .root
-        .read_corpse_contents(admission.character, corpse)
+        .read_corpse_contents(admission.character, corpse_id)
         .await?
-        .ok_or(GroundPickupError::SourceMismatch)?;
+        .ok_or(CorpsePickupError::SourceMismatch)?;
     let source = contents
         .into_iter()
         .find(|candidate| candidate.item.item_instance_id == entry_id)
-        .ok_or(GroundPickupError::SourceMismatch)?;
+        .ok_or(CorpsePickupError::SourceMismatch)?;
     let item = generation_item_facts(native, &source.item.definition)
-        .map_err(GroundPickupError::Content)?;
+        .map_err(CorpsePickupError::Content)?;
     let backpack = match admission
         .root
         .read_character_backpack(admission.character, fence.character_id)
@@ -380,16 +421,73 @@ pub(super) async fn take_corpse_entry(
     {
         Some(current) => Some(
             generation_item_facts(native, &current.backpack.definition)
-                .map_err(GroundPickupError::Content)?,
+                .map_err(CorpsePickupError::Content)?,
         ),
         None => None,
     };
+    #[cfg(test)]
+    if let Ok(barrier) = CORPSE_PICKUP_LANE_BARRIER.try_with(std::sync::Arc::clone) {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
+    let checkout_permit = async || match admission.try_spell_lane_permit().await.checkout_outcome()
+    {
+        CheckoutOutcome::Acquired(permit) => Ok(permit),
+        CheckoutOutcome::Busy(_) => Err(ItemTransferError::Unavailable(
+            DurabilityError::RootNotReady,
+        )),
+        CheckoutOutcome::Failed(error) => Err(ItemTransferError::Unavailable(error)),
+    };
+    let session = command.game_session_id;
+    let capture = |runtime: &ChannelRuntimeV1, states: &super::actor_spell::ChannelSpellStates| {
+        let binding = runtime.binding();
+        if corpse_for_take(runtime, states.is_dead(actor), corpse, entry)? != (corpse_id, entry_id)
+            || pinned_index(runtime, admission.active_generation).is_none()
+            || binding.runtime_scope() != fence.runtime_scope
+            || binding.scope_generation() != fence.scope_ownership_generation
+            || !states.current_cooldown_transport(actor, session, fence.connection_generation.get())
+            || !runtime
+                .unfenced_player_lease(actor, session)
+                .is_ok_and(|lease| {
+                    lease.is_none_or(|lease| {
+                        lease.generation() == fence.character_lease_generation
+                            && lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                    })
+                })
+        {
+            return Err(rejected());
+        }
+        let target = bound_corpse_for_key(runtime, corpse)
+            .ok_or_else(rejected)?
+            .position;
+        let snapshot = runtime.read_actor_position(actor).map_err(|_| rejected())?;
+        let own = snapshot.position();
+        if !super::item_view::corpse_open::within_reach(
+            ActorPosition {
+                x: own.x,
+                y: own.y,
+                floor: own.floor,
+            },
+            ActorPosition {
+                x: target.x,
+                y: target.y,
+                floor: target.floor,
+            },
+        ) {
+            return Err(CorpsePickupError::TooFar);
+        }
+        Ok((snapshot, target))
+    };
+    let expected = {
+        let _lane = checkout_permit().await?;
+        let (runtime, states) = admission.runtime_with_spell_states().await;
+        capture(&runtime, &states)?
+    };
+    let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
     let request = ItemTransferRequest {
         command: crate::foundation::CommandRef::new(command.game_session_id, command_id),
         source_item_instance_id: entry_id,
-        weight_generation_digest: NativeItemWeights(native)
-            .with_wheel(admission.premium_coordinator)
-            .generation_digest(),
+        weight_generation_digest: weights.generation_digest(),
         destination: ItemTransferDestination::MainBackpack,
         item,
         backpack,
@@ -404,9 +502,18 @@ pub(super) async fn take_corpse_entry(
             admission.holder,
             fence,
             request,
-            &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+            &weights,
         )
         .await?;
+    let permit = checkout_permit().await?;
+    {
+        let (runtime, states) = admission.runtime_with_spell_states().await;
+        if capture(&runtime, &states)? != expected
+            || !admission.states.player_trades.physical(session, None)
+        {
+            return Err(rejected());
+        }
+    }
     Ok(admission
         .root
         .commit_item_transfer(
@@ -415,9 +522,17 @@ pub(super) async fn take_corpse_entry(
             admission.holder,
             fence,
             &mut candidate,
-            &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+            &weights,
         )
         .await?)
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static BEFORE_CARRIED_INVENTORY_READ: std::cell::RefCell<Option<(
+        std::sync::Arc<tokio::sync::Notify>,
+        std::sync::Arc<tokio::sync::Notify>,
+    )>>;
 }
 
 pub(super) async fn observe_character_inventory(
@@ -425,7 +540,7 @@ pub(super) async fn observe_character_inventory(
     game_session_id: GameSessionId,
 ) -> Option<InventoryItems> {
     use super::connection::AdmissionRefusal::{Rejected, Unavailable};
-    use crate::durability::{DurabilityError, item_use::ItemUseError};
+    use crate::durability::item_use::ItemUseError;
     // These reads share the root's single holder with the node cadence. A busy
     // holder must not turn a valid join/resume into a missing inventory snapshot.
     let backpack = super::AdmissionRetryBudget::for_command(admission.root)
@@ -434,7 +549,7 @@ pub(super) async fn observe_character_inventory(
                 .current_session_at(game_session_id)
                 .await
                 .map_err(|error| match error {
-                    DurabilityError::RootUnavailable => Unavailable,
+                    error if error.is_holder_unavailable() => Unavailable,
                     _ => Rejected,
                 })?
                 .0;
@@ -465,19 +580,28 @@ pub(super) async fn observe_character_inventory(
                     .await
                     .map(crate::durability::item_use::ItemUseInventory::into_backpack)
                     .map_err(|error| match error {
-                        DurabilityError::RootUnavailable => Unavailable,
+                        error if error.is_holder_unavailable() => Unavailable,
                         _ => Rejected,
                     })
             } else {
                 // Ordinary Channel and activity snapshots cross the current actor
                 // fence before publishing inventory, including closed death bags.
+                #[cfg(test)]
+                if let Ok(Some((entered, proceed))) =
+                    BEFORE_CARRIED_INVENTORY_READ.try_with(std::cell::RefCell::take)
+                {
+                    entered.notify_one();
+                    proceed.notified().await;
+                }
                 admission
                     .root
                     .read_item_use_inventory(admission.character, admission.holder, fence)
                     .await
                     .map(crate::durability::item_use::ItemUseInventory::into_backpack)
                     .map_err(|error| match error {
-                        ItemUseError::Unavailable(DurabilityError::RootUnavailable) => Unavailable,
+                        ItemUseError::Unavailable(error) if error.is_holder_unavailable() => {
+                            Unavailable
+                        }
                         _ => Rejected,
                     })
             }
@@ -493,6 +617,6 @@ pub(super) async fn observe_character_inventory(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_ref_admission_tests.rs"]
 mod tests;

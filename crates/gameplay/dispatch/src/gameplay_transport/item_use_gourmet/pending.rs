@@ -125,7 +125,7 @@ pub(in crate::gameplay_transport) async fn resolve(
     {
         return true;
     }
-    let Some(_permit) = owner.spell_lane_permit().await else {
+    let Some(_permit) = owner.optional_spell_lane_permit().await else {
         return false;
     };
     let runtime = owner.runtime.lock().await;

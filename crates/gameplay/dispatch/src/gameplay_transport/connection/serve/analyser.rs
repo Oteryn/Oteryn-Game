@@ -81,6 +81,6 @@ where
         .map_err(|_| ServeEnd::Disconnected)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "../../analyser/transport_tests.rs"]
 mod tests;

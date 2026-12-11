@@ -388,11 +388,19 @@ fn qualification_player_trade_pair_phase_consumes_each_command_delta() -> TestRe
                         .ok_or("repeat accept command")?;
                         let repeated = runtime::send(client.session_mut(), &command).await?;
                         assert_eq!(repeated.result, trade::ResultCode::Accepted);
-                        assert!(repeated.state.accepted[0]);
+                        let state = repeated
+                            .state
+                            .as_ref()
+                            .ok_or("repeat accept omitted trade state")?;
+                        assert!(state.accepted[0]);
                         let command = runtime::PlayerTradeCommand::new(trade::Intent::Cancel)
                             .ok_or("cancel command")?;
                         let cancelled = runtime::send(client.session_mut(), &command).await?;
-                        assert_eq!(cancelled.state.phase, 4);
+                        let state = cancelled
+                            .state
+                            .as_ref()
+                            .ok_or("cancel omitted trade state")?;
+                        assert_eq!(state.phase, 4);
                         phase::pair(&mut client, &clients).await
                     })
                     .await?;

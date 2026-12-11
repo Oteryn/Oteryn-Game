@@ -1,4 +1,5 @@
 //! W18: explicit, capability-gated rotation and current native House selection.
+use super::session_ingress::{ItemMutationReceipt, RotationReply};
 use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
 use crate::durability::consume_transform::{ConsumeTransformRequest, HouseActionContext};
 use crate::foundation::{CommandId, CommandRef};
@@ -123,6 +124,17 @@ pub(super) async fn execute(
     let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
         return refuse(UseDisposition::Rejected);
     };
+    if matches!(request, wire::Request::Rotate(_))
+        && let (Ok(command_id), Some(payload)) = (CommandId::new(id), request.encode())
+    {
+        let reference = CommandRef::new(admitted.game_session_id, command_id);
+        match owner.probe_owner_receipt(reference, wire::COMMAND, &payload, fence).await {
+            Ok(Some(crate::durability::command_replay::CommandReceipt::Stale)) => return refuse(UseDisposition::StaleState),
+                Ok(Some(_)) => return refuse(UseDisposition::Committed),
+            Ok(None) => {}
+            Err(_) => return refuse(UseDisposition::Rejected),
+        }
+    }
     if fence.game_session_id != admitted.game_session_id
         || fence.connection_generation.get() != admitted.continuity.connection_generation
     {
@@ -138,11 +150,13 @@ pub(super) async fn execute(
                     item_fence: Some(fence),
                 },
                 target,
+                RotationReply::House,
+                None,
             )
             .await
             .map(|reply| wire::Reply::Applied(reply.disposition));
     }
-    let _lane = owner.spell_lane_permit().await?;
+    let _lane = owner.optional_spell_lane_permit().await?;
     let context = {
         let runtime = owner.runtime.lock().await;
         if super::item_ref_admission::pinned_index(&runtime, owner.active_generation).is_none() {
@@ -178,17 +192,38 @@ pub(super) async fn execute(
                 target: None,
                 intent,
             };
-            let reply = owner
+            owner.mark_item_mutation(
+                request.command,
+                ItemMutationReceipt::HouseItemRotation {
+                    house: context.house().clone(),
+                    request: request.clone(),
+                    reply: RotationReply::House,
+                },
+            );
+            let reference = request.command;
+            let write = owner
                 .root
                 .consume_transform_in_house(
                     owner.holder,
                     context.with_rotation(expected_revision),
                     request,
                     native,
-                )
-                .await
-                .ok()?;
-            Some(wire::Reply::Applied(reply.disposition))
+                );
+            #[cfg(test)]
+            let write = super::command_write::test_use_writer(write);
+            match write.await {
+                Ok(reply) => Some(wire::Reply::Applied(reply.disposition)),
+                Err(crate::durability::DurabilityError::CommitOutcomeUnknown) => {
+                    owner.states.command_ingress.wait_for_use_receipt(reference);
+                    refuse(UseDisposition::Rejected)
+                }
+                Err(crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected) => {
+                    owner.states.command_ingress.set_use_receipt(reference, None);
+                    refuse(UseDisposition::Rejected)
+                }
+                // The routing layer encodes the typed refusal through the sequencer.
+                Err(_) => None,
+            }
         }
         wire::Request::Rotate(wire::Target::Base(_)) => None,
     }
@@ -265,6 +300,9 @@ async fn query(
                 let view::MapEntryKey::Base(key) = entry.source.key() else {
                     continue;
                 };
+                if entry.facts.bound {
+                    continue;
+                }
                 let MapDefinition::Item(reference) = entry.facts.definition else {
                     continue;
                 };

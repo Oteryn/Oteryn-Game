@@ -1,0 +1,86 @@
+{
+  "race_id": 1852,
+  "boss": true,
+  "damage_taken_percent": {
+    "physical": 0,
+    "earth": 0,
+    "fire": 0,
+    "death": 0,
+    "energy": 0,
+    "holy": 0,
+    "ice": 0,
+    "life_drain": 0,
+    "drowning": 0,
+    "healing": 0
+  },
+  "infobox": {
+    "behaviour": "It does not move and cannot be pushed.",
+    "maxdmg": "{{Max Damage|physical=0}}",
+    "implemented": "12.20.9066",
+    "creatureclass": "Special",
+    "primarytype": "Event Creatures"
+  },
+  "archived_place": "Orcsoberfest Island. Reach its hideout by entering an Omnious Cauldron, whose locations are listed here. Use All Knowing Sausages to find out which location is currently active.",
+  "voices": [
+    "YOU DARE TO HUNT ME? INFIDELS!",
+    "FEEL THE POWER OF THE ALLMIGHTY SCHNITZEL!",
+    "COME HERE AND TASTE MY LEMON JUICE OF DOOM!"
+  ],
+  "outfit": {
+    "look_type": 1261,
+    "colors": {
+      "head": 0,
+      "body": 0,
+      "legs": 0,
+      "feet": 0
+    },
+    "addons": 0
+  },
+  "abilities": [
+    {
+      "name": "Lemon Juice of Doom",
+      "kind": "spell",
+      "wiki_ability": "{{Ability|Lemon Juice of Doom|makes you drunk|drunk}}",
+      "element": "drunk",
+      "authored": false,
+      "reason": "The archived attack retaliation is an encounter rule, which has no periodic spell schedule."
+    }
+  ],
+  "loot": [],
+  "fallbacks": [
+    "creature/stats/speed",
+    "creature/stats/armor",
+    "creature/stats/defense",
+    "creature/stats/critical_chance_percent",
+    "creature/damage_reflection",
+    "creature/healing_from_damage",
+    "creature/immunities/conditions",
+    "creature/flags/attackable",
+    "creature/flags/health_hidden",
+    "creature/summoning/is_familiar",
+    "behavior/movement/pass_through",
+    "behavior/movement/push_items",
+    "behavior/movement/push_creatures",
+    "behavior/movement/field_permissions/energy",
+    "behavior/movement/field_permissions/fire",
+    "behavior/movement/field_permissions/poison",
+    "behavior/targeting/hostile",
+    "behavior/targeting/can_target",
+    "behavior/targeting/sense_invisible",
+    "behavior/targeting/target_distance_tiles",
+    "behavior/targeting/static_attack_chance_percent",
+    "behavior/targeting/flee_health",
+    "behavior/attacks",
+    "behavior/defenses",
+    "behavior/event_bindings",
+    "presentation/appearance/visual_effect_bindings",
+    "presentation/light",
+    "presentation/audio"
+  ],
+  "client_identity": "exact_match",
+  "tibiadata": {
+    "race_slug": "thegreatschnitzel",
+    "detail_http_status": 502,
+    "listed": false
+  }
+}

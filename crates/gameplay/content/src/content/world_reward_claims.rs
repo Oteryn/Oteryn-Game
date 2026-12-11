@@ -644,6 +644,7 @@ fn candidate_container_placement(
             "reward",
             "source_binding",
             "achievement_grant",
+            "reward_callback",
         ],
     ) || !only(
         recipe,
@@ -690,10 +691,29 @@ fn candidate_container_placement(
         _ => return Ok(None),
     };
     let mut ordinary = placement.clone();
-    ordinary
-        .as_object_mut()
-        .ok_or(bad.clone())?
-        .remove("achievement_grant");
+    let fields = ordinary.as_object_mut().ok_or(bad.clone())?;
+    fields.remove("achievement_grant");
+    let callback = match fields.remove("reward_callback") {
+        None => None,
+        Some(value) => {
+            let Some(key) = value.as_str().filter(|key| {
+                key.strip_prefix("oteryn:quest-reward/")
+                    .is_some_and(|name| !name.is_empty())
+            }) else {
+                return Ok(None);
+            };
+            // The callback owns the write for this literal-text allocation.
+            if ProductionKey::new(key).is_err()
+                || fields.contains_key("quest_transition")
+                || achievement.is_some()
+                || recipe.get("capacity").is_some_and(Value::is_null)
+                || reward.get("written_text").is_none()
+            {
+                return Ok(None);
+            }
+            Some(key.to_owned())
+        }
+    };
     if recipe.get("capacity").is_some_and(Value::is_null) {
         // Leaf alternatives and written books use the same once-claim owner.
         if recipe.get("contents") != Some(&serde_json::json!([]))
@@ -903,6 +923,7 @@ fn candidate_container_placement(
     {
         return Ok(None);
     }
+    result.reward_callback = callback;
     Ok(Some(result))
 }
 
@@ -1423,6 +1444,33 @@ mod container_tests {
     }
 
     #[test]
+    fn sanctuary_of_the_lizard_god_legion_helmet_uses_the_dawnport_chest() {
+        let source = authored("kv.legiondawnport").expect("Legion Helmet source");
+        let parsed = candidate(source.as_object().expect("definition"), &|_| true)
+            .expect("decoded")
+            .expect("servable Legion Helmet claim");
+        assert_eq!(parsed.placements.len(), 1);
+        let placement = &parsed.placements[0];
+        // Crystal chest.lua UID 6006 uses Global z=8 (native floor -8).
+        assert_eq!(
+            placement.cell,
+            Some(BoundCell {
+                x: 32143,
+                y: 31910,
+                floor: -8,
+            })
+        );
+        assert_eq!(placement.crystal_unique_id, Some(6006));
+        assert_eq!(placement.appearance, 4240);
+        assert_eq!(placement.item.key().as_str(), "oteryn:item.tibia.i3374");
+        assert_eq!(placement.count, 1);
+        assert_eq!(
+            source["quest"]["key"],
+            "canary:quest/sanctuary_of_the_lizard_god"
+        );
+    }
+
+    #[test]
     fn owner_scope_excludes_dawnport_rewards_even_when_items_are_admitted() {
         for suffix in ["quest.key.id0010", "quest.u10_55.dawnport.torn_log_book"] {
             let definition = authored(suffix).expect("Dawnport source claim retained");
@@ -1757,6 +1805,53 @@ mod container_tests {
                 "{mutation}"
             );
         }
+    }
+
+    #[test]
+    fn authored_book_text_binds_one_callback_owner() -> Result<(), Box<dyn std::error::Error>> {
+        let mut source = authored("dreamers_challenge.bplong_sword").ok_or("book source")?;
+        let placement = source["placements"][0].as_object_mut().ok_or("placement")?;
+        let transition = placement
+            .remove("quest_transition")
+            .ok_or("source transition")?;
+        let callback = "oteryn:quest-reward/dreamers-challenge-chest";
+        placement.insert("reward_callback".into(), callback.into());
+        let decode = |row: &Value| -> Result<Result<Candidate, LeftOut>, ClaimsError> {
+            candidate(row.as_object().ok_or(ClaimsError("book source"))?, &|_| {
+                true
+            })
+        };
+        let parsed = decode(&source)?.map_err(|reason| format!("{reason:?}"))?;
+        assert_eq!(
+            parsed.placements[0].reward_callback.as_deref(),
+            Some(callback)
+        );
+        assert_eq!(
+            parsed.placements[0].contents[0].text.as_deref(),
+            source["native_contents"]["placements"][0]["contents"][0]["text"].as_str()
+        );
+
+        let mut changed = source.clone();
+        changed["placements"][0]["quest_transition"] = transition;
+        assert!(decode(&changed)?.is_err(), "two quest write owners");
+
+        for invalid in [
+            Value::Null,
+            "quest-reward/no-namespace".into(),
+            "oteryn:quest-reward/".into(),
+            "oteryn:quest-reward/invalid key".into(),
+        ] {
+            let mut changed = source.clone();
+            changed["placements"][0]["reward_callback"] = invalid;
+            assert!(decode(&changed)?.is_err(), "malformed callback key");
+        }
+
+        source["native_contents"]["placements"][0]["contents"][0]["text"] = "changed".into();
+        assert!(
+            decode(&source)?.is_err(),
+            "callback cannot bypass the pinned body proof"
+        );
+        Ok(())
     }
 
     #[test]

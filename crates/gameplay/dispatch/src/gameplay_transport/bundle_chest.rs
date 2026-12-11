@@ -6,7 +6,11 @@ use super::connection::{EarnedNotice, UseCommand, UseOutcome};
 use super::item_ref_admission::{NativeItemWeights, generation_item_facts, pinned_index};
 use super::world_map::{MapViewSource, resolve_map_target};
 use crate::content::world_reward_claims::{
-    BindingReport, BoundPlacement, ServedClaim, bind_embedded_reward_claims, bind_reward_claims,
+    BindingReport, BoundPlacement, RewardContainerItem, ServedClaim, bind_embedded_reward_claims,
+    bind_reward_claims,
+};
+use crate::content::{
+    ReferenceItemField, ReferenceItemFluid, TypedDefinitionRef as ContentItemRef,
 };
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::reward_claim_mint::{
@@ -210,7 +214,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         Some(
             tokio::time::timeout(std::time::Duration::from_secs(10), async {
-                let Some(permit) = self.spell_lane_permit().await else {
+                let Some(permit) = self.optional_spell_lane_permit().await else {
                     return outcome(UseDisposition::Rejected);
                 };
                 {
@@ -275,26 +279,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) else {
                     return outcome(UseDisposition::Rejected);
                 };
-                // Match the quest reward owner's variable-vessel admission. A
-                // content fluid modifier cannot turn an ordinary Item into a vessel.
-                if bound.contents.iter().any(|child| {
-                    child.fluid_subtype.is_some()
-                        && !native
-                            .item_policy(child.item.key().as_str(), child.item.revision().as_str())
-                            .is_some_and(|policy| {
-                                matches!(
-                                    &policy.record().semantics.fluid,
-                                    crate::content::ReferenceItemField::Known(
-                                        crate::content::ReferenceItemFluid {
-                                            fluid_type:
-                                                crate::content::ReferenceItemField::NotApplicable
-                                        }
-                                    )
-                                )
-                            })
-                }) {
-                    return outcome(UseDisposition::Rejected);
-                }
+                let root_fluid_subtype = match validate_direct_reward_fluids(
+                    &reward.item,
+                    bound.root_fluid_subtype,
+                    &bound.contents,
+                    |item| {
+                        native
+                            .item_policy(item.key().as_str(), item.revision().as_str())
+                            .map(|policy| &policy.record().semantics.fluid)
+                    },
+                ) {
+                    Ok(subtype) => subtype,
+                    Err(disposition) => return outcome(disposition),
+                };
                 let contents = bound
                     .contents
                     .iter()
@@ -346,7 +343,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     quantity: reward.count,
                     contents,
                     root_text: bound.root_text.clone(),
-                    root_fluid_subtype: bound.root_fluid_subtype,
+                    root_fluid_subtype,
                     root_charges_remaining: bound.root_charges_remaining,
                     backpack,
                     content_revision: format!(
@@ -368,33 +365,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     quest_transition: quest_transition.clone(),
                     key_number: bound.placement.key_number,
                 };
-                // Arm recovery before the commit: the deadline may cancel an
-                // already committed mint before its acknowledgement reaches us.
-                if quest_transition.is_some() {
-                    self.schedule_quest_refresh(command.game_session_id);
-                }
-                let result = async {
-                    let mut candidate = self
-                        .root
-                        .freeze_reward_claim_mint_weighted(
-                            self.character,
-                            self.holder,
-                            fence,
-                            request,
-                            &NativeItemWeights(native),
-                        )
-                        .await?;
-                    self.root
-                        .commit_reward_claim_mint_weighted_noticed(
-                            self.character,
-                            self.holder,
-                            fence,
-                            &mut candidate,
-                            Some(self.achievements.len()),
-                            &NativeItemWeights(native),
-                        )
-                        .await
-                }
+                let collect_probe = super::quest_collections::collect_probe(self, &command);
+                let needs_quest_refresh = quest_transition.is_some() || collect_probe.is_some();
+                self.mark_use_receipt(
+                    command,
+                    Some(super::session_ingress::UseReceipt::RewardMint),
+                );
+                let result = crate::durability::quest_state::collect_outcome::with_collect_probe(
+                    collect_probe,
+                    async {
+                        let mut candidate = self
+                            .root
+                            .freeze_reward_claim_mint_weighted(
+                                self.character,
+                                self.holder,
+                                fence,
+                                request,
+                                &NativeItemWeights(native).with_suspended_imbuements(self, None),
+                            )
+                            .await?;
+                        // A freeze refusal leaves the claim untouched. Arm recovery only
+                        // once the mint can commit and its acknowledgement could be lost.
+                        if needs_quest_refresh {
+                            self.schedule_quest_refresh(command.game_session_id);
+                        }
+                        self.root
+                            .commit_reward_claim_mint_weighted_noticed(
+                                self.character,
+                                self.holder,
+                                fence,
+                                &mut candidate,
+                                Some(self.achievements.len()),
+                                &NativeItemWeights(native).with_suspended_imbuements(self, None),
+                            )
+                            .await
+                    },
+                )
                 .await;
                 drop(permit);
                 // The mint owns the atomic obligation insert. The quest owner applies
@@ -406,7 +412,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 match result {
                     Ok((mint, notice)) => {
-                        super::quest_collections::after_reward(self, actor, command).await;
+                        self.complete_consumable(command, UseDisposition::Committed);
+                        super::quest_collections::after_reward(self, command).await;
                         UseOutcome {
                             earned: super::earned_notice(
                                 self.achievements,
@@ -417,7 +424,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             ..outcome(UseDisposition::Committed)
                         }
                     }
-                    Err(error) => mint_refusal(error),
+                    Err(error) => {
+                        let unresolved = self.reward_use_unresolved(&error);
+                        let outcome = mint_refusal(error);
+                        if !unresolved {
+                            self.complete_consumable(command, outcome.disposition);
+                        }
+                        outcome
+                    }
                 }
             })
             .await
@@ -435,4 +449,105 @@ pub(super) fn reward_occurrence(mint: RewardClaimMintOutcome) -> [u8; 16] {
 
 fn mint_refusal(error: RewardClaimMintError) -> UseOutcome {
     outcome(chest_use_disposition(&ChestUseError::Mint(error)))
+}
+
+fn validate_direct_reward_fluids<'a>(
+    root_item: &ContentItemRef,
+    root_fluid_subtype: Option<u8>,
+    contents: &[RewardContainerItem],
+    fluid_policy: impl Fn(&ContentItemRef) -> Option<&'a ReferenceItemField<ReferenceItemFluid>>,
+) -> Result<Option<u8>, UseDisposition> {
+    // Match the quest reward owner's variable-vessel admission. A
+    // content fluid modifier cannot turn an ordinary Item into a vessel.
+    let admits = |item: &ContentItemRef, subtype: Option<u8>| {
+        subtype.is_none()
+            || matches!(
+                fluid_policy(item),
+                Some(ReferenceItemField::Known(ReferenceItemFluid {
+                    fluid_type: ReferenceItemField::NotApplicable
+                }))
+            )
+    };
+    if !admits(root_item, root_fluid_subtype)
+        || contents
+            .iter()
+            .any(|child| !admits(&child.item, child.fluid_subtype))
+    {
+        return Err(UseDisposition::Rejected);
+    }
+    Ok(root_fluid_subtype)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::{DefinitionFamily, DefinitionRevisionRef, ProductionKey};
+
+    #[test]
+    fn train6_direct_reward_root_uses_native_vessel_policy()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let revision = DefinitionRevisionRef::new("definition-r1")?;
+        let vessel = ContentItemRef::new(
+            DefinitionFamily::Item,
+            ProductionKey::new("oteryn:item.tibia.i2901")?,
+            revision.clone(),
+        );
+        let ordinary_item = ContentItemRef::new(
+            DefinitionFamily::Item,
+            ProductionKey::new("oteryn:item.tibia.i3031")?,
+            revision,
+        );
+        let vessel_policy = ReferenceItemField::Known(ReferenceItemFluid {
+            fluid_type: ReferenceItemField::NotApplicable,
+        });
+        let ordinary_policy = ReferenceItemField::NotApplicable;
+        let fluid_policy = |item: &ContentItemRef| {
+            if item == &vessel {
+                Some(&vessel_policy)
+            } else if item == &ordinary_item {
+                Some(&ordinary_policy)
+            } else {
+                None
+            }
+        };
+        let subtype = Some(3);
+        let child = RewardContainerItem {
+            fluid_subtype: subtype,
+            item: vessel.clone(),
+            count: 1,
+            key_number: None,
+            text: None,
+            charges_remaining: None,
+        };
+        assert_eq!(
+            validate_direct_reward_fluids(&vessel, subtype, &[], fluid_policy),
+            Ok(subtype),
+        );
+        assert_eq!(
+            validate_direct_reward_fluids(
+                &ordinary_item,
+                None,
+                std::slice::from_ref(&child),
+                fluid_policy,
+            ),
+            Ok(None),
+        );
+        assert_eq!(
+            validate_direct_reward_fluids(
+                &ordinary_item,
+                None,
+                &[RewardContainerItem {
+                    item: ordinary_item.clone(),
+                    ..child
+                }],
+                fluid_policy,
+            ),
+            Err(UseDisposition::Rejected),
+        );
+        assert_eq!(
+            validate_direct_reward_fluids(&ordinary_item, subtype, &[], fluid_policy),
+            Err(UseDisposition::Rejected),
+        );
+        Ok(())
+    }
 }

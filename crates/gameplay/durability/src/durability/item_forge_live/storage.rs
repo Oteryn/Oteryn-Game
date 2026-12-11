@@ -1,5 +1,6 @@
 //! Native Forge occurrence reservations and immutable terminal replies.
 use super::*;
+use crate::durability::command_replay::encode_receipt_fence;
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
@@ -41,26 +42,171 @@ pub(super) async fn lock(
 
 pub(super) async fn read_reply(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    character: CharacterId,
+    fence: CurrentCharacterItemFence,
     occurrence: [u8; 16],
     intent: &[u8],
-) -> LimitResult<Option<Value>> {
-    let row = sqlx::query("SELECT r.intent,p.reply FROM game_forge_reservations r JOIN game_forge_operations p USING(character_id,occurrence_id) WHERE r.character_id=encode($1,'hex')::uuid AND r.occurrence_id=encode($2,'hex')::uuid")
-        .bind(character.as_bytes().as_slice()).bind(occurrence.as_slice())
+) -> LimitResult<Option<ForgeReply>> {
+    let row = sqlx::query("SELECT r.intent,p.reply,p.game_session_id=encode($3,'hex')::uuid AS same_session,p.refusal_reason FROM game_forge_reservations r JOIN game_forge_operations p USING(character_id,occurrence_id) WHERE r.character_id=encode($1,'hex')::uuid AND r.occurrence_id=encode($2,'hex')::uuid")
+        .bind(fence.character_id.as_bytes().as_slice()).bind(occurrence.as_slice())
+        .bind(fence.game_session_id.as_bytes().as_slice())
         .fetch_optional(&mut **tx).await.map_err(DurabilityError::from)?;
     row.map(|row| {
-        if row
-            .try_get::<Vec<u8>, _>("intent")
-            .map_err(DurabilityError::from)?
-            != intent
-        {
+        if !row.try_get::<bool, _>("same_session").map_err(DurabilityError::from)? {
+            return Err(ForgeDustLimitError::AuthorityRejected);
+        }
+        if row.try_get::<Vec<u8>, _>("intent").map_err(DurabilityError::from)? != intent {
             return Err(ForgeDustLimitError::ConflictingOccurrence);
         }
-        row.try_get("reply")
-            .map_err(DurabilityError::from)
-            .map_err(Into::into)
+        Ok(terminal_reply(&row)?)
     })
     .transpose()
+}
+
+pub(super) async fn read_command(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: CurrentCharacterItemFence,
+    command: CommandRef,
+    wire: &[u8],
+) -> NativeResult<Option<CommandReceipt>> {
+    // This table contains only command type 181. The unique session/command
+    // index also guards a reused identity with different bytes or Character.
+    let row = sqlx::query("SELECT p.character_id=encode($1,'hex')::uuid AND p.replay_fence IS NOT DISTINCT FROM $4 AS same_fence,r.intent,p.reply,p.refusal_reason FROM game_forge_operations p JOIN game_forge_reservations r USING(character_id,occurrence_id) WHERE p.game_session_id=encode($2,'hex')::uuid AND p.command_id=$3::text::numeric")
+        .bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice())
+        .bind(command.command_id().get().to_string()).bind(encode_receipt_fence(fence))
+        .fetch_optional(&mut **tx).await?;
+    if let Some(row) = row {
+        if !row.try_get::<bool, _>("same_fence")? {
+            return Ok(Some(CommandReceipt::Stale));
+        }
+        if row.try_get::<Vec<u8>, _>("intent")? != wire {
+            return Ok(Some(CommandReceipt::Forge(Err(RefusalReason::InvalidRequest))));
+        }
+        return Ok(Some(CommandReceipt::Forge(Ok(terminal_reply(&row)?))));
+    }
+
+    if prepared_command_matches(tx, fence, command, wire).await? == Some(false) {
+        return Ok(Some(CommandReceipt::Forge(Err(RefusalReason::InvalidRequest))));
+    }
+    let Some(request) = Request::decode(wire) else {
+        return Ok(Some(CommandReceipt::Forge(Err(RefusalReason::InvalidRequest))));
+    };
+    if request.operation == Operation::QueryHistory {
+        return Ok(None);
+    }
+    if check_uuid_v7(&request.occurrence).is_err() {
+        return Ok(Some(CommandReceipt::Forge(Err(RefusalReason::InvalidRequest))));
+    }
+    // A retry can carry the same occurrence under a new ordinal. Check
+    // immutable occurrence receipts before consulting any live authority.
+    match read_reply(tx, fence, request.occurrence, wire).await {
+        Ok(Some(reply)) => return Ok(Some(CommandReceipt::Forge(Ok(reply)))),
+        Ok(None) => {}
+        Err(ForgeDustLimitError::AuthorityRejected) => return Ok(Some(CommandReceipt::Stale)),
+        Err(ForgeDustLimitError::ConflictingOccurrence) => {
+            return Ok(Some(CommandReceipt::Forge(Err(RefusalReason::InvalidRequest))));
+        }
+        Err(ForgeDustLimitError::Unavailable(error)) => return Err(error),
+        Err(_) => return Err(DurabilityError::InvalidStoredState),
+    }
+    // The old DustLimit owner never stored a command fence. Its terminal rows
+    // block another writer; a pending reservation still owns its old budget.
+    let legacy_only: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_forge_dust_limit_receipts d
+           WHERE d.character_id=encode($1,'hex')::uuid AND d.occurrence_id=encode($2,'hex')::uuid
+             AND NOT EXISTS(SELECT 1 FROM game_forge_operations p
+               WHERE p.character_id=d.character_id AND p.occurrence_id=d.occurrence_id))",
+    )
+    .bind(fence.character_id.as_bytes().as_slice()).bind(request.occurrence.as_slice())
+    .fetch_one(&mut **tx).await?;
+    Ok(legacy_only.then_some(CommandReceipt::Stale))
+}
+
+pub(super) async fn prepared_command_matches(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: CurrentCharacterItemFence,
+    command: CommandRef,
+    intent: &[u8],
+) -> NativeResult<Option<bool>> {
+    Ok(sqlx::query_scalar(
+        "SELECT p.character_id=encode($3,'hex')::uuid AND p.replay_fence=$4 AND r.intent=$5
+         FROM game_forge_prepared_commands p JOIN game_forge_reservations r USING(character_id,occurrence_id)
+         WHERE p.game_session_id=encode($1,'hex')::uuid AND p.command_id=$2::text::numeric",
+    )
+    .bind(command.game_session_id().as_bytes().as_slice())
+    .bind(command.command_id().get().to_string())
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(encode_receipt_fence(fence))
+    .bind(intent)
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
+/// Check both reservation sources under the writer's occurrence locks.
+pub(super) async fn preparation_blocks_session(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: CurrentCharacterItemFence,
+    occurrence: [u8; 16],
+    common_reserved: bool,
+) -> NativeResult<bool> {
+    // Bytes 42–49 of the receipt fence hold the little-endian character lease
+    // generation. The transport generation can advance within the same login.
+    // A reservation in either table without command evidence has no login
+    // identity. Only an occurrence with neither reservation can be started fresh.
+    Ok(sqlx::query_scalar(
+        "SELECT COALESCE(bool_or(
+            CASE WHEN p.game_session_id=encode($3,'hex')::uuid
+                 THEN substring(p.replay_fence FROM 42 FOR 8) <> $4
+                 ELSE s.session_state IS DISTINCT FROM 3
+                   OR s.character_lease_generation >= $5::text::numeric
+            END
+         ), $6 OR EXISTS (
+             SELECT 1 FROM game_forge_dust_limit_reservations d
+             WHERE d.character_id=encode($1,'hex')::uuid AND d.occurrence_id=encode($2,'hex')::uuid
+         ))
+         FROM game_forge_prepared_commands p
+         LEFT JOIN game_durability_reconnect_sessions s
+           ON s.game_session_id=p.game_session_id AND s.character_id=p.character_id
+         WHERE p.character_id=encode($1,'hex')::uuid AND p.occurrence_id=encode($2,'hex')::uuid",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(occurrence.as_slice())
+    .bind(fence.game_session_id.as_bytes().as_slice())
+    .bind(fence.character_lease_generation.to_le_bytes().as_slice())
+    .bind(fence.character_lease_generation.to_string())
+    .bind(common_reserved)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
+pub(super) async fn record_prepared_command(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: CurrentCharacterItemFence,
+    command: CommandRef,
+    occurrence: [u8; 16],
+) -> NativeResult<()> {
+    sqlx::query(
+        "INSERT INTO game_forge_prepared_commands(game_session_id,command_id,character_id,occurrence_id,replay_fence)
+         VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5)",
+    )
+    .bind(command.game_session_id().as_bytes().as_slice())
+    .bind(command.command_id().get().to_string())
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(occurrence.as_slice())
+    .bind(encode_receipt_fence(fence))
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+fn terminal_reply(row: &sqlx::postgres::PgRow) -> NativeResult<ForgeReply> {
+    let refusal = row.try_get::<Option<i16>, _>("refusal_reason")?
+        .map(|code| {
+            let code = u8::try_from(code).map_err(|_| DurabilityError::InvalidStoredState)?;
+            RefusalReason::decode(&[RefusalReason::InvalidRequest.encode()[0], code])
+                .ok_or(DurabilityError::InvalidStoredState)
+        })
+        .transpose()?;
+    Ok(ForgeReply { payload: row.try_get("reply")?, refusal })
 }
 
 pub(super) async fn load(
@@ -160,7 +306,7 @@ pub(super) async fn insert(
     } else {
         None
     };
-    let mut reserved = Reservation {
+    let reserved = Reservation {
         character: fence.character_id,
         occurrence: request.occurrence,
         transaction: uuid_text(row.try_get("transaction_id")?)?,
@@ -183,26 +329,7 @@ pub(super) async fn insert(
             .get(),
         rolls: [draw(0, 100)?, draw(1, 100)?, draw(2, 10_001)?],
     };
-    let mut work_units_used = 0_i16;
-    if request.operation == Operation::DustLimit
-        && let Some(legacy) =
-            load_dust_limit_reservation(tx, fence.character_id, request.occurrence).await?
-    {
-        reserved.transaction = legacy.transaction_id;
-        reserved.event = legacy.event_id;
-        reserved.entry = legacy.entry_id;
-        reserved.occurred_at = legacy.occurred_at_unix_ms;
-        reserved.content = legacy.content_digest;
-        reserved.world = legacy.world_id;
-        reserved.channel = legacy.channel_id;
-        reserved.simulation_revision = legacy.simulation_profile_revision;
-        reserved.expected_dust_upgrade_count = Some(legacy.request.expected_upgrade_count);
-        // Adopting an earlier API's occurrence must not reset its DUR-03 retry budget.
-        work_units_used = sqlx::query_scalar("SELECT work_units_used FROM game_forge_dust_limit_reservations WHERE character_id=encode($1,'hex')::uuid AND occurrence_id=encode($2,'hex')::uuid")
-            .bind(fence.character_id.as_bytes().as_slice()).bind(request.occurrence.as_slice())
-            .fetch_one(&mut **tx).await?;
-    }
-    sqlx::query("INSERT INTO game_forge_reservations(character_id,occurrence_id,transaction_id,event_id,entry_id,world_id,channel_id,intent,content_digest,ruleset_revision,simulation_revision,success_roll,protection_roll,bonus_roll,occurred_at,exhausted,first_item_instance_id,second_item_instance_id,work_units_used,expected_dust_upgrade_count) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,encode($5,'hex')::uuid,encode($6,'hex')::uuid,encode($7,'hex')::uuid,$8,$9,$10,$11,$12,$13,$14,$15,$16,encode($17,'hex')::uuid,encode($18,'hex')::uuid,$19,$20)")
+    sqlx::query("INSERT INTO game_forge_reservations(character_id,occurrence_id,transaction_id,event_id,entry_id,world_id,channel_id,intent,content_digest,ruleset_revision,simulation_revision,success_roll,protection_roll,bonus_roll,occurred_at,exhausted,first_item_instance_id,second_item_instance_id,expected_dust_upgrade_count) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,encode($5,'hex')::uuid,encode($6,'hex')::uuid,encode($7,'hex')::uuid,$8,$9,$10,$11,$12,$13,$14,$15,$16,encode($17,'hex')::uuid,encode($18,'hex')::uuid,$19)")
         .bind(reserved.character.as_bytes().as_slice()).bind(reserved.occurrence.as_slice())
         .bind(reserved.transaction.as_slice()).bind(reserved.event.as_slice()).bind(reserved.entry.as_slice())
         .bind(reserved.world.as_slice()).bind(reserved.channel.as_slice())
@@ -213,21 +340,12 @@ pub(super) async fn insert(
         .bind(reserved.occurred_at).bind(reserved.exhausted)
         .bind(reserved.resolved_items.as_ref().map(|items|items.first.as_slice()))
         .bind(reserved.resolved_items.as_ref().map(|items|items.second.as_slice()))
-        .bind(work_units_used)
         .bind(reserved.expected_dust_upgrade_count.map(i16::try_from).transpose().map_err(|_| DurabilityError::InvalidStoredState)?)
         .execute(&mut **tx).await?;
     Ok(reserved)
 }
 
-pub(super) async fn now(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> NativeResult<i64> {
-    Ok(
-        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
-            .fetch_one(&mut **tx)
-            .await?,
-    )
-}
-
-/// The Character root is locked before this row, including a history-only request.
+/// The mutation holds the Character root before locking the cooldown row.
 pub(super) async fn charge_cooldown(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: CharacterId,

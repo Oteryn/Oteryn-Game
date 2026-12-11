@@ -21,6 +21,7 @@ Set-StrictMode -Version Latest
 $Target = 'x86_64-pc-windows-msvc'
 $Channel = 'dev'
 $Installer = Join-Path $PSScriptRoot 'oteryn-client.iss'
+$CaptionFontNotice = Join-Path $PSScriptRoot '..\src\features\0451-personal-map-marks\caption-font-OFL.txt'
 $Sign = Join-Path $PSScriptRoot 'sign.ps1'
 $Release = Join-Path (Get-Location) "target\$Target\release"
 $FixtureId = "$ClientVersion+$Channel.ci.g000000000000"
@@ -51,6 +52,7 @@ function New-Payload([string] $Id, [string] $Commit) {
     Copy-Item -LiteralPath (Join-Path $Release 'oteryn-launcher.exe') -Destination $launcherDir
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "client.env.$Channel") -Destination (Join-Path $payload 'client.env')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'ui-assets') -Destination $payload -Recurse
+    Copy-Item -LiteralPath $CaptionFontNotice -Destination $payload
     $manifest = [ordered]@{
         schema   = 'oteryn.client.packages.v1'
         release  = [ordered]@{
@@ -143,6 +145,9 @@ function Invoke-Smoke([string] $Client) {
 function Assert-Active([string] $Directory) {
     Check ((Current) -ceq $Directory) "current.txt is '$(Current)', expected '$Directory'"
     Check (Test-Path -LiteralPath (Join-Path $InstallDir 'oteryn-launcher.exe') -PathType Leaf) 'oteryn-launcher.exe is missing'
+    $installedNotice = Join-Path $InstallDir 'licenses\caption-font-OFL.txt'
+    Check (Test-Path -LiteralPath $installedNotice -PathType Leaf) 'caption font notice is missing'
+    Check ((Sha256 $installedNotice) -eq (Sha256 $CaptionFontNotice)) 'caption font notice differs from the source'
     Check (-not (Test-Path -LiteralPath (Join-Path $InstallDir 'current.txt.new'))) 'current.txt.new was left behind'
     $releaseDir = Join-Path $InstallDir "releases\$Directory"
     $files = @(Get-ChildItem -LiteralPath $releaseDir -Force | ForEach-Object Name | Sort-Object) -join ','
@@ -199,7 +204,7 @@ $setupA = New-Installer $ReleaseId $payloadA
 
 # Fixture installer B: the same commit rebuilt with another release id.
 $env:OTERYN_RELEASE_ID = $FixtureId
-& cargo +1.100.0 build --locked --release -p oteryn-client --target $Target
+& cargo +1.100.1 build --locked --release -p oteryn-client --target $Target
 Check ($LASTEXITCODE -eq 0) "fixture build failed with exit code $LASTEXITCODE"
 $payloadB = New-Payload $FixtureId $GameCommit
 $fixtureOutput = Join-Path $WorkDir 'fixture'

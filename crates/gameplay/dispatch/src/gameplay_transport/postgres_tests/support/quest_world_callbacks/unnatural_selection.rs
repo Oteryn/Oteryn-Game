@@ -273,7 +273,7 @@ pub(in super::super) async fn exercise(
         .await
         .map_err(|_| "current fence")?
         .ok_or("current fence")?;
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     for connection in [false, true] {
         let mut stale = current;
         if connection {
@@ -386,7 +386,7 @@ pub(in super::super) async fn exercise(
     assert_eq!(grant, ("oteryn:quest-unnatural-dance".into(), event));
 
     let replay_context = context(owner, admitted).await?;
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     {
         let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
         let replay = slot

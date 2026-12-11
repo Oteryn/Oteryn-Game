@@ -70,7 +70,7 @@ async fn remove_inventory(h: &Harness) -> TestResult {
     Ok(())
 }
 
-async fn remove_gold(h: &Harness) -> TestResult {
+pub(super) async fn remove_gold(h: &Harness) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)

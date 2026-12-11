@@ -11,6 +11,64 @@ impl CaptureSource for Source {
     }
 }
 
+fn audit_skill_capture(
+    levels: &[(u32, u16)],
+) -> Result<Vec<usize>, Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::skill_display::SkillDisplay;
+    let fixture = crate::play::screenshot::TestDir::new()?;
+    let mut state = SettingsState::new(Some(fixture.path().join("settings.json")));
+    let mut preferences = state.preferences.clone();
+    preferences.screenshots.folder = fixture.path().to_string_lossy().into_owned();
+    preferences.screenshots.on_level = true;
+    preferences.screenshots.on_skill = true;
+    state.apply(preferences);
+    let (link, _commands, outbox) = crate::play::play_channel();
+    outbox.skill_display_initialize(true);
+    let mut source = Source(Vec::new());
+    let now = std::time::Instant::now();
+    let mut counts = Vec::new();
+    for (index, (level, skill)) in levels.iter().copied().enumerate() {
+        let mut display = SkillDisplay { level, ..Default::default() };
+        display.trained.skills[0].level = skill;
+        display.loyalty_levels[0] = skill;
+        outbox.skill_progress_result(&oteryn_session::GatedCommandResult {
+            command_id: u64::try_from(index + 1)?,
+            server_sequence: u64::try_from(index + 1)?,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload: display.encode().ok_or("skill display encoding")?,
+        });
+        counts.push(state.process_screenshots(
+            now + std::time::Duration::from_secs(u64::try_from(index)?),
+            Some(&link),
+            &mut source,
+        )?.len());
+    }
+    Ok(counts)
+}
+
+#[test]
+// DEFECT L13-316: expected The final typed level-up banner/capture is recovered once; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn level_progress_and_typed_level_up_capture_recover_once_after_reconnect_observed_defect_l13_316()
+-> Result<(), Box<dyn std::error::Error>> {
+    // audit row L13-316
+    let counts = audit_skill_capture(&[(1, 0), (2, 0)])?;
+    // Observed defect: skill-progress captures the final level, but there is no durable typed
+    // level-up banner/capture frame for reconnect recovery.
+    assert_eq!(counts, [0, 1]);
+    assert_eq!(audit_skill_capture(&[(2, 0)])?, [0]);
+    Ok(())
+}
+
+#[test]
+// DEFECT L13-317: expected Reordered state and typed banner converge to one identified skill capture; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn reordered_skill_progress_and_skill_up_banner_capture_final_skill_once_observed_defect_l13_317()
+-> Result<(), Box<dyn std::error::Error>> {
+    // audit row L13-317
+    // Deliver the final skill-progress before the absent typed banner through the real decoder.
+    assert_eq!(audit_skill_capture(&[(1, 0), (1, 2), (1, 1)])?, [0, 1, 0]);
+    Ok(())
+}
+
 #[test]
 fn screenshot_advance_triggers_use_decoded_server_skill_display()
 -> Result<(), Box<dyn std::error::Error>> {

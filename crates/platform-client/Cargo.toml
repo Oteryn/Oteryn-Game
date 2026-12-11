@@ -23,7 +23,7 @@ oteryn-foundation = { version = "=0.1.0", path = "../foundation" }
 oteryn-platform-contracts = { version = "=0.1.0", path = "../platform-contracts" }
 reqwest.workspace = true
 sha2.workspace = true
-ed25519-dalek = { workspace = true, features = ["std"] }
+ed25519-dalek.workspace = true
 rustls.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_jcs = "=0.4.0"

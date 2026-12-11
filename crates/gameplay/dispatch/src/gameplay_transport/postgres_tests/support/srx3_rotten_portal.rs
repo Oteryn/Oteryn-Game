@@ -65,7 +65,7 @@ async fn assert_dynamic_teleport(owner: &ComposedFreshAdmission<'_, '_, '_>) -> 
     };
     use crate::movement::monster_map::CurrentMonsterMap;
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("current portal read lane")?;
     let runtime = owner.runtime.lock().await;
@@ -77,7 +77,7 @@ async fn assert_dynamic_teleport(owner: &ComposedFreshAdmission<'_, '_, '_>) -> 
         .active_generation
         .and_then(|a| a.native_gameplay())
         .ok_or("current portal native definitions")?;
-    let pass = owner.root.try_issue_semantic_pass()?;
+    let pass = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
     let mut context = (owner, &*runtime, &permit, room, native);
     let teleport = pass
         .run_with_context(&mut context, move |holder, deadline, context| {

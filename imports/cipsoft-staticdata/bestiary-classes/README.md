@@ -1,7 +1,7 @@
-# CipSoft client staticdata: Bestiary classes (15.30)
+# CipSoft client staticdata: Bestiary classes (Global client 2026-12-01)
 
-Source observations of the 21 bestiary classes in the owner-provided 15.30 client file
-`staticdata-62d3f5f7...dat` (`content/assets/files/`, pinned by SHA-256 in `manifest.json`).
+Source observations of the 21 bestiary classes in the owner-provided December Global client file
+`staticdata-174bb6cf...dat` (`content/assets/files/`, pinned by SHA-256 in `manifest.json`).
 Nothing here is an Oteryn identity or gameplay definition; no content directory is populated.
 
 Each record has `source_id` (unique client id), `source_index`, `staticdata_sha256` (SHA-256 of its

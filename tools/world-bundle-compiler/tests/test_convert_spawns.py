@@ -31,19 +31,120 @@ class ConvertSpawnsTest(unittest.TestCase):
         # Includes Crystal 201189f8 Koshei from world-monster.xml:155927–155929.
         weighted = json.loads(self.files[cs.WEIGHTED_SHARD])["records"]
         released = json.loads(self.files[cs.HELD_FIXED_SHARD])["records"]
-        self.assertEqual(len(self.records) - len(weighted) - len(released), 55085)
+        warrens = json.loads(self.files[cs.WARRENS_SHARD])["records"]
+        quarry = json.loads(self.files[cs.QUARRY_SHARD])["records"]
+        supplemental = weighted + released + warrens + quarry
+        self.assertEqual(len(self.records) - len(supplemental), 55085)
         self.assertEqual(
             sum(len(r["declaration"]["points"]) for r in self.records)
-            - sum(len(r["declaration"]["points"]) for r in weighted + released),
+            - sum(len(r["declaration"]["points"]) for r in supplemental),
             88487,
         )
-        self.assertEqual(len(self.records), 55130)
-        self.assertEqual(self.index["point_count"], 88885)
+        self.assertEqual(len(self.records), 55134)
+        self.assertEqual(self.index["point_count"], 88889)
         self.assertEqual(self.index["record_count"], len(self.records))
         self.assertEqual(
             self.index["point_count"],
             sum(len(r["declaration"]["points"]) for r in self.records)
         )
+
+    def test_original_drift_watch_warrens_have_two_fixed_rat_spawns(self):
+        shard = "spawns-drift-watch-warrens.json"
+        packet = cs.ROOT / "tools/world-bundle-compiler/drift-watch-warrens-spawns.json"
+        records = json.loads(self.files[shard])["records"]
+        self.assertIn(f"content/world/spawns/{shard}", self.index["shards"])
+        self.assertIn(
+            {
+                "path": packet.relative_to(cs.ROOT).as_posix(),
+                "sha256": hashlib.sha256(packet.read_bytes()).hexdigest(),
+                "record_count": 2,
+            },
+            self.index["additional_sources"],
+        )
+        self.assertEqual(len(records), 2)
+        for record, (x, y, floor) in zip(
+            records, [(32523, 31026, 8), (32519, 31029, 9)], strict=True
+        ):
+            declaration = record["declaration"]
+            cell = {"x": x, "y": y, "floor": floor}
+            self.assertEqual(declaration["centre"], cell)
+            self.assertEqual(declaration["provenance"]["kind"], "ORIGINAL_OTERYN")
+            self.assertEqual(
+                declaration["points"],
+                [{
+                    "cell": cell,
+                    "creature": "oteryn:creature.rat",
+                    "direction": "north",
+                    "respawn_ms": 90000,
+                }],
+            )
+
+    def test_original_warrens_reject_unknown_creatures_and_overlapping_cells(self):
+        packet = json.loads(cs.WARRENS.read_bytes())
+        known = {packet["creature"]}
+        with self.assertRaisesRegex(ValueError, "invalid Drift Watch"):
+            cs.warrens_spawns(packet, set(), [])
+        with self.assertRaisesRegex(ValueError, "overlapping Drift Watch"):
+            cs.warrens_spawns(packet, known, cs.warrens_spawns(packet, known, []))
+
+    def test_original_quarry_survey_emits_a_separate_fixed_rat_shard(self):
+        shard = "spawns-quarry-survey.json"
+        packet = cs.ROOT / "tools/world-bundle-compiler/quarry-survey-spawns.json"
+        records = json.loads(self.files[shard])["records"]
+        source = json.loads(packet.read_bytes())
+        self.assertIn(f"content/world/spawns/{shard}", self.index["shards"])
+        self.assertIn(
+            {
+                "path": packet.relative_to(cs.ROOT).as_posix(),
+                "sha256": hashlib.sha256(packet.read_bytes()).hexdigest(),
+                "record_count": len(source["cells"]),
+            },
+            self.index["additional_sources"],
+        )
+        self.assertEqual(len(records), 2)
+        reserved = {(32516, 31028, 10), (32516, 31030, 10), (32525, 31025, 10)}
+        occupancy = Counter(
+            (cell["x"], cell["y"], cell["floor"])
+            for record in self.records
+            for point in record["declaration"]["points"]
+            for cell in (point["cell"],)
+        )
+        for record, (x, y, floor) in zip(records, source["cells"], strict=True):
+            declaration = record["declaration"]
+            cell = {"x": x, "y": y, "floor": floor}
+            self.assertNotIn((x, y, floor), reserved)
+            self.assertEqual(occupancy[x, y, floor], 1)
+            self.assertEqual(declaration["centre"], cell)
+            self.assertEqual(
+                declaration["identity"]["key"],
+                f"oteryn:spawn.quarry_survey.x{x}_y{y}_z{floor}",
+            )
+            self.assertEqual(declaration["provenance"], {
+                "kind": "ORIGINAL_OTERYN",
+                "path": packet.relative_to(cs.ROOT).as_posix(),
+            })
+            self.assertEqual(declaration["points"], [{
+                "cell": cell,
+                "creature": "oteryn:creature.rat",
+                "direction": "west",
+                "respawn_ms": source["respawn_ms"],
+            }])
+
+    def test_quarry_rejects_existing_spawn_cells_and_source_keys(self):
+        source = json.loads(cs.QUARRY.read_bytes())
+        known = {source["creature"]}
+        existing = cs.original_fixed_spawns(source, known, [], "quarry_survey", cs.QUARRY)
+        elsewhere = {"x": 1, "y": 1, "floor": 10}
+        for change in (
+            {"identity": {"key": "oteryn:spawn.other"}},
+            {"points": [{"cell": elsewhere}]},
+        ):
+            with self.subTest(change=change):
+                conflict = {"declaration": existing[0]["declaration"] | change}
+                with self.assertRaisesRegex(ValueError, "overlapping Quarry Survey"):
+                    cs.original_fixed_spawns(
+                        source, known, [conflict], "quarry_survey", cs.QUARRY
+                    )
 
     def test_crystal_revision_delta_accounts_for_every_exact_source_point(self):
         capture = cs.crystal_capture()

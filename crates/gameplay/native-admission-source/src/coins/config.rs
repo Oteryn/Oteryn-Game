@@ -43,6 +43,26 @@ impl CoinClient {
         let Some(path) = std::env::var_os("OTERYN_COIN_SOURCE_CONFIG") else {
             return Ok(None);
         };
+        Self::from_config(std::path::Path::new(&path)).map(Some)
+    }
+
+    pub fn from_config(path: &std::path::Path) -> Result<Self, Error> {
+        let [client] = Self::clients_from_config(path)?;
+        Ok(client)
+    }
+
+    pub fn configured_pair() -> Result<Option<[Self; 2]>, Error> {
+        let Some(path) = std::env::var_os("OTERYN_COIN_SOURCE_CONFIG") else {
+            return Ok(None);
+        };
+        Self::pair_from_config(std::path::Path::new(&path)).map(Some)
+    }
+
+    pub fn pair_from_config(path: &std::path::Path) -> Result<[Self; 2], Error> {
+        Self::clients_from_config(path)
+    }
+
+    fn clients_from_config<const N: usize>(path: &std::path::Path) -> Result<[Self; N], Error> {
         let config: Config =
             serde_json::from_slice(&bounded(path.to_str().ok_or(Error::Invalid)?, 8192)?)?;
         if config.trust_roots_der.is_empty() || config.trust_roots_der.len() > 4 {
@@ -53,10 +73,8 @@ impl CoinClient {
             .iter()
             .map(|p| bounded(p, 4096).map(rustls::pki_types::CertificateDer::from))
             .collect::<Result<Vec<_>, _>>()?;
-        let chain = vec![rustls::pki_types::CertificateDer::from(bounded(
-            &config.client_certificate_der,
-            4096,
-        )?)];
+        let leaf =
+            rustls::pki_types::CertificateDer::from(bounded(&config.client_certificate_der, 4096)?);
         let key =
             rustls::pki_types::PrivateKeyDer::try_from(bounded(&config.client_key_der, 4096)?)
                 .map_err(|_| Error::Invalid)?;
@@ -66,15 +84,17 @@ impl CoinClient {
             config.peer_name.clone(),
             config.peer_name,
             roots,
-            chain,
+            vec![leaf.clone()],
             key,
         )
         .map_err(|_| Error::Invalid)?;
-        Ok(Some(
-            Self::new(Box::new(MtlsTransport::new(descriptor)))
+        Ok(std::array::from_fn(|_| {
+            let mut client = Self::new(Box::new(MtlsTransport::new(descriptor.clone())))
                 .with_market_enabled(config.market_enabled)
-                .with_transfers_enabled(config.transfers_enabled),
-        ))
+                .with_transfers_enabled(config.transfers_enabled);
+            client.client_leaf = Some(leaf.clone());
+            client
+        }))
     }
 }
 

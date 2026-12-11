@@ -53,7 +53,7 @@ impl DurabilityRoot {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             super::db::lock_admission_relations(&mut tx).await?;
-            if super::character_progression::assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
+            if !super::character_title::assert_award_refresh_fence(&mut tx, &fence, &node).await? {
                 return Ok(Err(CharacterAuthorityError::Rejected));
             }
             let row = sqlx::query(BADGE_FACTS_SQL)

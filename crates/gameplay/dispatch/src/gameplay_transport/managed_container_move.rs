@@ -44,7 +44,7 @@ pub(super) async fn execute(
     let (Some(fence), Some(actor)) = (admitted.item_fence, admitted.runtime_actor) else {
         return Ok(None);
     };
-    let Some(permit) = owner.spell_lane_permit().await else {
+    let Some(permit) = owner.optional_spell_lane_permit().await else {
         return Err(());
     };
     let premium = owner

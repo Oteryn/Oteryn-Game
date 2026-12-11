@@ -51,7 +51,7 @@ def identity(repo_root=ROOT):
         raise ValueError("invalid native-entry checkout identity")
     subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=root, check=True)
     return {"head": head, "workspace": workspace, "target": TARGET,
-            "profile": "test", "features": [], "toolchain": "1.100.0"}
+            "profile": "test", "features": ["test-support"], "toolchain": "1.100.1"}
 
 
 def canonical(path):
@@ -117,7 +117,7 @@ def build(output_dir, repo_root=ROOT, *, rust_selection=None):
     # is added. The focused fallback keeps the original server-only invocation.
     library_args = ["--lib"] if rust_selection is not None else []
     output = subprocess.check_output([
-        "cargo", "+1.100.0", "test", "--locked", *package_args, *library_args,
+        "cargo", "+1.100.1", "test", "--locked", *package_args, *library_args,
         "--test", TARGET, "--no-run", "--message-format=json-render-diagnostics",
     ], cwd=repo_root, text=True)
     binary = None
@@ -127,7 +127,7 @@ def build(output_dir, repo_root=ROOT, *, rust_selection=None):
                 or message["target"]["name"] != TARGET):
             continue
         if (binary is not None or message["target"]["kind"] != ["test"]
-                or message["features"] != [] or message["profile"]["test"] is not True):
+                or message["features"] != binding["features"] or message["profile"]["test"] is not True):
             raise ValueError("unexpected or duplicate native-entry Cargo executable")
         binary = canonical(Path(message["executable"]))
     if binary is None or not binary.is_file() or not os.access(binary, os.X_OK):

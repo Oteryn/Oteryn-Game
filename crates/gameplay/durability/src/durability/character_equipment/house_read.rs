@@ -150,8 +150,9 @@ impl DurabilityRoot {
                         ).await?;
                         read_equipment_in_transaction(&mut tx, &authority).await
                     }.await.map_err(|_: EquipmentError| DurabilityError::Unavailable)?;
+                    let movement = MovementEquipmentSnapshot::read(&mut tx, fence, equipment).await?;
                     super::super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(MovementEquipmentSnapshot { fence, equipment })
+                    Ok(movement)
                 })
             })
             .await

@@ -8,6 +8,7 @@ pub struct StorePurchaseRequest {
     pub catalog_revision: String,
     pub price: u64,
     pub currency: String,
+    pub requested_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +20,7 @@ pub enum StorePurchaseCode {
     PurchaseDisabled = 4,
     InsufficientBalance = 5,
     AccountRestricted = 6,
+    PaidAwaitingDelivery = 7,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +32,7 @@ pub struct StorePurchaseResult {
 
 pub const CAPABILITY_NAME_INPUT_V1: u32 = 587;
 pub const COMMAND_TYPE_NAME_INPUT: u32 = 6337;
+pub const CHARACTER_NAME_CHANGE_OFFER: &str = "store:character-name-change";
 pub const MAX_NAME_INPUT_BYTES: usize = 128;
 
 /// Syntax validation is owned by Game's CharacterName policy; this checks only framing.
@@ -63,6 +66,16 @@ pub fn encode_purchase_request(value: &StorePurchaseRequest) -> Result<Vec<u8>, 
     push_message_field(&mut out, 3, value.catalog_revision.as_bytes());
     push_varint_field(&mut out, 4, value.price);
     push_message_field(&mut out, 5, value.currency.as_bytes());
+    if let Some(name) = &value.requested_name {
+        if value.offer_key != CHARACTER_NAME_CHANGE_OFFER {
+            return Err(StoreWireError::Malformed);
+        }
+        decode_name_input(name.as_bytes())?;
+        push_message_field(&mut out, 7, name.as_bytes());
+    }
+    if out.len() > MAX_STORE_REQUEST_BYTES {
+        return Err(StoreWireError::LimitExceeded);
+    }
     Ok(out)
 }
 
@@ -82,6 +95,7 @@ pub fn decode_purchase_request_with_hireling(
     let mut price = None;
     let mut currency = None;
     let mut hireling = None;
+    let mut requested_name = None;
     let mut at = 0;
     while at < input.len() {
         let tag = read_varint(input, &mut at)?;
@@ -107,6 +121,10 @@ pub fn decode_purchase_request_with_hireling(
                 &mut hireling,
                 StoreHirelingCustomization::decode(crate::charm_wire::read_bytes(input, &mut at)?)?,
             )?,
+            58 => crate::charm_wire::set_once(
+                &mut requested_name,
+                decode_name_input(crate::charm_wire::read_bytes(input, &mut at)?)?,
+            )?,
             _ => return Err(StoreWireError::Malformed),
         }
     }
@@ -123,6 +141,9 @@ pub fn decode_purchase_request_with_hireling(
     if !valid_key(offer) || !valid_key(revision) || !valid_key(currency) || price == 0 {
         return Err(StoreWireError::Malformed);
     }
+    if requested_name.is_some() && (offer != CHARACTER_NAME_CHANGE_OFFER || hireling.is_some()) {
+        return Err(StoreWireError::Malformed);
+    }
     Ok((
         StorePurchaseRequest {
             purchase_request_id: as_uuid(id.ok_or(StoreWireError::Malformed)?)?,
@@ -130,12 +151,25 @@ pub fn decode_purchase_request_with_hireling(
             catalog_revision: revision.into(),
             price,
             currency: currency.into(),
+            requested_name: requested_name.map(str::to_owned),
         },
         hireling,
     ))
 }
 
+pub const CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1: u32 = 753;
+
 pub fn encode_purchase_result(value: &StorePurchaseResult) -> Result<Vec<u8>, StoreWireError> {
+    encode_purchase_result_selected(false, value)
+}
+
+pub fn encode_purchase_result_selected(
+    selected: bool,
+    value: &StorePurchaseResult,
+) -> Result<Vec<u8>, StoreWireError> {
+    if value.code == StorePurchaseCode::PaidAwaitingDelivery && !selected {
+        return Err(StoreWireError::Malformed);
+    }
     let accepted = value.code == StorePurchaseCode::Accepted;
     if value.order_id.is_some() != accepted || value.operation_id.is_some() != accepted {
         return Err(StoreWireError::Malformed);
@@ -158,6 +192,13 @@ pub fn encode_purchase_result(value: &StorePurchaseResult) -> Result<Vec<u8>, St
 }
 
 pub fn decode_purchase_result(input: &[u8]) -> Result<StorePurchaseResult, StoreWireError> {
+    decode_purchase_result_selected(false, input)
+}
+
+pub fn decode_purchase_result_selected(
+    selected: bool,
+    input: &[u8],
+) -> Result<StorePurchaseResult, StoreWireError> {
     if input.len() > 64 {
         return Err(StoreWireError::LimitExceeded);
     }
@@ -187,6 +228,7 @@ pub fn decode_purchase_result(input: &[u8]) -> Result<StorePurchaseResult, Store
         Some(4) => StorePurchaseCode::PurchaseDisabled,
         Some(5) => StorePurchaseCode::InsufficientBalance,
         Some(6) => StorePurchaseCode::AccountRestricted,
+        Some(7) if selected => StorePurchaseCode::PaidAwaitingDelivery,
         _ => return Err(StoreWireError::Malformed),
     };
     let result = StorePurchaseResult {
@@ -194,7 +236,7 @@ pub fn decode_purchase_result(input: &[u8]) -> Result<StorePurchaseResult, Store
         order_id: order,
         operation_id: operation,
     };
-    encode_purchase_result(&result)?;
+    encode_purchase_result_selected(selected, &result)?;
     Ok(result)
 }
 
@@ -217,5 +259,46 @@ mod name_input_tests {
             decode_name_input_result(&[1, 0]),
             Err(StoreWireError::Malformed)
         );
+    }
+}
+
+#[cfg(test)]
+mod paid_pending_tests {
+    use super::*;
+    #[test]
+    fn paid_pending_is_selected_and_legacy_purchase_bytes_are_unchanged() {
+        for code in [
+            StorePurchaseCode::StaleQuote,
+            StorePurchaseCode::OfferUnavailable,
+            StorePurchaseCode::PurchaseDisabled,
+            StorePurchaseCode::InsufficientBalance,
+            StorePurchaseCode::AccountRestricted,
+        ] {
+            let result = StorePurchaseResult {
+                code,
+                order_id: None,
+                operation_id: None,
+            };
+            assert_eq!(
+                encode_purchase_result_selected(false, &result),
+                Ok(vec![8, code as u8])
+            );
+            assert_eq!(
+                encode_purchase_result_selected(true, &result),
+                encode_purchase_result(&result)
+            );
+        }
+        let pending = StorePurchaseResult {
+            code: StorePurchaseCode::PaidAwaitingDelivery,
+            order_id: None,
+            operation_id: None,
+        };
+        assert!(encode_purchase_result(&pending).is_err());
+        assert!(decode_purchase_result(&[8, 7]).is_err());
+        assert_eq!(
+            encode_purchase_result_selected(true, &pending),
+            Ok(vec![8, 7])
+        );
+        assert_eq!(decode_purchase_result_selected(true, &[8, 7]), Ok(pending));
     }
 }

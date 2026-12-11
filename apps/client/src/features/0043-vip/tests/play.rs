@@ -9,6 +9,7 @@ use std::time::Duration;
 
 struct Peer {
     added: bool,
+    close_after_remove: bool,
 }
 impl Stepper for Peer {
     fn vip_selected(&self) -> bool {
@@ -20,8 +21,16 @@ impl Stepper for Peer {
         if request.operation == vip::Operation::Add {
             assert_eq!(request.text, "Alice");
             self.added = true;
+        } else if request.operation == vip::Operation::Remove {
+            assert!(self.added);
+            assert_eq!(request.number, 1);
+            self.added = false;
         } else {
             assert_eq!(request.operation, vip::Operation::Query);
+            if self.close_after_remove && !self.added {
+                assert_eq!(request.number, 0);
+                return Err(SessionError::SessionUnusable);
+            }
         }
         let payload = vip::encode_result(
             1,
@@ -69,7 +78,7 @@ fn vip_query_uses_the_wire_codec_and_applies_the_server_view()
         };
         let command =
             oteryn_client_ui::vip::request(&mut panel, Intent::Query(0)).ok_or("command")?;
-        let response = Peer { added: true }.vip(&command).await?;
+        let response = Peer { added: true, close_after_remove: false }.vip(&command).await?;
         oteryn_client_ui::vip::apply_result(&mut panel, &response);
         assert!(panel_text(&panel).contains("Alice"));
         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
@@ -103,7 +112,7 @@ fn vip_shell_shortcut_runs_through_the_session_loop()
                     ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent,
                 };
                 let (link, incoming, outbox) = play_channel();
-                let task = tokio::spawn(run_session(Peer { added: false }, incoming, outbox));
+                let task = tokio::spawn(run_session(Peer { added: false, close_after_remove: false }, incoming, outbox));
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while !link.vip_panel().selected {
                         tokio::task::yield_now().await;
@@ -148,6 +157,285 @@ fn vip_shell_shortcut_runs_through_the_session_loop()
         })?
         .join()
         .map_err(|_| "VIP scenario thread panicked")?
+}
+
+#[test]
+fn vip_failed_refresh_and_empty_stash_refusal_keep_play_usable()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use crate::play::{play_channel, run_session};
+    use oteryn_session::{Admission, Session, read_frame, stash, test_support::wire, write_frame};
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+    const DEADLINE: Duration = Duration::from_secs(3);
+    const CAPS: &[u32] = &[vip::CAPABILITY_VIP_V1, stash::CAPABILITY_STASH_V1];
+    const ID: [u8; 16] = [1, 3, 4, 5, 6, 7, 0x70, 9, 0x80, 11, 12, 13, 14, 15, 16, 17];
+    const PAGE: &str = r#"{"entries":[],"next_entry":0}"#;
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
+                let (client, mut peer) = tokio::io::duplex(4096);
+                let bootstrap = async {
+                    read_frame(&mut peer).await?;
+                    write_frame(
+                        &mut peer,
+                        &wire::encode_server_accepted(&wire::ServerAcceptedValue {
+                            game_session_id: wire::GameSessionId::decode(&ID)?,
+                            world_id: wire::WorldId::decode(&ID)?,
+                            channel_id: wire::ChannelId::decode(&ID)?,
+                            connection_generation: 1,
+                            current_server_sequence: 0,
+                            next_command_id: 1,
+                            schema_revision: 1,
+                            selected_capabilities: CAPS,
+                        })?,
+                    )
+                    .await?;
+                    use wire::{world_object, world_spatial};
+                    let spatial = world_spatial::encode_world_spatial(
+                        &world_spatial::WorldSpatialObservation {
+                            content_generation: [1; 32],
+                            actor_position: world_spatial::ActorPosition {
+                                x: 100,
+                                y: 100,
+                                floor: 7,
+                            },
+                        },
+                    );
+                    let overlay = world_object::encode_world_object_overlay_snapshot(&[])
+                        .map_err(SessionError::from)?;
+                    let domains = [
+                        wire::DomainSnapshot {
+                            domain_id: world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                            revision: 1,
+                            snapshot_type: world_spatial::SNAPSHOT_TYPE_WORLD_SPATIAL_V1,
+                            payload: &spatial,
+                        },
+                        wire::DomainSnapshot {
+                            domain_id: world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+                            revision: 1,
+                            snapshot_type: world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
+                            payload: &overlay,
+                        },
+                    ];
+                    for frame in wire::encode_single_chunk_snapshot(1, 1, 0, &domains)? {
+                        write_frame(&mut peer, &frame).await?;
+                    }
+                    Ok::<(), Error>(())
+                };
+                let (session, joined) = tokio::join!(
+                    Session::admit(
+                        client,
+                        Admission {
+                            appearance_items: None,
+                            schema_revision: 1,
+                            character_id: wire::CharacterId::decode(&ID)?,
+                            admission_material: b"vip-rate-limit",
+                            client_build_id: "vip-rate-limit-test",
+                            supported_capabilities: CAPS,
+                            deadline: DEADLINE,
+                        }
+                    ),
+                    bootstrap,
+                );
+                joined?;
+                let (link, incoming, outbox) = play_channel();
+                let task = tokio::spawn(run_session(session?, incoming, outbox));
+                tokio::time::timeout(DEADLINE, async {
+                    while !link.vip_panel().selected {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await?;
+
+                let page = vip::encode_result(1, 7, 0, 0, PAGE).map_err(|_| "VIP page")?;
+                let timed_refusal =
+                    vip::encode_result(8, 0, 0, 3, "").map_err(|_| "VIP rate limit")?;
+                for (index, (kind, status, payload, feedback)) in [
+                    (
+                        vip::COMMAND_TYPE_VIP_QUERY,
+                        CommandStatus::Accepted,
+                        page.as_slice(),
+                        None,
+                    ),
+                    (
+                        vip::COMMAND_TYPE_VIP_QUERY,
+                        CommandStatus::Rejected,
+                        &[][..],
+                        Some("VIP request rejected"),
+                    ),
+                    (
+                        vip::COMMAND_TYPE_VIP_LIST,
+                        CommandStatus::Accepted,
+                        timed_refusal.as_slice(),
+                        Some("VIP request rate limited. Wait 3 s"),
+                    ),
+                    (
+                        vip::COMMAND_TYPE_VIP_QUERY,
+                        CommandStatus::Accepted,
+                        page.as_slice(),
+                        None,
+                    ),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let index = u64::try_from(index)? + 1;
+                    if kind == vip::COMMAND_TYPE_VIP_LIST {
+                        link.account_friends_control(2, ["Alice".into(), String::new()]);
+                    } else {
+                        link.vip_request(Intent::Query(0));
+                    }
+                    let frame = tokio::time::timeout(DEADLINE, read_frame(&mut peer)).await??;
+                    let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+                    assert_eq!(command.command_type, kind);
+                    assert_eq!(command.command_id, index);
+                    let result = wire::encode_command_result(1, index, index, status, payload)?;
+                    write_frame(&mut peer, &result).await?;
+                    tokio::time::timeout(DEADLINE, async {
+                        while link.vip_panel().pending && !task.is_finished() {
+                            tokio::task::yield_now().await;
+                        }
+                    })
+                    .await?;
+
+                    let panel = link.vip_panel();
+                    assert_eq!(panel.feedback.as_deref(), feedback, "VIP reply {index}");
+                    assert!(
+                        !task.is_finished(),
+                        "VIP reply {index} ended the play session"
+                    );
+                    assert!(!panel.pending);
+                    assert_eq!(panel.revision, 7);
+                    assert_eq!(panel.view.as_deref(), Some(PAGE));
+                }
+                link.account_friends_control(3, [String::new(), "7".into()]);
+                let committed = vip::encode_result(1, 0, 0, 0, "").map_err(|_| "VIP receipt")?;
+                for (id, operation, status, payload) in [
+                    (
+                        5,
+                        vip::Operation::FriendAccept,
+                        CommandStatus::Accepted,
+                        committed.as_slice(),
+                    ),
+                    (
+                        6,
+                        vip::Operation::FriendsQuery,
+                        CommandStatus::Rejected,
+                        &[][..],
+                    ),
+                    (
+                        7,
+                        vip::Operation::FriendsQuery,
+                        CommandStatus::Rejected,
+                        &[][..],
+                    ),
+                ] {
+                    let frame = tokio::time::timeout(DEADLINE, read_frame(&mut peer)).await??;
+                    let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+                    let request = vip::decode_request(command.command_type, command.payload)
+                        .map_err(|_| "VIP request")?;
+                    assert_eq!(request.operation, operation);
+                    assert_eq!(command.command_id, id);
+                    write_frame(
+                        &mut peer,
+                        &wire::encode_command_result(1, id, id, status, payload)?,
+                    )
+                    .await?;
+                }
+                tokio::time::timeout(DEADLINE, async {
+                    while link.vip_panel().pending && !task.is_finished() {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await?;
+                let panel = link.vip_panel();
+                assert_eq!(panel.revision, 0);
+                assert_eq!(panel.view.as_deref(), Some(PAGE));
+                assert_eq!(
+                    panel.feedback.as_deref(),
+                    Some("VIP change saved; list refresh failed. Refresh to try again.")
+                );
+
+                let rows = vec![stash::StashRow {
+                    handle: [7; 16],
+                    definition_key: "item.apple".into(),
+                    definition_revision: "r1".into(),
+                    quantity: 12,
+                    migration_required: false,
+                    stack_maximum: None,
+                }];
+                let opened = stash::encode_stash_reply(&stash::StashReply {
+                    outcome: stash::StashOutcome::Opened,
+                    stowed_quantity: 0,
+                    transaction: None,
+                    page: 0,
+                    has_more: false,
+                    rows: rows.clone(),
+                })
+                .map_err(|_| "stash page")?;
+                use oteryn_client_ui::stash::Intent as StashIntent;
+                for id in 8..=11 {
+                    match id {
+                        8 => link.open_stash(),
+                        9 => link.stash_request(StashIntent::Withdraw { row: 0, amount: 1 }),
+                        11 => link.stash_request(StashIntent::Refresh),
+                        _ => {}
+                    }
+                    let frame = tokio::time::timeout(DEADLINE, read_frame(&mut peer)).await??;
+                    let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+                    assert_eq!(command.command_id, id);
+                    assert_eq!(command.command_type, stash::COMMAND_TYPE_STASH_INTENT);
+                    let (intent, _) =
+                        stash::decode_stash_query(command.payload).map_err(|_| "stash intent")?;
+                    let (action, status, payload) = if id == 10 {
+                        (
+                            stash::StashAction::Withdraw {
+                                row: [7; 16],
+                                amount: 1,
+                            },
+                            CommandStatus::Rejected,
+                            &[][..],
+                        )
+                    } else {
+                        (
+                            stash::StashAction::Browse,
+                            CommandStatus::Accepted,
+                            opened.as_slice(),
+                        )
+                    };
+                    assert_eq!(intent.action, action);
+                    write_frame(
+                        &mut peer,
+                        &wire::encode_command_result(1, id, id, status, payload)?,
+                    )
+                    .await?;
+                    if id != 9 {
+                        tokio::time::timeout(DEADLINE, async {
+                            while link.stash_panel().pending && !task.is_finished() {
+                                tokio::task::yield_now().await;
+                            }
+                        })
+                        .await?;
+                        let panel = link.stash_panel();
+                        assert!(!panel.pending);
+                        assert_eq!(panel.rows, rows);
+                        assert!(!task.is_finished());
+                        if id == 10 {
+                            assert_eq!(
+                                panel.feedback.as_deref(),
+                                Some("Stash request refused. Try again.")
+                            );
+                        }
+                    }
+                }
+                drop(link);
+                tokio::time::timeout(DEADLINE, task).await??;
+                Ok::<(), Error>(())
+            })?
+        })?
+        .join()
+        .map_err(|_| "VIP rate limit scenario thread panicked")?
 }
 
 #[test]
@@ -279,7 +567,7 @@ fn vip_filter_fetches_remaining_names_without_switching_the_displayed_page()
             runtime.block_on(async {
                 use crate::play::{play_channel, run_session};
                 let (link, incoming, outbox) = play_channel();
-                let task = tokio::spawn(run_session(Peer { added: true }, incoming, outbox));
+                let task = tokio::spawn(run_session(Peer { added: true, close_after_remove: false }, incoming, outbox));
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while !link.vip_panel().selected {
                         tokio::task::yield_now().await;
@@ -343,7 +631,7 @@ async fn rv3404_vip_membership_and_page_are_published_together() -> Result<(), S
         groups: vec![],
     })
     .ok_or(SessionError::SessionUnusable)?;
-    crate::play::feature_0043_vip::protocol::send_vip(&mut Peer { added: true }, &outbox, &query)
+    crate::play::feature_0043_vip::protocol::send_vip(&mut Peer { added: true, close_after_remove: false }, &outbox, &query)
         .await?;
     assert!(
         link.chat_panel()
@@ -358,5 +646,29 @@ async fn rv3404_vip_membership_and_page_are_published_together() -> Result<(), S
             .as_ref()
             .is_some_and(|page| page.contains("Alice"))
     );
+    Ok(())
+}
+
+#[cfg(bevy_shell)]
+#[tokio::test(start_paused = true)]
+async fn vip_remove_survives_eof_during_first_page_refresh()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, _, outbox) = crate::play::play_channel();
+    let mut peer = Peer { added: true, close_after_remove: true };
+    let command = VipCommand::new(&vip::Request {
+        operation: vip::Operation::Remove,
+        number: 1,
+        text: String::new(),
+        icon: 0,
+        notify: false,
+        groups: vec![],
+    }).ok_or("remove command")?;
+    assert!(matches!(
+        crate::play::feature_0043_vip::protocol::send_vip(&mut peer, &outbox, &command).await,
+        Err(SessionError::SessionUnusable)
+    ));
+    assert!(!peer.added);
+    outbox.end(oteryn_platform_client::native_login::PublicClass::SessionUnavailable);
+    assert!(link.terminal_outcomes().contains("VIP contact removed."));
     Ok(())
 }

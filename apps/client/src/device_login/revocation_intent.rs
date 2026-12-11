@@ -1,26 +1,41 @@
 use super::*;
 
+pub(super) const INTENT_FILE: &str = "revoke.pending";
+
 impl DeviceLogin {
-    fn intent_path(&self) -> Option<PathBuf> {
-        self.folder
-            .as_ref()
-            .map(|folder| folder.join("revoke.pending"))
+    pub(super) fn intent_path(&self) -> Option<PathBuf> {
+        self.folder.as_ref().map(|folder| folder.join(INTENT_FILE))
     }
 
     /// Fence this process immediately and publish the intent before spawning a worker.
     pub(crate) fn block_remembered(&self) -> Result<(), NativeLoginError> {
         self.commerce.clear();
         let process = self.journal.record_process_intent()?;
+        #[cfg(target_os = "linux")]
+        let process = process || self.vault.process_only();
         if !process && let Some(path) = self.intent_path() {
+            // On Linux the worker inspects the keyring after the fence is durable.
+            // A locked or missing service must not stop local cancellation.
+            #[cfg(not(target_os = "linux"))]
             if let Some(bytes) = self.vault.read().map_err(|_| storage_error())?
                 && bytes.len() <= 1024
                 && let Ok(session) = serde_json::from_slice::<DeviceSession>(&bytes)
             {
                 self.journal.stage(&session.device_credential)?;
             }
-            crate::atomic_file::publish_durable(&path, b"revoke\n").map_err(|_| storage_error())?;
+            publish_intent(&path)?;
         }
         self.forget_requested.store(true, Ordering::Release);
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn fence_remembered_revocation(&self) -> Result<(), NativeLoginError> {
+        if let Some(path) = self.intent_path()
+            && !self.revocation_pending()?
+        {
+            publish_intent(&path)?;
+        }
         Ok(())
     }
 
@@ -52,4 +67,8 @@ impl DeviceLogin {
         }
         Ok(())
     }
+}
+
+pub(super) fn publish_intent(path: &std::path::Path) -> Result<(), NativeLoginError> {
+    crate::atomic_file::publish_durable(path, b"revoke\n").map_err(|_| storage_error())
 }

@@ -70,6 +70,38 @@ impl Sources {
     }
 }
 
+/// Automatic title and badge refresh accepts the current gameplay fence or the
+/// named House's independently fenced custody of the same session.
+pub(super) async fn assert_award_refresh_fence(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: &CurrentCharacterItemFence,
+    node: &NodeIncarnationProof,
+) -> Result<bool, super::DurabilityError> {
+    if super::character_progression::assert_session_fence(tx, fence, node)
+        .await?
+        .is_ok()
+    {
+        return Ok(true);
+    }
+    if !matches!(fence.runtime_scope, crate::foundation::RuntimeScopeRefV1::Instance { .. }) {
+        return Ok(false);
+    }
+    let origin: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT uuid_send(origin_channel_id) FROM game_durability_reconnect_sessions \
+         WHERE game_session_id=encode($1,'hex')::uuid AND runtime_scope_house_key IS NOT NULL",
+    )
+    .bind(fence.game_session_id.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?
+    .flatten();
+    let Some(origin) = origin.and_then(|bytes| bytes.try_into().ok()) else {
+        return Ok(false);
+    };
+    Ok(super::house_hireling::fence::assert_house_custody_fence(tx, node, fence, origin)
+        .await?
+        .is_some())
+}
+
 /// Only the fenced quest transaction calls this after persisting the Eternity flag.
 pub(super) async fn grant_pensive_in_transaction(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -249,7 +281,6 @@ const TITLE_FACTS_SQL: &str = "WITH me AS (SELECT character_id,account_id,world_
  COALESCE((SELECT to_timestamp(min(occurred_at)/1000.0)+interval '10 years'<=to_timestamp($3/1000.0) FROM game_character_creation_receipts r WHERE r.character_id=me.character_id),false) AS character_decade \
  FROM me";
 
-const CHARACTER_INFO_VISIBLE_SQL: &str = "SELECT $1=$2 OR EXISTS(SELECT 1 FROM game_vip_consents c JOIN game_character_roots v ON v.account_id=c.account_id AND v.world_id=c.world_id WHERE v.character_id=encode($1,'hex')::uuid AND c.character_id=encode($2,'hex')::uuid AND c.consent=2)";
 
 impl DurabilityRoot {
     /// PAR-P12a automatic unlock (Crystal `PlayerTitle::checkAndUpdateNewTitles`,
@@ -273,7 +304,7 @@ impl DurabilityRoot {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             super::db::lock_admission_relations(&mut tx).await?;
-            if super::character_progression::assert_session_fence(&mut tx, &fence, &node).await?.is_err() {
+            if !assert_award_refresh_fence(&mut tx, &fence, &node).await? {
                 return Ok(Err(CharacterAuthorityError::Rejected));
             }
             let facts = read_title_facts(&mut tx, character, now_unix_ms, &sources, true).await?;
@@ -329,8 +360,7 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
-            let allowed: bool = sqlx::query_scalar(CHARACTER_INFO_VISIBLE_SQL)
-                .bind(viewer.as_bytes().as_slice()).bind(target.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
+            let allowed: bool = super::cyclopedia_character::character_visible(&mut tx, viewer, target).await?;
             if !allowed { return Ok(Err(CharacterInfoReadError::AuthorizationDenied)); }
             let row = read_info_summary(&mut tx, target, catalogue).await?;
             let deaths = sqlx::query("SELECT committed_at FROM game_character_death_receipts WHERE character_id=encode($1,'hex')::uuid AND committed_at BETWEEN $2 AND $3 ORDER BY committed_at DESC OFFSET $4 LIMIT $5")
@@ -421,10 +451,7 @@ impl DurabilityRoot {
                 return Ok(Err(CharacterAuthorityError::Rejected.into()));
             }
             if !requalify_self {
-                let visible: bool = sqlx::query_scalar(CHARACTER_INFO_VISIBLE_SQL)
-                    .bind(fence.character_id.as_bytes().as_slice())
-                    .bind(character.as_bytes().as_slice())
-                    .fetch_one(&mut *tx).await?;
+                let visible: bool = super::cyclopedia_character::character_visible(&mut tx, fence.character_id, character).await?;
                 if !visible { return Ok(Err(CharacterInfoReadError::AuthorizationDenied)); }
             }
             let facts = read_title_facts(&mut tx, character, now_unix_ms, &sources, requalify_self).await?;

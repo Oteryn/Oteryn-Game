@@ -1,6 +1,15 @@
-//! Phase-one queries. The channel owns replay protection and audit writes.
+//! Read executors. The channel owns replay protection and audit writes.
+pub(crate) mod adm_g14;
+mod adm_g14_house;
+pub(crate) mod analytics;
+pub(crate) mod backup;
+pub(crate) mod bazaar_custody;
+pub(crate) mod character_deletion_status;
 pub(crate) mod database;
+pub(crate) mod item_correction;
+pub(crate) mod ops;
 mod players;
+pub(crate) mod sql_read;
 mod topology;
 
 use crate::{config::Config, policy::Policy};
@@ -13,10 +22,15 @@ use uuid::Uuid;
 pub(crate) const IMPLEMENTED: &[Operation] = &[
     Operation::AdminLedgerQuery,
     Operation::AdminPolicyGet,
+    Operation::AnalyticsQuery,
     Operation::DbMigrationsList,
     Operation::DbStatus,
     Operation::NodeGet,
     Operation::NodeList,
+    Operation::OpsAlertsAck,
+    Operation::OpsAlertsList,
+    Operation::OpsLogsTail,
+    Operation::OpsMetricsSeries,
     Operation::OpsOverviewGet,
     Operation::PlayerCharacterGet,
     Operation::PlayerInventoryGet,
@@ -64,7 +78,7 @@ pub(crate) async fn check_retained_sanctions(
     Ok(())
 }
 
-fn scoped_worlds(
+pub(crate) fn scoped_worlds(
     op: Operation,
     target: &Target,
     config: &Config,
@@ -96,19 +110,29 @@ fn world_ids(worlds: &[String]) -> Vec<Uuid> {
 pub(crate) async fn execute(
     op: Operation,
     request: &Request,
-    config: &Config,
-    policy: &Policy,
+    access: (&Config, &Policy, &ed25519_dalek::SigningKey),
     pool: Option<&PgPool>,
     snapshot: Option<Transaction<'static, Postgres>>,
     deadline: Instant,
 ) -> Result<OperationResult, E> {
+    let (config, policy, signing_key) = access;
     use OperationResult as R;
     check_deadline(deadline)?;
     if op == Operation::AdminPolicyGet {
         return Ok(R::AdminPolicyGet(policy.view()));
     }
+    if op == Operation::DbQueryRead {
+        return Ok(R::DbQueryRead(
+            sql_read::execute(request, config, policy, pool, deadline).await?,
+        ));
+    }
     let params = &request.params;
     let target = &request.target;
+    if op == Operation::DbBackupList {
+        return Ok(R::DbBackupList(
+            backup::list(config, policy, parse(params)?).await?,
+        ));
+    }
     let worlds = scoped_worlds(op, target, config, policy)?;
     let world_ids = world_ids(&worlds);
     let nodes: Vec<_> = config
@@ -118,6 +142,24 @@ pub(crate) async fn execute(
         .filter_map(|id| Uuid::parse_str(id).ok())
         .collect();
 
+    if op == Operation::CharacterDeletionStatusGet {
+        return Ok(R::CharacterDeletionStatusGet(
+            character_deletion_status::execute(request, pool, deadline).await?,
+        ));
+    }
+    if op == Operation::OpsMetricsSeries {
+        return Ok(R::OpsMetricsSeries(ops::metrics(
+            config,
+            &worlds,
+            target,
+            parse(params)?,
+        )?));
+    }
+    if op == Operation::OpsLogsTail {
+        return Ok(R::OpsLogsTail(
+            ops::logs(config, &worlds, target, parse(params)?).await?,
+        ));
+    }
     if op == Operation::OpsOverviewGet {
         return Ok(R::OpsOverviewGet(
             topology::overview(pool, &worlds, &world_ids, &nodes, deadline).await?,
@@ -134,6 +176,42 @@ pub(crate) async fn execute(
         cursor: None,
     };
     let result = match op {
+        Operation::AnalyticsQuery => {
+            let world = required(&target.world_id)?;
+            if !worlds.iter().any(|id| id == world) {
+                return Err(E::AdmTargetNotFound);
+            }
+            if target.node_id.is_some()
+                || target.character_id.is_some()
+                || target.account_ref.is_some()
+            {
+                return Err(E::AdmInvalidParams);
+            }
+            R::AnalyticsQuery(
+                analytics::execute(
+                    conn.ok_or(E::AdmTargetUnavailable)?,
+                    config,
+                    world,
+                    params,
+                    signing_key,
+                )
+                .await?,
+            )
+        }
+        Operation::BazaarCustodyStatusGet => R::BazaarCustodyStatusGet(
+            bazaar_custody::status(conn.ok_or(E::AdmTargetUnavailable)?, target, parse(params)?)
+                .await?,
+        ),
+        Operation::OpsAlertsList => R::OpsAlertsList(
+            ops::alerts(
+                conn.ok_or(E::AdmTargetUnavailable)?,
+                &world_ids,
+                &nodes,
+                target,
+                parse(params)?,
+            )
+            .await?,
+        ),
         Operation::WorldList => {
             R::WorldList(topology::world_page(conn, &worlds, parse(params)?).await?)
         }
@@ -179,6 +257,16 @@ pub(crate) async fn execute(
         Operation::PlayerCharacterGet => R::PlayerCharacterGet(
             players::character(conn.ok_or(E::AdmTargetUnavailable)?, target).await?,
         ),
+        Operation::PlayerInventoryGet if request.operation_version == 2 => R::PlayerInventoryV2(
+            item_correction::read(
+                conn.ok_or(E::AdmTargetUnavailable)?,
+                config,
+                policy,
+                target,
+                parse(params)?,
+            )
+            .await?,
+        ),
         Operation::PlayerInventoryGet => R::PlayerInventoryGet(
             players::inventory(conn.ok_or(E::AdmTargetUnavailable)?, target, parse(params)?)
                 .await?,
@@ -192,15 +280,21 @@ pub(crate) async fn execute(
             )
             .await?,
         ),
-        Operation::AdminLedgerQuery => R::AdminLedgerQuery(
-            database::ledger(
+        Operation::AdminLedgerQuery => {
+            let mut page = database::ledger(
                 conn.ok_or(E::AdmTargetUnavailable)?,
                 target,
                 &worlds,
                 parse(params)?,
             )
-            .await?,
-        ),
+            .await?;
+            if request.operation_version == 1 {
+                for entry in &mut page.entries {
+                    entry.error_code = entry.error_code.map(E::legacy_result_code);
+                }
+            }
+            R::AdminLedgerQuery(page)
+        }
         _ => return Err(E::AdmUnknownOperation),
     };
     if let Some(tx) = tx {

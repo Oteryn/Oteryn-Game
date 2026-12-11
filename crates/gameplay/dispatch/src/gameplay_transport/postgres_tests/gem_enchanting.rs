@@ -20,7 +20,7 @@ fn gemx_shrine_stack_wire_atomic_replay_and_refusals() -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(false).map_err(|e| e.to_string()))?
+        .spawn(|| scenario(false, false).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "craft e2e panic")??;
     Ok(())
@@ -33,15 +33,25 @@ fn gemx_weapon_and_ammunition_wire_atomic_replay() -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(true).map_err(|e| e.to_string()))?
+        .spawn(|| scenario(true, false).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "enchanting e2e panic")??;
     Ok(())
 }
 
-fn scenario(weapon: bool) -> TestResult {
+#[test]
+fn gem_enchanting_sequences_definitive_rollback_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "enchanting-rollback", 256 << 20, || scenario(true, true),
+    )
+}
+
+fn scenario(weapon: bool, rollback: bool) -> TestResult {
     run(async |admin| {
         let harness = Harness::create_with_admission_seed(admin, "gemx", true, false).await?;
+        if rollback {
+            eprintln!("enchanting rollback fixture database created");
+        }
         super::reset();
         prepare_current_session(&harness).await?;
         let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -159,6 +169,11 @@ fn scenario(weapon: bool) -> TestResult {
         .await?
         .0;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("fence")?;
+        if rollback {
+            deps.runtime.lock().await.bind_attacker_lease(
+                deps.actor, deps.admitted.game_session_id, current.current_character_lease(),
+            ).map_err(debug)?;
+        }
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
@@ -178,6 +193,7 @@ fn scenario(weapon: bool) -> TestResult {
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        deps.bind_lease(fence).await?;
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 15, 18])
                 .ok_or("craft offer selectable")?;
@@ -213,7 +229,24 @@ fn scenario(weapon: bool) -> TestResult {
                 .map(|s| s.vitals())
                 .ok_or("live")
         };
-        if weapon {
+        if rollback {
+            super::event_craft_recovery_fixtures::install_definitive_rollback(
+                &harness, "game_item_craft_records", "INSERT",
+            ).await?;
+            let payload = encode_item_use_intent(&UseIntent {
+                use_with_map_item: Some(MapUseTarget::Item(std::num::NonZeroU64::MIN)),
+                ..intent.clone()
+            }).map_err(debug)?;
+            let before = live().await?;
+            let (next, result, _) = exchange(
+                &owner, admitted, 1, &payload, reference("oteryn:item.tibia.i676"), reference("oteryn:item.tibia.i3271"),
+            ).await?;
+            assert_eq!(result, UseDisposition::Rejected);
+            assert_eq!(next.continuity.next_command_id, 2);
+            assert_eq!(live().await?, before);
+            assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_craft_records")
+                .fetch_one(&harness.pool).await?, 0);
+        } else if weapon {
             for (command, target, result_key, count, charges) in [
                 (
                     1,

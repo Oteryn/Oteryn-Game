@@ -1,4 +1,4 @@
-use super::super::character_atelier::{AtelierOutcome, AtelierRequest};
+use super::super::character_atelier::{AtelierOutcome, AtelierRequest, EncodeAtelierRefusal};
 use super::*;
 
 impl RevisionSlot {
@@ -23,6 +23,7 @@ impl RevisionSlot {
             ruleset,
             gate,
             &|| true,
+            None,
         )
         .await
     }
@@ -39,6 +40,7 @@ impl RevisionSlot {
         ruleset: Arc<WheelRuleset>,
         gate: &G,
         admit: &(impl Fn() -> bool + Sync),
+        encode_refusal: Option<&EncodeAtelierRefusal<'_>>,
     ) -> Result<AtelierOutcome, CharacterProgressionError> {
         self.sequenced(
             root_revision(root, authority),
@@ -53,6 +55,7 @@ impl RevisionSlot {
                     Arc::clone(&ruleset),
                     gate,
                     admit,
+                    encode_refusal,
                 )
             },
         )
@@ -65,7 +68,7 @@ impl SequencedOutcome for AtelierOutcome {
             Self::Committed { revision, .. } | Self::AlreadyCommitted { revision, .. } => {
                 Some(*revision)
             }
-            Self::Refused => None,
+            Self::Refused(_) | Self::RecordedRefusal(_) => None,
         }
     }
 }

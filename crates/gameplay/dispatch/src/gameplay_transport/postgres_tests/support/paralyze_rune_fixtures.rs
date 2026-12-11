@@ -62,6 +62,37 @@ fn target(
         .ok_or_else(|| "live target".into())
 }
 
+pub(super) async fn hide_player(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    victim: EntityRef,
+) -> TestResult {
+    let runtime = owner.runtime.lock().await;
+    let actor = target(&runtime, victim)?;
+    let session = GameSessionId::decode(&id(110)).map_err(debug)?;
+    let mut states = owner.states.spell_states.lock().await;
+    let state = states.get_mut(&runtime, actor, session).ok_or("target spell state")?;
+    let before = state.owned_conditions().clone();
+    let mut next = before.clone();
+    let definition = ConditionDefinition::new(
+        "fixture.invisible", 1, ConditionValues::Invisible { duration_ms: 30_000 },
+    ).ok_or("invisibility definition")?;
+    next.apply(
+        &definition, None, ConditionSourceKind::SelfUse, &[],
+        &ApplicationFacts {
+            now: owner.owner_now().get(),
+            base_speed: u16::try_from(state.owned_base_speed())?,
+            mana_shield_capacity: 0,
+            target_reentry_protected: false,
+            source_reentry_protected: false,
+            target_is_player: true,
+            decision_root: &GameplayDecisionRoot::from_bytes([1; 32]),
+            occurrence: DecisionOccurrenceId::from_bytes([3; 16]),
+        },
+    ).map_err(debug)?;
+    state.apply_batch_conditions(&before, &next).map_err(debug)?;
+    Ok(())
+}
+
 fn haste<S: Clone>(store: &mut ConditionStore<S>, base_speed: u16, now: u64) -> TestResult {
     let definition = ConditionDefinition::new(
         "fixture.haste",
@@ -100,7 +131,23 @@ fn haste<S: Clone>(store: &mut ConditionStore<S>, base_speed: u16, now: u64) -> 
     Ok(())
 }
 
-pub(super) async fn prepare_target(
+pub(super) async fn login_protection_decided_at(
+    harness: &Harness,
+    session: GameSessionId,
+) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT r.authorization_decided_at
+         FROM game_durability_fresh_admission_receipts r
+         JOIN game_durability_reconnect_sessions s
+           ON COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)=r.replay_key
+         WHERE s.game_session_id=encode($1,'hex')::uuid",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_one(&harness.pool)
+    .await?)
+}
+
+pub(super) async fn prepare_target_state(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
     victim: EntityRef,
@@ -154,16 +201,6 @@ pub(super) async fn prepare_target(
         .bind(id(42).as_slice()).execute(&harness.pool).await?;
     sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'paralyze-fixture')")
         .bind(id(42).as_slice()).execute(&harness.pool).await?;
-    if case == Case::ParalyzePlayer {
-        tokio::time::timeout(std::time::Duration::from_secs(15), async {
-            loop {
-                let ready: bool = sqlx::query_scalar("SELECT r.authorization_decided_at<=floor(extract(epoch FROM clock_timestamp()))::bigint-10 FROM game_durability_fresh_admission_receipts r JOIN game_durability_reconnect_sessions s ON COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)=r.replay_key WHERE s.game_session_id=encode($1,'hex')::uuid")
-                    .bind(id(50).as_slice()).fetch_one(&harness.pool).await?;
-                if ready { return Ok::<_, Box<dyn std::error::Error>>(()); }
-                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-            }
-        }).await??;
-    }
     Ok(())
 }
 

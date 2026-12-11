@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_explorer_society_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The stone callback reads the unresolved spectral_stone track for multiple branches. The chest reward records do not establish the stone’s progression binding or all findings-table writes."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The stone callback reads the unresolved spectral_stone track for multiple branches. The chest reward records do not establish the stone’s progression binding or all findings-table writes."
+    }
+  ]
+}

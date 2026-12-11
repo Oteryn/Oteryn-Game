@@ -70,7 +70,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             _ => false,
         }
     }
-    fn staff_relocate(
+    pub(in crate::gameplay_transport) fn staff_relocate(
         &self,
         runtime: &mut ChannelRuntimeV1,
         actor: ExactActorRef,
@@ -78,6 +78,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         to: crate::foundation::MovementLocalPosition,
         nearby: bool,
     ) -> bool {
+        if self.source_boss_publishing(session) {
+            return false;
+        }
         let Some(map) = self.bundle_map() else {
             return false;
         };
@@ -110,6 +113,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 y,
                 floor: to.floor,
             };
+            if self.states.quest_callbacks.source_boss_reserves_position(at) {
+                continue;
+            }
             if let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport(
                 runtime,
                 self.movement_cells(),

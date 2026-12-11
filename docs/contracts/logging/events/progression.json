@@ -1,5 +1,14 @@
 {
   "module": "progression",
   "owner": "crates",
-  "events": []
+  "events": [
+    {
+      "event": "achievement_catalogue_refused",
+      "level": "error",
+      "span": false,
+      "fields": ["detail"],
+      "codes": [],
+      "note": "The offline achievement catalogue adapter could not produce the private artifact."
+    }
+  ]
 }

@@ -97,7 +97,7 @@ jobs:
           cp "$controller_dir/benchmark_rust_cache.py" tools/repository/benchmark_rust_cache.py
 
       - name: Install fixed Rust compiler
-        run: rustup toolchain install 1.100.0 --profile minimal
+        run: rustup toolchain install 1.100.1 --profile minimal
 
       - name: Install verified sccache binary
         shell: bash
@@ -109,7 +109,7 @@ jobs:
 
       - name: Measure compilation with isolated cold and warm targets and optional edits
         env:
-          RUSTUP_TOOLCHAIN: 1.100.0
+          RUSTUP_TOOLCHAIN: 1.100.1
           BENCHMARK_CONTROLLER_SHA: ${{ github.sha }}
           BUILD_SCOPE: ${{ inputs.build_scope }}
           EDIT_SHA: ${{ inputs.edit_sha }}

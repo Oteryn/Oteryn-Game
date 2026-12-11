@@ -127,7 +127,7 @@ async fn case(h: &Harness) -> TestResult {
         let settle = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
         while !h.root.is_ready() && tokio::time::Instant::now() < settle {
             // Without a node maintenance loop nothing re-establishes a retired sole holder:
-            // `try_acquire_ready` only records demand. Run the node's own bounded window.
+            // `checkout_ready` only records demand. Run the node's own bounded window.
             if !h.root.maintain_ready_once().await.unwrap_or(false) {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
@@ -157,7 +157,7 @@ async fn case(h: &Harness) -> TestResult {
             {
                 Err(
                     crate::durability::DurabilityError::Unavailable
-                    | crate::durability::DurabilityError::RootUnavailable,
+                    | crate::durability::DurabilityError::RootNotReady,
                 ) if tokio::time::Instant::now() < retry_until => {
                     // A refused checkout records ready demand. Serve it as the node's
                     // maintenance loop would; this fixture has no maintenance loop.

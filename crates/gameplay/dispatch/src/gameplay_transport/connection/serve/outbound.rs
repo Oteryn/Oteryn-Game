@@ -1,6 +1,9 @@
 //! Terminalize and send the result before ordered domain updates and relocation.
 
 use super::*;
+use crate::gameplay_transport::session_ingress::{RetainedLook, RetainedReply};
+use oteryn_protocol_oteryn::capability_tables::COMMAND_TYPE_ITEM_LOOK_INTENT;
+use routing::item_look::{self, LookViews};
 
 /// Keep backpressure from holding a serve phase beyond the existing liveness cadence.
 pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
@@ -12,12 +15,47 @@ pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
         crate::gameplay_transport::tcp_tls::write_frame(stream, frame),
     )
     .await
-    .map_err(|_| {
-        std::io::Error::new(
-            std::io::ErrorKind::TimedOut,
-            "gameplay frame write timed out",
-        )
-    })?
+    .map_err(|_| crate::gameplay_transport::tcp_tls::record_write_timeout())?
+}
+
+pub(super) async fn stash_delta<W: AsyncWrite + Unpin>(
+    stream: &mut W,
+    session: &mut ServeState,
+    reply: &oteryn_protocol_oteryn::stash::StashReply,
+) -> Result<(), ServeEnd> {
+    if !session
+        .selected_capabilities
+        .contains(oteryn_protocol_oteryn::stash::CAPABILITY_STASH_V1)
+    {
+        return Err(ServeEnd::Disconnected);
+    }
+    let revision = session
+        .stash_revision
+        .checked_add(1)
+        .ok_or(ServeEnd::Disconnected)?;
+    let sequence = session
+        .sequence
+        .checked_add(1)
+        .ok_or(ServeEnd::Disconnected)?;
+    let payload = oteryn_protocol_oteryn::stash::encode_stash_reply(reply)
+        .map_err(|_| ServeEnd::Disconnected)?;
+    let frame = oteryn_protocol_oteryn::encode_state_delta(
+        session.generation,
+        sequence,
+        oteryn_protocol_oteryn::stash::DOMAIN_STASH,
+        session.stash_revision,
+        revision,
+        1,
+        &payload,
+    )
+    .map_err(|_| ServeEnd::Disconnected)?;
+    write_frame(stream, &frame)
+        .await
+        .map_err(|_| ServeEnd::Disconnected)?;
+    session.stash_revision = revision;
+    session.sequence = sequence;
+    session.admitted.continuity.server_sequence = sequence;
+    Ok(())
 }
 
 pub(super) fn movement_magic_effect_event(
@@ -59,7 +97,210 @@ pub(super) fn movement_effect_visible(
     }
 }
 
-pub(super) async fn finish<S, A>(
+async fn authorize_retained_command(
+    authority: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    retained: &RetainedReply,
+    frame: &[u8],
+    look_views: LookViews<'_>,
+) -> Result<bool, ServeEnd> {
+    let binding = &retained.command;
+    if binding.command_type == COMMAND_TYPE_ITEM_LOOK_INTENT {
+        let (Some(actor), Some(look)) = (admitted.runtime_actor, &retained.look) else {
+            return Ok(false);
+        };
+        if !binding.matches(&admitted) {
+            return Ok(false);
+        }
+        // A duplicate can carry different bytes. Recheck only the original target
+        // through the normal owner, without consuming another LOOK rate slot.
+        let current =
+            item_look::observe(authority, actor, admitted, &look.target, look_views).await;
+        return Ok(
+            matches!(current.result, ItemLookResult::Text(_)) && current.grants.allows(look.grants)
+        );
+    }
+    if let Some(capability) = binding.receipt_capability {
+        return Ok(admitted
+            .continuity
+            .selected_capabilities
+            .contains(capability)
+            && authority.authorize_command_receipt_replay(admitted).await);
+    }
+    // A House query reply is a read under the House permission of its moment and
+    // its binding has no target to reauthorize. Never hand it out again: the client
+    // queries afresh under current permission.
+    if binding.command_type == oteryn_protocol_oteryn::house::COMMAND_TYPE_HOUSE_QUERY {
+        return Ok(false);
+    }
+    use oteryn_protocol_oteryn::server_modal::{
+        COMMAND_TYPE_HIRELING_STORE_SELECTION, COMMAND_TYPE_SERVER_MODAL_QUERY, Reply, input,
+    };
+    if matches!(
+        binding.command_type,
+        COMMAND_TYPE_HIRELING_STORE_SELECTION | COMMAND_TYPE_SERVER_MODAL_QUERY
+    ) {
+        let Ok(result) = decode_wire_envelope(frame)
+            .and_then(|envelope| oteryn_protocol_oteryn::decode_command_result(envelope.payload()))
+        else {
+            return Ok(false);
+        };
+        if result.payload.is_empty() {
+            return Ok(true);
+        }
+        let reply = if admitted
+            .continuity
+            .selected_capabilities
+            .contains(input::CAPABILITY_SERVER_MODAL_INPUT_V1)
+        {
+            input::decode_reply_with_input(result.payload).map(|(reply, _)| reply)
+        } else {
+            Reply::decode(result.payload)
+        };
+        return Ok(match reply {
+            Ok(Reply::Dialog(dialog)) => {
+                authority.server_modal_dialog_is_pending(admitted, dialog.id)
+            }
+            Ok(Reply::None) => true,
+            _ => false,
+        });
+    }
+    if binding.target.is_none() {
+        return Ok(true);
+    }
+    if !binding.matches(&admitted) {
+        return Ok(false);
+    }
+    let Some(badges) = binding.badges_in_reply(frame) else {
+        return Ok(false);
+    };
+    authority
+        .reauthorize_retained_reply(admitted, binding.target, &badges)
+        .await
+        .map_err(|_| ServeEnd::Disconnected)
+}
+
+pub(super) async fn replay(
+    stream: &mut (impl AsyncWrite + Unpin),
+    authority: &impl FreshAdmissionAuthority,
+    admitted: &mut AdmittedSession,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    frame: Vec<u8>,
+    retained: &RetainedReply,
+    look_views: LookViews<'_>,
+) -> Result<(), ServeEnd> {
+    admitted.continuity.server_sequence += 1; // Ingress checked the successor.
+    let binding = &retained.command;
+    let selected = admitted.continuity.selected_capabilities;
+    let retry_selected = selected.command_selected(command.command_type);
+    use oteryn_protocol_oteryn::house_transfer::{
+        COMMAND_TYPE_HOUSE_TRANSFER, HouseTransferRefusal,
+    };
+    let house_transfer_capability_refusal = !retry_selected
+        && command.command_type == COMMAND_TYPE_HOUSE_TRANSFER
+        && binding.command_type == COMMAND_TYPE_HOUSE_TRANSFER
+        && decode_wire_envelope(&frame)
+            .and_then(|envelope| oteryn_protocol_oteryn::decode_command_result(envelope.payload()))
+            .is_ok_and(|reply| reply.payload == HouseTransferRefusal::CapabilityRequired.encode());
+    let frame = if house_transfer_capability_refusal
+        || (retry_selected
+            && selected.command_selected(binding.command_type)
+            && authorize_retained_command(authority, *admitted, retained, &frame, look_views)
+                .await?)
+    {
+        frame
+    } else {
+        use oteryn_protocol_oteryn::character_info::{
+            CAPABILITY_CHARACTER_INFO_REFUSAL_V1, COMMAND_TYPE_CHARACTER_INFO, CharacterInfoRefusal,
+        };
+        use oteryn_protocol_oteryn::forge_world_open::{COMMAND_TYPE_FORGE_WORLD_OPEN, Status};
+        let payload = if binding.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN
+            && command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN
+            && !crate::gameplay_transport::forge_world_open::selected(&selected)
+        {
+            Status::Unavailable.encode().to_vec()
+        } else if !retry_selected && binding.command_type != COMMAND_TYPE_ITEM_LOOK_INTENT {
+            Vec::new()
+        } else if binding.command_type == COMMAND_TYPE_CHARACTER_INFO
+            && admitted
+                .continuity
+                .selected_capabilities
+                .contains(CAPABILITY_CHARACTER_INFO_REFUSAL_V1)
+        {
+            vec![CharacterInfoRefusal::AuthorizationDenied as u8]
+        } else {
+            super::result::unavailable_payload(binding.command_type, selected)?
+        };
+        oteryn_protocol_oteryn::encode_command_result(
+            admitted.continuity.connection_generation,
+            admitted.continuity.server_sequence,
+            command.command_id,
+            CommandStatus::DuplicateReplay,
+            &payload,
+        )
+        .map_err(|_| ServeEnd::Disconnected)?
+    };
+    write_frame(stream, &frame)
+        .await
+        .map_err(|_| ServeEnd::Disconnected)
+}
+
+/// Publish a sequenced result for a command that could not reach its owner.
+pub(crate) async fn reject_parked_or_unavailable(
+    stream: &mut (impl AsyncWrite + Unpin),
+    admitted: &mut AdmittedSession,
+    commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
+    command_id: u64,
+    payload: &[u8],
+    status: CommandStatus,
+) -> Result<(), ServeEnd> {
+    if commands.requires_receipt(command_id) {
+        return Err(ServeEnd::Disconnected);
+    }
+    let sequence = admitted
+        .continuity
+        .server_sequence
+        .checked_add(1)
+        .ok_or(ServeEnd::Disconnected)?;
+    let result = oteryn_protocol_oteryn::encode_command_result(
+        admitted.continuity.connection_generation,
+        sequence,
+        command_id,
+        status,
+        payload,
+    )
+    .map_err(|_| ServeEnd::Disconnected)?;
+    commands
+        .terminalize(command_id, &result)
+        .ok_or(ServeEnd::Disconnected)?;
+    admitted.continuity.next_command_id = commands.next_command_id();
+    admitted.continuity.server_sequence = sequence;
+    write_frame(stream, &result)
+        .await
+        .map_err(|_| ServeEnd::Disconnected)
+}
+
+// Keep result publication and its projections out of the command poll frame.
+#[inline(never)]
+pub(super) fn finish<'a, S, A>(
+    stream: &'a mut S,
+    authority: &'a A,
+    session: &'a mut ServeState,
+    command: oteryn_protocol_oteryn::ClientCommandView<'a>,
+    dispatch: Dispatch,
+    batch: (Vec<Vec<u8>>, Vec<u8>),
+    outcome: CommandOutcome,
+) -> std::pin::Pin<Box<impl Future<Output = Result<(), ServeEnd>> + 'a>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    Box::pin(finish_inner(
+        stream, authority, session, command, dispatch, batch, outcome,
+    ))
+}
+
+async fn finish_inner<S, A>(
     stream: &mut S,
     authority: &A,
     session: &mut ServeState,
@@ -73,9 +314,18 @@ where
     A: FreshAdmissionAuthority,
 {
     let (cooldown_frames, result) = batch;
+    let retained_look = match &dispatch {
+        Dispatch::Look(look, _, Some(target)) if matches!(look.result, ItemLookResult::Text(_)) => {
+            Some(RetainedLook {
+                target: target.clone(),
+                grants: look.grants,
+            })
+        }
+        _ => None,
+    };
     if session
         .commands
-        .terminalize_with(command.command_id, &result, || {
+        .terminalize_with_look(command.command_id, &result, retained_look, || {
             authority
                 .player_trade_terminalized(session.admitted.game_session_id, command.command_id)
         })
@@ -145,7 +395,16 @@ where
             return Err(ServeEnd::Disconnected);
         }
     }
-    emit(
+    // The result encoder moved the reply payload into the frame. Restore the
+    // combat refresh only for refusals reached by evaluating the command.
+    let dispatch = if matches!(dispatch, Dispatch::Reply(CommandStatus::Rejected, _))
+        && evaluated_combat_refusal(command.command_type, &result)
+    {
+        Dispatch::Attack(AttackIntentDisposition::Rejected)
+    } else {
+        dispatch
+    };
+    start_emit(
         stream,
         authority,
         session,
@@ -156,6 +415,32 @@ where
     )
     .await?;
     super::analyser::emit(stream, authority, session).await
+}
+
+// The result publication frame stays live while post-command projections run.
+#[inline(never)]
+fn start_emit<'a, S, A>(
+    stream: &'a mut S,
+    authority: &'a A,
+    session: &'a mut ServeState,
+    command: oteryn_protocol_oteryn::ClientCommandView<'a>,
+    dispatch: Dispatch,
+    npc_relocation: Option<WorldSpatialObservation>,
+    training_logged_out: bool,
+) -> std::pin::Pin<Box<impl Future<Output = Result<(), ServeEnd>> + 'a>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    Box::pin(emit(
+        stream,
+        authority,
+        session,
+        command,
+        dispatch,
+        npc_relocation,
+        training_logged_out,
+    ))
 }
 
 async fn emit<S, A>(
@@ -188,6 +473,12 @@ where
         Dispatch::Reply(status, payload)
             if routing::store::is_committed_claim(command.command_type, *status, payload)
     );
+    let committed_character_service = match &dispatch {
+        Dispatch::Reply(status, payload) => {
+            routing::store::committed_character_service(command, *status, payload)
+        }
+        _ => None,
+    };
     let committed_arena_entry = matches!(
         &dispatch,
         Dispatch::Reply(CommandStatus::Accepted, payload)
@@ -197,6 +488,9 @@ where
         session.inventory_capacity_refresh_at = None;
     }
     match dispatch {
+        Dispatch::Interrupted(_) | Dispatch::Retry(_) => {
+            return Err(ServeEnd::ControlLost("wake_exit_missing"));
+        }
         Dispatch::NoLogout | Dispatch::Logout(LogoutResult::InFight { .. }) => {
             use oteryn_protocol_oteryn::zones_nologout::{IN_FIGHT_MESSAGE, NO_LOGOUT_MESSAGE};
             let text = if matches!(dispatch, Dispatch::NoLogout) {
@@ -251,38 +545,7 @@ where
             }
         }
         Dispatch::Stash(reply) => {
-            if !session
-                .selected_capabilities
-                .contains(oteryn_protocol_oteryn::stash::CAPABILITY_STASH_V1)
-            {
-                return Err(ServeEnd::Disconnected);
-            }
-            let revision = session
-                .stash_revision
-                .checked_add(1)
-                .ok_or(ServeEnd::Disconnected)?;
-            let sequence = session
-                .sequence
-                .checked_add(1)
-                .ok_or(ServeEnd::Disconnected)?;
-            let payload = oteryn_protocol_oteryn::stash::encode_stash_reply(&reply)
-                .map_err(|_| ServeEnd::Disconnected)?;
-            let frame = oteryn_protocol_oteryn::encode_state_delta(
-                session.generation,
-                sequence,
-                oteryn_protocol_oteryn::stash::DOMAIN_STASH,
-                session.stash_revision,
-                revision,
-                1,
-                &payload,
-            )
-            .map_err(|_| ServeEnd::Disconnected)?;
-            write_frame(stream, &frame)
-                .await
-                .map_err(|_| ServeEnd::Disconnected)?;
-            session.stash_revision = revision;
-            session.sequence = sequence;
-            session.admitted.continuity.server_sequence = sequence;
+            stash_delta(stream, session, &reply).await?;
             if reply.outcome == oteryn_protocol_oteryn::stash::StashOutcome::Committed {
                 let Some(view) = session.item_view.as_mut() else {
                     return Err(ServeEnd::Disconnected);
@@ -538,6 +801,24 @@ where
         | Dispatch::House(_)
         | Dispatch::Unregistered => {}
     }
+    match committed_character_service {
+        Some(crate::durability::store::CHARACTER_SEX_CHANGE_OFFER)
+            if session.visibility.is_some() =>
+        {
+            refresh::visibility(stream, authority, session).await?;
+        }
+        Some(oteryn_protocol_oteryn::store::CHARACTER_NAME_CHANGE_OFFER) => {
+            zones_nologout_transport::emit(
+                stream,
+                &mut session.admitted,
+                &mut session.sequence,
+                "Your character name has changed. Log in again to display the new name.",
+            )
+            .await
+            .ok_or(ServeEnd::Disconnected)?;
+        }
+        _ => {}
+    }
     refresh::sounds(stream, authority, session).await?;
     player_trade::refresh(stream, authority, session).await?;
     cyclopedia_tracker::refresh(stream, authority, session).await?;
@@ -571,7 +852,7 @@ where
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod movement_effect_tests {
     use super::*;
 
@@ -628,5 +909,285 @@ mod movement_effect_tests {
                 .map_err(|error| format!("{error:?}"))?;
         assert_eq!(decoded, vec![event]);
         Ok(())
+    }
+}
+
+fn evaluated_combat_refusal(command_type: u32, frame: &[u8]) -> bool {
+    use oteryn_protocol_oteryn::{
+        attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+        decode_command_result, decode_wire_envelope,
+        pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+        refusal_detail::{RefusalDetail, split_command_refusal_detail},
+    };
+    if !matches!(
+        command_type,
+        COMMAND_TYPE_ATTACK_TARGET_INTENT | COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT
+    ) {
+        return false;
+    }
+    decode_wire_envelope(frame)
+        .and_then(|envelope| decode_command_result(envelope.payload()))
+        .ok()
+        .and_then(|reply| split_command_refusal_detail(reply.payload).ok())
+        .is_some_and(|(legacy, detail)| {
+            !legacy.is_empty()
+                && matches!(
+                    detail,
+                    Some(
+                        RefusalDetail::AuthorityChanged
+                            | RefusalDetail::BlackSkullModeRestricted
+                            | RefusalDetail::NoPlayerControl
+                            | RefusalDetail::Pacified
+                            | RefusalDetail::TargetNotAllowed
+                    )
+                )
+        })
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod look_replay_tests {
+    use super::*;
+    use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
+    use crate::gameplay_transport::item_view::ItemViewError;
+    use crate::gameplay_transport::session_ingress::{
+        CommandAction, SessionCommandStream, SessionCommands,
+    };
+    use oteryn_protocol_oteryn::item_look::{
+        ItemLookIntent, ItemLookTarget, decode_item_look_result_for, encode_item_look_intent_for,
+        encode_item_look_result_for,
+    };
+    use oteryn_protocol_oteryn::item_view::ItemHandle;
+    use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
+    use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+    use oteryn_protocol_oteryn::{ClientCommandView, decode_command_result, encode_command_result};
+    use std::cell::RefCell;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+    const SELECTION: ItemLookSelection = ItemLookSelection { extended: true };
+    const RING: &str = "You see a wedding ring.";
+    const ENGRAVING: &str = "Ada and Bela";
+
+    struct LookOwner {
+        target: ItemLookTarget,
+        fresh: RefCell<Option<LookReply>>,
+    }
+
+    impl LookOwner {
+        fn read(&self, target: &ItemLookTarget) -> LookReply {
+            assert_eq!(&self.target, target);
+            self.fresh.borrow_mut().take().unwrap_or_else(|| {
+                LookReply::plain(ItemLookResult::Refused(ItemLookRefusal::NotAvailable))
+            })
+        }
+    }
+
+    impl FreshAdmissionAuthority for LookOwner {
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+
+        async fn look_item(
+            &self,
+            _: ExactActorRef,
+            _: GameSessionId,
+            _: Option<CurrentCharacterItemFence>,
+            _: &SessionItemView,
+            handle: ItemHandle,
+        ) -> LookReply {
+            self.read(&ItemLookTarget::Item(handle))
+        }
+
+        async fn look_world_object(
+            &self,
+            _: ExactActorRef,
+            _: GameSessionId,
+            target: &WorldObjectTarget,
+        ) -> LookReply {
+            self.read(&ItemLookTarget::WorldObject(target.clone()))
+        }
+
+        async fn look_creature(
+            &self,
+            _: ExactActorRef,
+            _: GameSessionId,
+            target: EntityRef,
+        ) -> ItemLookResult {
+            self.read(&ItemLookTarget::Creature(target)).result
+        }
+    }
+
+    fn text(text: &str) -> LookReply {
+        LookReply::plain(ItemLookResult::Text(text.into()))
+    }
+
+    fn engraved(text: &str) -> LookReply {
+        let mut reply = self::text(text);
+        reply.append_private_text(ENGRAVING);
+        reply
+    }
+
+    async fn check_replay(
+        target: Option<ItemLookTarget>,
+        original: LookReply,
+        fresh: LookReply,
+        expected: ItemLookResult,
+    ) -> TestResult {
+        let mut admitted =
+            super::super::poll::tests::admitted().map_err(|error| error.to_string())?;
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[4, 6, 18, 28])
+                .ok_or("LOOK capabilities")?;
+        let mut views = SessionItemView::resume(admitted.continuity.item_view).with_map_view();
+        let key = ItemKey::Instance([7; 16]);
+        let handle = views
+            .map_view(&[key], |table| {
+                table.handle(&key).ok_or(ItemViewError::Encode)
+            })
+            .map_err(|error| format!("ring handle: {error:?}"))?;
+        let target = target.unwrap_or(ItemLookTarget::Item(handle));
+        let command_payload = encode_item_look_intent_for(
+            ItemLookIntent {
+                target: target.clone(),
+            },
+            SELECTION,
+        )
+        .map_err(|error| format!("encode LOOK intent: {error:?}"))?;
+        let command = ClientCommandView {
+            command_id: 1,
+            command_type: COMMAND_TYPE_ITEM_LOOK_INTENT,
+            payload: &command_payload,
+        };
+        let owner = SessionCommands::default();
+        let mut commands =
+            SessionCommandStream::open(Some(&owner), &admitted).ok_or("command stream")?;
+        let ingress_error = |error| format!("LOOK ingress: {error:?}");
+        assert!(matches!(
+            commands
+                .begin_command(command, &admitted, 0, false)
+                .map_err(ingress_error)?,
+            CommandAction::Execute
+        ));
+        let payload = encode_item_look_result_for(&original.result, SELECTION)
+            .map_err(|error| format!("encode retained LOOK result: {error:?}"))?;
+        let frame = encode_command_result(
+            admitted.continuity.connection_generation,
+            1,
+            1,
+            CommandStatus::Accepted,
+            &payload,
+        )?;
+        let authorization = RetainedLook {
+            target: target.clone(),
+            grants: original.grants,
+        };
+        commands
+            .terminalize_with_look(1, &frame, Some(authorization), || {})
+            .ok_or("retain LOOK reply")?;
+        admitted.continuity.server_sequence = 1;
+
+        let (mut server, mut client) = tokio::io::duplex(4096);
+        let CommandAction::Replay(frame, binding) = commands
+            .begin_command(command, &admitted, 1, false)
+            .map_err(ingress_error)?
+        else {
+            return Err("LOOK retry did not reach retained replay".into());
+        };
+        let owner = LookOwner {
+            target,
+            fresh: RefCell::new(Some(fresh)),
+        };
+        replay(
+            &mut server,
+            &owner,
+            &mut admitted,
+            command,
+            frame,
+            &binding,
+            LookViews {
+                items: Some(&views),
+                visibility: None,
+            },
+        )
+        .await
+        .map_err(|_| "send retained LOOK reply")?;
+        let received = crate::gameplay_transport::tcp_tls::read_frame(&mut client).await?;
+        let envelope = decode_wire_envelope(&received)?;
+        assert_eq!(envelope.server_sequence(), 2);
+        let reply = decode_command_result(envelope.payload())?;
+        assert_eq!(reply.command_id, 1);
+        assert_eq!(reply.status, CommandStatus::DuplicateReplay);
+        assert_eq!(
+            decode_item_look_result_for(reply.payload, SELECTION)
+                .map_err(|error| format!("decode replayed LOOK result: {error:?}"))?,
+            expected
+        );
+        if expected == original.result {
+            assert_eq!(reply.payload, payload.as_slice());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn retained_look_withholds_engraving_when_current_read_omits_it() -> TestResult {
+        super::super::run_connection_test(|| async {
+            check_replay(None, engraved(RING), engraved(RING), engraved(RING).result).await?;
+            check_replay(
+                None,
+                engraved(RING),
+                text(RING),
+                ItemLookResult::Refused(ItemLookRefusal::NotAvailable),
+            )
+            .await
+        })
+    }
+
+    #[test]
+    fn retained_look_replays_original_bytes_when_only_weight_changes() -> TestResult {
+        super::super::run_connection_test(|| async {
+            check_replay(
+                None,
+                engraved(RING),
+                engraved("You see a wedding ring.\nIt weighs 0.90 oz."),
+                engraved(RING).result,
+            )
+            .await
+        })
+    }
+
+    #[test]
+    fn retained_look_refuses_world_object_outside_current_visibility() -> TestResult {
+        super::super::run_connection_test(|| async {
+            check_replay(
+                Some(ItemLookTarget::WorldObject(WorldObjectTarget {
+                    placement: vec![7; 40],
+                    expected_revision: 1,
+                })),
+                text("You see a sign."),
+                LookReply::plain(ItemLookResult::Refused(ItemLookRefusal::NotVisible)),
+                ItemLookResult::Refused(ItemLookRefusal::NotAvailable),
+            )
+            .await
+        })
+    }
+
+    #[test]
+    fn retained_look_refuses_creature_no_longer_shown() -> TestResult {
+        super::super::run_connection_test(|| async {
+            // The owner would return Text if queried. The creature is absent from the current
+            // session projection, so the shared LOOK path must refuse before that owner read.
+            check_replay(
+                Some(ItemLookTarget::Creature(EntityRef {
+                    identity: [8; 16],
+                    generation: 1,
+                })),
+                text("You see a rat."),
+                text("You see a rat."),
+                ItemLookResult::Refused(ItemLookRefusal::NotAvailable),
+            )
+            .await
+        })
     }
 }

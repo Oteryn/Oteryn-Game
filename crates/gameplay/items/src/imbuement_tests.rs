@@ -1,4 +1,141 @@
 use super::*;
+use serde_json::Value;
+use std::collections::BTreeSet;
+
+fn scroll_catalogue() -> Result<Value, serde_json::Error> {
+    serde_json::from_str(include_str!(
+        "../../../../rulesets/items/imbuements/catalogue.json"
+    ))
+}
+
+#[test]
+fn all_filled_scroll_ids_resolve_to_one_recipe_of_the_right_tier()
+-> Result<(), Box<dyn std::error::Error>> {
+    let catalogue = scroll_catalogue()?;
+    let scrolls = IMBUEMENT_SCROLLS
+        .iter()
+        .chain(&super::catalogue::BASIC_IMBUEMENT_SCROLLS)
+        .collect::<Vec<_>>();
+    let mut ids = BTreeSet::new();
+    let mut counts = [0; 3];
+    for definition in catalogue["definitions"]
+        .as_array()
+        .ok_or("missing definitions")?
+    {
+        let name = definition["candidate_key"]
+            .as_str()
+            .ok_or("missing recipe key")?;
+        for row in definition["tiers"]
+            .as_array()
+            .ok_or("missing recipe tiers")?
+        {
+            let tier = u8::try_from(row["tier"].as_u64().ok_or("missing tier")?)?;
+            let id = row["scroll_item"]["key"]
+                .as_str()
+                .and_then(|key| key.strip_prefix("oteryn:item.tibia.i"))
+                .ok_or("missing scroll item key")?
+                .parse()?;
+            assert!(ids.insert(id), "duplicate catalogue scroll item {id}");
+            let scroll = imbuement_scroll(id).ok_or_else(|| format!("missing scroll {id}"))?;
+            assert_eq!(scroll.tier, tier, "scroll {id}");
+            assert_eq!(
+                scrolls.iter().filter(|row| row.item_id == id).count(),
+                1,
+                "scroll {id}"
+            );
+            let recipe = imbuement_recipe(scroll.family, scroll.tier)
+                .ok_or_else(|| format!("missing recipe for scroll {id}"))?;
+            assert_eq!(
+                recipe.key,
+                format!("oteryn:imbuement.{name}"),
+                "scroll {id}"
+            );
+            assert_eq!(recipe.tier, tier, "scroll {id}");
+            assert_eq!(
+                IMBUEMENT_RECIPES
+                    .iter()
+                    .filter(|row| row.key == recipe.key && row.tier == tier)
+                    .count(),
+                1,
+                "recipe for scroll {id}"
+            );
+            counts[usize::from(tier - 1)] += 1;
+        }
+    }
+    assert_eq!(counts, [24, 24, 24]);
+    assert_eq!(scrolls.len(), ids.len());
+    Ok(())
+}
+
+#[test]
+fn filled_scroll_effect_magnitudes_match_typed_catalogue() -> Result<(), Box<dyn std::error::Error>>
+{
+    // These captured Crystal effect attributes agree with the 201189f8 XML.
+    let crystal: Value = serde_json::from_str(include_str!(
+        "../../../../tools/content-schema/imbuement-authoring/samples/crystal-imbuements-evidence.json"
+    ))?;
+    let mut effects = std::collections::BTreeMap::new();
+    for record in crystal["xml"]["records"]
+        .as_array()
+        .ok_or("missing Crystal records")?
+    {
+        let name = record["name"].as_str().ok_or("missing Crystal name")?;
+        let tier = record["tier"].as_u64().ok_or("missing Crystal tier")?;
+        assert!(
+            effects.insert((name, tier), &record["effect"]).is_none(),
+            "duplicate Crystal effect for {name}, tier {tier}"
+        );
+    }
+
+    let catalogue = scroll_catalogue()?;
+    for definition in catalogue["definitions"]
+        .as_array()
+        .ok_or("missing definitions")?
+    {
+        let name = definition["name"].as_str().ok_or("missing recipe name")?;
+        for row in definition["tiers"]
+            .as_array()
+            .ok_or("missing recipe tiers")?
+        {
+            let tier = row["tier"].as_u64().ok_or("missing tier")?;
+            let crystal_effect = effects
+                .remove(&(name, tier))
+                .ok_or_else(|| format!("missing Crystal effect for {name}, tier {tier}"))?;
+            let effect = &row["effect"];
+            // Crystal stores some percentages as whole numbers and some in basis points.
+            let fields = match effect["kind"].as_str() {
+                Some("critical") => &[
+                    ("bonus", "extra_damage_bps", 1),
+                    ("chance", "chance_bps", 1),
+                ][..],
+                Some("leech") => &[("bonus", "share_bps", 1), ("chance", "chance_bps", 100)],
+                Some("elemental_conversion") => &[("value", "share_bps", 100)],
+                Some("protection") => &[("value", "absorb_bps", 100)],
+                Some("capacity_bonus") => &[("value", "increase_bps", 100)],
+                Some("paralysis_recovery") => &[("chance", "remove_chance_bps", 100)],
+                Some("skill_bonus") => &[("bonus", "amount", 1)],
+                Some("speed_bonus") => &[("value", "amount", 1)],
+                _ => return Err(format!("unknown effect for {name}, tier {tier}: {effect}").into()),
+            };
+            for &(source_key, catalogue_key, scale) in fields {
+                let actual = crystal_effect[source_key]
+                    .as_str()
+                    .ok_or_else(|| format!("{name}, tier {tier} missing Crystal {source_key}"))?
+                    .parse::<u64>()?;
+                let expected = effect[catalogue_key]
+                    .as_u64()
+                    .ok_or_else(|| format!("{name}, tier {tier} missing {catalogue_key}"))?;
+                assert_eq!(
+                    actual * scale,
+                    expected,
+                    "{name}, tier {tier}, {catalogue_key}"
+                );
+            }
+        }
+    }
+    assert!(effects.is_empty(), "unmatched Crystal effects: {effects:?}");
+    Ok(())
+}
 
 #[test]
 fn utility_categories_run_online_and_combat_categories_pause() {

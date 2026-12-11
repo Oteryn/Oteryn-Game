@@ -1,13 +1,14 @@
 //! Session seam and feature defaults used by the production driver and synthetic scenarios.
+pub use super::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp;
 use crate::combat_input::{CombatCommand, CombatReport};
-use oteryn_client_runtime::{
-    imbue::ImbueResponse, party::PartyResponse, prey::PreyResponse, stash::StashResponse,
-};
+use oteryn_client_runtime::{prey::PreyResponse, stash::StashResponse};
 use oteryn_session::{
     LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome, WorldSpatialEntity,
 };
 use std::{future::Future, time::Duration};
 super::feature_0014_container_tree::protocol::session_trait! {
+    fn set_logout_gate(&mut self, _gate: oteryn_session::LogoutGate) {}
+    fn poison_registered_exchange(&mut self, _error: &oteryn_session::SessionError) {}
     fn refusal_detail(&self) -> Option<oteryn_session::refusal_detail::RefusalDetail> { None }
     fn target_walk(
         &mut self,
@@ -58,6 +59,15 @@ super::feature_0014_container_tree::protocol::session_trait! {
         Output = Result<oteryn_client_runtime::wheel_allocation::WheelResponse, SessionError>,
     > + Send {
         async { Err(SessionError::CapabilityNotSelected { capability: 148 }) }
+    }
+    fn wheel_with_refresh(
+        &mut self,
+        request: &oteryn_client_runtime::wheel_allocation::WheelCommand,
+        _refresh_allowed: impl Fn() -> bool + Send,
+    ) -> impl Future<
+        Output = Result<oteryn_client_runtime::wheel_allocation::WheelResponse, SessionError>,
+    > + Send {
+        self.wheel(request)
     }
     fn exiva_selected(&self) -> bool {
         false
@@ -159,6 +169,21 @@ super::feature_0014_container_tree::protocol::session_trait! {
     > + Send {
         async { Err(SessionError::CapabilityNotSelected { capability: 81 }) }
     }
+    fn npc_shop_sell_all(
+        &mut self,
+        command: &oteryn_client_runtime::npc_shop::NpcShopCommand,
+        include_equipped: bool,
+        _progress: &oteryn_session::ExchangeProgress,
+    ) -> impl Future<Output = Result<oteryn_client_runtime::npc_shop::NpcShopResponse, SessionError>> + Send {
+        async move {
+            use oteryn_client_runtime::npc_shop::{shop_command, shop_reply};
+            if include_equipped {
+                shop_reply(self.feature(&shop_command(command, true)?).await?)
+            } else {
+                self.npc_shop(command).await
+            }
+        }
+    }
     fn boss_rewards_selected(&self) -> bool {
         false
     }
@@ -193,13 +218,6 @@ super::feature_0014_container_tree::protocol::session_trait! {
     }
     fn imbue_selected(&self) -> bool {
         false
-    }
-    fn imbue(
-        &mut self,
-        _command: &oteryn_client_runtime::imbue::ImbueCommand,
-    ) -> impl Future<Output = Result<ImbueResponse, SessionError>> + Send
-    {
-        async { Err(SessionError::CapabilityNotSelected { capability: 68 }) }
     }
     fn player_trade_items(&self) -> oteryn_client_runtime::player_trade::TradeItems {
         Default::default()
@@ -241,13 +259,6 @@ super::feature_0014_container_tree::protocol::session_trait! {
     fn party_selected(&self) -> bool {
         false
     }
-    fn party(
-        &mut self,
-        _request: &oteryn_client_runtime::party::PartyCommand,
-    ) -> impl Future<Output = Result<PartyResponse, SessionError>> + Send
-    {
-        async { Err(SessionError::CapabilityNotSelected { capability: 42 }) }
-    }
     fn hireling_selected(&self) -> bool {
         false
     }
@@ -269,7 +280,71 @@ super::feature_0014_container_tree::protocol::session_trait! {
     {
         async { Err(SessionError::CapabilityNotSelected { capability: 0 }) }
     }
+    #[cfg(not(test))]
+    fn step_exchange(
+        &mut self,
+        _direction: oteryn_session::StepDirection,
+        _progress: &oteryn_session::ExchangeProgress,
+    ) -> impl Future<Output = Result<oteryn_session::StepOutcome, SessionError>> + Send {
+        async { Err(SessionError::SessionUnusable) }
+    }
+    #[cfg(not(test))]
+    fn move_item_exchange(
+        &mut self,
+        _request: oteryn_session::item_movement::MoveRequest,
+        _progress: &oteryn_session::ExchangeProgress,
+    ) -> impl Future<Output = Result<(u64, oteryn_session::item_movement::MoveResponse), SessionError>> + Send {
+        async { Err(SessionError::SessionUnusable) }
+    }
+    #[cfg(test)]
+    fn step_exchange(
+        &mut self,
+        direction: oteryn_session::StepDirection,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> impl Future<Output = Result<oteryn_session::StepOutcome, SessionError>> + Send {
+        async move {
+            let outcome = self.step(direction).await?;
+            if progress.fixture_first_write(1, outcome.command_id) {
+                Ok(outcome)
+            } else {
+                Err(SessionError::LogoutInterrupted { sent: false })
+            }
+        }
+    }
+    #[cfg(test)]
+    fn move_item_exchange(
+        &mut self,
+        request: oteryn_session::item_movement::MoveRequest,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> impl Future<Output = Result<(u64, oteryn_session::item_movement::MoveResponse), SessionError>> + Send {
+        async move {
+            if !progress.fixture_first_write(9, 1) {
+                return Err(SessionError::LogoutInterrupted { sent: false });
+            }
+            let response = self.move_item(request).await?.ok_or(SessionError::SessionUnusable)?;
+            Ok((1, response))
+        }
+    }
+    fn account_achievements_exchange(
+        &mut self,
+        _page: u32,
+        _completion: Option<oteryn_session::account_achievements::AchievementCompletion>,
+        _progress: &oteryn_session::ExchangeProgress,
+    ) -> impl Future<Output = Result<(u64, oteryn_session::account_achievements::Response), SessionError>> + Send {
+        async { Err(SessionError::SessionUnusable) }
+    }
+    fn feature_exchange(
+        &mut self,
+        _command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _stamp: Option<SubmissionStamp>,
+        _progress: &oteryn_session::ExchangeProgress,
+    ) -> impl Future<Output = Result<oteryn_session::GatedCommandResult, SessionError>> + Send {
+        async { Err(SessionError::SessionUnusable) }
+    }
     fn actor_cooldown_snapshot(&self) -> Option<oteryn_session::ActorCooldownUpdate> {
+        None
+    }
+    fn next_receipt_key(&self) -> Option<oteryn_session::command_receipt::ReceiptKey> {
         None
     }
     fn feature_snapshot(&self, _domain: u32) -> Option<Vec<u8>> {
@@ -288,6 +363,16 @@ super::feature_0014_container_tree::protocol::session_trait! {
         >,
     > + Send {
         async { Err(SessionError::CapabilityNotSelected { capability: 0 }) }
+    }
+    fn receipt_resume_available(&self, _kind: oteryn_session::ResumeReceipt) -> bool {
+        false
+    }
+    fn recover_receipt(
+        &mut self,
+        _kind: oteryn_session::ResumeReceipt,
+        _key: oteryn_session::command_receipt::ReceiptKey,
+    ) -> impl Future<Output = Result<Option<oteryn_session::GatedCommandResult>, SessionError>> + Send {
+        async { Ok(None) }
     }
     fn market_selected(&self) -> bool {
         false
@@ -317,6 +402,13 @@ super::feature_0014_container_tree::protocol::session_trait! {
     fn chat_clear_oldest(&mut self) {}
     fn chat_extras(&self) -> oteryn_client_ui::chat::ChatExtras {
         Default::default()
+    }
+    fn chat_exchange(
+        &mut self,
+        _intent: &oteryn_session::ChatIntent,
+        _progress: &oteryn_session::ExchangeProgress,
+    ) -> impl Future<Output = Result<oteryn_session::ChatOutcome, SessionError>> + Send {
+        async { Err(SessionError::CapabilityNotSelected { capability: oteryn_session::CAPABILITY_CHAT_V1 }) }
     }
     fn chat_public(
         &mut self,

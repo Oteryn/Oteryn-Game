@@ -1,5 +1,8 @@
 //! Wire types for Phase 2. The catalog exposes these before executors exist.
-use crate::{Position, RiskClass, WireError};
+use crate::{
+    HouseOccupancyParams, HouseOccupancyResult, KillsByCreatureParams, KillsByCreatureResult,
+    Position, RiskClass, WireError,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -73,12 +76,22 @@ bounded_integer!(DecisionRevision, u64, "u64", 1, 9_007_199_254_740_991u64);
 bounded_integer!(LogLimit, u16, "u16", 1, 2000);
 bounded_integer!(PageLimit, u16, "u16", 1, 100);
 bounded_integer!(UnixMillis, u64, "u64", 0, 9_007_199_254_740_991u64);
+
+impl UnixMillis {
+    pub fn value(self) -> u64 {
+        self.0
+    }
+}
 bounded_rows!(AnalyticsRows, 10000);
 bounded_rows!(LogLines, 2000);
 bounded_rows!(PageRows, 100);
 bounded_text!(MessageText, 1, 255);
 bounded_text!(MotdText, 0, 255);
 bounded_text!(StaffNote, 1, 1024);
+
+#[path = "backup.rs"]
+mod backup;
+pub use backup::*;
 
 /// Exact nonnegative amount or count, including values outside JSON's safe integer range.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -108,6 +121,12 @@ pub struct SessionGeneration(
     #[schemars(length(max = 20), regex(pattern = "^[1-9][0-9]*$"))] String,
 );
 
+impl SessionGeneration {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 impl TryFrom<String> for SessionGeneration {
     type Error = &'static str;
 
@@ -119,7 +138,16 @@ impl TryFrom<String> for SessionGeneration {
     }
 }
 
-closed!(KickParams { expected_session_generation: SessionGeneration, preview_digest: Option<String> });
+closed!(KickParams {
+    expected_game_session_id: Option<EnforcementId>,
+    expected_session_generation: SessionGeneration,
+    preview_digest: Option<String>
+});
+closed!(KickV2Params {
+    expected_game_session_id: EnforcementId,
+    expected_session_generation: SessionGeneration,
+    preview_digest: Option<String>
+});
 closed!(KickResult {
     fenced_session_generation: SessionGeneration
 });
@@ -157,11 +185,13 @@ closed!(DrainResult {
     gameplay_sealed: bool,
     sessions_remaining: u32
 });
-wire_enum!(WorldState {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WorldState {
     Open,
     Closed,
-    Maintenance
-});
+    Maintenance,
+}
 closed!(WorldStateParams { state: WorldState, kick_sessions: Option<bool>, expected_revision: Option<String>, preview_digest: Option<String> });
 closed!(WorldStateResult {
     previous_state: WorldState,
@@ -180,6 +210,12 @@ pub struct EnforcementId(
     ))]
     String,
 );
+
+impl EnforcementId {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
 
 impl TryFrom<String> for EnforcementId {
     type Error = &'static str;
@@ -469,15 +505,26 @@ macro_rules! economy_queries {
 
         #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
         #[serde(untagged)]
-        pub enum AnalyticsQueryParams { $($variant($params)),+ }
+        pub enum AnalyticsQueryParams {
+            $($variant($params),)+
+            HouseOccupancy(HouseOccupancyParams),
+            KillsByCreature(KillsByCreatureParams),
+        }
 
         #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
         #[serde(untagged)]
-        pub enum AnalyticsQueryResult { $($variant($result)),+ }
+        pub enum AnalyticsQueryResult {
+            $($variant($result),)+
+            HouseOccupancy(HouseOccupancyResult),
+            KillsByCreature(KillsByCreatureResult),
+        }
 
         impl AnalyticsQueryParams {
             pub fn minimum(&self) -> RiskClass {
-                match self { $(Self::$variant(_) => RiskClass::$risk),+ }
+                match self {
+                    $(Self::$variant(_) => RiskClass::$risk,)+
+                    Self::HouseOccupancy(_) | Self::KillsByCreature(_) => RiskClass::R0,
+                }
             }
         }
 

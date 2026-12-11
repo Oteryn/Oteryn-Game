@@ -18,6 +18,8 @@ enum SpellTargetIntent {
   SPELL_TARGET_INTENT_ATTACK_TARGET = 2;
   // SPELL-D7: a world position, for cast_at_position spells.
   SPELL_TARGET_INTENT_POSITION = 3;
+  // Selected SPELL_SELF_ORIGIN_V1 only. Resolve the current caster tile on the server.
+  SPELL_TARGET_INTENT_SELF_ORIGIN = 4;
 }
 
 // WU26-14 (Winter Update 2026 test server, capability 480 SPELL_AIM_MODE_V1): the target option of
@@ -137,6 +139,8 @@ message ActorVitalsV1 {
   uint32 harmony = 6;
   // SPELL-D8: the monk is Serene; always false for another vocation.
   bool serene = 7;
+  // Capability 742 only, on a lethal delta. Exactly 16 bytes.
+  optional bytes death_occurrence_id = 8;
 }
 
 // Capability 605 ACTOR_LIVE_STATE_V1, command 6372 MANA_SHIELD_REMAINING.

@@ -1,0 +1,28 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.giant_smithhammer_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.giant_smithhammer_quest",
+        "revision": "quest-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:e03046743aa25a0f7eae356233be0376c9b50847c09f6f0203c359bd90d6a21f",
+      "native": {
+        "path": "content/quests/questpc7-world-callbacks.json",
+        "entry": "oteryn:quest-callback/authored-smith-cache-reward-talon-last"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/authored-smith-cache-reward-talon-last"
+      },
+      "pg_case": "r4_d09_giant_smithhammer_quest_reloads_completed_cache",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

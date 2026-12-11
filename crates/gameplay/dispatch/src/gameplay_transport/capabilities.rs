@@ -56,6 +56,50 @@ pub fn with_weather_offer(
     offered
 }
 
+/// The command refusal extension follows the legacy refusal carrier in the composed offer.
+pub(super) fn with_command_refusal_detail(
+    mut offered: Vec<OfferedCapability>,
+) -> Vec<OfferedCapability> {
+    use oteryn_protocol_oteryn::refusal_detail::{
+        CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_COMMAND_REFUSAL_DETAIL_V1_REQUIRES,
+        CAPABILITY_REFUSAL_DETAIL_V1,
+    };
+    let parent = offered
+        .binary_search_by_key(&CAPABILITY_REFUSAL_DETAIL_V1, |capability| capability.id)
+        .is_ok();
+    match offered.binary_search_by_key(&CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, |capability| {
+        capability.id
+    }) {
+        Err(at) if parent => offered.insert(
+            at,
+            OfferedCapability {
+                id: CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+                requires: CAPABILITY_COMMAND_REFUSAL_DETAIL_V1_REQUIRES,
+            },
+        ),
+        Ok(at) if !parent => {
+            offered.remove(at);
+        }
+        _ => {}
+    }
+    offered
+}
+
+/// A payload extension must travel with its parent route's current offer.
+pub(super) fn retain_receipt_offer(
+    mut offered: Vec<OfferedCapability>,
+    capability: u32,
+    parent: u32,
+) -> Vec<OfferedCapability> {
+    if offered
+        .binary_search_by_key(&parent, |entry| entry.id)
+        .is_err()
+    {
+        offered.retain(|entry| entry.id != capability);
+    }
+    offered
+}
+
 // Materialize the protocol's generated facts at compile time; no allocation or runtime scan.
 const fn offers<const N: usize>(entries: &[(u32, &'static [u32])]) -> [OfferedCapability; N] {
     assert!(entries.len() == N);
@@ -89,16 +133,19 @@ pub const ITEM_VIEW_OFFERED_CAPABILITIES: &[OfferedCapability] =
     &offers::<{ capability_tables::ITEM_VIEW_OFFERS_V1.len() }>(
         capability_tables::ITEM_VIEW_OFFERS_V1,
     );
-const BUNDLE_WORLD_UNTIMED_LEN: usize = BUNDLE_WORLD_OFFERED_CAPABILITIES.len() - 1;
-/// [`BUNDLE_WORLD_OFFERED_CAPABILITIES`] without capability 39, filtered at compile time so the
-/// bundle offer keeps one source and stays ascending. Fails to compile unless 39 is offered
-/// exactly once.
+const BUNDLE_WORLD_UNTIMED_LEN: usize = BUNDLE_WORLD_OFFERED_CAPABILITIES.len() - 2;
+/// [`BUNDLE_WORLD_OFFERED_CAPABILITIES`] without the timed-item capabilities, filtered at compile
+/// time so the bundle offer keeps one source and stays ascending.
 const BUNDLE_WORLD_UNTIMED_ARRAY: [OfferedCapability; BUNDLE_WORLD_UNTIMED_LEN] = {
     let all = BUNDLE_WORLD_OFFERED_CAPABILITIES;
     let mut out = [all[0]; BUNDLE_WORLD_UNTIMED_LEN];
     let (mut from, mut to) = (0, 0);
     while from < all.len() {
-        if all[from].id != oteryn_protocol_oteryn::timed_item::CAPABILITY_TIMED_ITEM_V1 {
+        if !matches!(
+            all[from].id,
+            oteryn_protocol_oteryn::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1
+                | oteryn_protocol_oteryn::timed_item::CAPABILITY_TIMED_ITEM_V1
+        ) {
             out[to] = all[from];
             to += 1;
         }
@@ -111,12 +158,10 @@ const BUNDLE_WORLD_UNTIMED_ARRAY: [OfferedCapability; BUNDLE_WORLD_UNTIMED_LEN] 
 pub(super) const BUNDLE_WORLD_UNTIMED_OFFERED_CAPABILITIES: &[OfferedCapability] =
     &BUNDLE_WORLD_UNTIMED_ARRAY;
 
-/// Bound of one session's selection. A test keeps the production offered set within it.
-/// CAPCAP-1 raised it from 32 to 64, CAPCAP-2 to 112, CAPCAP-4 to 128 and the WU26 native-client
-/// batch to 160. The combined package and capabilities 615–617 fit within 224, with room for
-/// conditional offers such as Training, Store, rule-violation and character presentation.
-/// A selection larger than this bound fails as `SelectionUnavailable`.
-pub const SELECTED_CAPACITY: usize = 224;
+/// Bound of one session's selection. The bundle with Training and Store already
+/// needs 225 slots, before additional mechanic offers. Keep the selection below
+/// the wire limit. Larger selections fail as `SelectionUnavailable`.
+pub const SELECTED_CAPACITY: usize = 255;
 const _: () = {
     assert!(BUNDLE_WORLD_OFFERED_CAPABILITIES.len() <= SELECTED_CAPACITY);
     assert!(SELECTED_CAPACITY < oteryn_protocol_oteryn::MAX_CAPABILITY_COUNT);

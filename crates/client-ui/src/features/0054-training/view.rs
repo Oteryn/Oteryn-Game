@@ -1,6 +1,6 @@
 use super::Panel;
 pub fn panel_text(panel: &Panel) -> String {
-    format!(
+    let mut text = format!(
         "Training\r\n{}\r\n{}\r\n{}",
         panel.batch_summary,
         panel.summary,
@@ -11,5 +11,12 @@ pub fn panel_text(panel: &Panel) -> String {
         } else {
             &panel.feedback
         }
-    )
+    );
+    if panel.choice_selected
+        && let Some(skills) = panel.skills
+    {
+        text.push_str("\r\n");
+        text.push_str(&super::choice_view::comparison_text(skills));
+    }
+    text
 }

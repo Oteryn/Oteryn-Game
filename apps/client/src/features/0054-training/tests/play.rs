@@ -20,6 +20,16 @@ struct Peer {
     exchanges: Arc<Script>,
 }
 impl Stepper for Peer {
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> std::result::Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+        let reply = self.feature(command).await?;
+        crate::play::tests::tests_audit::fixture_feature_exchange(command, progress, reply)
+    }
+
     fn feature_selected(&self, capability: u32) -> bool {
         capability == 54
     }
@@ -69,7 +79,11 @@ impl Stepper for Peer {
 }
 async fn ready(link: &PlayLink) -> Result<(), Error> {
     tokio::time::timeout(Duration::from_secs(3), async {
-        while !link.training_panel().selected || link.training_panel().pending {
+        while {
+            let mailbox = crate::play::mailbox::lock(&link.mailbox);
+            let panel = &mailbox.properties.training;
+            mailbox.scope_initialize || !panel.selected || panel.pending
+        } {
             tokio::task::yield_now().await;
         }
     })
@@ -96,7 +110,15 @@ async fn send(
     // A second click before a response must not produce another command.
     link.training_request(intent);
     exchanges.release.add_permits(1);
-    ready(link).await.checked()?;
+    if intent == Intent::Offline && status == CommandStatus::Accepted {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while link.training_panel().pending {
+                tokio::task::yield_now().await;
+            }
+        }).await.checked()?;
+    } else {
+        ready(link).await.checked()?;
+    }
     assert!(
         exchanges
             .entries
@@ -149,14 +171,9 @@ fn cp01_training_scenario() -> Result<(), Error> {
                         (Intent::Status, 67, vec![8, 2], 1, 100, 0),
                         (Intent::Start, 67, vec![8, 1, 16, 9, 24, 11], 1, 99, 0),
                         (Intent::Stop, 67, vec![8, 3], 2, 98, 0),
-                        (Intent::Offline, 66, vec![8, 7], 3, 0, 43200),
                     ];
                     for (intent, kind, payload, disposition, charges, pool_seconds) in cases {
-                        if kind == 66 {
-                            assert_eq!(wire::decode_offline_training(&payload).checked()?.get(), 7);
-                        } else {
-                            wire::decode_exercise_training(&payload).checked()?;
-                        }
+                        wire::decode_exercise_training(&payload).checked()?;
                         send(
                             &link,
                             &exchanges,
@@ -177,7 +194,6 @@ fn cp01_training_scenario() -> Result<(), Error> {
                         assert_eq!(link.training_panel().charges, Some(charges));
                         assert_eq!(link.training_panel().pool_seconds, Some(pool_seconds));
                     }
-                    assert!(link.training_panel().feedback.contains("logging you out"));
                     send(
                         &link,
                         &exchanges,
@@ -202,24 +218,53 @@ fn cp01_training_scenario() -> Result<(), Error> {
                     .await
                     .checked()?;
                     assert!(link.training_panel().feedback.contains("refused"));
-                    send(
-                        &link,
-                        &exchanges,
-                        Intent::Status,
-                        67,
-                        vec![8, 2],
-                        CommandStatus::Accepted,
-                        vec![8, 1],
-                    )
-                    .await
-                    .checked()?;
-                    assert!(link.training_panel().feedback.contains("Invalid"));
+                    // Keep the reducer's invalid-payload feedback covered separately
+                    // from the worker's fatal decode path.
+                    let mut invalid = link.training_panel();
+                    assert!(oteryn_client_ui::training::request(&mut invalid, 67));
+                    let command = FeatureCommand {
+                        capability: 54,
+                        kind: 67,
+                        payload: vec![8, 2],
+                    };
+                    let malformed = GatedCommandResult {
+                        command_id: 1,
+                        server_sequence: 1,
+                        status: CommandStatus::Accepted,
+                        payload: vec![8, 1],
+                    };
+                    assert!(!oteryn_client_ui::training::apply(&mut invalid, &command, &malformed));
+                    assert!(invalid.feedback.contains("Invalid"));
                     link.training_edit(1, "0".into());
                     link.training_request(Intent::Start);
                     assert!(!link.training_panel().pending);
 
-                    drop(link);
+                    let payload = vec![8, 7];
+                    assert_eq!(wire::decode_offline_training(&payload).checked()?.get(), 7);
+                    exchanges.entries.lock().unwrap_or_else(PoisonError::into_inner).push_back((
+                        66,
+                        payload,
+                        CommandStatus::Accepted,
+                        wire::encode_training_result(wire::TrainingResult {
+                            disposition: 3,
+                            revision: 1,
+                            charges: 0,
+                            pool_seconds: 43200,
+                        }).checked()?,
+                    ));
+                    link.training_request(Intent::Offline);
+                    assert!(link.training_panel().pending);
+                    link.training_request(Intent::Offline);
+                    exchanges.release.add_permits(1);
                     task.await.checked()?;
+                    assert!(exchanges.entries.lock().unwrap_or_else(PoisonError::into_inner).is_empty());
+                    let panel = link.training_panel();
+                    assert_eq!(panel.charges, Some(0));
+                    assert_eq!(panel.pool_seconds, Some(43200));
+                    assert!(panel.feedback.contains("logging you out"));
+                    assert!(panel.offline_confirmed);
+
+                    drop(link);
                     Ok::<(), Error>(())
                 })
                 .checked()?
@@ -245,3 +290,5 @@ impl<T, E: std::fmt::Debug> Checked<T> for Result<T, E> {
 }
 
 include!("batch.rs");
+
+mod offline_choice;

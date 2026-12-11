@@ -234,7 +234,7 @@ fn project_current_wheel_flat(
     Ok(Some((flat, wheel.authority_revision)))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod wheel_magnitude_tests {
     use super::*;

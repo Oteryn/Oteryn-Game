@@ -1,0 +1,29 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.short_sword_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.kv.shortswordbook",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/kv/shortswordbook"
+      },
+      "recipe_digest": "sha256:85cf35ea353dfe4e56100d70c980faf8a7fbbe2b353012b8c8eae19f08185f02",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.kv.shortswordbook"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.kv.shortswordbook"
+      },
+      "pg_case": "r4_c02_short_sword_quest_source_claims_refuse_and_replay",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

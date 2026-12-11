@@ -7,6 +7,7 @@ use oteryn_client_runtime::{
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 fn response(ordinal: u16, quantity: u32) -> BossRewardsResponse {
     BossRewardsResponse {
+        item_names: Default::default(),
         status: CommandStatus::Accepted,
         reply: Some(BossRewardsReply::Browse(wire::BrowseReply {
             status: wire::BossRewardStatus::Ok,

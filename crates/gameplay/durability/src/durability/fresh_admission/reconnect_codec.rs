@@ -135,11 +135,6 @@ fn write_complete_reconnect(
 ) -> Result<()> {
     let recovery = &operation.recovery;
     let original = &recovery.original;
-    // Only same-session reauthenticated recovery is durable here; a replacement onto a
-    // new session and fast-reconnect proof delivery have no owner yet.
-    let CompleteReconnectCredentialV1::Recovery(credential) = &recovery.credential else {
-        return Err(DurabilityError::Unavailable);
-    };
     if recovery.version != 1
         || recovery.mode != CompleteReconnectModeV1::SameSession
         || operation.replacement.is_some()
@@ -218,6 +213,31 @@ fn write_complete_reconnect(
         ],
     )?;
     write_changes(w, &original.claims)?;
+    let credential = match &recovery.credential {
+        CompleteReconnectCredentialV1::Recovery(credential) => credential,
+        CompleteReconnectCredentialV1::Fast(binding) => {
+            let digests = binding.durable_digests.as_ref().ok_or(DurabilityError::Unavailable)?;
+            w.tag(2)?;
+            w.bytes(digests.channel.as_bytes())?;
+            w.bytes(&digests.predecessor_hash)?;
+            w.i64(digests.predecessor_expires_at)?;
+            w.bytes(&digests.successor_hash)?;
+            w.i64(digests.successor_expires_at)?;
+            w.u64(binding.proof_generation)?;
+            w.u64(binding.replacement_proof_generation)?;
+            w.i64(binding.verified_at)?;
+            w.u64(binding.compatibility.account_security_generation())?;
+            for fence in [binding.compatibility.platform_security_evidence(), binding.compatibility.proof_trust_evidence()] {
+                w.text(fence.authority())?;
+                w.text(fence.purpose())?;
+                w.text(fence.scope())?;
+                w.text(fence.source_revision())?;
+                w.text(fence.decision_identity())?;
+                w.i64(fence.source_observed_at())?;
+            }
+            return Ok(());
+        }
+    };
     w.tag(1)?;
     w.bytes(&credential.grant_nonce)?;
     w.u64(credential.account_security_generation)?;

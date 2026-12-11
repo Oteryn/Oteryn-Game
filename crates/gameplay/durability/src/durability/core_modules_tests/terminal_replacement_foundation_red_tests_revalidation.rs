@@ -34,7 +34,7 @@ fn v2_replacement_root_ready_miss_is_fail_closed_without_connect() {
 
             assert!(matches!(
                 journal.prepare(&request).await,
-                Err(super::DurabilityError::RootUnavailable)
+                Err(super::DurabilityError::RootNotReady)
             ));
             assert!(!root.is_ready());
             assert!(root.has_ready_demand());

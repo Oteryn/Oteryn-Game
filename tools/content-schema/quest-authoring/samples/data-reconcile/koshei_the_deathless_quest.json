@@ -1,0 +1,273 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.koshei_the_deathless_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "canary:interaction/koshei_the_deathless_quest/action_bag",
+            "semantics": {
+              "action_id": 40532,
+              "storage_key": 483293,
+              "required_storage": -1,
+              "reward": {
+                "container_item_id": 2853,
+                "container_count": 1,
+                "document_item_id": 2834,
+                "document_count": 1,
+                "document_name": "Famous Inhabitants of Darashia, Page 2",
+                "doc_text_operand": "local documentContent"
+              },
+              "set_storage": 0,
+              "storage_semantics": "Crystal passes no value. Its Lua binding reads the missing argument with lua_tonumber, which yields 0.",
+              "storage_binding_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "src/lua/functions/creatures/player/player_functions.cpp",
+                "line": 2727
+              },
+              "numeric_argument_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "src/lua/functions/lua_functions_loader.hpp",
+                "line": 74
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/koshei_the_deathless_quest/action_bag.lua",
+              "line": 14
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/koshei_the_deathless_quest/action_boss",
+            "semantics": {
+              "item_id": 7532,
+              "target_item_id": 7535,
+              "required_storage": "Storage.Quest.U8_1.KosheiTheDeathless.RewardDoor",
+              "required_storage_below": 1,
+              "consume_item_count": 1,
+              "set_storage": 1,
+              "source_difference": "Crystal checks target 7535 and the reward-door storage. The donor callback does not require a SweetyCyclops.AmuletStatus read."
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/koshei_the_deathless_quest/action_boss.lua",
+              "line": 4
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/koshei_the_deathless_quest/action_switch",
+            "semantics": {
+              "unique_id": 3070,
+              "required_statues": [
+                {
+                  "position": [
+                    33276,
+                    32444,
+                    8
+                  ],
+                  "item_id": 2062
+                },
+                {
+                  "position": [
+                    33278,
+                    32450,
+                    8
+                  ],
+                  "item_id": 2062
+                },
+                {
+                  "position": [
+                    33284,
+                    32450,
+                    8
+                  ],
+                  "item_id": 2062
+                },
+                {
+                  "position": [
+                    33281,
+                    32442,
+                    8
+                  ],
+                  "item_id": 2063
+                },
+                {
+                  "position": [
+                    33286,
+                    32444,
+                    8
+                  ],
+                  "item_id": 2063
+                }
+              ],
+              "coffin_position": [
+                33273,
+                32458,
+                8
+              ],
+              "disallowed_coffin_item_id": 167,
+              "coffin_transform": [
+                162,
+                167
+              ],
+              "revert_after_seconds": 120
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/koshei_the_deathless_quest/action_switch.lua",
+              "line": 22
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/koshei_the_deathless_quest/action_bag.lua",
+        "line": 14
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "canary:interaction/koshei_the_deathless_quest/action_bag",
+            "semantics": {
+              "action_id": 40532,
+              "storage_key": 483293,
+              "required_storage": -1,
+              "reward": {
+                "container_item_id": 2853,
+                "container_count": 1,
+                "document_item_id": 2834,
+                "document_count": 1,
+                "document_name": "Famous Inhabitants of Darashia, Page 2",
+                "doc_text_operand": "local documentContent"
+              },
+              "set_storage": 0,
+              "storage_semantics": "Crystal passes no value. Its Lua binding reads the missing argument with lua_tonumber, which yields 0.",
+              "storage_binding_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "src/lua/functions/creatures/player/player_functions.cpp",
+                "line": 2727
+              },
+              "numeric_argument_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "src/lua/functions/lua_functions_loader.hpp",
+                "line": 74
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/koshei_the_deathless_quest/action_bag.lua",
+              "line": 14
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/koshei_the_deathless_quest/action_boss",
+            "semantics": {
+              "item_id": 7532,
+              "target_item_id": 7535,
+              "required_storage": "Storage.Quest.U8_1.KosheiTheDeathless.RewardDoor",
+              "required_storage_below": 1,
+              "consume_item_count": 1,
+              "set_storage": 1,
+              "source_difference": "Crystal checks target 7535 and the reward-door storage. The donor callback does not require a SweetyCyclops.AmuletStatus read."
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/koshei_the_deathless_quest/action_boss.lua",
+              "line": 4
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/koshei_the_deathless_quest/action_switch",
+            "semantics": {
+              "unique_id": 3070,
+              "required_statues": [
+                {
+                  "position": [
+                    33276,
+                    32444,
+                    8
+                  ],
+                  "item_id": 2062
+                },
+                {
+                  "position": [
+                    33278,
+                    32450,
+                    8
+                  ],
+                  "item_id": 2062
+                },
+                {
+                  "position": [
+                    33284,
+                    32450,
+                    8
+                  ],
+                  "item_id": 2062
+                },
+                {
+                  "position": [
+                    33281,
+                    32442,
+                    8
+                  ],
+                  "item_id": 2063
+                },
+                {
+                  "position": [
+                    33286,
+                    32444,
+                    8
+                  ],
+                  "item_id": 2063
+                }
+              ],
+              "coffin_position": [
+                33273,
+                32458,
+                8
+              ],
+              "disallowed_coffin_item_id": 167,
+              "coffin_transform": [
+                162,
+                167
+              ],
+              "revert_after_seconds": 120
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/koshei_the_deathless_quest/action_switch.lua",
+              "line": 22
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/koshei_the_deathless_quest/action_bag.lua",
+        "line": 14
+      }
+    }
+  ],
+  "unresolved": []
+}

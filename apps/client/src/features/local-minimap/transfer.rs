@@ -196,7 +196,7 @@ impl Saved {
                 !(0..=65535).contains(&m.x)
                     || !(0..=65535).contains(&m.y)
                     || !(0..=15).contains(&m.floor)
-                    || m.color > 3
+                    || usize::from(m.color) >= Marker::ICONS.len()
                     || m.label.trim().is_empty()
                     || m.label.len() > 128
                     || m.label.chars().any(char::is_control)
@@ -223,5 +223,32 @@ impl crate::play::PlayView {
         }
         map.cells.insert((7, 500, 500), 55);
         self.minimap = std::sync::Arc::new(std::sync::Mutex::new(map));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn minimap_cache_validation_accepts_exactly_the_crystal_icon_ids() {
+        let mut map = Minimap::default();
+        // Exercise the editor and cache validator over the entire range of serialized values.
+        for id in 0..=u8::MAX {
+            let valid = id < 20;
+            assert_eq!(
+                map.edit_marker(100, 200, 7, "Camp".into(), id).is_ok(),
+                valid,
+                "editor ID {id}"
+            );
+            let saved = map.snapshot(vec![Marker {
+                x: 100,
+                y: 200,
+                floor: 7,
+                label: "Camp".into(),
+                color: id,
+            }]);
+            assert_eq!(saved.validate().is_ok(), valid, "cache ID {id}");
+        }
     }
 }

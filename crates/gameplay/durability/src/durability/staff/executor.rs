@@ -355,6 +355,20 @@ pub(super) async fn execute(
             )
         }
         Message::Request(r) => {
+            let allowed: bool =
+                sqlx::query_scalar("SELECT game_adm_g10_native_principal_allowed($1,$2,$3,$4,$5)")
+                    .bind(env)
+                    .bind(&auth.envelope.principal)
+                    .bind(sqlx::types::Uuid::from_bytes(
+                        *fence.character_id.as_bytes(),
+                    ))
+                    .bind(trust.activation())
+                    .bind(trust.current_roster())
+                    .fetch_one(&mut **tx)
+                    .await?;
+            if !allowed {
+                return Ok(None);
+            }
             if pending.is_some()
                 || r.world_id != hex_id(fence.runtime_scope.world_id().as_bytes())
                 || r.channel_id

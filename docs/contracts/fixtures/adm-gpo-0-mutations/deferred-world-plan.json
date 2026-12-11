@@ -1,0 +1,40 @@
+{
+  "plan": {
+    "contract": "oteryn.admin-effect-job.v1",
+    "job_id": "019a5620-0000-7000-8000-000000000030",
+    "expires_at": "2026-11-05T12:20:00Z",
+    "stages": [
+      {
+        "stage_id": "019a5620-0000-7000-8000-000000000031",
+        "operation": "world.drain",
+        "deadline": "2026-11-05T12:20:00Z",
+        "targets": [
+          {
+            "world_id": "019a5620-0000-7000-8000-000000000011",
+            "node_id": "019a5620-0000-7000-8000-000000000012",
+            "character_id": null,
+            "account_ref": null
+          }
+        ],
+        "expected_revision_digest": "_ls0bvS9k_P4sdrQRDwYnrY8h5JEM9fnwuv74ckOoOc",
+        "params": {}
+      },
+      {
+        "stage_id": "019a5620-0000-7000-8000-000000000032",
+        "operation": "world.restart",
+        "deadline": "2026-11-05T12:20:00Z",
+        "targets": [
+          {
+            "world_id": "019a5620-0000-7000-8000-000000000011",
+            "node_id": "019a5620-0000-7000-8000-000000000012",
+            "character_id": null,
+            "account_ref": null
+          }
+        ],
+        "expected_revision_digest": "3swAICFff8Cj7CMmDHZMGvg5XWitrh6QwAEs3ao7a0U",
+        "params": {}
+      }
+    ]
+  },
+  "plan_digest": "jTXPdHn7LlfnYcwDWAXI9oqLQI6G4DgGpSgmEcY9cVA"
+}

@@ -1,20 +1,80 @@
 use super::*;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn open_snapshot_chat(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+        chat: bool,
+        npc: bool,
+    ) -> Result<oteryn_protocol_oteryn::chat::ChatRoomSet, AdmissionRefusal> {
+        let session = admitted.game_session_id;
+        let speaker = if self.states.chat.knows(session) {
+            None
+        } else {
+            Some(
+                self.chat_speaker_name(session)
+                    .await
+                    .ok_or(AdmissionRefusal::Unavailable)?,
+            )
+        };
+        let sex = if npc {
+            self.npc_speaker_sex(session).await
+        } else {
+            None
+        };
+        // Keep the generation owner through every synchronous mutation. Recovery
+        // publishes its successor generation under this same lock.
+        let _transport = self
+            .await_current_join_transport(actor, admitted)
+            .await
+            .ok_or(AdmissionRefusal::Rejected)?;
+        if !self.states.chat.knows(session) {
+            let (name, character, level) = speaker.ok_or(AdmissionRefusal::Unavailable)?;
+            self.states
+                .chat
+                .admit_as(session, &name, Some(character), self.owner_now());
+            self.states.chat.admit_level(session, level);
+        }
+        if chat {
+            self.states.chat.refresh(session);
+        }
+        if npc {
+            self.reset_npc_session(session, sex);
+        }
+        Ok(self.states.chat.show_rooms(session))
+    }
+
     pub(in crate::gameplay_transport) async fn open_npc_session(&self, session: GameSessionId) {
         // A client without chat still has a conversation state, held with the chat session.
         if !self.states.chat.knows(session) {
             self.chat_open(session).await;
         }
-        if let Ok(Some(fence)) = self
+        let sex = self.npc_speaker_sex(session).await;
+        self.reset_npc_session(session, sex);
+    }
+
+    async fn npc_speaker_sex(
+        &self,
+        session: GameSessionId,
+    ) -> Option<crate::domain::appearance::Sex> {
+        let fence = self
             .root
             .observe_current_gameplay_fence(self.character, session, true)
             .await
-            && let Ok(sex) = self
-                .root
-                .read_character_sex(self.character, fence.character_id)
-                .await
-        {
+            .ok()??;
+        self.root
+            .read_character_sex(self.character, fence.character_id)
+            .await
+            .ok()
+    }
+
+    fn reset_npc_session(
+        &self,
+        session: GameSessionId,
+        sex: Option<crate::domain::appearance::Sex>,
+    ) {
+        if let Some(sex) = sex {
             self.states.chat.set_female_npc_speaker(
                 session,
                 matches!(sex, crate::domain::appearance::Sex::Female),

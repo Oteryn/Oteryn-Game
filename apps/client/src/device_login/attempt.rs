@@ -13,6 +13,8 @@ struct LastCharacter {
 pub struct DeviceAttempt {
     pub(super) state: tokio::sync::OwnedMutexGuard<State>,
     pub(super) vault: Arc<dyn vault::Vault>,
+    #[cfg(target_os = "linux")]
+    pub(super) storage_notice: Arc<AtomicBool>,
     pub(super) _lock: Option<std::fs::File>,
     pub(super) remembered: bool,
     pub(super) options: MiscellaneousPreferences,
@@ -32,20 +34,82 @@ impl DeviceAttempt {
         if !self.options.stay_logged_in {
             return Ok(());
         }
+        #[cfg(not(target_os = "linux"))]
         self.sign_out(client).await;
+        #[cfg(target_os = "linux")]
+        {
+            if self.has_session() {
+                self.sign_out(client).await;
+            }
+            // Platform permits one enrollment per bearer. Confirm writability before
+            // choosing its class; a read probe alone cannot detect denied writes.
+            if self.remembered && !self.vault.probe_write() {
+                self.use_process_only();
+            }
+        }
         if !self.remembered {
             self.state.key = Some(SessionKey::generate()?);
         }
         let session = client
             .enroll_device(token, self.remembered, self.state.key.as_ref(), cancel)
             .await?;
+        #[cfg(target_os = "linux")]
+        if self.remembered {
+            return self.save_for_current_login(session, None);
+        }
         self.save(client, session).await
     }
+
+    #[cfg(target_os = "linux")]
+    fn use_process_only(&mut self) {
+        self.storage_notice.store(true, Ordering::Release);
+        self.state.storage_failed = true;
+        self.state.remembered = false;
+        self.remembered = false;
+    }
+
+    #[cfg(target_os = "linux")]
+    fn save_for_current_login(
+        &mut self,
+        session: DeviceSession,
+        predecessor: Option<&DeviceCredential>,
+    ) -> Result<(), NativeLoginError> {
+        if let Some(predecessor) = predecessor {
+            self.state.pending.retain(|pending| pending != predecessor);
+        }
+        if self.vault.write(&session.vault_bytes()?).is_err() {
+            // Keep the existing family in memory. The Platform class stays unchanged.
+            self.use_process_only();
+            // A timed-out store might have committed the item. Fence restart
+            // without revoking the session this process still holds.
+            if !self.vault.process_only()
+                && !self.vault.credential_absent().unwrap_or(false)
+                && let Some(folder) = &self.folder
+            {
+                revocation_intent::publish_intent(&folder.join(revocation_intent::INTENT_FILE))?;
+                self.state.unverified_store = true;
+            }
+            self.journal
+                .observe_process_credential(Some(&session.device_credential))?;
+            if let Some(predecessor) = predecessor {
+                self.journal.defer_process_rotation(predecessor)?;
+            }
+        } else {
+            self.state.remembered = true;
+        }
+        self.state.session = Some(session);
+        self.state.vault_clear_failed = false;
+        Ok(())
+    }
+
     fn take(&mut self) -> Result<DeviceSession, NativeLoginError> {
         if self.remembered {
             let session = self.state.session.as_ref().ok_or_else(storage_error)?;
             // A cancellation can arrive after the live vault is cleared but before
             // the Platform returns the successor. Preserve the family for replay.
+            #[cfg(target_os = "linux")]
+            self.journal.stage_rotation(session)?;
+            #[cfg(not(target_os = "linux"))]
             self.journal.stage(&session.device_credential)?;
         }
         let session = self.state.session.take().ok_or_else(storage_error)?;
@@ -62,6 +126,8 @@ impl DeviceAttempt {
         if self.remembered && self.vault.write(&session.vault_bytes()?).is_err() {
             self.remember_revocation(session.device_credential);
             self.sign_out(client).await;
+            #[cfg(target_os = "linux")]
+            self.use_process_only();
             return Err(storage_error());
         }
         self.journal
@@ -79,6 +145,7 @@ impl DeviceAttempt {
     ) -> Result<(), NativeLoginError> {
         self.state.pending.retain(|pending| pending != predecessor);
         self.save(client, session).await?;
+        #[cfg(not(target_os = "linux"))]
         if self.remembered {
             self.journal.discard(predecessor)?;
         }
@@ -116,6 +183,11 @@ impl DeviceAttempt {
         };
         match result {
             Ok((session, ticket)) => {
+                #[cfg(target_os = "linux")]
+                if self.remembered {
+                    self.save_for_current_login(session, Some(&previous.device_credential))?;
+                    return Ok(ticket);
+                }
                 self.save_rotation(client, &previous.device_credential, session)
                     .await?;
                 Ok(ticket)
@@ -124,6 +196,7 @@ impl DeviceAttempt {
                 // Discard local session state even when the player has already cancelled.
                 self.forget_session();
                 let _ = self.journal.observe_process_credential(None);
+                #[cfg(not(target_os = "linux"))]
                 let _ = self.clear_vault();
                 tokio::select! {
                     biased;
@@ -141,10 +214,25 @@ impl DeviceAttempt {
         &mut self,
         client: &NativeLoginClient,
     ) -> Result<(), NativeLoginError> {
+        #[cfg(target_os = "linux")]
+        let family = self
+            .state
+            .session
+            .as_ref()
+            .map(|session| session.family_id.clone());
+        #[cfg(target_os = "linux")]
+        let local = self.clear_vault();
         self.forget_session();
         self.journal.observe_process_credential(None)?;
+        #[cfg(not(target_os = "linux"))]
         let local = self.clear_vault();
         let remote = self.revoke_pending(client).await;
+        #[cfg(target_os = "linux")]
+        if remote.is_ok()
+            && let Some(family) = family
+        {
+            self.journal.discard_family(&family, None);
+        }
         local.and(remote)
     }
 
@@ -156,36 +244,82 @@ impl DeviceAttempt {
         self.state.remembered = false;
     }
 
+    /// Returns true after remote revocation, or false when durable replay is queued.
     pub(super) async fn revoke_before_vault_clear(
         &mut self,
         client: &NativeLoginClient,
-    ) -> Result<(), NativeLoginError> {
+    ) -> Result<bool, NativeLoginError> {
         if let Some(session) = self.state.session.take() {
             self.remember_revocation(session.device_credential);
         }
         self.state.key = None;
         self.state.remembered = false;
-        if let Some(bytes) = self.vault.read().map_err(|_| storage_error())?
-            && bytes.len() <= 1024
-            && let Ok(session) = serde_json::from_slice::<DeviceSession>(&bytes)
-        {
+        let stored = self
+            .vault
+            .read()
+            .map_err(|_| storage_error())?
+            .filter(|bytes| bytes.len() <= 1024)
+            .and_then(|bytes| serde_json::from_slice::<DeviceSession>(&bytes).ok());
+        #[cfg(target_os = "linux")]
+        let family = stored.as_ref().map(|session| session.family_id.clone());
+        if let Some(session) = stored {
             self.remember_revocation(session.device_credential);
         }
         if self.journal.has_folder() {
-            for credential in &self.state.pending {
-                self.journal.stage(credential)?;
-            }
-            self.clear_vault()?;
+            #[cfg(not(target_os = "linux"))]
+            let staged = self
+                .state
+                .pending
+                .iter()
+                .try_for_each(|credential| self.journal.stage(credential));
+            #[cfg(not(target_os = "linux"))]
+            staged?;
+            #[cfg(target_os = "linux")]
+            let deferred = self.journal.stage_sign_out(&self.state.pending)?;
+            #[cfg(not(target_os = "linux"))]
+            let local = self.clear_vault();
+            #[cfg(target_os = "linux")]
+            self.clear_remembered_vault()?;
+            #[cfg(not(target_os = "linux"))]
+            local?;
             self.state.pending.clear();
-            self.journal.replay(client, &[]).await
+            #[cfg(target_os = "linux")]
+            if deferred {
+                // Credentials already have durable journal entries. Recovery
+                // can replay them after the retired clear releases its lock.
+                return Ok(false);
+            }
+            #[cfg(not(target_os = "linux"))]
+            let remote = self.journal.replay(client, &[]).await;
+            #[cfg(target_os = "linux")]
+            let remote = match family {
+                Some(family) => self.journal.replay_sign_out(client, &family).await,
+                None => self.journal.replay(client, &[]).await,
+            };
+            remote.map(|()| true)
         } else {
             self.revoke_pending(client).await?;
-            self.clear_vault()
+            #[cfg(not(target_os = "linux"))]
+            let local = self.clear_vault();
+            #[cfg(target_os = "linux")]
+            let local = self.clear_remembered_vault();
+            local.map(|()| true)
         }
     }
 
+    #[cfg(target_os = "linux")]
+    fn clear_remembered_vault(&mut self) -> Result<(), NativeLoginError> {
+        let result = self.vault.clear().map_err(|_| storage_error());
+        self.state.vault_clear_failed = result.is_err();
+        result
+    }
+
     fn clear_vault(&mut self) -> Result<(), NativeLoginError> {
-        let failed = self.vault.available() && self.vault.clear().is_err();
+        #[cfg(not(target_os = "linux"))]
+        let available = self.vault.available();
+        #[cfg(target_os = "linux")]
+        let available = self.remembered || self.state.remembered;
+        let failed = available && self.vault.clear().is_err();
         self.state.vault_clear_failed = failed;
         if failed { Err(storage_error()) } else { Ok(()) }
     }
@@ -203,11 +337,9 @@ impl DeviceAttempt {
         let mut index = 0;
         let mut result = Ok(());
         while let Some(credential) = self.state.pending.get(index) {
-            match client
-                .revoke_device(credential, CancellationToken::new())
-                .await
-            {
+            match self.journal.revoke_queued(client, credential).await {
                 Ok(()) => {
+                    #[cfg(not(target_os = "linux"))]
                     if self.remembered {
                         self.journal.discard(credential)?;
                     }
@@ -233,19 +365,11 @@ impl DeviceAttempt {
             return None;
         }
         let saved: LastCharacter = serde_json::from_slice(&bytes).ok()?;
-        let row = rows
-            .iter()
+        rows.iter()
             .find(|row| row.available && row.character.character_id == saved.character)?;
-        if saved
-            .channel
-            .as_ref()
-            .is_some_and(|id| !row.channels.iter().any(|c| &c.id == id))
-        {
-            return None;
-        }
         Some(crate::character_selection::SelectionAction::Play {
             character_id: saved.character,
-            channel_id: saved.channel,
+            channel_id: None,
         })
     }
     pub fn remember_selection(&self, character: &str, channel: Option<&str>) {

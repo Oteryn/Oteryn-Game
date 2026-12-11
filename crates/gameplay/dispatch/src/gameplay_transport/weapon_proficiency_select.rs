@@ -33,6 +33,7 @@ use oteryn_gameplay_domain::domain::weapon_proficiency::{
 use oteryn_protocol_oteryn::weapon_proficiency::{
     SelectPerkReply, SelectPerkRequest, SelectPerkResult,
 };
+use oteryn_protocol_oteryn::weapon_proficiency_receipt::Submission;
 
 macro_rules! authority_methods {
     () => {
@@ -208,9 +209,36 @@ fn occurrence(
     session: GameSessionId,
     command_id: u64,
 ) -> Option<ProficiencyOccurrence> {
+    submission_occurrence(
+        Submission::Select,
+        actor.placement_identity(),
+        session,
+        command_id,
+    )
+}
+
+pub(super) fn submission_occurrence(
+    submission: Submission,
+    actor_placement: [u8; 16],
+    session: GameSessionId,
+    command_id: u64,
+) -> Option<ProficiencyOccurrence> {
+    let label: &[u8] = match submission {
+        Submission::Select => b"oteryn:proficiency-select-occurrence:v1",
+        Submission::Modify => b"oteryn:proficiency-modification-occurrence:v1",
+    };
+    ProficiencyOccurrence::from_bytes(derived(label, actor_placement, session, command_id)).ok()
+}
+
+fn derived(
+    label: &[u8],
+    actor_placement: [u8; 16],
+    session: GameSessionId,
+    command_id: u64,
+) -> [u8; 16] {
     let digest = Sha256::new()
-        .chain_update(b"oteryn:proficiency-select-occurrence:v1")
-        .chain_update(actor.placement_identity())
+        .chain_update(label)
+        .chain_update(actor_placement)
         .chain_update(session.as_bytes())
         .chain_update(command_id.to_be_bytes())
         .finalize();
@@ -218,7 +246,7 @@ fn occurrence(
     bytes.copy_from_slice(&digest[..16]);
     bytes[6] = (bytes[6] & 15) | 0x70;
     bytes[8] = (bytes[8] & 63) | 0x80;
-    ProficiencyOccurrence::from_bytes(bytes).ok()
+    bytes
 }
 
 /// A receipt of this occurrence answers the command again only if it is the same selection.
@@ -440,7 +468,7 @@ impl WeaponProficiencyDispatch {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used, reason = "unit fixtures construct valid tracks")]
 mod tests {
     use super::*;

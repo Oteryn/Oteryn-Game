@@ -33,7 +33,6 @@ fn views() -> std::result::Result<ContainerViews, Box<dyn std::error::Error>> {
     })
 }
 fn app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
-    use bevy::asset::AssetPlugin;
     let (link, commands, outbox) = play_channel();
     PlayLink::bevy_items_fixture(
         &outbox,
@@ -42,6 +41,12 @@ fn app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
         true,
         true,
     );
+    Ok((inventory_app(link)?, commands, outbox))
+}
+
+fn inventory_app(link: PlayLink) -> Result<App> {
+    use bevy::asset::AssetPlugin;
+
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
@@ -68,7 +73,7 @@ fn app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
     super::super::modal::install(&mut app);
     install(&mut app);
     app.update();
-    Ok((app, commands, outbox))
+    Ok(app)
 }
 fn click(app: &mut App, name: &str) -> Result {
     let entity = app
@@ -83,7 +88,7 @@ fn click(app: &mut App, name: &str) -> Result {
 }
 #[test]
 fn container_header_and_destination_choice_dispatch_ordered_real_handles_once() -> Result {
-    let (mut app, mut commands, _) = app()?;
+    let (mut app, mut commands, outbox) = app()?;
     click(&mut app, "inventory.bulk.open")?;
     app.update();
     assert!(
@@ -96,7 +101,7 @@ fn container_header_and_destination_choice_dispatch_ordered_real_handles_once() 
             .container_activate(1)
     );
     click(&mut app, "inventory.bulk.destination")?;
-    let PlayCommand::MoveContainerContents(requests) = commands.try_recv()? else {
+    let Some(requests) = outbox.fixture_bulk_requests(commands.try_recv()?) else {
         return Err("bulk move".into());
     };
     assert_eq!(requests.len(), 2);
@@ -263,68 +268,6 @@ fn container_windows_minimize_and_resize_independently_without_closing() -> Resu
 }
 
 #[test]
-fn browse_pagination_uses_server_indexes_and_rejects_stale_page_buttons() -> Result {
-    use oteryn_session::browse_field::{
-        BrowseFieldIntent, BrowseFieldPage, decode_browse_field_intent,
-    };
-    let (mut app, mut commands, outbox) = app()?;
-    let mut page_views = views()?;
-    page_views.views.truncate(1);
-    let view = &mut page_views.views[0];
-    view.capacity = 30;
-    view.entries = (0..30)
-        .map(|id| tests::entry(100 + id, 1))
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    view.browse = Some(BrowseFieldPage {
-        position: oteryn_session::item_view::WorldTilePosition {
-            x: 100,
-            y: 100,
-            floor: -7,
-        },
-        index: 30,
-        total: 61,
-    });
-    replace_views(&outbox, page_views.clone());
-    app.update();
-    assert!(has_text(&mut app, "Browse Field (30/61)"));
-    assert!(has_text(&mut app, "Page 2 of 3"));
-    // Change the authoritative page while its old Previous control still exists.
-    page_views.views[0].browse.as_mut().ok_or("browse")?.index = 0;
-    replace_views(&outbox, page_views.clone());
-    click(&mut app, "inventory.container.0.previous")?;
-    assert!(commands.try_recv().is_err(), "stale page seek");
-    app.update();
-    assert!(click(&mut app, "inventory.container.0.previous").is_err());
-    page_views.views[0].browse.as_mut().ok_or("browse")?.index = 30;
-    replace_views(&outbox, page_views.clone());
-    app.update();
-    click(&mut app, "inventory.container.0.next")?;
-    let PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
-        return Err("page command".into());
-    };
-    assert_eq!((command.capability, command.command_type), (230, 440));
-    assert_eq!(
-        decode_browse_field_intent(&command.payload).map_err(|e| format!("{e:?}"))?,
-        BrowseFieldIntent::Seek {
-            view_id: 0,
-            index: 60
-        }
-    );
-    click(&mut app, "inventory.container.0.next")?;
-    assert!(commands.try_recv().is_err(), "duplicate pending seek");
-    // The server returns the final partial page; navigation reflects that page only.
-    page_views.views[0].browse.as_mut().ok_or("browse")?.index = 60;
-    page_views.views[0].entries.truncate(1);
-    replace_views(&outbox, page_views);
-    app.update();
-    assert!(
-        click(&mut app, "inventory.container.0.next").is_err(),
-        "last page has no next control"
-    );
-    Ok(())
-}
-
-#[test]
 fn container_geometry_rejects_recycled_views_and_bounds_row_controls() -> Result {
     let (mut app, mut commands, outbox) = app()?;
     let original = app
@@ -455,7 +398,7 @@ fn ground_up(app: &mut App, view: u8) -> Option<Entity> {
 #[test]
 fn ground_container_up_opens_its_browse_field_and_shows_the_server_view() -> Result {
     use oteryn_session::{
-        CommandStatus, GatedCommandResult,
+        AppliedDelta, CommandStatus, GatedCommandResult, SessionEvent,
         browse_field::BrowseFieldPage,
         container_tree::{
             ContainerViewIntent, ContainerViewOutcome, decode_container_view_intent,
@@ -490,6 +433,12 @@ fn ground_container_up_opens_its_browse_field_and_shows_the_server_view() -> Res
         status: CommandStatus::Accepted,
         payload: encode_container_view_result(ContainerViewOutcome::Opened),
     });
+    let owner = app.world().non_send::<HostOwner>();
+    let panel = owner.play.as_ref().ok_or("play")?.link.browse_field_panel();
+    assert!(
+        panel.feedback.is_none(),
+        "Opened waits for the Browse Field projection"
+    );
     // The server replaces the same window id by the tile's browse field.
     let mut field = views()?;
     field.views.truncate(1);
@@ -503,17 +452,19 @@ fn ground_container_up_opens_its_browse_field_and_shows_the_server_view() -> Res
         index: 0,
         total: 2,
     });
-    replace_views(&outbox, field);
+    outbox.push(vec![SessionEvent::ContainerViews(AppliedDelta {
+        server_sequence: 2,
+        base_revision: 1,
+        new_revision: 2,
+        value: field,
+    })]);
     app.update();
     assert!(has_text(&mut app, "Browse Field (2/2)"));
     assert!(ground_up(&mut app, 0).is_none(), "a browse field has no Up");
     let owner = app.world().non_send::<HostOwner>();
     let panel = owner.play.as_ref().ok_or("play")?.link.browse_field_panel();
     assert!(!panel.pending);
-    assert_eq!(
-        panel.feedback.as_deref(),
-        Some("Field contents updated by the server")
-    );
+    assert_eq!(panel.feedback.as_deref(), Some("Opened"));
     Ok(())
 }
 
@@ -563,6 +514,12 @@ fn item_menu(app: &mut App, handle: u64, write: bool) -> Result {
     app.world_mut().trigger(Activate { entity });
     Ok(())
 }
+impl PlayLink {
+    pub(crate) fn click_bevy_timed_item(self, target: oteryn_session::ItemHandle) -> Result {
+        item_menu(&mut inventory_app(self)?, target.get(), false)
+    }
+}
+
 fn property_form(link: &PlayLink, title: &str) -> Result<crate::play::FeatureForm> {
     crate::play::FeatureForm::all()
         .iter()
@@ -966,9 +923,16 @@ fn item_context_menu_near_the_bottom_keeps_every_row_inside_the_viewport() -> Re
     Ok(())
 }
 
+mod browse;
+
 #[path = "bulk_tests/classification.rs"]
 mod classification;
 
 mod expiry;
 
 mod nested;
+
+mod inscription_attribution;
+
+#[path = "bulk_tests/browse_feedback.rs"]
+mod browse_feedback;

@@ -1,4 +1,8 @@
 //! GUILD-1: run the real bounded World pass for the node serve lifetime.
+use super::{
+    runtime_status::workers::{self, Worker},
+    scheduler_diagnostics::pass,
+};
 use crate::durability::{
     DurabilityRoot, character_authority::ReconciledCharacterAuthority,
     runtime_scope_assignment::NodeIncarnationProof,
@@ -15,24 +19,22 @@ pub(super) async fn run(
     stop: &CancellationToken,
 ) {
     let mut cursor = None;
+    workers::started(Worker::Guild);
     loop {
-        let mut span = super::scheduler_diagnostics::job("guild_world_pass");
-        if let Some(result) = super::cancellation::first(
+        let pass = pass(
+            Worker::Guild,
+            "guild_world_pass",
+            Some(Duration::from_secs(60)),
+        );
+        let Some(result) = super::cancellation::first(
             super::guild_jobs::run_guild_world_pass(root, authority, node, world, &mut cursor),
             stop.cancelled(),
         )
         .await
-        {
-            if result.is_err() {
-                span.set_outcome("retry");
-                span.set_code(super::scheduler_diagnostics::SchedulerErrorKind::JobFailed.code());
-            } else {
-                span.set_outcome("ok");
-            }
-        } else {
-            span.set_outcome("cancelled");
+        else {
             return;
-        }
+        };
+        pass.finish(result.is_ok());
         if super::cancellation::first(
             tokio::time::sleep(Duration::from_secs(60)),
             stop.cancelled(),

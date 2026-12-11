@@ -1,0 +1,15 @@
+[Unit]
+Description=Oteryn ADM-03 local host supervisor socket
+
+[Socket]
+ListenStream=/run/oteryn-host-supervisor/command.sock
+DirectoryMode=0755
+SocketUser=root
+SocketGroup=oteryn-host-relay
+SocketMode=0660
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

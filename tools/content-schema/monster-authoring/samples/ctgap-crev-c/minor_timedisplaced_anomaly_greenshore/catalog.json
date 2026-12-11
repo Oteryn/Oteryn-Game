@@ -1,0 +1,20 @@
+{
+  "definitions": [
+    {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i37710",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i3038",
+      "revision": "definition-r1"
+    },
+    {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i3035",
+      "revision": "definition-r1"
+    }
+  ],
+  "assets": []
+}

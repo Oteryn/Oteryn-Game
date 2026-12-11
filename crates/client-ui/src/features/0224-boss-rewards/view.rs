@@ -12,6 +12,14 @@ pub fn row_text(row: &boss_rewards::RewardRow) -> String {
 #[must_use]
 pub fn panel_text(panel: &BossRewardsPanel) -> String {
     let mut text = String::from(tr!("Boss rewards\n"));
+    if let Some(collection) = &panel.collection_receipt {
+        let _ = lwriteln!(
+            text,
+            "Moved {}. {} remaining.",
+            collection.moved,
+            collection.remaining
+        );
+    }
     if let Some(page) = &panel.browse {
         let _ = lwriteln!(
             text,
@@ -23,9 +31,13 @@ pub fn panel_text(panel: &BossRewardsPanel) -> String {
         );
         let _ = lwriteln!(text, "Expires: {}", page.expires_at_unix_ms);
         for row in &page.rows {
-            let _ = writeln!(text, "{}", row_text(row));
+            if let Some(name) = panel.item_names.get(&row.definition_reference) {
+                let _ = lwriteln!(text, "#{}: {} x{}", row.ordinal, name, row.quantity);
+            } else {
+                let _ = lwriteln!(text, "{} (name unavailable)", row_text(row));
+            }
         }
-        if page.more {
+        if panel.next_ordinal().is_some() {
             text.push_str(tr!("More rewards available\n"));
         }
     } else {

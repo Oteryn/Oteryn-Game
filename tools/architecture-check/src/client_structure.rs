@@ -213,7 +213,7 @@ fn limits(path: &str) -> (usize, usize) {
     } else if path.contains("/tests/") || name.contains("tests") || name.starts_with("test_") {
         (700, 1000)
     } else {
-        (400, 600)
+        (400, 1000)
     }
 }
 

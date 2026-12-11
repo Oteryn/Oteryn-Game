@@ -202,7 +202,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if retained && !terminal && !self.states.command_ingress.pending_reconciliation(command) {
             return false;
         }
-        let Some(_permit) = self.spell_lane_permit().await else {
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
         let _revision = self.revision_sequencer.acquire(character).await;
@@ -365,7 +365,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(catalogue) = self.quest_catalogue.as_ref() else {
             return Ok(Some(UseOutcome::rejected()));
         };
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return Ok(Some(UseOutcome::rejected()));
         };
         let Some(current) = self
@@ -603,7 +603,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(fence) = command.item_fence else {
             return outcome(UseDisposition::Rejected);
         };
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return outcome(UseDisposition::Rejected);
         };
         if !self

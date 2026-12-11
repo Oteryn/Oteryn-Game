@@ -58,6 +58,26 @@ pub struct TravelRoute {
     pub partial_quest_callback: Option<PartialTravelQuestCallback>,
 }
 
+impl TravelRoute {
+    /// Format the authored destination keyword for dialogue, including multiword place names.
+    pub fn display_name(&self) -> String {
+        self.keyword
+            .split([' ', '_'])
+            .filter(|word| !word.is_empty())
+            .map(|word| {
+                let mut letters = word.chars();
+                let mut name = String::new();
+                if let Some(first) = letters.next() {
+                    name.extend(first.to_uppercase());
+                }
+                name.push_str(letters.as_str());
+                name
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
 #[derive(Deserialize)]
 struct Correction {
     key: String,
@@ -303,6 +323,33 @@ pub fn resolve(
 #[cfg(test)]
 mod tests {
     use super::revision_material;
+
+    #[test]
+    fn lorek_ranger_ferries_resolve_with_the_grizzly_points_gate()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let model = production_travel_model()?;
+        for (key, keyword) in [
+            ("banuta", "banuta"),
+            ("chor", "chor"),
+            ("darama", "mountain pass"),
+        ] {
+            let route = production_route(&model, "lorek", key)?
+                .ok_or_else(|| format!("missing Lorek route {key}"))?;
+            assert!(route.matches_keyword(keyword), "{key}");
+            assert!(!route.held && !route.route.premium, "{key}");
+            assert_eq!(route.route.price, 30, "{key}");
+            let [gate] = route.route.required_quest_tracks.as_slice() else {
+                return Err(format!("expected one Grizzly points gate on {key}").into());
+            };
+            assert_eq!(gate.track, "oteryn:quest-progress/storage/2500", "{key}");
+            assert_eq!((gate.minimum, gate.maximum), (20, None), "{key}");
+        }
+        for key in ["center", "centre", "west"] {
+            let route = production_route(&model, "lorek", key)?.ok_or("local Lorek route")?;
+            assert!(!route.held && route.route.required_quest_tracks.is_empty());
+        }
+        Ok(())
+    }
 
     #[test]
     fn partial_postman_travel_callbacks_preserve_exact_donor_transitions()
@@ -602,10 +649,15 @@ mod tests {
         assert!(dalbrect.native_addition && !dalbrect.held && !dalbrect.premium);
         assert_eq!((&*dalbrect.keyword, dalbrect.price), ("passage", 10));
         assert_eq!((dalbrect.x, dalbrect.y, dalbrect.floor), (32190, 31957, 6));
+        assert!(dalbrect.quest_gate.is_none());
+        let [passage] = dalbrect.quest_tracks.as_slice() else {
+            return Err("Dalbrect must require the passage track".into());
+        };
         assert_eq!(
-            dalbrect.quest_gate.as_deref(),
-            Some("oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/quest_log")
+            passage.track,
+            "oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/passage"
         );
+        assert_eq!((passage.minimum, passage.maximum), (2, None));
         let eclipse = corrections
             .iter()
             .find(|row| row.key == "oteryn:service.travel.uzon/eclipse")
@@ -741,9 +793,10 @@ mod tests {
             ("check", 0, 32062, 32367, 5)
         );
         // Global Magic Carpet and Petros add the Chemar/Farmine and Petros/Yalahar routes.
+        // Lorek also adds the Banuta and Chor routes.
         assert_eq!(
             corrections.len() - corrected.len(),
-            63 + 2 * travora_ports.len()
+            63 + 2 * travora_ports.len() + 2
         );
         assert_eq!(sources.len(), 195);
         assert_eq!(evidence.len(), 195);
@@ -799,6 +852,13 @@ mod tests {
                 let guard = &facts["travel_guard_conditions"]["value"];
                 assert_eq!(guard["kind"], "INVENTORY_GATE");
                 assert_eq!(guard["donor_item_id"], 169);
+            } else if row.key == "oteryn:service.travel.lorek/darama" {
+                assert!(!row.held);
+                let [gate] = row.quest_tracks.as_slice() else {
+                    return Err("expected one Darama gate".into());
+                };
+                assert_eq!(gate.track, "oteryn:quest-progress/storage/2500");
+                assert_eq!((gate.minimum, gate.maximum), (20, None));
             } else if facts["quest_requirements"]["value"] != serde_json::json!([])
                 || !facts["travel_guard_conditions"]["value"].is_null()
                 || row.key == "oteryn:service.travel.kendra_thais/nostalgia"
@@ -962,10 +1022,11 @@ mod tests {
             assert_eq!(found.route.price, price);
             assert_eq!(
                 found.route.premium,
-                !matches!(
-                    npc,
-                    "captain_jack_rat" | "captain_max" | "captain_waverider"
-                )
+                route != "yalahar"
+                    && !matches!(
+                        npc,
+                        "captain_jack_rat" | "captain_max" | "captain_waverider"
+                    )
             );
             assert_eq!(
                 (
@@ -974,6 +1035,42 @@ mod tests {
                     found.route.destination.floor
                 ),
                 destination
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn yalahar_free_city_passages_keep_their_sea_route_requirements()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let catalogue = crate::content::NpcDataCatalogue::load(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content"),
+            std::ffi::OsStr::new("world"),
+            crate::content::npc_catalogue_preproduction_limits(),
+        )?;
+        let model = catalogue.service_model_for_project()?;
+        for (npc, route, town) in [
+            ("karith", "ab_dendriel", "ab_dendriel"),
+            ("karith", "carlin", "carlin"),
+            ("karith", "thais", "thais"),
+            ("karith", "venore", "venore"),
+        ] {
+            let key = format!("oteryn:npc.{npc}");
+            let (_, entry) = model
+                .npcs()
+                .iter()
+                .find(|(reference, _)| reference.key == key)
+                .ok_or("NPC in production model")?;
+            let passage = super::resolve(&model, &key, &entry.services)
+                .into_iter()
+                .find(|passage| passage.route.key == route)
+                .ok_or("route in production model")?;
+            assert!(!passage.route.premium, "{npc}/{route}");
+            assert!(!passage.held, "{npc}/{route}");
+            assert_eq!(
+                passage.yalahar_town_gate.as_deref(),
+                Some(town),
+                "{npc}/{route}"
             );
         }
         Ok(())

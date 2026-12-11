@@ -1,0 +1,13 @@
+{
+  "id": 753,
+  "name": "STORE_PAID_AWAITING_DELIVERY_V1",
+  "owner_decision": "Coordinator 2026-12-08: PR #3859 paid Store delivery refusal",
+  "owner": "Game Store command outcomes; Platform remains debit authority",
+  "requires": [
+    154
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "Offered with STORE_V1 through store::offer_paid_awaiting_delivery when the Store client is composed; BUNDLE_WORLD_OFFERED_CAPABILITIES unchanged"
+}

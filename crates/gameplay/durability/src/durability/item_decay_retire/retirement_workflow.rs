@@ -488,16 +488,46 @@ impl DurabilityRoot {
     }
 
     /// A receipt replay needs the exact item's custody even in a legacy over-cap scope.
-    pub async fn read_corpse_schedule_page(
+    async fn read_corpse_schedule_page(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         scope: RuntimeScopeRefV1,
         item: Option<[u8; 16]>,
     ) -> Result<CorpseDecaySchedule> {
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| DecayRetireError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        use crate::durability::CheckoutOutcome;
+        match self
+            .checkout_corpse_schedule_page(authority, scope, item)
+            .await
+            .checkout_outcome()
+        {
+            CheckoutOutcome::Acquired(schedule) => Ok(schedule),
+            CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy).into()),
+            CheckoutOutcome::Failed(error) => Err(error),
+        }
+    }
+
+    pub async fn checkout_corpse_schedule_page(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        scope: RuntimeScopeRefV1,
+        item: Option<[u8; 16]>,
+    ) -> crate::durability::CheckoutResult<CorpseDecaySchedule, DecayRetireError> {
+        use crate::durability::{CheckoutOutcome, CheckoutResult};
+        let Ok(recovery) = authority.record_for(self) else {
+            return CheckoutResult::from_outcome(CheckoutOutcome::Failed(
+                DecayRetireError::AuthorityRejected,
+            ));
+        };
+        let pass = match self.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
+            }
+            CheckoutOutcome::Failed(error) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error.into()));
+            }
+        };
+        let result = pass
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::super::db::begin_observation_transaction(holder, deadline).await?;
@@ -561,7 +591,16 @@ impl DurabilityRoot {
                     }))
                 })
             })
-            .await?
+            .await;
+        CheckoutResult::from_outcome(
+            match result
+                .map_err(DecayRetireError::from)
+                .and_then(|result| result)
+            {
+                Ok(schedule) => CheckoutOutcome::Acquired(schedule),
+                Err(error) => CheckoutOutcome::Failed(error),
+            },
+        )
     }
 
     /// Drain one decayed corpse from durable state alone: one step per entry

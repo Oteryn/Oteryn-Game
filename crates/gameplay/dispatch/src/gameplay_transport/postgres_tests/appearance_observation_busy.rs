@@ -84,7 +84,7 @@ fn appearance_observation_retries_busy_holder_with_bounded_current_runtime_check
             // Acquisition fails synchronously while this real pass owns the only holder.
             // The first Pending therefore observes the retry, before the holder is returned.
             let recovered = {
-                let held = harness.root.try_issue_semantic_pass()?;
+                let held = crate::gameplay_transport::fixture_checkout(harness.root.checkout_semantic_pass())?;
                 let mut observation = std::pin::pin!(owner.appearance_observation(
                     observer,
                     session,
@@ -122,7 +122,7 @@ fn appearance_observation_retries_busy_holder_with_bounded_current_runtime_check
             // The semantic read cannot acquire a holder under paused time. Return the held
             // pass only after resuming the clock used by this test's runtime.
             {
-                let held = harness.root.try_issue_semantic_pass()?;
+                let held = crate::gameplay_transport::fixture_checkout(harness.root.checkout_semantic_pass())?;
                 tokio::time::pause();
                 let mut observation = std::pin::pin!(owner.appearance_observation(
                     observer,
@@ -151,7 +151,7 @@ fn appearance_observation_retries_busy_holder_with_bounded_current_runtime_check
 
             // A retry must re-observe current authority rather than return the earlier view.
             {
-                let held = harness.root.try_issue_semantic_pass()?;
+                let held = crate::gameplay_transport::fixture_checkout(harness.root.checkout_semantic_pass())?;
                 let mut observation =
                     std::pin::pin!(owner.appearance_observation(observer, session, entities,));
                 let first =

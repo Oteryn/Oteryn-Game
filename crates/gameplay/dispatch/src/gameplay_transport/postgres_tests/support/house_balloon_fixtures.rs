@@ -67,6 +67,10 @@ const MAP_OFFERS: &[OfferedCapability] = &[
         requires: &[],
     },
     OfferedCapability {
+        id: oteryn_protocol_oteryn::refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1,
+        requires: &[],
+    },
+    OfferedCapability {
         id: 86,
         requires: &[],
     },
@@ -81,6 +85,13 @@ const MAP_OFFERS: &[OfferedCapability] = &[
     OfferedCapability {
         id: 510,
         requires: &[14],
+    },
+    OfferedCapability {
+        id: oteryn_protocol_oteryn::refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1,
+        requires: &[
+            4,
+            oteryn_protocol_oteryn::refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1,
+        ],
     },
 ];
 
@@ -167,11 +178,24 @@ const INVENTORY_OFFERS: &[OfferedCapability] = &[
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MoveCheck {
+    Standard,
+    Revoked,
+    StaleSource,
+    ReceiptReadFailed,
+    EquipmentReceiptReadFailed,
+    CommitRejected,
+    ProbeBusyEof,
+    GuardParkedReceiptReadFailed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Case {
     Placed,
     Carried,
     Lantern {
         equipped: bool,
+        lost_ack: bool,
         placed: bool,
         definition: bool,
         source: u32,
@@ -180,11 +204,12 @@ pub(super) enum Case {
     ResidentExpiryTick,
     ResidentLetter,
     ResidentMail,
-    ResidentEquip,
+    ResidentEquip(Option<crate::gameplay_transport::equipment_move::HouseEquipmentFault>),
     ResidentTimedEquip(super::house_resident_reads_fixtures::ClockCase),
     ResidentAppearanceRevoked,
     ResidentMount,
     ResidentQuest,
+    ResidentProficiencyReceipt,
     Nested,
     Foreign,
     Decoration(u32, u32),
@@ -196,9 +221,16 @@ pub(super) enum Case {
     BedKit(u32),
     NativeNoop(u32),
     Container,
-    ContainerMove,
+    ContainerAccess(&'static [u32], &'static [u8]),
+    ContainerMove(
+        Option<crate::gameplay_transport::loop_move::HouseMoveCommitFault>,
+        MoveCheck,
+    ),
     ContainerCapacity,
-    CarpetTile { other: u32, removed: bool },
+    CarpetTile {
+        other: u32,
+        removed: bool,
+    },
     CarpetWire {
         other: u32,
         neighbor: CarpetNeighbor,

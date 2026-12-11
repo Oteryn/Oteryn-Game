@@ -36,6 +36,7 @@ pub mod soulpit;
 pub mod source_normal_draw;
 pub mod timed_item;
 pub mod timed_item_host;
+pub mod truncated_normal_draw;
 pub mod uniform_draw;
 pub mod vip;
 pub mod weapon_proficiency;

@@ -12,7 +12,7 @@ pub fn request(panel: &mut TaskBoardPanel) -> Option<FeatureCommand> {
     Some(request)
 }
 
-/// Queue the explicit Elite preference; existing offers and the active task stay frozen.
+/// Toggle Elite on the current offers before the player selects a bounty.
 pub fn set_elite(panel: &mut TaskBoardPanel, enabled: bool) -> Option<FeatureCommand> {
     full_request(panel, FullIntent::Elite(enabled))
 }

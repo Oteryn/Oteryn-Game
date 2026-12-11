@@ -60,6 +60,12 @@ async fn page(client: &mut DevClientSession, number: u32) -> TestResult<AccountA
         }
         Response::Page(page) => Err(format!("step=query invalid server page: {page:?}").into()),
         Response::Refused => Err(format!("step=query page={number} observed=refused").into()),
+        Response::PayloadLimitExceeded => {
+            Err(format!("step=query page={number} observed=payload-limit-exceeded").into())
+        }
+        Response::AccountDataIntegrity => {
+            Err(format!("step=query page={number} observed=account-data-integrity").into())
+        }
     }
 }
 

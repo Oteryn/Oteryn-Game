@@ -12,3 +12,29 @@ owner_epoch = 1
 worlds = ["w-example"]
 nodes = ["node-example"]
 build_revision = "replace-with-pinned-build-revision"
+
+# Optional loopback sources. Metrics collection starts on the first series query;
+# restart loses the one-hour ring. Only exact, unlabelled series are retained.
+# Scrapes have a 100 ms timeout and a 1 MiB response ceiling; failures are gaps.
+# [[diagnostics.metrics]]
+# node_id = "node-example"
+# world_id = "w-example"
+# url = "http://127.0.0.1:9100/metrics"
+# series = ["tick_time_ms", "players_online"]
+
+# Only JSON diagnostic Lines are accepted. Every textual field except level
+# must be explicitly allowlisted. Free-form fields are discarded; forbidden
+# bearer/Authorization/seed material causes the entire input line to be dropped.
+# [[diagnostics.logs]]
+# node_id = "node-example"
+# world_id = "w-example"
+# path = "/var/log/oteryn/diagnostic.log"
+# tokens = ["game-server", "runtime", "ready", "w-example"]
+
+# No existing Game table owns world launch time plus world-wide revisions.
+# These analytics context values are operator-configured. Use an owned UUID World
+# from `worlds`, and the actual pinned revisions; do not use Character creation time.
+# [analytics_worlds."019a5620-0000-7000-8000-000000000011"]
+# launched_at = "2026-01-01T00:00:00Z"
+# ruleset_revision = "replace-with-pinned-ruleset-revision"
+# content_revision = "replace-with-pinned-content-revision"

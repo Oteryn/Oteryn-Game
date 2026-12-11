@@ -4,7 +4,11 @@
 //! reuse the Character transaction/fence without advancing gameplay progression.
 
 use super::DurabilityError;
-use super::character_progression::numeric_u64;
+use super::character_authority::{ReconciledCharacterAuthority, observe_recovery_fence};
+use super::character_progression::{numeric_u64, observe_item_only_fence};
+use super::db::{begin_observation_transaction, commit_semantic_read};
+use super::item_transfer::CurrentCharacterItemFence;
+use super::runtime_scope_assignment::NodeIncarnationProof;
 use oteryn_gameplay_items::quick_loot::{LootCategory, Recipient};
 use sqlx::Row;
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,6 +33,43 @@ impl Default for DurableQuickLootSettings {
             accepted_items: BTreeSet::new(),
             skipped_items: BTreeSet::new(),
         }
+    }
+}
+
+impl super::DurabilityRoot {
+    /// Quick Loot preferences in one read-only snapshot of the admitted Character.
+    pub async fn read_quick_loot_settings(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        channel: crate::foundation::ChannelId,
+    ) -> Result<(u64, DurableQuickLootSettings), DurabilityError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_observation_transaction(holder, deadline).await?;
+            observe_recovery_fence(&mut tx, &recovery).await?;
+            let revision = match observe_item_only_fence(&mut tx, &fence, &node).await? {
+                Ok(root) => root.revision,
+                Err(_) => {
+                    // A named House uses its committed custody fence instead of the activity fence.
+                    if super::house_hireling::fence::observe_house_custody_fence(
+                        &mut tx, &node, &fence, *channel.as_bytes(),
+                    ).await?.is_none() {
+                        return Err(DurabilityError::CommitRejected);
+                    }
+                    let row = sqlx::query("SELECT character_revision::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+                        .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
+                    numeric_u64(&row, "character_revision")?
+                }
+            };
+            let settings = load(&mut tx, fence.character_id.as_bytes()).await?;
+            commit_semantic_read(tx, deadline).await?;
+            Ok((revision, settings))
+        })).await
     }
 }
 

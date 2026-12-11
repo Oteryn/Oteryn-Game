@@ -1,9 +1,12 @@
 """Furniture source closure must report unavailable targets, never repair them."""
+import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from audit_house_decoration_sources import capture, unavailable_targets
+from audit_house_decoration_sources import (
+    COVERAGE, ROOT, ROTATION_EXCEPTIONS, capture, rotation_coverage, unavailable_targets,
+)
 
 
 class HouseDecorationSourceClosure(unittest.TestCase):
@@ -25,6 +28,26 @@ class HouseDecorationSourceClosure(unittest.TestCase):
     def test_complete_target_closure_needs_no_unavailable_rows(self):
         xml = b'<items><item id="1"><attribute key="wrapableto" value="3"/><attribute key="rotateto" value="2"/></item><item id="2"/></items>'
         self.assertEqual(unavailable_targets(xml, {1, 2}, {1, 2}), [])
+
+    def test_rotation_coverage_matches_the_admitted_catalogue(self):
+        path = ROOT / COVERAGE
+        manifest = json.loads(path.read_bytes())
+        self.assertEqual(manifest, rotation_coverage(manifest['donor_rotations']))
+        self.assertEqual(manifest['unmatched_catalogue_sources'], [])
+        self.assertEqual(manifest['counts'].get('missing_pair', 0), 0)
+        self.assertEqual(manifest['counts'].get('different_pair', 0), 0)
+        exceptions = {(row['source'], row['target']): row['exception']
+                      for row in manifest['donor_rotations']
+                      if row['status'] == 'documented_exception'}
+        self.assertEqual(exceptions, ROTATION_EXCEPTIONS)
+
+        closure = json.loads(path.with_name('house-decoration-source-closure.json').read_bytes())
+        expected_noops = {(row['donor'], row['source'], row['target'], row['target_in_xml'])
+                          for row in closure['unavailable_transforms'] if row['operation'] == 'rotateto'}
+        actual_noops = {(row['donor'], row['source'], row['target'], row['target_in_donor_xml'])
+                        for row in manifest['donor_rotations']
+                        if row['status'] == 'existing_noop_for_missing_target'}
+        self.assertEqual(actual_noops, expected_noops)
 
     def test_different_donor_snapshot_cannot_claim_the_pinned_revision(self):
         with TemporaryDirectory() as directory:

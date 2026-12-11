@@ -7,7 +7,7 @@
     "path": "docs/contracts/protocol-oteryn/v1/foundation.proto",
     "source_syntax": "proto3",
     "schema_revision": 1,
-    "sha256": "61d6fabe6f0733eed983fcd2e753e816036844c7f05ca1f9514ba090f144ed38",
+    "sha256": "5f030c7d4e372694c19aea53ffbea10646158a4eadb7af2e27d8ced7ff824fcf",
     "compatibility_role": "evidence_and_codegen_input_not_runtime_handshake_lock"
   },
   "transport_profiles": [
@@ -40,7 +40,8 @@
     {"id": 12, "name": "SnapshotChunk", "direction": "SERVER_TO_CLIENT", "phase": "POST_ADMISSION", "sequencing": "NONE"},
     {"id": 13, "name": "SnapshotCommit", "direction": "SERVER_TO_CLIENT", "phase": "POST_ADMISSION", "sequencing": "NONE"},
     {"id": 14, "name": "ProtocolError", "direction": "SERVER_TO_CLIENT", "phase": "ANY", "sequencing": "NONE"},
-    {"id": 15, "name": "ObserverEnvelopeV1", "direction": "BIDIRECTIONAL", "phase": "ANY", "sequencing": "NONE", "status": "DORMANT", "owner_contract": "SPECTATE1-OBSERVER-CONTRACT-V1", "codec": "crates/protocol-oteryn/src/spectate.rs", "admission_gate": "Every pre-admission frame refused NOT_AVAILABLE; no Platform O2 profile exists; not a player WireEnvelope MessageType."}
+    {"id": 15, "name": "ObserverEnvelopeV1", "direction": "BIDIRECTIONAL", "phase": "ANY", "sequencing": "NONE", "status": "DORMANT", "owner_contract": "SPECTATE1-OBSERVER-CONTRACT-V1", "codec": "crates/protocol-oteryn/src/spectate.rs", "admission_gate": "Every pre-admission frame refused NOT_AVAILABLE; no Platform O2 profile exists; not a player WireEnvelope MessageType."},
+    {"id": 6440, "name": "ServerResumePrepared", "direction": "SERVER_TO_CLIENT", "phase": "BOOTSTRAP", "sequencing": "NONE"}
   ],
   "capabilities": [],
   "command_types": [],
@@ -87,7 +88,15 @@
     {"code": 1115, "name": "ADMISSION_CAPACITY_EXCEEDED", "category": "CAPACITY_EXCEEDED", "default_disposition": "TRANSPORT_FATAL", "progression": "RETRYABLE", "public_class": "TEMPORARILY_UNAVAILABLE"},
     {"code": 1116, "name": "ADMISSION_CAPABILITY_REQUIRED", "category": "UNSUPPORTED_REVISION", "default_disposition": "TRANSPORT_FATAL", "progression": "TERMINAL", "public_class": "CLIENT_UPDATE_REQUIRED"},
     {"code": 1117, "name": "RECONNECT_CAPABILITY_REQUIRED", "category": "UNSUPPORTED_REVISION", "default_disposition": "OPERATION_TERMINAL", "progression": "TERMINAL", "public_class": "CLIENT_UPDATE_REQUIRED"},
-    {"code": 1118, "name": "RECOVERY_CAPABILITY_REQUIRED", "category": "UNSUPPORTED_REVISION", "default_disposition": "OPERATION_TERMINAL", "progression": "TERMINAL", "public_class": "CLIENT_UPDATE_REQUIRED"}
+    {"code": 1118, "name": "RECOVERY_CAPABILITY_REQUIRED", "category": "UNSUPPORTED_REVISION", "default_disposition": "OPERATION_TERMINAL", "progression": "TERMINAL", "public_class": "CLIENT_UPDATE_REQUIRED"},
+    {"code": 1119, "name": "RECONNECT_PROOF_INVALID", "category": "AUTHENTICATION_FAILED", "default_disposition": "TRANSPORT_FATAL", "progression": "SECURITY_TERMINAL", "public_class": "AUTHENTICATION_REQUIRED"},
+    {"code": 1120, "name": "RECONNECT_PREPARED_EXPIRED", "category": "TIMEOUT", "default_disposition": "TRANSPORT_FATAL", "progression": "TERMINAL", "public_class": "TEMPORARILY_UNAVAILABLE"},
+    {"code": 1121, "name": "RECONNECT_HEALTHY_BINDING_PRESENT", "category": "CONFLICT", "default_disposition": "TRANSPORT_FATAL", "progression": "TERMINAL", "public_class": "CHARACTER_ALREADY_ACTIVE"},
+    {"code": 1122, "name": "RECONNECT_NOT_ELIGIBLE", "category": "SESSION_REJECTED", "default_disposition": "TRANSPORT_FATAL", "progression": "TERMINAL", "public_class": "SESSION_UNAVAILABLE"},
+    {"code": 1123, "name": "RECONNECT_PREPARED_STALE", "category": "STALE_GENERATION", "default_disposition": "TRANSPORT_FATAL", "progression": "TERMINAL", "public_class": "SESSION_UNAVAILABLE"},
+    {"code": 1124, "name": "RECONNECT_RECONCILIATION_UNAVAILABLE", "category": "INTERNAL_UNAVAILABLE", "default_disposition": "TRANSPORT_FATAL", "progression": "RETRYABLE", "public_class": "TEMPORARILY_UNAVAILABLE"},
+    {"code": 1125, "name": "RECONNECT_GRACE_EXPIRED", "category": "SESSION_REJECTED", "default_disposition": "TRANSPORT_FATAL", "progression": "TERMINAL", "public_class": "SESSION_UNAVAILABLE"},
+    {"code": 1126, "name": "ADMISSION_PREMIUM_REQUIRED", "category": "SESSION_REJECTED", "default_disposition": "TRANSPORT_FATAL", "progression": "TERMINAL", "public_class": "PREMIUM_REQUIRED"}
   ],
   "allocation_ranges": {
     "message_type": {"invalid": 0, "foundation_reserved": [1, 255], "future_extension": [256, 2147483647]},

@@ -11,10 +11,18 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
-const WORLD_REF: &str = "w-alpha";
 const CHARACTER: &str = "01890a5d-ac96-774b-bcce-b302099a8058";
-const WORLD: &str = "01890a5d-ac96-774b-bcce-b302099a8059";
+pub(super) const WORLD: &str = "01890a5d-ac96-774b-bcce-b302099a8059";
 pub(super) const CHANNEL: &str = "01890a5d-ac96-774b-bcce-b302099a805a";
+type GameScript = Box<
+    dyn Fn(
+            tokio_rustls::server::TlsStream<tokio::net::TcpStream>,
+            usize,
+            Vec<u8>,
+        ) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>>
+        + Send,
+>;
+
 type LoginRefusal = Option<(u16, &'static str)>;
 const JWS: &str = "eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl";
 
@@ -23,6 +31,13 @@ mod admitted;
 pub(super) use admitted::admitted_frames;
 #[path = "test_support/channel_node.rs"]
 pub(crate) mod channel_node;
+
+#[derive(Default)]
+pub(super) struct StalledWorldProbe {
+    expires: std::sync::OnceLock<Instant>,
+    pub(super) started: tokio::sync::Notify,
+    pub(super) release: tokio::sync::Notify,
+}
 
 /// A local Platform + Gateway (one response per connection) and a TLS game endpoint
 /// that answers with scripted refusals or joins and drops each admitted stream.
@@ -33,6 +48,8 @@ pub(crate) struct Stack {
     login_refusal: Arc<Mutex<LoginRefusal>>,
     training_roster: Arc<AtomicBool>,
     pub(crate) admissions: Arc<AtomicUsize>,
+    #[cfg(bevy_shell)]
+    pub(crate) world_probes: Arc<AtomicUsize>,
     pub(super) root_path: PathBuf,
     _fixture: tempfile::TempDir,
     pub(super) game_port: u16,
@@ -51,25 +68,85 @@ impl Stack {
         Self::start_with_account(refusals, admitted_frames, false)
     }
 
+    pub(crate) fn start_with_game_script(
+        script: GameScript,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::start_variant(
+            Vec::new(),
+            Vec::new(),
+            false,
+            false,
+            false,
+            (false, Some(script)),
+            None,
+        )
+    }
+
     pub(super) fn start_with_account(
         refusals: Vec<u32>,
         admitted_frames: Vec<Vec<u8>>,
         empty: bool,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        Self::start_variant(refusals, admitted_frames, empty, false, false, false)
+        Self::start_variant(
+            refusals,
+            admitted_frames,
+            empty,
+            false,
+            false,
+            (false, None),
+            None,
+        )
     }
 
     pub(super) fn start_with_challenge() -> Result<Self, Box<dyn std::error::Error>> {
-        Self::start_variant(Vec::new(), admitted_frames(), false, true, false, false)
+        Self::start_variant(
+            Vec::new(),
+            admitted_frames(),
+            false,
+            true,
+            false,
+            (false, None),
+            None,
+        )
     }
 
     pub(crate) fn start_training() -> Result<Self, Box<dyn std::error::Error>> {
-        Self::start_variant(Vec::new(), admitted_frames(), false, false, true, false)
+        Self::start_variant(
+            Vec::new(),
+            admitted_frames(),
+            false,
+            false,
+            true,
+            (false, None),
+            None,
+        )
     }
 
     /// chsw: one World with two Channels behind one Gateway and one scripted node.
     pub(crate) fn start_two_channels() -> Result<Self, Box<dyn std::error::Error>> {
-        Self::start_variant(Vec::new(), Vec::new(), false, false, false, true)
+        Self::start_variant(
+            Vec::new(),
+            Vec::new(),
+            false,
+            false,
+            false,
+            (true, None),
+            None,
+        )
+    }
+
+    pub(super) fn start_with_stalled_world_probe(
+        probe: Arc<StalledWorldProbe>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::start_variant(
+            Vec::new(),
+            admitted_frames(),
+            false,
+            false,
+            false,
+            (false, None),
+            Some(probe),
+        )
     }
 
     fn start_variant(
@@ -78,7 +155,8 @@ impl Stack {
         empty: bool,
         challenge: bool,
         hold_joined: bool,
-        two_channels: bool,
+        (two_channels, script): (bool, Option<GameScript>),
+        stalled_probe: Option<Arc<StalledWorldProbe>>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let servers = ClientRuntime::new()?;
         let generated = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
@@ -99,27 +177,68 @@ impl Stack {
         let game_port = game.local_addr()?.port();
         let admissions = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&admissions);
+        let world_probes = Arc::new(AtomicUsize::new(0));
+        let probes = Arc::clone(&world_probes);
         let node = Arc::new(channel_node::Node::default());
         let game_node = Arc::clone(&node);
+        let game_probe = stalled_probe.clone();
         servers.spawn(async move {
             while let Ok((tcp, _peer)) = game.accept().await {
+                let Ok(mut stream) = acceptor.accept(tcp).await else {
+                    continue;
+                };
+                let Ok(frame) = oteryn_session::read_frame(&mut stream).await else {
+                    continue;
+                };
+                use oteryn_protocol_oteryn::daily_boost::login as probe;
+                if let Some(world_id) = probe::decode_request(&frame) {
+                    let info = (parse_uuid_v7(WORLD) == Some(world_id)).then(|| {
+                        probes.fetch_add(1, Ordering::SeqCst);
+                        probe::WorldInfo {
+                            players_online: 17,
+                            boost: None,
+                        }
+                    });
+                    let probe_response = async move {
+                        if let Some(reply) = probe::encode_reply(&probe::Reply { world_id, info }) {
+                            let _ = oteryn_session::write_frame(&mut stream, &reply).await;
+                        }
+                        let _ = stream.shutdown().await;
+                    };
+                    if let Some(gate) = game_probe.clone() {
+                        gate.started.notify_one();
+                        tokio::spawn(async move {
+                            gate.release.notified().await;
+                            probe_response.await;
+                        });
+                    } else {
+                        probe_response.await;
+                    }
+                    continue;
+                }
                 let index = counter.fetch_add(1, Ordering::SeqCst);
+                if let Some(script) = &script {
+                    script(stream, index, frame).await;
+                    continue;
+                }
                 let code = refusals
                     .get(index)
                     .or(refusals.last())
                     .copied()
                     .unwrap_or(1100);
-                let Ok(mut stream) = acceptor.accept(tcp).await else {
-                    continue;
-                };
                 if two_channels {
-                    let _ = channel_node::serve(&mut stream, &game_node, index).await;
+                    let _ = channel_node::serve(&mut stream, &game_node, index, &frame).await;
                     game_node.disconnects.fetch_add(1, Ordering::SeqCst);
                     let _ = stream.shutdown().await;
                     continue;
                 }
-                let _ = oteryn_session::read_frame(&mut stream).await;
-                if !admitted_frames.is_empty() {
+                let grant_valid = game_probe.as_ref().is_none_or(|probe| {
+                    probe
+                        .expires
+                        .get()
+                        .is_some_and(|expires| Instant::now() < *expires)
+                });
+                if grant_valid && !admitted_frames.is_empty() {
                     for frame in &admitted_frames {
                         let _ = oteryn_session::write_frame(&mut stream, frame).await;
                     }
@@ -157,7 +276,7 @@ impl Stack {
                     empty,
                     roster.load(Ordering::SeqCst),
                     verifier.as_mut(),
-                    (http_node.as_deref(), &refusal),
+                    (http_node.as_deref(), &refusal, stalled_probe.as_deref()),
                 )
                 .await;
             }
@@ -169,6 +288,8 @@ impl Stack {
             login_refusal,
             training_roster,
             admissions,
+            #[cfg(bevy_shell)]
+            world_probes,
             root_path,
             _fixture: fixture,
             game_port,
@@ -183,7 +304,10 @@ impl Stack {
             platform_url: self.http_url.clone(),
             gateway_url: self.http_url.clone(),
             oauth_client_id: "oteryn-native".to_owned(),
-            world_ref: WORLD_REF.to_owned(),
+            world_ref: WORLD.to_owned(),
+            channel_ref: CHANNEL.to_owned(),
+            select_topology: None,
+            switch_world: None,
             // Batch training uses an unpinned roster across entries.
             character_id: if self.training_roster.load(Ordering::SeqCst) {
                 String::new()
@@ -295,9 +419,13 @@ async fn serve_http(
     empty: bool,
     training: bool,
     verifier: Option<&mut MockChallengeVerifier>,
-    gateway: (Option<&channel_node::Node>, &Mutex<LoginRefusal>),
+    gateway: (
+        Option<&channel_node::Node>,
+        &Mutex<LoginRefusal>,
+        Option<&StalledWorldProbe>,
+    ),
 ) {
-    let (node, refusal) = gateway;
+    let (node, refusal, stalled_probe) = gateway;
     let mut request = Vec::new();
     let mut chunk = [0_u8; 4096];
     let (head, body) = loop {
@@ -374,12 +502,18 @@ async fn serve_http(
             r#"{"protocol_version":1,"ticket":"ticket-1","expires_in":60}"#.to_owned()
         }
         "POST /v1/login" => {
+            let valid_for = if let Some(probe) = stalled_probe {
+                let _ = probe.expires.set(Instant::now() + Duration::from_secs(1));
+                1
+            } else {
+                30
+            };
             let attempt_ref = body
                 .split_once(r#""attempt_ref":""#)
                 .and_then(|(_, rest)| rest.get(..36))
                 .unwrap_or_default();
             format!(
-                r#"{{"protocol_version":2,"attempt_ref":"{attempt_ref}","world_id":"{WORLD}","channel_id":"{channel}","endpoint":{{"host":"127.0.0.1","port":{game_port},"tls_server_name":"localhost","alpn":"oteryn-game/1","protocol_major":1,"transport_profile":1}},"grant":{{"profile":"oteryn-pre-admission-v1","token":"{JWS}","valid_for_seconds":30}}}}"#
+                r#"{{"protocol_version":2,"attempt_ref":"{attempt_ref}","world_id":"{WORLD}","channel_id":"{channel}","endpoint":{{"host":"127.0.0.1","port":{game_port},"tls_server_name":"localhost","alpn":"oteryn-game/1","protocol_major":1,"transport_profile":1}},"grant":{{"profile":"oteryn-pre-admission-v1","token":"{JWS}","valid_for_seconds":{valid_for}}}}}"#
             )
         }
         _ => String::new(),
@@ -461,8 +595,9 @@ pub(crate) async fn authorize_selection(
     client: &NativeLoginClient,
     config: &NativeLoginConfig,
 ) -> Result<(String, Option<String>), GameplayEntryError> {
-    let authorized = super::authorize::authorize(client, config, CancellationToken::new()).await?;
-    Ok((authorized.character_id, authorized.channel_id))
+    let authorized =
+        super::authorize::authorize(client, config, CancellationToken::new(), None).await?;
+    Ok((authorized.character_id, Some(authorized.pair.channel_id)))
 }
 
 pub(crate) async fn authorize_through_gateway(
@@ -471,10 +606,155 @@ pub(crate) async fn authorize_through_gateway(
     expire: bool,
 ) -> Result<(String, Option<String>), GameplayEntryError> {
     let cancel = CancellationToken::new();
-    let mut authorized = super::authorize::authorize(client, config, cancel.clone()).await?;
+    let mut authorized = super::authorize::authorize(client, config, cancel.clone(), None).await?;
     if expire {
         tokio::time::sleep_until(authorized.ticket.usable_until().into()).await;
     }
-    let (_, grant) = super::initial_gateway_login(client, &mut authorized, config, cancel).await?;
+    let (_, grant) =
+        match super::initial_gateway_login(client, &authorized, config, cancel.clone()).await? {
+            Some(login) => login,
+            None => {
+                authorized =
+                    super::authorize::authorize(client, config, cancel.clone(), Some(&authorized))
+                        .await?;
+                super::initial_gateway_login(client, &authorized, config, cancel)
+                    .await?
+                    .ok_or(GameplayEntryError::NativeProtocolUnavailable)?
+            }
+        };
     Ok((authorized.character_id, Some(grant.channel_id)))
+}
+
+/// Runs the fresh or signed-resume wire handshake for a receipt client test.
+pub(crate) async fn receipt_join(
+    stream: &mut tokio_rustls::server::TlsStream<tokio::net::TcpStream>,
+    index: usize,
+    first: &[u8],
+    capabilities: &[u32],
+    signed: bool,
+    ordinal: u64,
+) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
+    use oteryn_protocol_oteryn::{self as wire, world_spatial as spatial};
+    use oteryn_session::{read_frame, write_frame};
+
+    const PROOF: &[u8] = b"fixture original reconnect proof";
+    const SUCCESSOR: &[u8] = b"fixture successor reconnect proof";
+    let world =
+        oteryn_platform_client::native_login::parse_uuid_v7("01890a5d-ac96-774b-bcce-b302099a8059")
+            .ok_or("fixture world")?;
+    let channel =
+        oteryn_platform_client::native_login::parse_uuid_v7("01890a5d-ac96-774b-bcce-b302099a805a")
+            .ok_or("fixture channel")?;
+    let mut id = [9; 16];
+    id[6] = 0x70;
+    id[8] = 0x80;
+    let id = wire::GameSessionId::decode(&id)?;
+    let sequence = ordinal - 1;
+    let generation = if index == 0 { 1 } else { 2 };
+    if index == 0 {
+        let envelope = wire::decode_wire_envelope(first)?;
+        let hello = envelope.client_bootstrap()?;
+        assert!(
+            capabilities
+                .iter()
+                .all(|cap| hello.supported_capabilities.contains(cap))
+        );
+        write_frame(
+            stream,
+            &wire::encode_server_accepted_with_reconnect_material(
+                &wire::ServerAcceptedValue {
+                    game_session_id: id,
+                    world_id: wire::WorldId::decode(&world)?,
+                    channel_id: wire::ChannelId::decode(&channel)?,
+                    connection_generation: generation,
+                    current_server_sequence: 0,
+                    next_command_id: 1,
+                    schema_revision: 1,
+                    selected_capabilities: capabilities,
+                },
+                None,
+                signed.then_some(PROOF),
+            )?,
+        )
+        .await?;
+    } else {
+        assert!(signed);
+        assert_eq!(index, 1);
+        let envelope = wire::decode_wire_envelope(first)?;
+        let resume = envelope.client_resume()?;
+        assert_eq!(resume.game_session_id, id);
+        assert_eq!(resume.reconnect_material, PROOF);
+        assert_eq!(resume.last_applied_server_sequence, sequence);
+        assert_eq!(resume.supported_capabilities, capabilities);
+        write_frame(
+            stream,
+            &wire::recovery::encode_resume_prepared(&wire::recovery::ServerResumePrepared {
+                game_session_id: id,
+                reconnect_attempt_ref: 7,
+                candidate_generation: generation,
+                reconnect_material: SUCCESSOR,
+            })?,
+        )
+        .await?;
+        let frame = read_frame(stream).await?;
+        let envelope = wire::decode_wire_envelope(&frame)?;
+        let confirmation = envelope.client_resume()?;
+        assert_eq!(confirmation.game_session_id, id);
+        assert_eq!(confirmation.last_applied_server_sequence, sequence);
+        assert_eq!(confirmation.reconnect_material, SUCCESSOR);
+        write_frame(
+            stream,
+            &wire::encode_server_resume_accepted_with_reconnect_material(
+                &wire::ServerResumeAcceptedValue {
+                    game_session_id: id,
+                    connection_generation: generation,
+                    current_server_sequence: ordinal,
+                    next_command_id: ordinal + 1,
+                    schema_revision: 1,
+                    selected_capabilities: capabilities,
+                },
+                Some(SUCCESSOR),
+            )?,
+        )
+        .await?;
+    }
+    let spatial = spatial::encode_world_spatial(&spatial::WorldSpatialObservation {
+        content_generation: [1; 32],
+        actor_position: spatial::ActorPosition {
+            x: 100,
+            y: 200,
+            floor: 7,
+        },
+    });
+    let mut domains = vec![
+        wire::DomainSnapshot {
+            domain_id: 1,
+            revision: 1,
+            snapshot_type: 1,
+            payload: &spatial,
+        },
+        wire::DomainSnapshot {
+            domain_id: 2,
+            revision: 0,
+            snapshot_type: 1,
+            payload: &[],
+        },
+    ];
+    if capabilities.contains(&wire::analyser::CAPABILITY_ANALYSER_V1) {
+        domains.push(wire::DomainSnapshot {
+            domain_id: wire::analyser::STATE_DOMAIN_ACTOR_ANALYSER,
+            revision: 1,
+            snapshot_type: wire::analyser::SNAPSHOT_TYPE_ANALYSER_V1,
+            payload: &[],
+        });
+    }
+    for frame in wire::encode_single_chunk_snapshot(
+        generation,
+        1,
+        if index == 0 { 0 } else { ordinal },
+        &domains,
+    )? {
+        write_frame(stream, &frame).await?;
+    }
+    Ok(generation)
 }

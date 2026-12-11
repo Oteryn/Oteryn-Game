@@ -105,8 +105,9 @@ impl Stepper for Peer {
             status: CommandStatus::Accepted,
             payload,
             wheel: Some(wheel::encode_wheel_reply(&self.wheel).map_err(|_| bad())?),
-            atelier: Some(atelier::encode_reply(&self.atelier).map_err(|_| bad())?),
-            resources: Some(atelier::resources::encode_reply(
+            atelier: Some(Ok(atelier::encode_reply(&self.atelier).map_err(|_| bad())?)),
+            gift_activation: None,
+            resources: Some(Ok(atelier::resources::encode_reply(
                 &atelier::resources::ResourceBalances {
                     bank_gold: 100_000,
                     carried_gold: 25_000,
@@ -116,7 +117,7 @@ impl Stepper for Peer {
                     basic_fragments: 60,
                     supreme_fragments: 70,
                 },
-            )),
+            ))),
         })
     }
 
@@ -361,11 +362,20 @@ mod wheel_presentation;
 
 #[test]
 fn reshape_native_stage_confirm_dispatches_6214_and_displays_rerolled_mods() -> Result<(), Error> {
+    reshape_from_live_context(false)
+}
+
+#[test]
+fn reshape_refreshes_outdated_eligibility_before_review() -> Result<(), Error> {
+    reshape_from_live_context(true)
+}
+
+fn reshape_from_live_context(refresh_eligibility: bool) -> Result<(), Error> {
     use crate::play::feature_0148_wheel_allocation::input::gem_presentation::{Action, activate};
     use crate::play::mailbox::lock;
     use atelier::v2;
     let (link, mut commands, outbox) = play_channel();
-    outbox.wheel_initialize(true, true);
+    outbox.wheel_initialize(true, true, false);
     let wheel = wheel::WheelAllocationReply {
         refused: false,
         revision: 4,
@@ -376,7 +386,7 @@ fn reshape_native_stage_confirm_dispatches_6214_and_displays_rerolled_mods() -> 
         refused: false,
         revision: 4,
         wheel_revision: 4,
-        in_temple: true,
+        in_temple: !refresh_eligibility,
         premium: true,
         gems: vec![v2::GemView {
             id: [17; 16],
@@ -399,14 +409,15 @@ fn reshape_native_stage_confirm_dispatches_6214_and_displays_rerolled_mods() -> 
             status: CommandStatus::Accepted,
             payload: v2::encode_reply(live).map_err(|e| format!("{e:?}"))?,
             wheel: Some(wheel::encode_wheel_reply(&wheel).map_err(|e| format!("{e:?}"))?),
-            atelier: Some(v2::encode_reply(live).map_err(|e| format!("{e:?}"))?),
-            resources: Some(atelier::resources::encode_reply(
+            atelier: Some(Ok(v2::encode_reply(live).map_err(|e| format!("{e:?}"))?)),
+            gift_activation: None,
+            resources: Some(Ok(atelier::resources::encode_reply(
                 &atelier::resources::ResourceBalances {
                     carried_gold: 125_000,
                     basic_fragments: 0,
                     ..Default::default()
                 },
-            )),
+            ))),
         })
     };
     link.wheel_request(Intent::Refresh);
@@ -416,6 +427,22 @@ fn reshape_native_stage_confirm_dispatches_6214_and_displays_rerolled_mods() -> 
     ));
     outbox.wheel_result(&encode(&live)?);
     lock(&link.mailbox).wheel.modifier = Some((0, 31));
+    if refresh_eligibility {
+        assert!(!link.wheel_panel().can_reshape());
+        activate(
+            &mut lock(&link.mailbox),
+            &link.commands,
+            Action::Stage(Intent::Reshape),
+        );
+        let crate::combat_input::PlayCommand::Wheel(refresh) = commands.try_recv()? else {
+            return Err("Wheel refresh command missing".into());
+        };
+        assert_eq!(refresh.kind, wheel::COMMAND_TYPE_WHEEL_ALLOCATION);
+        assert!(!refresh.mutation);
+        assert!(link.wheel_panel().gems.review.is_none());
+        live.in_temple = true;
+        outbox.wheel_result(&encode(&live)?);
+    }
     assert!(link.wheel_panel().can_reshape());
     activate(
         &mut lock(&link.mailbox),

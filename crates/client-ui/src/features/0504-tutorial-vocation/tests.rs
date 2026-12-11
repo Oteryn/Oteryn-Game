@@ -66,3 +66,54 @@ fn tutorial_vocation_replays_real_dispatch_offer_and_submission()
     }
     Ok(())
 }
+
+#[test]
+fn vocation_background_poll_failure_has_feedback() {
+    let mut panel = VocationPanel {
+        selected: true,
+        ..Default::default()
+    };
+    assert!(request(&mut panel, None).is_some());
+    apply_result(
+        &mut panel,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Rejected,
+            payload: Vec::new(),
+        },
+    );
+
+    assert!(!panel.pending);
+    assert!(panel.observation.is_none());
+    assert!(choices(&panel).is_empty());
+    assert_eq!(
+        panel.feedback,
+        Some("The server refused the vocation offer request.")
+    );
+}
+
+#[test]
+fn refused_vocation_poll_allows_one_background_retry() {
+    let mut panel = VocationPanel {
+        selected: true,
+        ..Default::default()
+    };
+    let refused = GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Rejected,
+        payload: Vec::new(),
+    };
+    assert!(request(&mut panel, None).is_some());
+    apply_result(&mut panel, &refused);
+    assert!(panel.needs_background_poll());
+    assert!(request(&mut panel, None).is_some());
+    apply_result(&mut panel, &refused);
+    assert!(!panel.needs_background_poll());
+    assert!(choices(&panel).is_empty());
+    assert_eq!(
+        panel.feedback,
+        Some("The server refused the vocation offer request.")
+    );
+}

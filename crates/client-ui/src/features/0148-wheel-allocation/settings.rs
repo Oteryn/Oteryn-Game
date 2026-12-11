@@ -42,7 +42,11 @@ fn named_parts(code: &str) -> Result<(&str, Option<GemSlots>), &'static str> {
     let Some((points, gems)) = code.split_once('#') else {
         return Ok((code, None));
     };
-    let (count, fields) = gems.strip_prefix("v2:").map_or((4, gems), |v| (12, v));
+    let (count, fields) = if let Some(fields) = gems.strip_prefix("v3:") {
+        (8, fields)
+    } else {
+        gems.strip_prefix("v2:").map_or((4, gems), |v| (12, v))
+    };
     if fields.len() > count * 33 || fields.split(',').count() != count {
         return Err("Invalid preset vessel count");
     }
@@ -69,10 +73,18 @@ impl WheelPanel {
     pub fn named_build_code(&self) -> String {
         let mut code = self.build_code();
         let slots = if self.atelier_v2 {
-            let Some(board) = self.vessel_board.as_ref().filter(|b| b.slots.len() == 12) else {
+            let Some(board) = self
+                .vessel_board
+                .as_ref()
+                .filter(|b| matches!(b.slots.len(), 8 | 12))
+            else {
                 return code;
             };
-            code.push_str("#v2:");
+            code.push_str(if board.slots.len() == 8 {
+                "#v3:"
+            } else {
+                "#v2:"
+            });
             board.slots.iter().map(|s| s.gem).collect::<Vec<_>>()
         } else if self
             .confirmed_wheel
@@ -127,9 +139,29 @@ impl WheelPanel {
         Some(wanted)
     }
     pub fn load_named_build(&mut self, code: &str) -> Result<(), &'static str> {
-        let (points, slots) = named_parts(code)?;
+        let (points, mut slots) = named_parts(code)?;
+        if let Some(saved) = &mut slots
+            && self.atelier_v2
+            && self.vessel_slot_count() == 8
+            && saved.len() == 12
+        {
+            let board = self
+                .vessel_board
+                .as_ref()
+                .ok_or("Refresh the Gem Vessels first")?;
+            let mut migrated = vec![None; 8];
+            for (old, id) in saved.iter().enumerate() {
+                let Some(id) = id else { continue };
+                if let Some(slot) = board.slots.iter().enumerate().position(|(idx, vessel)| {
+                    usize::from(vessel.quality) == old % 3 && migrated[idx].is_none()
+                }) {
+                    migrated[slot] = Some(*id);
+                }
+            }
+            *saved = migrated;
+        }
         if let Some(slots) = &slots {
-            if self.atelier_v2 != (slots.len() == 12) {
+            if slots.len() != usize::from(self.vessel_slot_count()) {
                 return Err("Preset uses a different vessel layout");
             }
             for (slot, id) in slots.iter().enumerate() {

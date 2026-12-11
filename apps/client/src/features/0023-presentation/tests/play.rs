@@ -344,6 +344,8 @@ fn ground_floor_presentation_wire_events_reach_native_scene() -> Result<(), Box<
             cast_index: 19, name: "Healing".into(), words: "exura".into(), level: 8,
             mana: 20, mana_percent: false, soul: 0, learned: true, available: true,
             cooldown_groups: vec![1], rune_item: None,
+            needs_direction: None,
+            target_or_direction: None,
         }]).map_err(|e| format!("{e:?}"))?
     ))?;
     for kind in [

@@ -1,0 +1,29 @@
+{
+  "completeness": "PROVEN_COMPLETE_FOR_DECLARED_DURABLE_SCOPE",
+  "context": {
+    "active_characters": "50",
+    "content_revision": "content-8",
+    "ruleset_revision": "ruleset-3",
+    "world_age_days": 90,
+    "world_id": "w-antica"
+  },
+  "filters": {
+    "from": "2026-11-05T11:00:00Z",
+    "grain": "hour",
+    "params": {
+      "item_type_id": 3031
+    },
+    "query_id": "item_supply_by_type",
+    "to": "2026-11-05T12:00:00Z"
+  },
+  "metric_revision": "1",
+  "query_id": "item_supply_by_type",
+  "rows": [
+    {
+      "bucket_start": "2026-11-05T11:00:00Z",
+      "item_type_id": 3031,
+      "quantity": "32"
+    }
+  ],
+  "watermark": "2026-11-05T12:00:00Z"
+}

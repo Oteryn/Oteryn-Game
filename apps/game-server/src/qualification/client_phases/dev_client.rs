@@ -1,9 +1,13 @@
 use super::*;
 
+pub(super) struct DevClientOutcome {
+    pub(super) mechanics: TestResult,
+}
+
 pub(super) async fn dev_client<'a>(
     clients: &SeamClients<'a>,
     next_grant: &mut impl FnMut(&str, [u8; 16], u64) -> OwnedGrant<'a>,
-) -> TestResult<()> {
+) -> TestResult<DevClientOutcome> {
     let &SeamClients {
         address,
         certificate,
@@ -59,7 +63,7 @@ pub(super) async fn dev_client<'a>(
     let dev_client_grant = next_grant(&accounts[1], characters[1], dev_client_generation);
     let dev_client_token = sign_grant(&dev_client_grant.borrowed(), now_seconds()?);
     let dev_client_character = crate::foundation::CharacterId::decode(&characters[1])?;
-    let mut dev_client = oteryn_dev_client::connect_session(oteryn_dev_client::JoinRequest {
+    let attempt = join_dev_client(oteryn_dev_client::JoinRequest {
         address,
         server_name: "localhost",
         root_certificate: certificate,
@@ -69,10 +73,15 @@ pub(super) async fn dev_client<'a>(
         client_build_id: "oteryn-dev-client/seam-qualification",
         deadline: Duration::from_secs(20),
     })
-    .await
-    .map_err(|error| format!("dev client join: {error}"))?;
+    .await;
+    let mut dev_client = enter_dev_client_phase(async { attempt }, |session| async move {
+        release_session(url, session, "dev_client").await
+    })
+    .await?;
     let dev_client_snapshot = dev_client.join_snapshot().clone();
 
+    let dev_client_session = *dev_client_snapshot.game_session_id.as_bytes();
+    let operation: TestResult = async {
     if dev_client_snapshot.world_spatial.content_generation != dev_client_content_generation
         || dev_client_snapshot.world_spatial.actor_position
             != (ActorPosition {
@@ -228,61 +237,386 @@ pub(super) async fn dev_client<'a>(
         door_revision + 1,
         door_revision + 2,
     ));
-    client_guild::guild(&mut dev_client).await?;
-    client_party::party(&mut dev_client).await?;
-    client_vip::vip(&mut dev_client).await?;
-    client_player_trade::player_trade(&mut dev_client).await?;
-    client_imbue::imbue(&mut dev_client).await?;
-    client_npc_shop::npc_shop(&mut dev_client).await?;
-    client_stash::stash(&mut dev_client).await?;
-    client_market::market(&mut dev_client).await?;
-    client_task_board::task_board(&mut dev_client).await?;
-    client_prey::prey(&mut dev_client).await?;
-    client_hireling::hireling(&mut dev_client).await?;
-    client_browse_field::browse_field(&mut dev_client).await?;
-    client_daily_boost::daily_boost(&mut dev_client).await?;
-    client_depot_search::depot_search(&mut dev_client).await?;
-    client_hotkey_equip::hotkey_equip(&mut dev_client).await?;
-    client_item_forge::item_forge(&mut dev_client).await?;
-    client_store::store(&mut dev_client).await?;
-    client_hunt::hunt(&mut dev_client).await?;
-    client_death::death(&mut dev_client, clients).await?;
+    // The mechanics are independent of each other: a failing one is recorded and the rest
+    // still run, so one node boot reports every failing mechanic, not only the first.
+    let mut results = MechanicResults::default();
+    let mut blocked_by = None;
+    macro_rules! run_mechanic {
+        ($mechanic:literal, $operation:expr) => {
+            if let Some(prerequisite) = blocked_by {
+                keep_going(&mut results, $mechanic, Some(prerequisite), Ok(()));
+            } else {
+                let failed = keep_going(&mut results, $mechanic, None, $operation);
+                if failed && !dev_client.session_mut().is_usable() {
+                    blocked_by = Some($mechanic);
+                }
+            }
+        };
+    }
+    run_mechanic!("guild", client_guild::guild(&mut dev_client).await);
+    run_mechanic!("party", client_party::party(&mut dev_client).await);
+    run_mechanic!("vip", client_vip::vip(&mut dev_client).await);
+    run_mechanic!("player_trade", client_player_trade::player_trade(&mut dev_client).await);
+    run_mechanic!("imbue", client_imbue::imbue(&mut dev_client).await);
+    run_mechanic!("npc_shop", client_npc_shop::npc_shop(&mut dev_client).await);
+    run_mechanic!("stash", client_stash::stash(&mut dev_client).await);
+    run_mechanic!("market", client_market::market(&mut dev_client).await);
+    run_mechanic!("task_board", client_task_board::task_board(&mut dev_client).await);
+    run_mechanic!("prey", client_prey::prey(&mut dev_client).await);
+    run_mechanic!("hireling", client_hireling::hireling(&mut dev_client).await);
+    run_mechanic!("browse_field", client_browse_field::browse_field(&mut dev_client).await);
+    run_mechanic!("daily_boost", client_daily_boost::daily_boost(&mut dev_client).await);
+    run_mechanic!("depot_search", client_depot_search::depot_search(&mut dev_client).await);
+    run_mechanic!("hotkey_equip", client_hotkey_equip::hotkey_equip(&mut dev_client).await);
+    run_mechanic!("item_forge", client_item_forge::item_forge(&mut dev_client).await);
+    // The in-process seam has no Platform Store owner.
+    if clients.runtime.is_none() {
+        run_mechanic!("store", client_store::store(&mut dev_client, clients.url, false).await);
+    }
+    run_mechanic!("hunt", client_hunt::hunt(&mut dev_client).await);
+    run_mechanic!("death", client_death::death(&mut dev_client, clients).await);
+    if let Some(prerequisite) = blocked_by {
+        keep_going(
+            &mut results,
+            "disconnect_resume",
+            Some(prerequisite),
+            Ok(()),
+        );
+        return mechanics_failed(results);
+    }
     let before = dev_client.world_spatial().actor_position;
     let after = before
         .x
         .checked_sub(1)
         .map(|x| ActorPosition { x, ..before });
-    dev_client = client_disconnect_resume::recover(dev_client, clients, after).await?;
+    match client_disconnect_resume::recover(dev_client, clients, after).await {
+        Ok(_dev_client) => {}
+        Err(error) => {
+            keep_going(&mut results, "disconnect_resume", None, Err(error));
+            return mechanics_failed(results);
+        }
+    };
 
-    // Dropped here, closing the TLS stream the same silent way the join-only stage did.
-    drop(dev_client);
-    let dev_client_session = *dev_client_snapshot.game_session_id.as_bytes();
+    mechanics_failed(results)
+    }
+    .await;
+
+    // Closing the stream starts ordinary control loss. Always wait for terminal release, even
+    // when validation or a mechanic returned an error after admission.
+    finish_dev_client_after_release(
+        operation,
+        release_session(url, dev_client_session, "dev_client"),
+    )
+    .await
+}
+
+#[derive(Debug)]
+struct JoinAttempt<T> {
+    accepted_session: Option<[u8; 16]>,
+    outcome: TestResult<T>,
+}
+
+async fn join_dev_client(
+    request: oteryn_dev_client::JoinRequest<'_>,
+) -> JoinAttempt<oteryn_dev_client::DevClientSession> {
+    match oteryn_dev_client::connect_session_attempt(request).await {
+        Ok(client) => JoinAttempt {
+            accepted_session: Some(*client.join_snapshot().game_session_id.as_bytes()),
+            outcome: Ok(client),
+        },
+        Err(error) => {
+            let accepted_session = error.accepted_session();
+            JoinAttempt {
+                accepted_session,
+                outcome: Err(format!("dev client join: {}", error.into_source()).into()),
+            }
+        }
+    }
+}
+
+async fn enter_dev_client_phase<T>(
+    join: impl std::future::Future<Output = JoinAttempt<T>>,
+    release: impl AsyncFnOnce([u8; 16]) -> TestResult,
+) -> TestResult<T> {
+    let attempt = join.await;
+    match attempt.outcome {
+        Ok(client) => Ok(client),
+        Err(primary) => {
+            if let Some(session) = attempt.accepted_session {
+                let _ = release(session).await;
+            }
+            Err(primary)
+        }
+    }
+}
+
+pub(super) async fn release_session(url: &str, session: [u8; 16], label: &str) -> TestResult {
+    let mut loss_error = None;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
     loop {
-        if let Some((1, epoch, grace)) = session_loss_row(url, dev_client_session).await? {
-            if epoch != "2" || !(58..=62).contains(&grace) {
-                return Err(format!("dev_client loss epoch={epoch} grace={grace}").into());
+        if let Some((1, epoch, grace)) = session_loss_row(url, session).await? {
+            let parsed_epoch = epoch.parse::<u64>().ok();
+            if (label == "use_wire" && parsed_epoch != Some(1))
+                || (label != "use_wire" && parsed_epoch.filter(|epoch| *epoch > 0).is_none())
+                || !(58..=62).contains(&grace)
+            {
+                loss_error = Some(format!("{label} loss epoch={epoch} grace={grace}"));
             }
             break;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("dev_client session never became reconnectable".into());
+            return Err(format!("{label} session never became reconnectable").into());
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(100);
-    while !matches!(
-        session_loss_row(url, dev_client_session).await?,
-        Some((3, _, _))
-    ) {
+    while !matches!(session_loss_row(url, session).await?, Some((3, _, _))) {
         if tokio::time::Instant::now() >= deadline {
-            return Err("dev_client session was not released after grace".into());
+            return Err(format!("{label} session was not released after grace").into());
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
-    evidence("dev_client released=terminal admissions=4");
+    evidence(&format!("{label} released=terminal"));
+    if let Some(error) = loss_error {
+        Err(error.into())
+    } else {
+        Ok(())
+    }
+}
 
-    Ok(())
+pub(super) async fn finish_after_release(
+    operation: TestResult,
+    release: impl std::future::Future<Output = TestResult>,
+) -> TestResult {
+    let cleanup = release.await;
+    match operation {
+        Err(primary) => Err(primary),
+        Ok(()) => cleanup,
+    }
+}
+
+async fn finish_dev_client_after_release(
+    operation: TestResult,
+    release: impl std::future::Future<Output = TestResult>,
+) -> TestResult<DevClientOutcome> {
+    let cleanup = release.await;
+    match (operation, cleanup) {
+        (Err(primary), Err(_)) => Err(primary),
+        (mechanics, Ok(())) => Ok(DevClientOutcome { mechanics }),
+        (Ok(()), Err(cleanup)) => Err(cleanup),
+    }
+}
+
+#[derive(Default)]
+pub(super) struct MechanicResults {
+    failed: Vec<String>,
+    blocked: Vec<String>,
+}
+
+/// Records one mechanic of a stage that goes on after it.
+pub(super) fn keep_going(
+    results: &mut MechanicResults,
+    mechanic: &'static str,
+    blocked_by: Option<&'static str>,
+    result: TestResult,
+) -> bool {
+    if let Some(prerequisite) = blocked_by {
+        evidence(&format!(
+            "mechanic={mechanic} result=BLOCKED by={prerequisite}"
+        ));
+        results
+            .blocked
+            .push(format!("{mechanic} by {prerequisite}"));
+        false
+    } else if let Err(error) = result {
+        evidence(&format!("mechanic={mechanic} result=FAIL"));
+        results.failed.push(format!("{mechanic}: {error}"));
+        true
+    } else {
+        false
+    }
+}
+
+/// The stage fails once, naming every mechanic that failed in it.
+pub(super) fn mechanics_failed(results: MechanicResults) -> TestResult {
+    if results.failed.is_empty() && results.blocked.is_empty() {
+        Ok(())
+    } else {
+        let blocked = if results.blocked.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "; {} blocked: {}",
+                results.blocked.len(),
+                results.blocked.join("; ")
+            )
+        };
+        if results.failed.is_empty() {
+            Err(format!(
+                "{} blocked: {}",
+                results.blocked.len(),
+                results.blocked.join("; ")
+            )
+            .into())
+        } else {
+            Err(format!(
+                "{} failed: {}{blocked}",
+                results.failed.len(),
+                results.failed.join("; ")
+            )
+            .into())
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn keep_going_classifies_dependent_failure_as_blocked() {
+    let mut results = MechanicResults::default();
+    assert!(!keep_going(
+        &mut results,
+        "dependent",
+        Some("prerequisite"),
+        Err("must not be reported as its own failure".into()),
+    ));
+    assert!(results.failed.is_empty());
+    assert_eq!(results.blocked, ["dependent by prerequisite"]);
+}
+
+#[cfg(test)]
+#[test]
+fn early_return_after_admission_still_releases_lease() -> TestResult {
+    use std::cell::Cell;
+
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    runtime.block_on(async {
+        let released = Cell::new(false);
+        let result = finish_after_release(Err("validation failed".into()), async {
+            released.set(true);
+            Ok(())
+        })
+        .await;
+        assert!(result.is_err());
+        assert!(released.get());
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn primary_failure_survives_cleanup_failure() -> TestResult {
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    runtime.block_on(async {
+        let error = finish_dev_client_after_release(Err("guild failed".into()), async {
+            Err("cleanup epoch mismatch".into())
+        })
+        .await
+        .err()
+        .ok_or("expected failure")?;
+        assert_eq!(error.to_string(), "guild failed");
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn dev_client_real_join_stall_after_acceptance_releases_accepted_session() -> TestResult {
+    use std::cell::Cell;
+
+    let result = std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let generated = rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
+                    let certificate = generated.cert.der().clone();
+                    let key = PrivatePkcs8KeyDer::from(generated.signing_key.serialize_der());
+                    let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(
+                        rustls::crypto::aws_lc_rs::default_provider(),
+                    ))
+                    .with_protocol_versions(&[&rustls::version::TLS13])?
+                    .with_no_client_auth()
+                    .with_single_cert(vec![certificate.clone()], key.into())?;
+                    config.alpn_protocols = vec![b"oteryn-game/1".to_vec()];
+                    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+                    let listener = TcpListener::bind("127.0.0.1:0").await?;
+                    let address = listener.local_addr()?;
+                    let accepted = v7(10, 1);
+                    let server = tokio::spawn(async move {
+                        let (tcp, _) = listener.accept().await?;
+                        let mut stream = acceptor.accept(tcp).await?;
+                        let mut prefix = [0_u8; 4];
+                        stream.read_exact(&mut prefix).await?;
+                        let mut bootstrap = vec![0_u8; u32::from_be_bytes(prefix) as usize];
+                        stream.read_exact(&mut bootstrap).await?;
+                        let frame = oteryn_protocol_oteryn::encode_server_accepted(
+                            &oteryn_protocol_oteryn::ServerAcceptedValue {
+                                game_session_id: oteryn_protocol_oteryn::GameSessionId::decode(
+                                    &accepted,
+                                )?,
+                                world_id: WorldId::decode(&v7(10, 2))?,
+                                channel_id: ChannelId::decode(&v7(10, 3))?,
+                                connection_generation: 1,
+                                current_server_sequence: 0,
+                                next_command_id: 1,
+                                schema_revision: 1,
+                                selected_capabilities: &[],
+                            },
+                        )?;
+                        stream.write_all(&framed(&frame)).await?;
+                        tokio::time::sleep(Duration::from_secs(5)).await;
+                        Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+                    });
+                    let released = Cell::new(None);
+                    let released_ref = &released;
+                    let error = enter_dev_client_phase(
+                        join_dev_client(oteryn_dev_client::JoinRequest {
+                            address,
+                            server_name: "localhost",
+                            root_certificate: &certificate,
+                            schema_revision: 1,
+                            character_id: crate::foundation::CharacterId::decode(&v7(10, 4))?,
+                            admission_material: b"fixture-grant",
+                            client_build_id: "qualification-test",
+                            deadline: Duration::from_millis(100),
+                        }),
+                        |session| async move {
+                            released_ref.set(Some(session));
+                            Ok(())
+                        },
+                    )
+                    .await
+                    .err()
+                    .ok_or("expected join failure")?;
+                    assert_eq!(released.get(), Some(accepted));
+                    assert!(
+                        error
+                            .to_string()
+                            .contains("timed out waiting for SnapshotBegin")
+                    );
+                    server.abort();
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "dev-client test thread panicked")?;
+    result.map_err(|error| io::Error::other(error.to_string()).into())
+}
+
+#[cfg(test)]
+#[test]
+fn blocked_only_mechanics_are_not_green() {
+    let mut results = MechanicResults::default();
+    results.blocked.push("dependent by prerequisite".to_owned());
+    let error = mechanics_failed(results)
+        .err()
+        .map(|error| error.to_string());
+    assert_eq!(
+        error.as_deref(),
+        Some("1 blocked: dependent by prerequisite")
+    );
 }
 
 fn expect_initial_pushes(
@@ -600,4 +934,65 @@ mod initial_pushes_tests {
         }
         assert!(expect_initial_pushes(&wrong_icon, &expected).is_err());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn dev_client_join_failure_after_server_accepted_releases_retained_id_without_lookup() -> TestResult
+{
+    use std::cell::Cell;
+
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    runtime.block_on(async {
+        let accepted = v7(10, 1);
+        let released = Cell::new(None);
+        let released_ref = &released;
+        let error = enter_dev_client_phase(
+            async {
+                JoinAttempt::<()> {
+                    accepted_session: Some(accepted),
+                    outcome: Err("join snapshot failed".into()),
+                }
+            },
+            |session| async move {
+                released_ref.set(Some(session));
+                Err("release failed".into())
+            },
+        )
+        .await
+        .err()
+        .ok_or("expected join failure")?;
+        assert_eq!(released.get(), Some(accepted));
+        assert_eq!(error.to_string(), "join snapshot failed");
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn dev_client_join_failure_before_server_accepted_does_not_release() -> TestResult {
+    use std::cell::Cell;
+
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    runtime.block_on(async {
+        let releases = Cell::new(0_u8);
+        let error = enter_dev_client_phase(
+            async {
+                JoinAttempt::<()> {
+                    accepted_session: None,
+                    outcome: Err("server acceptance timed out".into()),
+                }
+            },
+            |_| async {
+                releases.set(releases.get() + 1);
+                Ok(())
+            },
+        )
+        .await
+        .err()
+        .ok_or("expected join failure")?;
+        assert_eq!(releases.get(), 0);
+        assert_eq!(error.to_string(), "server acceptance timed out");
+        Ok(())
+    })
 }

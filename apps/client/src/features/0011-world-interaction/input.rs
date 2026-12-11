@@ -158,7 +158,7 @@ impl PlayView {
             }
         }
         let mut mailbox = lock(&link.mailbox);
-        if mailbox.world_context.pending {
+        if mailbox.logout_pending() || mailbox.world_context.pending {
             return false;
         }
         let mut position = menu.tile.map(|tile| oteryn_session::ActorPosition {
@@ -181,6 +181,9 @@ impl PlayView {
                                 .chain(&inventory.entries)
                                 .chain(inventory.equipment.iter().map(|equipped| &equipped.item))
                                 .any(|item| item.handle == handle)
+                        })
+                        || mailbox.containers.corpse().is_some_and(|corpse| {
+                            corpse.entries.iter().any(|item| item.handle == handle)
                         })
                         || mailbox.containers.views.as_ref().is_some_and(|containers| {
                             containers.views.iter().any(|view| {

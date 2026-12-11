@@ -17,10 +17,10 @@ use std::any::Any;
 use std::sync::Arc;
 use tokio::time::Instant;
 
-/// The spell lane (ARCH-SPELL-LOCK-2 §1.2): one async mutex per Channel owner, the in-memory
-/// mirror of the Channel item advisory lock (key 33). Every in-process key-33 caller takes it
-/// first and holds it from before `begin` to after its install or release. It is never acquired
-/// while a Channel guard is held.
+/// The spell lane (ARCH-SPELL-LOCK-2 §1.2) protects the Channel's in-memory turn
+/// and unresolved receipts. A detached STEP uses SQL key 33 for Ground
+/// serialization and re-proves its lane predecessor before physical publication.
+/// A live lane permit is acquired before any Channel guard.
 #[derive(Clone)]
 pub struct SpellLane {
     scope: RuntimeScopeRefV1,
@@ -34,6 +34,8 @@ pub struct SpellLane {
 /// contended: it is reached only through the lane guard, and it makes a permit `Sync`.
 #[derive(Default)]
 struct SpellLaneState {
+    acquisitions: u64,
+    detached: Option<Arc<DetachedReceipt>>,
     unresolved: std::sync::Mutex<Option<Box<dyn Any + Send>>>,
 }
 
@@ -50,6 +52,18 @@ impl SpellLaneState {
 pub struct SpellLanePermit {
     scope: RuntimeScopeRefV1,
     guard: tokio::sync::OwnedMutexGuard<SpellLaneState>,
+    _no_holder_wait: db::NoHolderWait,
+}
+
+/// Predecessor of a detached current-map observation on this exact lane.
+pub struct SpellLaneReadFence {
+    lane: std::sync::Weak<tokio::sync::Mutex<SpellLaneState>>,
+    acquisitions: u64,
+}
+
+/// A short publication guard for an observation. It grants no writer permit.
+pub struct SpellLaneObservation {
+    _guard: tokio::sync::OwnedMutexGuard<SpellLaneState>,
 }
 
 /// The lane acquired while an attempt is parked in `unresolved`. It yields a permit only through
@@ -87,11 +101,25 @@ impl SpellLane {
     /// Waits for the lane. Returns the permit, or the [`UnresolvedLane`] while a committed or
     /// possibly committed attempt still waits for its install.
     pub async fn acquire(&self) -> Result<SpellLanePermit, UnresolvedLane> {
-        let guard = Arc::clone(&self.state).lock_owned().await;
-        let permit = SpellLanePermit {
-            scope: self.scope,
-            guard,
+        let mut guard = loop {
+            let mut guard = Arc::clone(&self.state).lock_owned().await;
+            let Some(receipt) = guard.detached.clone() else {
+                break guard;
+            };
+            let done = receipt.done.notified();
+            tokio::pin!(done);
+            done.as_mut().enable();
+            let parked = receipt.parked.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+            if let Some(parked) = parked {
+                *guard.unresolved() = Some(parked);
+                guard.detached = None;
+                break guard;
+            }
+            drop(guard);
+            done.await;
         };
+        guard.acquisitions = guard.acquisitions.wrapping_add(1);
+        let permit = SpellLanePermit::new(self.scope, guard);
         if permit.has_unresolved() {
             Err(UnresolvedLane { permit })
         } else {
@@ -99,10 +127,72 @@ impl SpellLane {
         }
     }
 
+    /// Acquire for a synchronous publication with separately validated facts.
+    /// Never wait or take over a detached or parked receipt while a database transaction is open.
+    pub fn try_acquire(&self) -> Option<SpellLanePermit> {
+        let mut guard = Arc::clone(&self.state).try_lock_owned().ok()?;
+        if guard.detached.is_some() || guard.unresolved.lock().ok()?.is_some() {
+            return None;
+        }
+        guard.acquisitions = guard.acquisitions.wrapping_add(1);
+        Some(SpellLanePermit::new(self.scope, guard))
+    }
+
+    /// Publish detached DATA only if no spell-lane owner has intervened.
+    pub fn try_resume_read(&self, fence: &SpellLaneReadFence) -> Option<SpellLanePermit> {
+        let mut guard = self.try_observe_unchanged(fence)?._guard;
+        guard.acquisitions = guard.acquisitions.wrapping_add(1);
+        Some(SpellLanePermit::new(self.scope, guard))
+    }
+
+    /// Capture a predecessor for read-only work without reserving the lane.
+    pub fn try_observe_read_fence(&self) -> Option<SpellLaneReadFence> {
+        let state = self.state.try_lock().ok()?;
+        if state.detached.is_some() || state.unresolved.lock().ok()?.is_some() {
+            return None;
+        }
+        Some(SpellLaneReadFence {
+            lane: Arc::downgrade(&self.state),
+            acquisitions: state.acquisitions,
+        })
+    }
+
+    /// Publish a read-only response without invalidating other observations.
+    pub fn try_observe_unchanged(&self, fence: &SpellLaneReadFence) -> Option<SpellLaneObservation> {
+        if !fence.lane.ptr_eq(&Arc::downgrade(&self.state)) {
+            return None;
+        }
+        let guard = Arc::clone(&self.state).try_lock_owned().ok()?;
+        if guard.acquisitions != fence.acquisitions
+            || guard.detached.is_some()
+            || guard.unresolved.lock().ok()?.is_some()
+        {
+            return None;
+        }
+        Some(SpellLaneObservation { _guard: guard })
+    }
+
+    /// A caller already holding a SQL transaction must roll it back if the
+    /// current lane owner or a pending receipt prevents immediate acquisition.
+    pub fn try_acquire_unparked(&self) -> Option<SpellLanePermit> {
+        let mut permit =
+            SpellLanePermit::new(self.scope, Arc::clone(&self.state).try_lock_owned().ok()?);
+        if permit.guard.detached.is_some() || permit.has_unresolved() {
+            return None;
+        }
+        permit.guard.acquisitions = permit.guard.acquisitions.wrapping_add(1);
+        Some(permit)
+    }
+
     /// A Channel reload from durable truth (§1.6): the in-memory attempt is dropped with the
     /// runtime it belonged to.
     pub async fn clear_after_reload(&self) {
-        *self.state.lock().await.unresolved() = None;
+        let mut state = self.state.lock().await;
+        state.acquisitions = state.acquisitions.wrapping_add(1);
+        if let Some(detached) = state.detached.take() {
+            detached.done.notify_waiters();
+        }
+        *state.unresolved() = None;
     }
 }
 
@@ -127,15 +217,53 @@ impl UnresolvedLane {
 }
 
 impl SpellLanePermit {
+    fn new(scope: RuntimeScopeRefV1, guard: tokio::sync::OwnedMutexGuard<SpellLaneState>) -> Self {
+        Self {
+            scope,
+            guard,
+            _no_holder_wait: db::NoHolderWait::enter(),
+        }
+    }
+    /// The physical successor is prepared. Leave a receipt marker in the
+    /// live lane, and return its mutex before sending COMMIT to PostgreSQL.
+    pub fn detach_receipt<T: Send + 'static>(
+        mut self,
+        attempt: T,
+        park: fn(T) -> Box<dyn Any + Send>,
+    ) -> DetachedSpellReceipt<T> {
+        let marker = Arc::new(DetachedReceipt::default());
+        self.guard.detached = Some(Arc::clone(&marker));
+        DetachedSpellReceipt {
+            lane: SpellLane {
+                scope: self.scope,
+                state: Arc::clone(tokio::sync::OwnedMutexGuard::mutex(&self.guard)),
+            },
+            marker,
+            attempt: Some(attempt),
+            park,
+        }
+    }
+
+    pub fn read_fence(&self) -> SpellLaneReadFence {
+        SpellLaneReadFence {
+            lane: Arc::downgrade(tokio::sync::OwnedMutexGuard::mutex(&self.guard)),
+            acquisitions: self.guard.acquisitions,
+        }
+    }
+
+    pub(super) fn continues_read(&self, fence: &SpellLaneReadFence) -> bool {
+        let current = self.read_fence();
+        current.lane.ptr_eq(&fence.lane)
+            && (current.acquisitions == fence.acquisitions
+                || current.acquisitions == fence.acquisitions.wrapping_add(1))
+    }
+
     /// Infallible fresh scoped permit for the MINT test-support facade. The typed
     /// scope has already been validated; acquiring its empty lane cannot fail.
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) async fn fresh_mint_scope(scope: RuntimeScopeRefV1) -> Self {
         let lane = SpellLane::for_scope(scope);
-        Self {
-            scope,
-            guard: Arc::clone(&lane.state).lock_owned().await,
-        }
+        Self::new(scope, Arc::clone(&lane.state).lock_owned().await)
     }
 
     /// The permit of a fresh lane, which never holds a parked attempt: for the PostgreSQL test
@@ -154,10 +282,7 @@ impl SpellLanePermit {
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) async fn of_fresh_scope_lane(scope: RuntimeScopeRefV1) -> Self {
         let lane = SpellLane::for_scope(scope);
-        Self {
-            scope,
-            guard: Arc::clone(&lane.state).lock_owned().await,
-        }
+        Self::new(scope, Arc::clone(&lane.state).lock_owned().await)
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -167,10 +292,7 @@ impl SpellLanePermit {
     )]
     pub async fn of_fresh_lane(world_id: WorldId, channel_id: ChannelId) -> Self {
         let lane = SpellLane::new(world_id, channel_id);
-        Self {
-            scope: lane.scope,
-            guard: Arc::clone(&lane.state).lock_owned().await,
-        }
+        Self::new(lane.scope, Arc::clone(&lane.state).lock_owned().await)
     }
 
     pub fn world_id(&self) -> WorldId {
@@ -251,6 +373,95 @@ impl SpellLanePermit {
             attempt: Some(attempt),
             park,
             commit_called: false,
+        }
+    }
+}
+
+#[derive(Default)]
+struct DetachedReceipt {
+    done: tokio::sync::Notify,
+    parked: std::sync::Mutex<Option<Box<dyn Any + Send>>>,
+}
+
+/// An issued physical successor remains fenced during COMMIT. A cancelled
+/// owner parks its exact attempt so only the normal reconciliation can use it.
+#[must_use]
+pub struct DetachedSpellReceipt<T: Send + 'static> {
+    lane: SpellLane,
+    marker: Arc<DetachedReceipt>,
+    attempt: Option<T>,
+    park: fn(T) -> Box<dyn Any + Send>,
+}
+
+impl<T: Send + 'static> DetachedSpellReceipt<T> {
+    pub fn attempt(&self) -> &T {
+        held(self.attempt.as_ref())
+    }
+
+    pub fn attempt_mut(&mut self) -> &mut T {
+        held(self.attempt.as_mut())
+    }
+
+    /// Borrow the exact lane marker during reconciliation. The receipt
+    /// still owns the attempt and continues to exclude other lane owners.
+    pub fn try_permit(&self) -> Option<SpellLanePermit> {
+        let guard = Arc::clone(&self.lane.state).try_lock_owned().ok()?;
+        if !guard
+            .detached
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, &self.marker))
+        {
+            return None;
+        }
+        Some(SpellLanePermit::new(self.lane.scope, guard))
+    }
+
+    pub async fn commit(
+        &mut self,
+        tx: Transaction<'_, Postgres>,
+        deadline: Instant,
+    ) -> Result<(), DurabilityError> {
+        super::db::commit_semantic_transaction(tx, deadline).await
+    }
+
+    /// A replacement or reload invalidates this marker. Keep the attempt in a
+    /// regular commit window until its new live owner has re-proved publication.
+    pub async fn resume(mut self) -> Option<(SpellLanePermit, T)> {
+        let guard = Arc::clone(&self.lane.state).lock_owned().await;
+        self.resume_with(guard)
+    }
+
+    pub fn try_resume(mut self) -> Option<(SpellLanePermit, T)> {
+        let guard = Arc::clone(&self.lane.state).try_lock_owned().ok()?;
+        self.resume_with(guard)
+    }
+
+    fn resume_with(
+        &mut self,
+        mut guard: tokio::sync::OwnedMutexGuard<SpellLaneState>,
+    ) -> Option<(SpellLanePermit, T)> {
+        if !guard
+            .detached
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, &self.marker))
+        {
+            return None;
+        }
+        guard.detached = None;
+        self.marker.done.notify_waiters();
+        Some((
+            SpellLanePermit::new(self.lane.scope, guard),
+            held(self.attempt.take()),
+        ))
+    }
+}
+
+impl<T: Send + 'static> Drop for DetachedSpellReceipt<T> {
+    fn drop(&mut self) {
+        if let Some(attempt) = self.attempt.take() {
+            *self.marker.parked.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Some((self.park)(attempt));
+            self.marker.done.notify_waiters();
         }
     }
 }
@@ -687,6 +898,59 @@ mod lane_tests {
             Ok(permit) => permit,
             Err(_) => panic!("the lane holds no parked attempt"),
         }
+    }
+
+    #[test]
+    fn synchronous_publication_refuses_a_held_or_parked_spell_lane() {
+        block_on(async {
+            let lane = lane(41);
+            let mut held = permit(&lane).await;
+            assert!(lane.try_acquire().is_none());
+            drop(held.open_commit_window(7_u32, park));
+            drop(held);
+            assert!(lane.try_acquire().is_none());
+            let Err(unresolved) = lane.acquire().await else {
+                panic!("the attempt must remain parked");
+            };
+            let (permit, attempt) = unresolved.into_resolution();
+            assert_eq!(attempt.downcast_ref::<u32>(), Some(&7));
+            drop(permit);
+            assert!(lane.try_acquire().is_some());
+        });
+    }
+
+    #[test]
+    fn synchronous_publication_refuses_a_live_detached_spell_receipt() {
+        block_on(async {
+            let lane = lane(41);
+            let receipt = permit(&lane).await.detach_receipt(41_u32, park);
+            assert!(lane.try_acquire().is_none());
+            let Some((permit, attempt)) = receipt.try_resume() else {
+                panic!("the original receipt must reclaim its lane");
+            };
+            assert_eq!(attempt, 41);
+            drop(permit);
+            assert!(lane.try_acquire().is_some());
+        });
+    }
+
+    #[test]
+    fn detached_receipt_releases_mutex_and_cancellation_parks_exact_attempt() {
+        block_on(async {
+            let lane = lane(41);
+            let Ok(permit) = lane.acquire().await else {
+                panic!("empty lane");
+            };
+            let receipt = permit.detach_receipt(41_u32, park);
+            assert!(lane.state.try_lock().is_ok());
+            assert!(lane.try_observe_read_fence().is_none());
+            drop(receipt);
+            let Err(unresolved) = lane.acquire().await else {
+                panic!("cancelled receipt must reconcile");
+            };
+            let (_permit, attempt) = unresolved.into_resolution();
+            assert_eq!(attempt.downcast_ref::<u32>(), Some(&41));
+        });
     }
 
     #[test]

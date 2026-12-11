@@ -2,6 +2,93 @@
   "schema": 1,
   "callbacks": [
     {
+      "quest": "oteryn:quest.authored.make_believe_quest",
+      "key": "oteryn:quest-callback/authored-make-believe-storehouse-access",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32959,
+          "y": 32074,
+          "floor": -6
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "ordinal": 0
+      },
+      "teleport": {
+        "x": 34010,
+        "y": 32476,
+        "floor": -6
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/make-believe/story",
+          "minimum": 2,
+          "maximum": 3,
+          "set": 2,
+          "read_only": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/make-believe/story": 0
+      },
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "Speak to Wayland Smythers about infiltration before using this passage.",
+      "sources": [
+        "oteryn-authored:make-believe:storehouse-access-fallback",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wayland_smythers.lua:67-75",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_corsarah.lua:61-62",
+        "https://tibia.fandom.com/wiki/Make_Believe_Quest/Spoiler#Access_to_Thalassara"
+      ]
+    },
+    {
+      "quest": "oteryn:quest.authored.make_believe_quest",
+      "key": "oteryn:quest-callback/authored-make-believe-pocaro-approach",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 34066,
+          "y": 32483,
+          "floor": -6
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 486,
+        "ordinal": 0
+      },
+      "teleport": {
+        "x": 34072,
+        "y": 32504,
+        "floor": -6
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/make-believe/story",
+          "minimum": 2,
+          "maximum": 3,
+          "set": 2,
+          "read_only": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/make-believe/story": 0
+      },
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "The passage opens after the warehouse briefing.",
+      "sources": [
+        "oteryn-authored:make-believe:pocaro-approach"
+      ]
+    },
+    {
       "quest": "oteryn:quest.authored.braindeath_quest",
       "lever": null,
       "reversible": false,
@@ -5941,6 +6028,76 @@
         "minimum": 0,
         "maximum": 4
       }
+    },
+    {
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:windward-survey-room:1"
+      ],
+      "key": "oteryn:quest-callback/authored-windward-survey-entry",
+      "trigger": "step_in",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32429,
+            "y": 32489,
+            "floor": -5
+          },
+          "ordinal": 0,
+          "appearance": 416
+        }
+      },
+      "teleport": {
+        "x": 32518,
+        "y": 32490,
+        "floor": -1
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u15_20/the_order_of_the_stag/questline",
+          "minimum": 13,
+          "maximum": 13,
+          "set": 13,
+          "read_only": true
+        }
+      ],
+      "return_on_failure": true
+    },
+    {
+      "quest": "oteryn:quest.the_order_of_the_stag_quest",
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:windward-survey-room:1"
+      ],
+      "key": "oteryn:quest-callback/authored-windward-survey-return",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32519,
+            "y": 32486,
+            "floor": -1
+          },
+          "ordinal": 1,
+          "appearance": 1451
+        }
+      },
+      "teleport": {
+        "x": 32429,
+        "y": 32490,
+        "floor": -5
+      },
+      "storage": [],
+      "return_on_failure": false
     }
   ]
 }

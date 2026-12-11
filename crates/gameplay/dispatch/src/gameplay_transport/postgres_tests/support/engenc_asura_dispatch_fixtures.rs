@@ -694,6 +694,18 @@ async fn exercise_orchid(
     .fetch_one(&mut *history).await?;
     history.commit().await?;
 
+    let character = admitted.item_fence.ok_or("item fence")?.character_id;
+    let quest_completed = || {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states
+             WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2",
+        )
+        .bind(character.as_bytes().as_slice())
+        .bind(&callback.quest)
+        .fetch_one(&h.pool)
+    };
+    assert!(!quest_completed().await?);
+
     let encounter = callback
         .effects
         .encounter
@@ -722,6 +734,10 @@ async fn exercise_orchid(
     assert_eq!(
         stage(h, "oteryn:quest-progress/engenc/asura/orchid/count").await?,
         Some(1)
+    );
+    assert!(
+        !quest_completed().await?,
+        "defeat alone leaves the quest open"
     );
 
     assert_eq!(super::lost_brother_fixtures::palace_raider_grants(h).await?, 2);
@@ -799,6 +815,9 @@ async fn exercise_orchid(
     for (position, approach, item) in [(sapphire, west, 3029), (ruby, east, 3030)] {
         arrive(owner, admitted, approach).await?;
         let target = object_target(owner, position, 1)?;
+        if item == 3030 {
+            assert!(!quest_completed().await?, "the quest stays open before Ruby USE");
+        }
         let command = admitted.continuity.next_command_id;
         assert_eq!(
             use_target(owner, admitted, command, &target).await?,
@@ -812,10 +831,21 @@ async fn exercise_orchid(
         );
         assert_eq!(carried(h, item).await?, 3);
     }
-    let completed: bool = sqlx::query_scalar(
-        "SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE quest_key=$1",
-    ).bind(&callback.quest).fetch_one(&h.pool).await?;
-    assert!(completed);
+    assert!(quest_completed().await?);
+    let receipts: (i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE transition_key=$2 AND cause_kind='creature_death'),
+                count(*) FILTER (WHERE transition_key=$3 AND cause_kind='use'),
+                count(*)
+         FROM game_character_quest_receipts
+         WHERE character_id=encode($1,'hex')::uuid AND transition_key IN ($2,$3)",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind("oteryn:quest-transition/native-kills/engenc-asura-orchid")
+    .bind("oteryn:quest-callback/engenc/asura/orchid/ruby")
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(receipts, (1, 1, 2));
+    eprintln!("M30_ASURA_DEFEAT_AND_FINAL_SETTLEMENT_EXECUTED");
     Ok(())
 }
 

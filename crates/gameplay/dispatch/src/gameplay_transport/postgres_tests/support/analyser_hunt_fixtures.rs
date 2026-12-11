@@ -63,6 +63,16 @@ pub(super) async fn check(
             )
             .ok_or("analyser snapshot")?;
     }
+    if matches!(
+        case,
+        HuntCase::InlineRecovery(_)
+            | HuntCase::InlineResetRecovery
+            | HuntCase::BusyValuation
+            | HuntCase::BusySettingsFailure
+            | HuntCase::BusyReset
+    ) {
+        return check_inline_recovery(h, owner, players, index, case).await;
+    }
     let key = "oteryn:item.tibia.i3415";
     let item = index
         .definition_ref("Item", key, "definition-r1")
@@ -128,6 +138,12 @@ pub(super) async fn check(
                 count: NonZeroU16::MIN,
             }),
         );
+    }
+    if matches!(
+        case,
+        HuntCase::ResetRecovery | HuntCase::ResetPendingRead | HuntCase::ResetLeaderExpiry
+    ) {
+        return check_reset_recovery(h, owner, players, index, case).await;
     }
     // Stale generation cannot change the party interval or the selected valuation.
     let mut stale = players[0];
@@ -313,6 +329,523 @@ pub(super) async fn check(
     assert_eq!(
         wire::HuntInterval::decode(&read)?.source,
         wire::ValuationSource::Market
+    );
+    Ok(())
+}
+
+async fn check_inline_recovery(
+    h: &crate::bestiary_postgres_harness::Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    players: &mut [AdmittedSession],
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+    case: HuntCase,
+) -> TestResult {
+    use super::{
+        daily_reward_fixtures::{results, serve},
+        party_membership_fixtures::{Step, roundtrip},
+    };
+    use crate::gameplay_transport::party_command::{
+        LOSE_PARTY_HUNT_COMMIT_ACK, party_member_handle,
+    };
+    use oteryn_protocol_oteryn::{CommandStatus, party::PartyDisposition};
+    use std::cell::Cell;
+
+    let [leader, _, member] = players else {
+        return Err("party fixture players".into());
+    };
+    let reset = wire::COMMAND_TYPE_ANALYSER_PARTY_RESET;
+    let valuation = match case {
+        HuntCase::InlineRecovery(source) => Some(source),
+        HuntCase::BusyValuation | HuntCase::BusySettingsFailure => {
+            Some(wire::ValuationSource::Leader)
+        }
+        _ => None,
+    };
+    let (mutation, source) = if let Some(source) = valuation {
+        let (_, frames) = serve(owner, leader, &[(reset, &[])]).await?;
+        let replies = results(&frames)?;
+        assert_eq!(replies.len(), 1);
+        assert_eq!(replies[0].1, CommandStatus::Accepted);
+        assert_eq!(wire::HuntInterval::decode(&replies[0].2)?.members.len(), 2);
+
+        let joined = roundtrip(owner, member, &[Step::Query, Step::Accept]).await?;
+        assert_eq!(joined[1].disposition, PartyDisposition::Ok);
+        (wire::HuntRequest::Valuation(source, vec![]), source)
+    } else {
+        (wire::HuntRequest::Reset, wire::ValuationSource::Market)
+    };
+    let (kind, body) = mutation.encode()?;
+
+    let command = leader.continuity.next_command_id;
+    let leader_session = leader.game_session_id;
+    let busy = matches!(
+        case,
+        HuntCase::BusyValuation | HuntCase::BusySettingsFailure | HuntCase::BusyReset
+    );
+    let loot = 37;
+    let mutation_frames = [(kind, body.as_slice())];
+    let mutation_run = Box::pin(LOSE_PARTY_HUNT_COMMIT_ACK.scope(Cell::new(true), async {
+        let reply = serve(owner, leader, &mutation_frames).await?;
+        assert!(!LOSE_PARTY_HUNT_COMMIT_ACK.with(Cell::get));
+        Ok::<_, Box<dyn std::error::Error>>(reply)
+    }));
+    let (_, frames) = if busy {
+        use crate::gameplay_transport::party_command::PARTY_HUNT_BUSY_RETRY;
+        use std::cell::RefCell;
+        let (busy, waiting) = tokio::sync::oneshot::channel();
+        let (resume, resumed) = tokio::sync::oneshot::channel();
+        let disrupt = async {
+            waiting.await?;
+            let stored: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_world_party_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+            )
+            .bind(leader_session.as_bytes().as_slice())
+            .bind(command.to_string())
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(stored, 1, "mutation committed before the busy retry");
+            match case {
+                HuntCase::BusyValuation => {
+                    publish_member_loot(owner, *member, index, loot).await?;
+                }
+                HuntCase::BusySettingsFailure => {
+                    sqlx::query("ALTER TABLE game_parties RENAME COLUMN hunt_leader_prices TO unavailable_prices")
+                        .execute(&h.pool).await?;
+                }
+                HuntCase::BusyReset => {
+                    assert_eq!(
+                        owner
+                            .states
+                            .analyser
+                            .hunt_reset_pending(member.game_session_id),
+                        Some(true)
+                    );
+                    sqlx::query("ALTER TABLE game_world_party_receipts RENAME COLUMN receipt_id TO unavailable_receipt_id")
+                        .execute(&h.pool).await?;
+                }
+                _ => return Err("expected busy scenario".into()),
+            }
+            resume.send(()).map_err(|()| "busy retry ended early")?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (reply, disruption) = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+            tokio::join!(
+                PARTY_HUNT_BUSY_RETRY.scope(RefCell::new(Some((busy, resumed))), mutation_run),
+                disrupt,
+            )
+        })
+        .await?;
+        disruption?;
+        reply?
+    } else {
+        mutation_run.await?
+    };
+    if matches!(case, HuntCase::BusySettingsFailure | HuntCase::BusyReset) {
+        let reference = crate::foundation::CommandRef::new(
+            leader_session,
+            crate::foundation::CommandId::new(command).map_err(super::debug)?,
+        );
+        assert!(
+            results(&frames)?.is_empty(),
+            "installation failure published Accepted"
+        );
+        assert!(
+            !owner
+                .states
+                .command_ingress
+                .original_terminalized(reference),
+            "installation failure saved a reply"
+        );
+        assert!(
+            owner.states.command_ingress.reconcilable(reference),
+            "installation failure lost the retryable ordinal"
+        );
+        if matches!(case, HuntCase::BusySettingsFailure) {
+            return Ok(());
+        }
+        assert_eq!(
+            owner
+                .states
+                .analyser
+                .hunt_reset_pending(member.game_session_id),
+            Some(true)
+        );
+        sqlx::query("ALTER TABLE game_world_party_receipts RENAME COLUMN unavailable_receipt_id TO receipt_id")
+            .execute(&h.pool).await?;
+        let payload = test_analyser_route(
+            owner,
+            leader,
+            ClientCommandView {
+                command_id: command,
+                command_type: kind,
+                payload: &body,
+            },
+            &mut SessionPartyView::default(),
+        )
+        .await
+        .ok_or("retried reset Accepted reply")?;
+        assert_eq!(wire::HuntInterval::decode(&payload)?.number, 1);
+        assert_eq!(
+            owner
+                .states
+                .analyser
+                .hunt_reset_pending(member.game_session_id),
+            Some(false),
+            "retried reset promoted before Accepted"
+        );
+        return Ok(());
+    }
+    let replies = results(&frames)?;
+    assert_eq!(replies.len(), 1);
+    assert_eq!(
+        (replies[0].0, replies[0].1),
+        (command, CommandStatus::Accepted)
+    );
+    let recovered = wire::HuntInterval::decode(&replies[0].2)?;
+    assert_eq!((recovered.number, recovered.source), (1, source));
+    assert_eq!(recovered.members.len(), 3);
+    assert_eq!(
+        owner
+            .states
+            .analyser
+            .hunt_reset_pending(member.game_session_id),
+        Some(false),
+        "the recovered reset must settle before the reply"
+    );
+
+    if !busy {
+        owner.states.analyser.push(
+            member.runtime_actor.ok_or("member actor")?,
+            member.game_session_id,
+            AnalyserFact::KillLoot {
+                race: None,
+                corpse_items: vec![],
+                gold: u64::from(loot),
+            },
+        );
+    }
+    let (_, frames) = serve(
+        owner,
+        leader,
+        &[(wire::COMMAND_TYPE_ANALYSER_PARTY_INTERVAL, &[])],
+    )
+    .await?;
+    let replies = results(&frames)?;
+    assert_eq!(replies.len(), 1);
+    assert_eq!(replies[0].1, CommandStatus::Accepted);
+    let interval = wire::HuntInterval::decode(&replies[0].2)?;
+    assert_eq!((interval.number, interval.source), (1, source));
+    let character = member.item_fence.ok_or("member fence")?.character_id;
+    let handle = party_member_handle(*leader, *character.as_bytes()).ok_or("member handle")?;
+    let row = interval
+        .members
+        .iter()
+        .find(|row| row.handle == handle)
+        .ok_or("member totals")?;
+    assert!(row.available);
+    assert_eq!(
+        row.loot_value,
+        u64::from(loot),
+        "the shared interval must include the member's loot"
+    );
+    Ok(())
+}
+
+async fn check_reset_recovery(
+    h: &crate::bestiary_postgres_harness::Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    players: &mut [AdmittedSession],
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+    case: HuntCase,
+) -> TestResult {
+    use super::admitted_wire_fixtures::drive;
+    use oteryn_protocol_oteryn::CommandStatus;
+
+    let [leader, member, ..] = players else {
+        return Err("party fixture players".into());
+    };
+    let observer = *member;
+    if matches!(case, HuntCase::ResetRecovery) {
+        return check_reset(h, owner, leader, observer, index, case, None).await;
+    }
+    drive(owner, member, async |peer| {
+        // The member's snapshot must precede the reset and the member stays connected.
+        let (status, initial) = peer
+            .send_result(peer.next, wire::COMMAND_TYPE_ANALYSER_PARTY_INTERVAL, &[])
+            .await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        assert_eq!(wire::HuntInterval::decode(&initial)?.number, 0);
+        check_reset(h, owner, leader, observer, index, case, Some(peer)).await
+    })
+    .await
+}
+
+async fn check_reset(
+    h: &crate::bestiary_postgres_harness::Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    leader: &mut AdmittedSession,
+    member: AdmittedSession,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+    case: HuntCase,
+    peer: Option<&mut super::admitted_wire_fixtures::Peer>,
+) -> TestResult {
+    use super::daily_reward_fixtures::{results, serve, serve_from};
+    use crate::gameplay_transport::party_command::{
+        FAIL_PARTY_HUNT_INLINE_RECEIPT_READ, LOSE_PARTY_HUNT_COMMIT_ACK, party_member_handle,
+    };
+    use oteryn_protocol_oteryn::CommandStatus;
+    use std::cell::Cell;
+
+    let reset = [(wire::COMMAND_TYPE_ANALYSER_PARTY_RESET, &[][..])];
+    let (_, frames) = serve(owner, leader, &reset).await?;
+    let initial = results(&frames)?;
+    assert_eq!(initial.len(), 1);
+    assert_eq!(initial[0].1, CommandStatus::Accepted);
+    assert_eq!(wire::HuntInterval::decode(&initial[0].2)?.number, 1);
+
+    let actor = member.runtime_actor.ok_or("connected member actor")?;
+    let session = member.game_session_id;
+    owner.states.analyser.push(
+        actor,
+        session,
+        AnalyserFact::KillLoot {
+            race: None,
+            corpse_items: vec![],
+            gold: 11,
+        },
+    );
+
+    let command = leader.continuity.next_command_id;
+    let (_, frames) = LOSE_PARTY_HUNT_COMMIT_ACK
+        .scope(
+            Cell::new(true),
+            FAIL_PARTY_HUNT_INLINE_RECEIPT_READ.scope((), serve(owner, leader, &reset)),
+        )
+        .await?;
+    assert!(
+        results(&frames)?.is_empty(),
+        "inline receipt remains unresolved"
+    );
+    assert!(!owner.states.command_ingress.resumable(leader));
+    let committed: i64 = sqlx::query_scalar("SELECT hunt_interval FROM game_parties")
+        .fetch_one(&h.pool)
+        .await?;
+    assert_eq!(committed, 2, "loot must arrive after the reset commits");
+
+    let quantity = 37;
+    let character = publish_member_loot(owner, member, index, quantity).await?;
+
+    if let Some(peer) = peer {
+        let interval = wire::COMMAND_TYPE_ANALYSER_PARTY_INTERVAL;
+        let handle = party_member_handle(member, character).ok_or("member handle")?;
+        if matches!(case, HuntCase::ResetLeaderExpiry) {
+            expire_leader(h, owner, *leader).await?;
+            // Grace release transfers leadership to the next connected member.
+            let (kind, body) =
+                wire::HuntRequest::Valuation(wire::ValuationSource::Leader, vec![]).encode()?;
+            let (status, payload) = peer.send_result(peer.next, kind, &body).await?;
+            assert_eq!(status, CommandStatus::Accepted);
+            let valued = wire::HuntInterval::decode(&payload)?;
+            assert_eq!(
+                (valued.number, valued.source),
+                (2, wire::ValuationSource::Leader)
+            );
+            let row = valued
+                .members
+                .iter()
+                .find(|row| row.handle == handle)
+                .ok_or("valued totals")?;
+            assert_eq!(
+                row.loot_value,
+                u64::from(quantity),
+                "committed interval valuation loot"
+            );
+            assert!(row.available && !row.incomplete);
+        }
+        let (status, payload) = peer.send_result(peer.next, interval, &[]).await?;
+        assert_eq!(status, CommandStatus::Accepted);
+        let current = wire::HuntInterval::decode(&payload)?;
+        assert_eq!(current.number, 2);
+        let row = current
+            .members
+            .iter()
+            .find(|row| row.handle == handle)
+            .ok_or("member totals")?;
+        assert_eq!(
+            row.loot_value,
+            u64::from(quantity),
+            "committed interval member loot"
+        );
+        assert!(row.available && !row.incomplete);
+        return Ok(());
+    }
+
+    owner
+        .recover_pending_use_receipt(leader)
+        .await
+        .ok_or("party recovery")?;
+    owner
+        .states
+        .command_ingress
+        .recover_trade_continuity(leader)
+        .ok_or("recovered continuity")?;
+    let (_, frames) = serve_from(
+        owner,
+        leader,
+        command,
+        &[reset[0], (wire::COMMAND_TYPE_ANALYSER_PARTY_INTERVAL, &[])],
+    )
+    .await?;
+    let replies = results(&frames)?;
+    assert_eq!(replies.len(), 2);
+    assert_eq!(
+        (replies[0].0, replies[0].1),
+        (command, CommandStatus::DuplicateReplay)
+    );
+    assert_eq!(
+        (replies[1].0, replies[1].1),
+        (command + 1, CommandStatus::Accepted)
+    );
+    let current = wire::HuntInterval::decode(&replies[1].2)?;
+    assert_eq!(current.number, 2);
+    let handle = party_member_handle(*leader, character).ok_or("member handle")?;
+    let row = current
+        .members
+        .iter()
+        .find(|row| row.handle == handle)
+        .ok_or("member totals")?;
+    assert_eq!(
+        row.loot_value,
+        u64::from(quantity),
+        "the new interval must include the connected member's gap loot exactly once",
+    );
+    assert!(row.available && !row.incomplete);
+    assert_eq!(
+        current
+            .members
+            .iter()
+            .map(|row| row.loot_value)
+            .sum::<u64>(),
+        u64::from(quantity),
+        "only the connected member earned loot in the new interval",
+    );
+    Ok(())
+}
+
+async fn publish_member_loot(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    member: AdmittedSession,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+    quantity: u32,
+) -> TestResult<[u8; 16]> {
+    use crate::combat::{CapturedRewardPrincipal, LootDefinitionRef};
+    use crate::durability::item_mint::CommittedItemMint;
+    let actor = member.runtime_actor.ok_or("member actor")?;
+    let session = member.game_session_id;
+    let runtime = owner.runtime.lock().await;
+    let lease = runtime
+        .bound_attacker_lease(actor, session)
+        .map_err(super::debug)?;
+    owner.states.analyser.publish_kill_loot(
+        &runtime,
+        &Default::default(),
+        index,
+        (
+            &CapturedRewardPrincipal {
+                actor,
+                session,
+                character: lease.character_id(),
+                lease_generation: lease.generation(),
+            },
+            "fixture creature",
+        ),
+        None,
+        &[(
+            CommittedItemMint {
+                transaction_id: [1; 16],
+                event_id: [2; 16],
+                item_instance_id: [3; 16],
+                occurred_at_unix_ms: 0,
+                envelope_sha256: [0; 32],
+            },
+            LootDefinitionRef::new("Item", "oteryn:item.tibia.i3031", "definition-r1"),
+            quantity,
+        )],
+    );
+    Ok(*lease.character_id().as_bytes())
+}
+
+async fn expire_leader(
+    h: &crate::bestiary_postgres_harness::Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut leader: AdmittedSession,
+) -> TestResult {
+    use crate::foundation::ControlLossMark;
+    use crate::gameplay_transport::connection::{ControllerBinding, GraceExpiryResult};
+
+    let session = leader.game_session_id;
+    let actor = leader.runtime_actor.ok_or("leader actor")?;
+    let fence = leader.item_fence.ok_or("leader fence")?;
+    let current =
+        crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+            .current_session(session)
+            .await?;
+    leader.controller = Some(ControllerBinding {
+        transport: current.current_transport().ok_or("leader transport")?,
+        account_id: crate::bestiary_postgres_harness::id(63),
+    });
+    let root = h
+        .root
+        .read_current_character(owner.character, fence.character_id)
+        .await
+        .map_err(super::debug)?;
+    assert!(owner.track_restored(
+        session,
+        actor,
+        &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+        crate::durability::character_progression::CurrentCharacterGameplayFence {
+            character_id: fence.character_id,
+            game_session_id: session,
+            connection_generation: fence.connection_generation,
+            character_lease_generation: fence.character_lease_generation,
+            runtime_scope: fence.runtime_scope,
+            scope_ownership_generation: fence.scope_ownership_generation,
+            expected_character_revision: root.revision,
+        },
+    ));
+    // Seed the same durable and native loss facts as the grace-expiry fixture, with time elapsed.
+    let deadline: i64 = sqlx::query_scalar(
+        "UPDATE game_durability_reconnect_sessions SET session_state=1, current_transport_ref=NULL,
+         control_loss_epoch=1, predecessor_generation=current_generation,
+         original_grace_deadline=floor(extract(epoch FROM clock_timestamp()))::bigint-1
+         WHERE game_session_id=encode($1,'hex')::uuid RETURNING original_grace_deadline",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    owner
+        .runtime
+        .lock()
+        .await
+        .record_control_loss(
+            actor,
+            session,
+            ControlLossMark {
+                epoch: 1,
+                grace_deadline: deadline,
+            },
+        )
+        .map_err(super::debug)?;
+    assert_eq!(
+        owner.release_after_grace(leader).await,
+        GraceExpiryResult::Released
+    );
+    assert!(
+        owner
+            .states
+            .command_ingress
+            .pending_use_receipt(session, leader.item_fence)
+            .is_some_and(|pending| pending.is_none())
     );
     Ok(())
 }

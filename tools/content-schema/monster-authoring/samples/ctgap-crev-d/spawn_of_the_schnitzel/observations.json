@@ -1,0 +1,72 @@
+{
+  "damage_taken_percent": {
+    "physical": 100,
+    "earth": 100,
+    "fire": 100,
+    "death": 100,
+    "energy": 100,
+    "holy": 100,
+    "ice": 100
+  },
+  "infobox": {
+    "behaviour": "They follow you but don't cause any damage.",
+    "implemented": "12.20.9066",
+    "creatureclass": "Special",
+    "primarytype": "Event Creatures"
+  },
+  "archived_place": "The Great Schnitzel's Lair",
+  "loot": [
+    {
+      "name": "Schnitzel Meat Grinder",
+      "item_id": 32093,
+      "item_key": "oteryn:item.tibia.i32093",
+      "materializable": false,
+      "sample": {
+        "version_label": "12.20.9066",
+        "kills": 2214,
+        "drops": 2191,
+        "minimum_count": 1,
+        "maximum_count": 1,
+        "estimated_probability_ppm": 989612
+      }
+    }
+  ],
+  "fallbacks": [
+    "creature/stats/speed",
+    "creature/stats/armor",
+    "creature/stats/defense",
+    "creature/stats/critical_chance_percent",
+    "creature/resistances",
+    "creature/damage_reflection",
+    "creature/healing_from_damage",
+    "creature/immunities/damage_types",
+    "creature/immunities/conditions",
+    "creature/flags/health_hidden",
+    "creature/summoning/is_familiar",
+    "behavior/movement/can_walk",
+    "behavior/movement/pass_through",
+    "behavior/movement/push_items",
+    "behavior/movement/push_creatures",
+    "behavior/movement/field_permissions/energy",
+    "behavior/movement/field_permissions/fire",
+    "behavior/movement/field_permissions/poison",
+    "behavior/targeting/can_target",
+    "behavior/targeting/sense_invisible",
+    "behavior/targeting/target_distance_tiles",
+    "behavior/targeting/static_attack_chance_percent",
+    "behavior/event_bindings",
+    "presentation/appearance/selection",
+    "presentation/appearance/palette_bindings",
+    "presentation/appearance/attachment_bindings",
+    "presentation/appearance/visual_effect_bindings",
+    "presentation/light",
+    "presentation/audio"
+  ],
+  "boss": false,
+  "client_identity": "absent_from_creature_and_boss_tables",
+  "tibiadata": {
+    "race_slug": "spawnoftheschnitzel",
+    "detail_http_status": 502,
+    "listed": false
+  }
+}

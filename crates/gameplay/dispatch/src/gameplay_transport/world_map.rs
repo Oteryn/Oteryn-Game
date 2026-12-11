@@ -286,7 +286,7 @@ fn plan_with_house<F: MapFacts>(
     actor: ActorPosition,
     buffers: PlanBuffers,
     house: Option<&[HouseMapEntry]>,
-    training_statues: &[std::num::NonZeroU32],
+    training_targets: &[std::num::NonZeroU32],
 ) -> Result<MapPlan, MapViewError> {
     let mut house_tiles = std::collections::BTreeMap::<TilePos, Vec<&HouseMapEntry>>::new();
     let mut unique = std::collections::BTreeSet::new();
@@ -346,9 +346,21 @@ fn plan_with_house<F: MapFacts>(
         };
         let overlay = overlays.as_ref().and_then(|tiles| tiles[index]);
         let start = pool.len();
-        let stored =
-            view::compose_into(source.overlay.base(), overlay, source.facts, pos, &mut pool)?;
-        let ground_speed = crate::map::boot::view_ground_speed(pos, stored);
+        let base = source.overlay.base();
+        let stored = view::compose_into(base, overlay, source.facts, pos, &mut pool)?;
+        let ground_speed = if channel_overlay
+            && stored == 0
+            && super::cake_event::has_projected_bridge_floor(
+                base,
+                source.facts,
+                pos,
+                &pool[start..],
+            ) {
+            // Crystal 48227 supplies native walkable ground at source speed 150.
+            150
+        } else {
+            crate::map::boot::view_ground_speed(pos, stored)
+        };
         append_house(pos, &mut pool);
         *slot = Slot {
             start,
@@ -401,12 +413,12 @@ fn plan_with_house<F: MapFacts>(
         let start = entries.len();
         for stack_index in kept {
             let entry = &stack[stack_index];
-            // Command 66 addresses fixed training statues through the map handle table.
+            // Training commands address fixed statues and exercise dummies through map handles.
             // Apply the usual handle budget without altering pickup or container policy.
-            let training_statue = matches!(entry.source, EntrySource::Base { .. })
+            let training_target = matches!(entry.source, EntrySource::Base { .. })
                 && matches!(entry.facts.definition, MapDefinition::Item(reference)
-                    if training_statues.contains(&reference));
-            let handle_bearing = entry.source.handle_bearing() || training_statue;
+                    if training_targets.contains(&reference));
+            let handle_bearing = entry.source.handle_bearing() || training_target;
             if handle_bearing {
                 ranked.push((view::budget_key(at, pos, stack_index), entries.len()));
             }
@@ -472,7 +484,7 @@ pub struct SessionMapView {
     revision: u64,
     sent: Option<SentView>,
     buffers: PlanBuffers,
-    training_statues_enabled: bool,
+    training_targets_enabled: bool,
 }
 
 impl SessionMapView {
@@ -482,21 +494,70 @@ impl SessionMapView {
             revision: last,
             sent: None,
             buffers: PlanBuffers::default(),
-            training_statues_enabled: false,
+            training_targets_enabled: false,
         }
     }
 
-    pub(super) fn with_training_statues(mut self, enabled: bool) -> Self {
-        self.training_statues_enabled = enabled;
+    /// Whether the next update must be a snapshot: no window was sent on this view yet.
+    pub(super) fn awaiting_snapshot(&self) -> bool {
+        self.sent.is_none()
+    }
+
+    pub(super) fn with_training_targets(mut self, enabled: bool) -> Self {
+        self.training_targets_enabled = enabled;
         self
     }
 
-    pub(super) const fn training_statues_enabled(&self) -> bool {
-        self.training_statues_enabled
+    pub(super) const fn training_targets_enabled(&self) -> bool {
+        self.training_targets_enabled
     }
 
     pub const fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Item definition from the last map projection for a live handle.
+    pub(super) fn projected_definition(
+        &self,
+        handle: std::num::NonZeroU64,
+    ) -> Option<std::num::NonZeroU32> {
+        self.sent
+            .as_ref()?
+            .tiles
+            .iter()
+            .flat_map(|tile| &tile.items)
+            .find_map(|item| match (item.origin, item.definition) {
+                (MapOrigin::Handle(shown), MapDefinition::Item(definition)) if shown == handle => {
+                    Some(definition)
+                }
+                _ => None,
+            })
+    }
+
+    /// Item definition for a base object in the last map projection.
+    pub(super) fn projected_object_definition(
+        &self,
+        target: &WorldObjectTarget,
+    ) -> Option<std::num::NonZeroU32> {
+        let sent = self.sent.as_ref()?;
+        let (digest, key) = target.placement.split_at_checked(32)?;
+        if digest != sent.header.bundle_digest {
+            return None;
+        }
+        let (pos, ordinal) = view::placement_of(u64::from_be_bytes(key.try_into().ok()?))?;
+        let origin = MapOrigin::BaseOrdinal {
+            ordinal,
+            object_revision: target.expected_revision,
+        };
+        sent.tiles
+            .iter()
+            .find(|tile| tile.position == position(pos))?
+            .items
+            .iter()
+            .find_map(|item| match item.definition {
+                MapDefinition::Item(definition) if item.origin == origin => Some(definition),
+                _ => None,
+            })
     }
 
     /// The join snapshot of domain 17 at `actor`.
@@ -522,22 +583,22 @@ impl SessionMapView {
         source: &MapViewSource<'_, F>,
         actor: ActorPosition,
     ) -> Result<Option<MapUpdate>, MapViewError> {
-        self.update_with_training_statues(items, source, actor, &[])
+        self.update_with_training_targets(items, source, actor, &[])
     }
 
-    pub(super) fn update_with_training_statues<F: MapFacts>(
+    pub(super) fn update_with_training_targets<F: MapFacts>(
         &mut self,
         items: &mut SessionItemView,
         source: &MapViewSource<'_, F>,
         actor: ActorPosition,
-        training_statues: &[std::num::NonZeroU32],
+        training_targets: &[std::num::NonZeroU32],
     ) -> Result<Option<MapUpdate>, MapViewError> {
         let plan = plan_with_house(
             source,
             actor,
             std::mem::take(&mut self.buffers),
             None,
-            training_statues,
+            training_targets,
         )?;
         self.update_plan(items, source, plan)
     }
@@ -767,7 +828,10 @@ pub fn resolve_map_handle<F: MapFacts>(
                 item_instance_id,
             })
             .ok_or(stale),
-        ItemKey::Entity(_) | ItemKey::BrowseField { .. } => Err(stale),
+        ItemKey::Inbox
+        | ItemKey::InboxEntry(_)
+        | ItemKey::Entity(_)
+        | ItemKey::BrowseField { .. } => Err(stale),
     }
 }
 
@@ -786,10 +850,12 @@ pub const fn carried_in_domain_1(kind: EntityKind, map_view: bool) -> bool {
     !(map_view && matches!(kind, EntityKind::GroundItem | EntityKind::Corpse))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "world_map_tests.rs"]
 mod tests;
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+pub(super) use tests::external_container_map;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "world_map_real_tests.rs"]
 mod real_tests;

@@ -1,10 +1,11 @@
 //! Native grant custody and durable single-consume at the real handshake.
-use super::preadmission_fixtures::{FrozenAdmissionClock};
+use super::preadmission_fixtures::{FrozenAdmissionClock, race_grant};
 
 use super::{
     TestResult,
     fixture::{debug, id},
 };
+use crate::durability::DurabilityRoot;
 use crate::foundation::FoundationProtocolError;
 use crate::foundation::{AuthenticatedTransportRefV1, CharacterId, GameSessionId};
 use crate::gameplay_transport::connection::{
@@ -54,7 +55,7 @@ fn preadm_handshake_has_one_concurrent_winner_and_rejects_consumed_grant_replay(
                     runtime.rows.retain(|row| matches!(row.key, crate::foundation::admission_authority_publication::AdmissionAuthorityGuardKeyV1::Runtime(_)));
                     let publication = crate::foundation::admission_authority_publication::AdmissionAuthorityPublicationV1::prepare(&runtime, i64::try_from(now)?).map_err(debug)?;
                     h.root.publish_runtime_readiness(&h.node, &publication).await.map_err(debug)?;
-                    let mut connection = h.root.try_acquire_ready()?;
+                    let mut connection = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
                     sqlx::query("SET ROLE oteryn_game_runtime").execute(&mut *connection).await?;
                     let returned = connection.return_to_pool_observed_until(std::time::Instant::now() + std::time::Duration::from_secs(5)).await;
                     assert!(matches!(returned, sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle));
@@ -78,8 +79,10 @@ fn preadm_handshake_has_one_concurrent_winner_and_rejects_consumed_grant_replay(
                     let (mut server_a, mut client_a) = tokio::io::duplex(1 << 20);
                     let (mut server_b, mut client_b) = tokio::io::duplex(1 << 20);
                     let (a, b) = tokio::time::timeout(std::time::Duration::from_secs(40), async {
-                        tokio::join!(admit_frame(&mut server_a, &frame, &owner, &Identifiers(91)),
-                                     admit_frame(&mut server_b, &frame, &owner, &Identifiers(92)))
+                        tokio::join!(
+                            DurabilityRoot::with_holder_owner(admit_frame(&mut server_a, &frame, &owner, &Identifiers(91))),
+                            DurabilityRoot::with_holder_owner(admit_frame(&mut server_b, &frame, &owner, &Identifiers(92))),
+                        )
                     }).await?;
                     drop(server_a); drop(server_b);
                     let mut bytes_a = Vec::new(); let mut bytes_b = Vec::new();
@@ -145,24 +148,6 @@ impl crate::gameplay_transport::connection::ConnectionIdentifiers for Identifier
     fn transport_ref(&self) -> Option<AuthenticatedTransportRefV1> {
         AuthenticatedTransportRefV1::decode(&[self.0; 16]).ok()
     }
-}
-
-// The same fixture issuer and exact profile, with its accepted 30-second TTL.
-fn race_grant(now: u64) -> TestResult<String> {
-    use base64::Engine as _;
-    use ed25519_dalek::Signer as _;
-    let token = super::house_transfer_fixtures::RecoverySource::fresh_token(91)?;
-    let mut parts = token.split('.');
-    let header = parts.next().ok_or("grant header")?;
-    let payload = parts.next().ok_or("grant payload")?;
-    let codec = base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    let mut claims: serde_json::Value = serde_json::from_slice(&codec.decode(payload)?)?;
-    claims["iat"] = now.into();
-    claims["nbf"] = now.into();
-    claims["exp"] = (now + 30).into();
-    let input = format!("{header}.{}", codec.encode(serde_json::to_vec(&claims)?));
-    let signature = ed25519_dalek::SigningKey::from_bytes(&[31; 32]).sign(input.as_bytes());
-    Ok(format!("{input}.{}", codec.encode(signature.to_bytes())))
 }
 
 fn assert_refusal_frame(bytes: &[u8], error: FoundationProtocolError) -> TestResult {

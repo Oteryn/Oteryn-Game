@@ -1,6 +1,6 @@
 //! T135 admitted selection -> current actor -> fenced ownership/bank authority.
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
-use crate::durability::house_sale::HouseSaleError;
+use crate::durability::{DurabilityError, house_sale::HouseSaleError};
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::house_sale as wire;
 #[derive(Debug)]
@@ -46,6 +46,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             #[cfg(test)] eprintln!("T135 sale actor rejected current={actor_current} scope={:?}",fence.runtime_scope);
             return HouseSaleReply::Rejected;
         }
+        drop(runtime);
+        let reference = CommandRef::new(admitted.game_session_id, id);
+        let ingress = &self.states.command_ingress;
+        if request.action != 0
+            && ingress.pending(reference)
+            && ingress
+                .bind_use_receipt(
+                    reference,
+                    payload,
+                    super::session_ingress::UseReceipt::HouseCommand(
+                        fence,
+                        std::sync::Arc::new(
+                            super::use_receipt_recovery::HouseCommandReceipt::Sale(request.clone()),
+                        ),
+                    ),
+                )
+                .is_none()
+        {
+            return HouseSaleReply::Rejected;
+        }
         let snapshot = match self
             .root
             .house_sale_request(
@@ -53,50 +73,68 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.holder,
                 self.premium_coordinator,
                 fence,
-                CommandRef::new(admitted.game_session_id, id),
+                reference,
                 request,
             )
             .await
         {
             Ok(snapshot) => snapshot,
-            Err(HouseSaleError::Rejected | HouseSaleError::Conflict) => {
-                return HouseSaleReply::Rejected;
+            Err(
+                HouseSaleError::Rejected
+                | HouseSaleError::Conflict
+                | HouseSaleError::Unavailable(
+                    DurabilityError::CommitTransactionTimeout | DurabilityError::CommitRejected,
+                ),
+            ) => return HouseSaleReply::Rejected,
+            Err(HouseSaleError::ReadFailed(error)) => {
+                if let Some(busy) = super::checkout_outcome(&error) {
+                    super::park_command(busy);
+                } else {
+                    super::command_write::record_read_failed();
+                }
+                return HouseSaleReply::Unavailable;
             }
             Err(HouseSaleError::Unavailable(error)) => {
-                #[cfg(test)]
-                eprintln!("T135 house sale unavailable: {error:?}");
-                #[cfg(not(test))]
-                let _ = error;
+                if let Some(busy) = super::checkout_outcome(&error) {
+                    super::park_command(busy);
+                } else {
+                    super::command_write::record_use_error(&error);
+                }
                 return HouseSaleReply::Unavailable;
             }
         };
-        let mut rows = Vec::with_capacity(snapshot.rows.len());
-        for row in snapshot.rows {
-            let Some(details) = super::house_query::details(&row.house) else {
-                return HouseSaleReply::Unavailable;
-            };
-            rows.push(wire::HouseSaleRow {
-                house: row.house,
-                name: details.name,
-                revision: row.revision,
-                owner: row.owner,
-                recipient: row.recipient,
-                transfer_state: row.transfer_state,
-                due_at_unix_ms: row.due_at_unix_ms,
-                price: row.price,
-                rent: row.rent,
-                allowed: row.allowed,
-                move_out_state: row.move_out_state,
-            });
-        }
-        wire::encode_reply(&wire::HouseSaleReply {
-            now_unix_ms: snapshot.now_unix_ms,
-            rows,
-            has_more: snapshot.has_more,
-        })
-        .map_or(HouseSaleReply::Unavailable, HouseSaleReply::Payload)
+        encode_snapshot(snapshot).map_or(HouseSaleReply::Unavailable, HouseSaleReply::Payload)
     }
 }
+
+pub(super) fn encode_snapshot(
+    snapshot: crate::durability::house_sale::HouseSaleSnapshot,
+) -> Option<Vec<u8>> {
+    let mut rows = Vec::with_capacity(snapshot.rows.len());
+    for row in snapshot.rows {
+        let details = super::house_query::details(&row.house)?;
+        rows.push(wire::HouseSaleRow {
+            house: row.house,
+            name: details.name,
+            revision: row.revision,
+            owner: row.owner,
+            recipient: row.recipient,
+            transfer_state: row.transfer_state,
+            due_at_unix_ms: row.due_at_unix_ms,
+            price: row.price,
+            rent: row.rent,
+            allowed: row.allowed,
+            move_out_state: row.move_out_state,
+        });
+    }
+    wire::encode_reply(&wire::HouseSaleReply {
+        now_unix_ms: snapshot.now_unix_ms,
+        rows,
+        has_more: snapshot.has_more,
+    })
+    .ok()
+}
+
 macro_rules! authority_methods {
     () => {
         fn house_sale_command(&self,_admitted:$crate::gameplay_transport::connection::AdmittedSession,_id:u64,_payload:&[u8])

@@ -55,8 +55,14 @@ impl<S: SessionStream> Session<S> {
             return Err(FoundationProtocolError::MalformedEnvelope.into());
         }
 
-        let assembled_body =
-            snapshot_transfer::read_body(&mut stream, deadline, session_generation, &begin).await?;
+        let assembled_body = snapshot_transfer::read_body(
+            &mut stream,
+            deadline,
+            session_generation,
+            &begin,
+            &selected_capabilities,
+        )
+        .await?;
 
         let projected_scope = activity_scope::current_projection(
             &assembled_body,
@@ -177,8 +183,20 @@ impl<S: SessionStream> Session<S> {
                     .map_err(|_| FoundationProtocolError::MalformedFrame)?,
             });
         }
+        if selected_capabilities.contains(&actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2) {
+            if events.len() >= MAX_QUEUED_EVENTS {
+                return Err(SessionError::EventQueueOverflow {
+                    limit: MAX_QUEUED_EVENTS,
+                });
+            }
+            events.push(SessionEvent::SpellParametersSelected);
+        }
         Ok(Self {
+            reconnect_material: None,
+            receipt_reconnect: None,
             bulletin: None,
+            admission_connection_trace: None,
+            admission_channel_id: None,
             stream,
             deadline,
             last_received: tokio::time::Instant::now(),
@@ -198,6 +216,8 @@ impl<S: SessionStream> Session<S> {
             world_object_overlay: snapshot.world_object_overlay.clone(),
             join_snapshot: snapshot,
             unusable: false,
+            logout_gate: LogoutGate::default(),
+            legacy_logout_results: false,
             last_refusal_detail: None,
             duplicates: Vec::new(),
             last_probe_id: 0,

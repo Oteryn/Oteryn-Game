@@ -113,19 +113,35 @@ impl DurabilityRoot {
                         return Ok(Err(CharacterProgressionError::ProgressionContextMismatch));
                     }
                     let level = u32::try_from(state.try_get::<i64, _>("level")?).map_err(|_| DurabilityError::InvalidStoredState)?;
-                    let stored = read_wheel_state(&mut tx, fence.character_id, false).await?;
-                    let allocation = allocation_from_stored(&mut tx, stored, &ruleset).await?;
-                    let atelier = super::super::character_atelier::load_in_transaction(&mut tx, fence.character_id).await?;
-                    let vessels = read_vessels(&mut tx, fence.character_id).await?;
-                    let vocation = read_vocation(&mut tx, fence.character_id).await?;
-                    let promoted = super::super::character_promotion::read_durable_promotion(&mut tx, fence.character_id).await?;
-                    let budget = read_budget(&mut tx, fence.character_id, level, atelier.as_ref(), ruleset.revision(), pilgrimage_points).await?;
+                    let read = read_in_transaction(
+                        &mut tx, fence.character_id, &ruleset, level, premium_permitted,
+                        pilgrimage_points,
+                    ).await?;
                     commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(WheelPresentationRead { allocation, atelier, vessels, level, vocation, promoted, premium_permitted, budget }))
+                    Ok(Ok(read))
                 })
             }).await?
     }
 }
+/// Read the board under the caller's locked Character and Premium fences.
+pub(in crate::durability) async fn read_in_transaction(
+    tx: &mut Transaction<'_>,
+    character: CharacterId,
+    ruleset: &WheelRuleset,
+    level: u32,
+    premium_permitted: bool,
+    pilgrimage_points: u32,
+) -> std::result::Result<WheelPresentationRead, DurabilityError> {
+    let stored = read_wheel_state(tx, character, false).await?;
+    let allocation = allocation_from_stored(tx, stored, ruleset).await?;
+    let atelier = super::super::character_atelier::load_in_transaction(tx, character).await?;
+    let vessels = read_vessels(tx, character).await?;
+    let vocation = read_vocation(tx, character).await?;
+    let promoted = super::super::character_promotion::read_durable_promotion(tx, character).await?;
+    let budget = read_budget(tx, character, level, atelier.as_ref(), ruleset.revision(), pilgrimage_points).await?;
+    Ok(WheelPresentationRead { allocation, atelier, vessels, level, vocation, promoted, premium_permitted, budget })
+}
+
 impl WheelPresentationRead {
     pub fn validate_draft(
         &self,

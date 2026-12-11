@@ -1,0 +1,22 @@
+{
+  "mechanic": "0750-guild-war-stakes",
+  "kind": "handlers",
+  "id": "0750-guild-war-stakes-handler",
+  "status": "supported",
+  "commands": [],
+  "direction": "client_to_server",
+  "capability": 750,
+  "entry_owner": "native",
+  "entry": "features/0103-guild-war/protocol.rs::command",
+  "test": "features/0103-guild-war/tests/play.rs::pc02_guild_war_scenario",
+  "shared_commands": [
+    119
+  ],
+  "not_applicable": {
+    "state": "The existing feature panel holds the response.",
+    "protocol": "The existing command carries the negotiated fields.",
+    "view": "The existing feature panel displays the fields.",
+    "input": "The existing feature panel submits the command.",
+    "settings": "The fields follow session negotiation."
+  }
+}

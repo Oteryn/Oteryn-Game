@@ -1,6 +1,17 @@
 //! Capability 92 framing; only a completed login snapshot consumes the MOTD receipt.
 use super::*;
+use oteryn_protocol_oteryn::raid_schedule::CAPABILITY_RAID_SCHEDULE_V1;
 use oteryn_protocol_oteryn::zones_nologout::*;
+
+pub(super) fn offer_leader_monster_killed(
+    base: &[OfferedCapability],
+    available: bool,
+) -> Vec<OfferedCapability> {
+    base.iter()
+        .copied()
+        .filter(|entry| available || entry.id != CAPABILITY_LEADER_MONSTER_KILLED_V1)
+        .collect()
+}
 
 pub(super) fn snapshot<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -71,6 +82,14 @@ pub(super) async fn drain<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
             break;
         };
         emit_notification(stream, admitted, sequence, &message).await?;
+        if message.category == ServerMessageCategory::Raid
+            && admitted
+                .continuity
+                .selected_capabilities
+                .contains(CAPABILITY_RAID_SCHEDULE_V1)
+        {
+            authority.record_delivered_raid_notice(*admitted);
+        }
     }
     Some(())
 }
@@ -84,7 +103,7 @@ pub(super) async fn emit_message<S: AsyncWrite + Unpin>(
     emit_notification(stream, admitted, sequence, &message.clone().into()).await
 }
 
-pub(super) async fn emit_notification<S: AsyncWrite + Unpin>(
+pub(in crate::gameplay_transport) async fn emit_notification<S: AsyncWrite + Unpin>(
     stream: &mut S,
     admitted: &mut AdmittedSession,
     sequence: &mut u64,
@@ -93,11 +112,11 @@ pub(super) async fn emit_notification<S: AsyncWrite + Unpin>(
     if !selected(admitted) {
         return Some(());
     }
-    if matches!(notice.message, ServerMessage::BossDefeated(_))
+    if let Some(capability) = notice.message.required_capability()
         && !admitted
             .continuity
             .selected_capabilities
-            .contains(CAPABILITY_BOSS_DEFEATED_V1)
+            .contains(capability)
     {
         return Some(());
     }
@@ -140,7 +159,3 @@ pub(super) async fn emit_delta<S: AsyncWrite + Unpin>(
     admitted.continuity.server_message_revision = next_revision;
     Some(())
 }
-
-#[cfg(test)]
-#[path = "zones_nologout_raid_tests.rs"]
-mod tests;

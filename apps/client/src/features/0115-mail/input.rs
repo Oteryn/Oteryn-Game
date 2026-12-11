@@ -8,7 +8,7 @@ use oteryn_client_ui::mail::Intent;
 use oteryn_input_actions::NormalizedInputEvent;
 use tokio::sync::mpsc::UnboundedSender;
 
-/// The writing window's per-field UTF-8 byte limit.
+/// The outbound mail form's per-field UTF-8 byte limit.
 const FIELD_BYTES: usize = 7996;
 
 pub(in crate::play) fn submit(
@@ -155,7 +155,7 @@ pub(in crate::play) fn tick(mailbox: &mut Mailbox, commands: &UnboundedSender<Pl
 
 /// The read's reply: the server's text fills the editor; a refusal leaves it blocked. A text
 /// the player typed before the read is kept, and the Write that started the read is pressed
-/// again; a text beyond the window's byte limit blocks Write, as it cannot be shown.
+/// again. The inscription codec has already validated the text for display.
 pub(in crate::play) fn inscription_result(
     properties: &mut super::protocol::Panels,
     command: &oteryn_client_runtime::raw_feature::FeatureCommand,
@@ -168,14 +168,6 @@ pub(in crate::play) fn inscription_result(
     panel.pending = false;
     let reply = inscription::apply_result(&mut properties.mail_inscription, command, result);
     panel.feedback = match reply {
-        Some(reply)
-            if !oteryn_client_ui::modal_dialogs::TextEditor::accepts(&reply.text, FIELD_BYTES) =>
-        {
-            if let Known::Read { handle, .. } = properties.mail_inscription.known {
-                properties.mail_inscription.known = Known::TooLong(handle);
-            }
-            tr!("The letter text is too long").into()
-        }
         Some(reply) if !reply.writable => {
             panel.fields[2] = reply.text;
             tr!("This item cannot be written on").into()

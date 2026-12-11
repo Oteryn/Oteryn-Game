@@ -1,0 +1,39 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.illuminator_outfit_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "item_ids_by_addon": {
+          "1": 51656,
+          "2": 51657
+        },
+        "outfit_ids": {
+          "female": 1861,
+          "male": 1860
+        },
+        "require_premium": true,
+        "require_base": true,
+        "require_addon_not_owned": true,
+        "grant_both_sex_variants": true,
+        "consume_on_grant": 1,
+        "achievement_with_both": "Illuminator",
+        "source": {
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "path": "data/scripts/actions/items/usable_outfit_items.lua",
+          "line": 57
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data/scripts/actions/items/usable_outfit_items.lua",
+        "line": 47
+      }
+    }
+  ],
+  "unresolved": []
+}

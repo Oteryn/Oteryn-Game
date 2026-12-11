@@ -1,6 +1,6 @@
 //! Native dispatch, active artifact, Character sex and the fenced PostgreSQL writer.
 #![allow(clippy::expect_used)]
-use super::appearance_change_postgres_fixtures::{observer_visibility_tests};
+use super::appearance_change_postgres_fixtures::observer_visibility_tests;
 
 #[path = "appearance_change_postgres/command_replay_tests.rs"]
 mod command_replay_tests;
@@ -26,7 +26,33 @@ fn appearance_change_real_dispatch_commits_reloads_and_rejects_stale_root_on_pos
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    run(async |admin| {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("appearance-real-dispatch", || {
+        appearance_change_case(false, false)
+    })
+}
+
+#[test]
+fn appearance_change_lost_commit_reply_and_unreadable_receipt_replay_on_postgres() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("appearance-recovery", || {
+        appearance_change_case(true, false)
+    })
+}
+
+#[test]
+fn appearance_change_after_lost_ack_and_failed_projection_commits_on_postgres() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("appearance-projection", || {
+        appearance_change_case(true, true)
+    })
+}
+
+fn appearance_change_case(lose_ack: bool, projection_outage: bool) -> TestResult {
+    run(async move |admin| {
         let mut harness = Harness::create_appearance(admin, "appearance_dispatch").await?;
         prepare_current_session(&harness).await?;
         harness.seed_appearance_observer().await?;
@@ -119,6 +145,22 @@ fn appearance_change_real_dispatch_commits_reloads_and_rejects_stale_root_on_pos
             command_id: 1,
             item_fence: Some(original),
         };
+        if lose_ack {
+            let result = lost_appearance_ack(
+                &harness,
+                &owner,
+                dependencies.admitted,
+                command,
+                &change,
+                projection_outage,
+            )
+            .await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            harness.cleanup().await?;
+            return result;
+        }
         native_admission_tests::qualify(&owner, dependencies.actor, command, &change).await?;
         assert_eq!(revision(&harness).await?, 1);
         let receipts: i64 =
@@ -168,7 +210,10 @@ fn appearance_change_real_dispatch_commits_reloads_and_rejects_stale_root_on_pos
             .ok_or("committed appearance")?;
         let emitted = &updated.catalogue;
         assert_eq!(emitted.root_revision, 2);
-        let selected = emitted.selected.as_ref().ok_or("committed catalogue selection")?;
+        let selected = emitted
+            .selected
+            .as_ref()
+            .ok_or("committed catalogue selection")?;
         assert_eq!(selected.revision, 2);
         assert_eq!(selected.provenance, change.content_revision);
         assert_eq!(selected.selection, change.selection);
@@ -253,4 +298,197 @@ fn appearance_change_real_dispatch_commits_reloads_and_rejects_stale_root_on_pos
         harness.cleanup().await?;
         Ok(())
     })
+}
+
+async fn lost_appearance_ack(
+    harness: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    command: UseCommand,
+    change: &appearance::Change,
+    projection_outage: bool,
+) -> TestResult {
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::{
+        capabilities::SelectedCapabilities,
+        connection::{ControlLossResult, FirstEntryOutcome},
+    };
+    use std::{
+        future::{Future, poll_fn},
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        task::Poll,
+    };
+
+    let started = std::time::Instant::now();
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    admitted.item_fence = command.item_fence;
+    let offered = crate::gameplay_transport::appearance_change::offer::offered(
+        owner.offered_capabilities(),
+        owner.appearance_available(),
+    );
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        &offered,
+        &[
+            oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+            appearance::CAPABILITY_APPEARANCE_V1,
+        ],
+    )
+    .ok_or("Appearance capability")?;
+    assert!(
+        admitted
+            .continuity
+            .selected_capabilities
+            .command_selected(appearance::COMMAND_TYPE_APPEARANCE_CHANGE)
+    );
+    let commands = [(
+        appearance::COMMAND_TYPE_APPEARANCE_CHANGE,
+        change.encode().map_err(debug)?,
+    )];
+    let reference = CommandRef::new(
+        admitted.game_session_id,
+        CommandId::new(command.command_id).map_err(debug)?,
+    );
+    let actor = admitted.runtime_actor.ok_or("appearance actor")?;
+    if projection_outage {
+        owner
+            .runtime
+            .lock()
+            .await
+            .set_riding(actor, admitted.game_session_id, 1, 1)
+            .map_err(debug)?;
+    }
+    let serving = async {
+        let mut operation = std::pin::pin!(super::store_fixtures::serve(
+            owner,
+            &mut admitted,
+            &commands
+        ));
+        let before_commit = poll_fn(|cx| match operation.as_mut().poll(cx) {
+            Poll::Ready(result) => Poll::Ready(Some(result)),
+            Poll::Pending
+                if owner
+                    .states
+                    .appearance_commands
+                    .prepared_for_test(reference.game_session_id()) =>
+            {
+                Poll::Ready(None)
+            }
+            Poll::Pending => Poll::Pending,
+        })
+        .await;
+        if let Some(result) = before_commit {
+            return Err(
+                format!("Appearance completed before preparing its write: {result:?}").into(),
+            );
+        }
+        let (replies, stalled) = crate::durability::with_stalled_commit_response(operation).await;
+        assert!(
+            stalled,
+            "the actual Appearance COMMIT must lose its acknowledgement"
+        );
+        assert!(replies?.is_empty());
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(20), serving).await??;
+    assert_eq!(revision(harness).await?, 2);
+    let ingress = &owner.states.command_ingress;
+    assert!(ingress.pending_reconciliation(reference));
+    owner.root.await_ready().await?;
+    if projection_outage {
+        // Exercise the same receipt and projection steps as resume on the bound actor.
+        let (recovered, bytes) =
+            super::item_mutation_receipt::recover(owner, admitted, reference).await?;
+        assert_eq!(
+            appearance::ChangeResult::decode(&bytes).map_err(debug)?,
+            appearance::ChangeResult::Committed(2)
+        );
+        sqlx::query(
+            "ALTER TABLE game_character_appearance RENAME TO unavailable_character_appearance",
+        )
+        .execute(&harness.pool)
+        .await?;
+        owner.refresh_recovered_appearance(recovered, actor).await;
+        assert_eq!(
+            owner
+                .runtime
+                .lock()
+                .await
+                .actor_motion(actor)
+                .map(|motion| motion.2),
+            Some(1)
+        );
+        sqlx::query(
+            "ALTER TABLE unavailable_character_appearance RENAME TO game_character_appearance",
+        )
+        .execute(&harness.pool)
+        .await?;
+        let mut next = change.clone();
+        next.expected_root_revision = 2;
+        next.prior = owner
+            .appearance_observation(actor, admitted.game_session_id, Vec::new())
+            .await
+            .ok_or("successor appearance catalogue")?
+            .catalogue
+            .selected;
+        assert!(next.prior.is_some());
+        next.selection.colours = [4, 3, 2, 1];
+        let actual = owner
+            .change_appearance(
+                actor,
+                UseCommand {
+                    command_id: 2,
+                    ..command
+                },
+                next,
+            )
+            .await;
+        assert_eq!(actual, Some(appearance::ChangeResult::Committed(3)));
+        assert_eq!(revision(harness).await?, 3);
+        assert_eq!(
+            owner
+                .runtime
+                .lock()
+                .await
+                .actor_motion(actor)
+                .map(|motion| motion.2),
+            Some(0)
+        );
+        eprintln!("PG_MARKER appearance successor committed after projection outage");
+        return Ok(());
+    }
+    assert_eq!(
+        owner
+            .lose_control_for_cause(admitted, std::time::Duration::ZERO, None)
+            .await,
+        ControlLossResult::Recorded,
+    );
+    let armed = Arc::new(AtomicBool::new(true));
+    assert_eq!(
+        crate::durability::with_commit_transport_loss(
+            Arc::clone(&armed),
+            owner.recover_pending_use_receipt(&admitted)
+        )
+        .await,
+        None,
+    );
+    assert!(
+        !armed.load(Ordering::Acquire),
+        "exercise the actual Appearance receipt read"
+    );
+    assert!(ingress.pending_reconciliation(reference));
+    owner.root.await_ready().await?;
+    let (_, bytes) = super::item_mutation_receipt::recover(owner, admitted, reference).await?;
+    assert_eq!(
+        appearance::ChangeResult::decode(&bytes).map_err(debug)?,
+        appearance::ChangeResult::Committed(2),
+    );
+    assert_eq!(revision(harness).await?, 2);
+    eprintln!(
+        "PG_MARKER appearance original receipt recovered elapsed={:?}",
+        started.elapsed()
+    );
+    Ok(())
 }

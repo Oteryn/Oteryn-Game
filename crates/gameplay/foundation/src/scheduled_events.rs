@@ -255,6 +255,27 @@ impl Schedule {
                 skill: compound(active.skill, event.rates.skill),
             })
     }
+
+    /// Integrate the skill percentage over a half-open training interval in Unix microseconds.
+    fn skill_percent_micros(&self, mut start: i64, end: i64) -> u128 {
+        const MICROS_PER_SECOND: i64 = 1_000_000;
+        let mut weighted = 0;
+        while start < end {
+            let next = self
+                .events
+                .iter()
+                .filter(|event| event.rates.skill != NEUTRAL_RATE)
+                .flat_map(|event| [event.start_unix, event.end_unix + 1])
+                .map(|second| second * MICROS_PER_SECOND)
+                .filter(|edge| *edge > start)
+                .min()
+                .map_or(end, |edge| edge.min(end));
+            let rate = self.rates_at(start.div_euclid(MICROS_PER_SECOND)).skill;
+            weighted += u128::from(next.abs_diff(start)) * u128::from(rate);
+            start = next;
+        }
+        weighted
+    }
 }
 
 /// The committed schedule under `content/encounters/event-schedule/`. Its parse is pinned by a
@@ -267,24 +288,37 @@ pub fn content_schedule() -> &'static Schedule {
 /// The rates at a captured UTC second, for settlement against the original event window.
 pub fn rates_at(unix_seconds: i64) -> EventRates {
     #[cfg(any(test, feature = "test-support"))]
-    if let Some(rates) = test_clock::rates(Some(unix_seconds)) {
+    if let Some(rates) = test_clock::rates(unix_seconds) {
         return rates;
     }
     content_schedule().rates_at(unix_seconds)
 }
 
+/// The scheduled skill percentage integrated over the eligible training interval.
+pub fn skill_percent_micros(start: i64, end: i64) -> u128 {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(weighted) = test_clock::skill_percent_micros(start, end) {
+        return weighted;
+    }
+    content_schedule().skill_percent_micros(start, end)
+}
+
 /// The rates in force now: the content schedule at the current UTC second.
 pub fn current_rates() -> EventRates {
+    rates_at(current_unix_micros().div_euclid(1_000_000))
+}
+
+/// The UTC clock used by the event schedule, including its test override.
+pub fn current_unix_micros() -> i64 {
     #[cfg(any(test, feature = "test-support"))]
-    if let Some(rates) = test_clock::rates(None) {
-        return rates;
+    if let Some(now) = test_clock::now() {
+        return now.saturating_mul(1_000_000);
     }
-    let now = std::time::SystemTime::now()
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
-        .and_then(|elapsed| i64::try_from(elapsed.as_secs()).ok())
-        .unwrap_or(0);
-    content_schedule().rates_at(now)
+        .and_then(|elapsed| i64::try_from(elapsed.as_micros()).ok())
+        .unwrap_or(0)
 }
 
 /// Experience, a loot chance or skill tries under `percent` (floor).
@@ -377,12 +411,25 @@ pub mod test_clock {
         Guard(CLOCK.with(|clock| clock.borrow_mut().replace((schedule, unix_seconds))))
     }
 
-    pub(super) fn rates(unix_seconds: Option<i64>) -> Option<EventRates> {
+    pub(super) fn skill_percent_micros(start: i64, end: i64) -> Option<u128> {
         CLOCK.with(|clock| {
             clock
                 .borrow()
                 .as_ref()
-                .map(|(schedule, now)| schedule.rates_at(unix_seconds.unwrap_or(*now)))
+                .map(|(schedule, _)| schedule.skill_percent_micros(start, end))
+        })
+    }
+
+    pub(super) fn now() -> Option<i64> {
+        CLOCK.with(|clock| clock.borrow().as_ref().map(|(_, now)| *now))
+    }
+
+    pub(super) fn rates(unix_seconds: i64) -> Option<EventRates> {
+        CLOCK.with(|clock| {
+            clock
+                .borrow()
+                .as_ref()
+                .map(|(schedule, _)| schedule.rates_at(unix_seconds))
         })
     }
 }

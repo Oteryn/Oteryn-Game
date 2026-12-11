@@ -2,6 +2,7 @@
 use super::*;
 use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::player_lethal::*;
+use oteryn_gameplay_combat_rules::elite_bounty;
 
 pub(in crate::gameplay_transport) struct CharmSourceVitals<'a> {
     pub states: &'a mut ChannelSpellStates,
@@ -21,13 +22,14 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
         now: SemanticTimeMicros,
     ) -> Option<bool> {
         let state = self.states.get(runtime, target, session)?;
-        let (_, _, gate) = crate::spell::actor_conditions::stage_typed_hit_with_gate(
+        let (_, _, gate) = crate::spell::actor_conditions::stage_typed_hit_after_ruse(
             runtime,
             target,
             state,
             magnitude,
             kind,
             now.get(),
+            false,
         )
         .ok()?;
         Some(gate > 0)
@@ -52,7 +54,8 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
         let replay = self
             .states
             .source_hit_is_replay(target, session, occurrence);
-        let gate_magnitude = if conditions.is_some() {
+        let has_conditions = conditions.is_some();
+        let gate_magnitude = if has_conditions {
             self.states.source_incoming_magnitude(
                 runtime,
                 source,
@@ -67,6 +70,11 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
         let native_bite = equipment
             .as_ref()
             .is_some_and(|equipment| equipment.native_bite);
+        // Native bites are qualified by the outer occurrence ledger. Keep their
+        // blocking and reflection inputs intact and reduce only the incoming hit.
+        let debuff = (native_bite && !replay && gate_magnitude > 0)
+            .then(|| self.states.shield_slam_debuff(source, now.get()))
+            .flatten();
         let commit = |states: &mut ChannelSpellStates, runtime: &ChannelRuntimeV1| {
             if let Some(c) = conditions {
                 states.source_composite_attack_damage(
@@ -82,16 +90,17 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
                     c.immunities,
                     c.fence,
                     c.stamp,
+                    debuff,
                 )
             } else if native_bite {
                 // Native bites still hit the held player during disconnect grace. Their
                 // own bite ledger retains replay; the generic source-spell refusal differs.
                 let position = runtime.read_actor_position(target).ok()?.position();
-                let hit = states.apply_creature_damage_kind_from(
+                let hit = states.apply_resolved_creature_bite(
                     runtime,
                     target,
                     session,
-                    magnitude,
+                    debuff.map_or(magnitude, |effect| effect.reduce(magnitude)),
                     kind,
                     now,
                     super::super::super::analyser::source(runtime, source),
@@ -141,13 +150,23 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
             return None;
         }
         let before = self.states.get(runtime, target, session)?;
-        let (_, _, gate) = crate::spell::actor_conditions::stage_typed_hit_with_gate(
+        let dodged = (!native_bite || has_conditions)
+            && gate_magnitude > 0
+            && crate::spell::actor_conditions::ruse_dodges(
+                runtime,
+                target,
+                before,
+                occurrence.as_bytes(),
+                0,
+            );
+        let (_, _, gate) = crate::spell::actor_conditions::stage_typed_hit_after_ruse(
             runtime,
             target,
             before,
             gate_magnitude,
             kind,
             now.get(),
+            dodged,
         )
         .ok()?;
         let revision = before.revision().checked_add(1)?;
@@ -185,7 +204,7 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
                 )
             })
         {
-            parry /= 2;
+            parry = elite_bounty::outgoing(parry);
         }
         let equipment = if let Some(equipment) =
             equipment.filter(|equipment| equipment.element.is_some())
@@ -208,7 +227,7 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
                 session,
                 &snapshot.state.policy.definition_key,
             ) {
-                amount / 2
+                elite_bounty::outgoing(amount)
             } else {
                 amount
             }
@@ -305,6 +324,9 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
             minor = evaluate_minor(self.states, runtime, source_health > 0);
             commit(self.states, runtime)?
         };
+        if let Some(effect) = debuff {
+            self.states.consume_shield_slam(source, effect);
+        }
         for (index, result) in reflected
             .iter()
             .enumerate()

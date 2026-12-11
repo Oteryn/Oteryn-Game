@@ -1,0 +1,665 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_annihilator_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction": "canary:interaction/the_annihilator/door",
+            "operands": [
+              {
+                "target": "canary:interaction/the_annihilator/door#rule:3:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "teleport",
+                  "actor": "player",
+                  "position": "callback.toPosition",
+                  "push_movement": true
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_annihilator/door.lua",
+                  "line": 10
+                }
+              },
+              {
+                "target": "canary:interaction/the_annihilator/door#rule:6:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "door_clearance_blocked",
+                  "position": "callback.toPosition",
+                  "adjacent_query_order": [
+                    "east",
+                    "south",
+                    "north",
+                    "west"
+                  ],
+                  "query_flags": [
+                    "FLAG_IGNOREBLOCKCREATURE",
+                    "FLAG_PATHFINDING"
+                  ],
+                  "moves_top_creature_on_success": true,
+                  "helper_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data/libs/functions/creature.lua",
+                    "line": 174
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_annihilator/door.lua",
+                  "line": 13
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/the_annihilator/lever",
+            "operands": [
+              {
+                "target": "canary:interaction/the_annihilator/lever#rule:3:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "room_has_players",
+                  "center": [
+                    33221,
+                    31659,
+                    13
+                  ],
+                  "x_radius": 4,
+                  "y_radius": 4,
+                  "same_floor": true,
+                  "helper_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data/libs/functions/functions.lua",
+                    "line": 254
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_annihilator/lever.lua",
+                  "line": 42
+                }
+              },
+              {
+                "target": "canary:interaction/the_annihilator/lever#rule:6:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "teleport_top_player_at_slot",
+                  "positions": [
+                    {
+                      "from": [
+                        33225,
+                        31671,
+                        13
+                      ],
+                      "to": [
+                        33222,
+                        31659,
+                        13
+                      ]
+                    },
+                    {
+                      "from": [
+                        33224,
+                        31671,
+                        13
+                      ],
+                      "to": [
+                        33221,
+                        31659,
+                        13
+                      ]
+                    },
+                    {
+                      "from": [
+                        33223,
+                        31671,
+                        13
+                      ],
+                      "to": [
+                        33220,
+                        31659,
+                        13
+                      ]
+                    },
+                    {
+                      "from": [
+                        33222,
+                        31671,
+                        13
+                      ],
+                      "to": [
+                        33219,
+                        31659,
+                        13
+                      ]
+                    }
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_annihilator/lever.lua",
+                  "line": 56
+                }
+              },
+              {
+                "target": "canary:interaction/the_annihilator/lever#rule:10:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "config_flag",
+                  "flag": "daily",
+                  "value": true
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_annihilator/lever.lua",
+                  "line": 65
+                }
+              },
+              {
+                "target": "canary:interaction/the_annihilator/lever#rule:12:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "room_has_players",
+                  "center": [
+                    33221,
+                    31659,
+                    13
+                  ],
+                  "x_radius": 4,
+                  "y_radius": 4,
+                  "same_floor": true,
+                  "helper_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data/libs/functions/functions.lua",
+                    "line": 254
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_annihilator/lever.lua",
+                  "line": 70
+                }
+              },
+              {
+                "target": "canary:interaction/the_annihilator/lever#rule:14:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "remove_room_monsters_and_test_return",
+                  "center": [
+                    33221,
+                    31659,
+                    13
+                  ],
+                  "x_radius": 4,
+                  "y_radius": 4,
+                  "reachable_with_pinned_daily_configuration": false,
+                  "helper_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "data/libs/functions/position.lua",
+                    "line": 129
+                  },
+                  "helper_returns_value": false,
+                  "helper_ignores_range_arguments": true
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_annihilator/lever.lua",
+                  "line": 75
+                }
+              },
+              {
+                "target": "canary:interaction/the_annihilator/lever#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "validate_top_creatures_at_slots",
+                  "positions": [
+                    [
+                      33225,
+                      31671,
+                      13
+                    ],
+                    [
+                      33224,
+                      31671,
+                      13
+                    ],
+                    [
+                      33223,
+                      31671,
+                      13
+                    ],
+                    [
+                      33222,
+                      31671,
+                      13
+                    ]
+                  ],
+                  "minimum_level": 100,
+                  "reject_empty": true
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_annihilator/lever.lua",
+                  "line": 29
+                }
+              },
+              {
+                "target": "canary:interaction/the_annihilator/lever#unresolved:1",
+                "value": {
+                  "kind": "effect",
+                  "operation": "teleport_players_in_slot_order",
+                  "positions": [
+                    {
+                      "from": [
+                        33225,
+                        31671,
+                        13
+                      ],
+                      "to": [
+                        33222,
+                        31659,
+                        13
+                      ]
+                    },
+                    {
+                      "from": [
+                        33224,
+                        31671,
+                        13
+                      ],
+                      "to": [
+                        33221,
+                        31659,
+                        13
+                      ]
+                    },
+                    {
+                      "from": [
+                        33223,
+                        31671,
+                        13
+                      ],
+                      "to": [
+                        33220,
+                        31659,
+                        13
+                      ]
+                    },
+                    {
+                      "from": [
+                        33222,
+                        31671,
+                        13
+                      ],
+                      "to": [
+                        33219,
+                        31659,
+                        13
+                      ]
+                    }
+                  ],
+                  "stop_on_missing_or_non_player": true,
+                  "magic_effect": "CONST_ME_TELEPORT"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_annihilator/lever.lua",
+                  "line": 53
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/the_annihilator/door.lua",
+        "line": 10
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "operands": [
+          {
+            "target": "canary:interaction/the_annihilator/door#rule:3:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "teleport",
+              "actor": "player",
+              "position": "callback.toPosition",
+              "push_movement": true
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_annihilator/door.lua",
+              "line": 10
+            }
+          },
+          {
+            "target": "canary:interaction/the_annihilator/door#rule:6:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "door_clearance_blocked",
+              "position": "callback.toPosition",
+              "adjacent_query_order": [
+                "east",
+                "south",
+                "north",
+                "west"
+              ],
+              "query_flags": [
+                "FLAG_IGNOREBLOCKCREATURE",
+                "FLAG_PATHFINDING"
+              ],
+              "moves_top_creature_on_success": true,
+              "helper_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/creature.lua",
+                "line": 174
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_annihilator/door.lua",
+              "line": 13
+            }
+          },
+          {
+            "target": "canary:interaction/the_annihilator/lever#rule:3:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "room_has_players",
+              "center": [
+                33221,
+                31659,
+                13
+              ],
+              "x_radius": 4,
+              "y_radius": 4,
+              "same_floor": true,
+              "helper_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 254
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_annihilator/lever.lua",
+              "line": 42
+            }
+          },
+          {
+            "target": "canary:interaction/the_annihilator/lever#rule:6:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "teleport_top_player_at_slot",
+              "positions": [
+                {
+                  "from": [
+                    33225,
+                    31671,
+                    13
+                  ],
+                  "to": [
+                    33222,
+                    31659,
+                    13
+                  ]
+                },
+                {
+                  "from": [
+                    33224,
+                    31671,
+                    13
+                  ],
+                  "to": [
+                    33221,
+                    31659,
+                    13
+                  ]
+                },
+                {
+                  "from": [
+                    33223,
+                    31671,
+                    13
+                  ],
+                  "to": [
+                    33220,
+                    31659,
+                    13
+                  ]
+                },
+                {
+                  "from": [
+                    33222,
+                    31671,
+                    13
+                  ],
+                  "to": [
+                    33219,
+                    31659,
+                    13
+                  ]
+                }
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_annihilator/lever.lua",
+              "line": 56
+            }
+          },
+          {
+            "target": "canary:interaction/the_annihilator/lever#rule:10:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "config_flag",
+              "flag": "daily",
+              "value": true
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_annihilator/lever.lua",
+              "line": 65
+            }
+          },
+          {
+            "target": "canary:interaction/the_annihilator/lever#rule:12:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "room_has_players",
+              "center": [
+                33221,
+                31659,
+                13
+              ],
+              "x_radius": 4,
+              "y_radius": 4,
+              "same_floor": true,
+              "helper_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 254
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_annihilator/lever.lua",
+              "line": 70
+            }
+          },
+          {
+            "target": "canary:interaction/the_annihilator/lever#rule:14:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "remove_room_monsters_and_test_return",
+              "center": [
+                33221,
+                31659,
+                13
+              ],
+              "x_radius": 4,
+              "y_radius": 4,
+              "reachable_with_pinned_daily_configuration": false,
+              "helper_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/position.lua",
+                "line": 129
+              },
+              "helper_returns_value": false,
+              "helper_ignores_range_arguments": true
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_annihilator/lever.lua",
+              "line": 75
+            }
+          },
+          {
+            "target": "canary:interaction/the_annihilator/lever#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "validate_top_creatures_at_slots",
+              "positions": [
+                [
+                  33225,
+                  31671,
+                  13
+                ],
+                [
+                  33224,
+                  31671,
+                  13
+                ],
+                [
+                  33223,
+                  31671,
+                  13
+                ],
+                [
+                  33222,
+                  31671,
+                  13
+                ]
+              ],
+              "minimum_level": 100,
+              "reject_empty": true
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_annihilator/lever.lua",
+              "line": 29
+            }
+          },
+          {
+            "target": "canary:interaction/the_annihilator/lever#unresolved:1",
+            "value": {
+              "kind": "effect",
+              "operation": "teleport_players_in_slot_order",
+              "positions": [
+                {
+                  "from": [
+                    33225,
+                    31671,
+                    13
+                  ],
+                  "to": [
+                    33222,
+                    31659,
+                    13
+                  ]
+                },
+                {
+                  "from": [
+                    33224,
+                    31671,
+                    13
+                  ],
+                  "to": [
+                    33221,
+                    31659,
+                    13
+                  ]
+                },
+                {
+                  "from": [
+                    33223,
+                    31671,
+                    13
+                  ],
+                  "to": [
+                    33220,
+                    31659,
+                    13
+                  ]
+                },
+                {
+                  "from": [
+                    33222,
+                    31671,
+                    13
+                  ],
+                  "to": [
+                    33219,
+                    31659,
+                    13
+                  ]
+                }
+              ],
+              "stop_on_missing_or_non_player": true,
+              "magic_effect": "CONST_ME_TELEPORT"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_annihilator/lever.lua",
+              "line": 53
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/the_annihilator/door.lua",
+        "line": 10
+      }
+    }
+  ],
+  "unresolved": []
+}

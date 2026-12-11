@@ -1,0 +1,48 @@
+{
+  "admin_operation_id": "019b20b0-5ff0-7000-8000-000000000003",
+  "agent_build": "staging-20261207",
+  "agent_id": "west-staging-agent",
+  "audit_event_ids": [],
+  "completed_at": "2026-12-07T14:00:01Z",
+  "dry_run_preview": {
+    "digest": "impieu5pbK0jyU239JqNbmGn5VZLxH_IBZUXY3DdHF4",
+    "effects": [
+      {
+        "after_revision": null,
+        "aggregate": "world_broadcast_plan",
+        "before_revision": "42",
+        "id": "019b20b0-5ff0-7000-8000-000000000001"
+      }
+    ]
+  },
+  "effective_revision": null,
+  "error": null,
+  "game_ledger_id": null,
+  "progress": null,
+  "request_id": "019b20b0-5ff0-7000-8000-000000000003",
+  "result": {
+    "kind": "preview",
+    "preview": {
+      "locale": "en-US",
+      "message_digest": "AhnFHzZaG1umYNQEkENoPDS_-T0he2JRdX3QwKErnxQ",
+      "rendered_message": "The winter market is open in Frosthaven.",
+      "schedule": {
+        "broadcast_expires_at": "2026-12-07T14:06:00Z",
+        "starts_at": "2026-12-07T14:01:00Z"
+      },
+      "scope": {
+        "channel_ids": [
+          "019b20b0-5ff0-7000-8000-000000000002"
+        ],
+        "effective_risk": "R3",
+        "reaches_whole_world": false,
+        "topology_revision": "42",
+        "world_id": "019b20b0-5ff0-7000-8000-000000000001"
+      },
+      "template": null
+    },
+    "preview_digest": "impieu5pbK0jyU239JqNbmGn5VZLxH_IBZUXY3DdHF4"
+  },
+  "signature": "BNaXRwOIySImm1bHFTSq215sAYyg0bvQlgkpjxylt9yKTY_wAwbKPglIh-xQkQIuOQIL1L_Gy1QqGZ2kQyBoCQ",
+  "status": "succeeded"
+}

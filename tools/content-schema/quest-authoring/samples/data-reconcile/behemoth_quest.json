@@ -1,0 +1,189 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.behemoth_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/behemoth/action_lever",
+            "operands": [
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "lever_uid": 30009,
+              "rejected_lever_item_id": 2773,
+              "removed_item_id": 1791,
+              "positions": [
+                [
+                  33295,
+                  31677,
+                  15
+                ],
+                [
+                  33296,
+                  31677,
+                  15
+                ],
+                [
+                  33297,
+                  31677,
+                  15
+                ],
+                [
+                  33298,
+                  31677,
+                  15
+                ],
+                [
+                  33299,
+                  31677,
+                  15
+                ]
+              ],
+              "operation": "Unless the lever is already item 2773, remove item 1791 wherever present on the five listed tiles, then transform the lever into 2773."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/behemoth/action-lever.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/behemoth/action-lever.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/behemoth/action-lever.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/behemoth/action-lever.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/behemoth/action-lever.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/behemoth/action-lever.lua",
+                "line": 27
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/behemoth/action-lever.lua",
+        "line": 16
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/behemoth/action_lever",
+            "operands": [
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "lever_uid": 30009,
+              "rejected_lever_item_id": 2773,
+              "removed_item_id": 1791,
+              "positions": [
+                [
+                  33295,
+                  31677,
+                  15
+                ],
+                [
+                  33296,
+                  31677,
+                  15
+                ],
+                [
+                  33297,
+                  31677,
+                  15
+                ],
+                [
+                  33298,
+                  31677,
+                  15
+                ],
+                [
+                  33299,
+                  31677,
+                  15
+                ]
+              ],
+              "operation": "Unless the lever is already item 2773, remove item 1791 wherever present on the five listed tiles, then transform the lever into 2773."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/behemoth/action-lever.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/behemoth/action-lever.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/behemoth/action-lever.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/behemoth/action-lever.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/behemoth/action-lever.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/behemoth/action-lever.lua",
+                "line": 27
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/behemoth/action-lever.lua",
+        "line": 16
+      }
+    }
+  ],
+  "unresolved": []
+}

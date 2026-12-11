@@ -18,13 +18,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let ItemKey::Instance(instance) = key else {
             return None;
         };
-        let permit = self.spell_lane_permit().await?;
+        use crate::gameplay_transport::{AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome};
         let fence = command.item_fence?;
-        let inventory = self
-            .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-            .ok()?;
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        let (permit, inventory) = loop {
+            let busy = match self.try_spell_lane_permit().await.checkout_outcome() {
+                CheckoutOutcome::Acquired(permit) => match self
+                    .root
+                    .checkout_item_use_inventory(self.character, self.holder, fence)
+                    .await
+                    .checkout_outcome()
+                {
+                    CheckoutOutcome::Acquired(inventory) => break (permit, inventory),
+                    CheckoutOutcome::Busy(busy) => busy,
+                    CheckoutOutcome::Failed(error) => {
+                        crate::gameplay_transport::operator_event(&format!(
+                            "event=holder_checkout_failed error={error:?}"
+                        ));
+                        return None;
+                    }
+                },
+                CheckoutOutcome::Busy(busy) => busy,
+                CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    return None;
+                }
+            };
+            if !budget
+                .retries_unavailable(AdmissionRefusal::Unavailable)
+                .await
+            {
+                crate::gameplay_transport::park_command(busy);
+                return Some(UseOutcome::rejected());
+            }
+        };
         let action = inventory.key_action(instance)?;
         let observes_door = self.quest_catalogue.as_ref()
             .and_then(|catalogue| catalogue.authored_bindings())
@@ -35,14 +62,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Freeze source authority before the World action; a later scope/lease
         // change must not reframe this opening under a refreshed gameplay fence.
         let quest_fence = if observes_door {
-            self.current_quest_fence(command.game_session_id)
-                .await
-                .ok()
-                .flatten()
-                .filter(|captured| captured.item_fence() == fence)
+            match crate::gameplay_transport::CheckoutResult::classify(
+                self.current_quest_fence_durable(command.game_session_id)
+                    .await,
+            )
+            .checkout_outcome()
+            {
+                CheckoutOutcome::Acquired(captured) => {
+                    let Some(captured) = captured.filter(|captured| captured.item_fence() == fence)
+                    else {
+                        return Some(UseOutcome::rejected());
+                    };
+                    Some(captured)
+                }
+                CheckoutOutcome::Busy(busy) => {
+                    crate::gameplay_transport::park_command(busy);
+                    return Some(UseOutcome::rejected());
+                }
+                CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    crate::gameplay_transport::command_write::record_read_failed();
+                    return Some(UseOutcome::rejected());
+                }
+            }
         } else {
             None
         };
+        let mut prepared = Ok(None);
         let (outcome, opening) = {
             let mut runtime = self.runtime.lock().await;
             let Ok(states) = self.states.spell_states.try_lock() else {
@@ -62,31 +108,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 y: u16::try_from(position.y).ok()?,
                 floor: i8::try_from(position.floor).ok()?.checked_neg()?,
             };
-            map_door::use_key_observed(
+            map_door::use_key_checked(
                 &map.overlay,
                 &map.facts,
                 runtime.content_pin().client_artifact_digest(),
                 actor_tile,
                 action,
                 target,
-                || {
-                    self.states.world_gate.lock().is_ok_and(|mut gate| {
-                        gate.admit_use_with(actor, self.clock_origin.elapsed())
-                    })
-                },
+                (
+                    || {
+                        self.states.world_gate.lock().is_ok_and(|mut gate| {
+                            gate.admit_use_with(actor, self.clock_origin.elapsed())
+                        })
+                    },
+                    |opening| {
+                        if let Some(fence) = quest_fence {
+                            prepared = quest_door_uses::prepare(
+                                self,
+                                fence,
+                                command,
+                                instance,
+                                &target.placement,
+                                opening,
+                            );
+                        }
+                        use crate::map::door::KeyDoorOpeningDecision;
+                        match &prepared {
+                            Ok(None) => KeyDoorOpeningDecision::Open,
+                            Ok(Some(_)) => KeyDoorOpeningDecision::Hold,
+                            Err(()) => KeyDoorOpeningDecision::Refuse,
+                        }
+                    },
+                ),
             )
         };
-        drop(permit);
-        if let (Some(captured), Some(opening)) = (quest_fence, opening) {
-            quest_door_uses::after_opening(
-                self,
-                captured,
-                command,
-                instance,
-                &target.placement,
-                opening,
-            )
-            .await;
+        match (quest_fence, opening, prepared) {
+            (Some(fence), Some(_), Ok(Some(receipt))) => {
+                let disposition =
+                    quest_door_uses::after_opening(self, fence, command, &receipt).await;
+                drop(permit);
+                return Some(UseOutcome {
+                    disposition,
+                    ..outcome
+                });
+            }
+            (_, None, Ok(Some(_))) => self.mark_use_receipt(command, None),
+            (_, _, Err(())) => return Some(UseOutcome::rejected()),
+            _ => {}
         }
         Some(outcome)
     }
@@ -128,29 +196,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn use_bundle_door(
         &self,
         actor: ExactActorRef,
-        session: GameSessionId,
+        command: UseCommand,
+        map: &crate::map::boot::BundleMap,
+        target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+    ) -> UseOutcome {
+        let outcome = self
+            .use_bundle_door_in_lane(actor, command, map, target)
+            .await;
+        // The lane is released: a departed-door close deferred by a busy holder is
+        // retried here through the holder FIFO, keyed by the committed movement.
+        if outcome.disposition == oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
+            let _ = self
+                .settle_step_publications(actor, command.game_session_id)
+                .await;
+        }
+        outcome
+    }
+
+    async fn use_bundle_door_in_lane(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
         map: &crate::map::boot::BundleMap,
         target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
     ) -> UseOutcome {
         use oteryn_protocol_oteryn::world_object::UseDisposition;
+        let session = command.game_session_id;
         let key = target
             .placement
             .get(32..40)
             .and_then(|bytes| bytes.try_into().ok())
             .map(u64::from_be_bytes);
         let doors = map.facts.doors();
-        let permit = if key.and_then(|key| doors.opening_requirement(key)).is_some() {
-            let Some(permit) = self.spell_lane_permit().await else {
+        let (permit, optional_pvp) = if key.and_then(|key| doors.opening_requirement(key)).is_some()
+        {
+            let Some((permit, policy)) = self
+                .command_special_movement_policy(actor, session, false)
+                .await
+            else {
                 return UseOutcome::rejected();
             };
-            Some(permit)
+            (Some(permit), policy)
         } else {
-            None
-        };
-        let optional_pvp = if let Some(permit) = &permit {
-            self.special_movement_policy(permit, actor, session).await
-        } else {
-            None
+            (None, None)
         };
         let (mut runtime, mut spell_states) =
             crate::gameplay_transport::lock_runtime_and_spell_states(
@@ -218,14 +306,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && let Some(native) = self
                 .active_generation
                 .and_then(crate::content::ActiveGeneration::native_gameplay)
-            && let Some(disposition) = item_transform::rotate(
+            && let Some(rotation) = item_transform::plan_rotation(
                 map,
                 native,
                 runtime.content_pin().client_artifact_digest(),
+                self.reset_epoch,
                 actor_tile,
                 target,
+                false,
             )
         {
+            let disposition = match rotation {
+                Ok(_)
+                    if command.item_fence.is_some_and(|fence| {
+                        matches!(
+                            fence.runtime_scope,
+                            crate::foundation::RuntimeScopeRefV1::Channel { .. }
+                        )
+                    }) =>
+                {
+                    // Both forms of Rotate share one revision and one durable map writer.
+                    drop(spell_states);
+                    drop(runtime);
+                    drop(permit);
+                    crate::gameplay_transport::item_rotate::legacy_map_use(
+                        self, actor, command, target,
+                    )
+                    .await
+                    .unwrap_or(UseDisposition::Rejected)
+                }
+                Ok(rotation) => map.facts.rotate_base(
+                    rotation.key,
+                    target.expected_revision,
+                    rotation.before,
+                    rotation.after,
+                ),
+                Err(refused) => refused,
+            };
             return UseOutcome {
                 disposition,
                 ..UseOutcome::rejected()
@@ -297,15 +414,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 underwater(map, snapshot.position()),
             );
             self.states.chat.close_out_of_range(&runtime, session);
+            // Pinned at the commit, under the same owner turn as the movement.
+            let doorway = self.departed_doorway(expected.position());
             drop((spell_states, runtime));
-            self.close_departed_door(
-                permit,
-                actor,
-                session,
-                expected.position(),
-                snapshot.revision(),
-            )
-            .await;
+            if !matches!(
+                self.close_departed_door(permit, actor, session, doorway, snapshot.revision())
+                    .await,
+                Ok(crate::gameplay_transport::paced_movement::special_movement::DoorClose::Done)
+            ) {
+                // The movement stays committed; its close is settled after the lane.
+                self.defer_departed_door(actor, session, doorway, snapshot)
+                    .await;
+            }
             return outcome(UseDisposition::Committed);
         }
         map_door::use_door(
@@ -341,7 +461,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if chest.address.world_id != self.world_id {
             return UseOutcome::rejected();
         }
-        let Some(_permit) = self.spell_lane_permit().await else {
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
             return UseOutcome::rejected();
         };
         if !self
@@ -399,7 +519,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             authority: self.character,
             node: self.holder,
         };
-        let (disposition, _, notice) = use_chest(
+        self.mark_use_receipt(
+            command,
+            Some(crate::gameplay_transport::session_ingress::UseReceipt::RewardMint),
+        );
+        let (disposition, error, notice) = use_chest(
             &session,
             self.chest,
             self.achievements,
@@ -407,6 +531,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             request,
         )
         .await;
+        if let Some(crate::interaction_chest_use::ChestUseError::Mint(error)) = &error {
+            if !self.reward_use_unresolved(error) {
+                self.complete_consumable(command, disposition);
+            }
+        } else {
+            self.complete_consumable(command, disposition);
+        }
         // QUEST-STATE-0 §5.4: a chest that advances a quest left a PENDING obligation with its
         // claim; request it in this session. An outcome that is not proven is picked up by the
         // owner cadence after the backoff.
@@ -520,9 +651,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Some(outcome) = self.use_bundle_chest(actor, command, map, &target).await {
                 return outcome;
             }
-            return self
-                .use_bundle_door(actor, command.game_session_id, map, &target)
-                .await;
+            return self.use_bundle_door(actor, command, map, &target).await;
         }
         if let Some(chest) = Self::chest_target(self.chest, &target.placement) {
             return self.use_chest(actor, command, chest).await;

@@ -112,7 +112,7 @@ fn alyxo() -> TestResult {
             .bind(generation.identity().client_artifact_digest().as_slice())
             .bind(activation.frame_binding().digest().as_slice()).execute(&h.pool).await?;
         super::item_look_fixtures::seed_main_backpack(&h, &[]).await?;
-        let permit = owner.spell_lane_permit().await.ok_or("NPC item lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("NPC item lane")?;
 
         // Each boundary state is written with the same receipt checks as live progress.
         for (index, (key, _, complete)) in cases.into_iter().enumerate() {

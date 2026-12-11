@@ -14,6 +14,7 @@ pub(crate) enum NoticeKind {
     Private,
     System,
     Store,
+    WorldInfo,
 }
 #[cfg(bevy_shell)]
 impl NoticeKind {
@@ -23,7 +24,7 @@ impl NoticeKind {
             Self::Boosted => p.boosted_messages,
             Self::Hotkey => p.hotkey_messages,
             Self::OfflineTraining => p.offline_training_messages,
-            Self::System => true,
+            Self::System | Self::WorldInfo => true,
             Self::Private => p.private_messages,
             Self::Store => p.store_messages,
         }
@@ -49,6 +50,10 @@ impl crate::play::mailbox::Mailbox {
 }
 #[cfg(bevy_shell)]
 impl crate::play::PlayLink {
+    pub(crate) fn world_login_notice(&self, message: String) {
+        crate::play::mailbox::lock(&self.mailbox).window_notice(NoticeKind::WorldInfo, message);
+    }
+
     #[cfg(test)]
     pub(crate) fn take_window_notices(&self) -> std::collections::VecDeque<WindowNotice> {
         std::mem::take(&mut crate::play::mailbox::lock(&self.mailbox).window_notices)

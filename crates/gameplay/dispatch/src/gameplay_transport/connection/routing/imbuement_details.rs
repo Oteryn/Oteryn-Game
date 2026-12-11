@@ -33,11 +33,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         transport::imbuement::ImbuementReply::Rejected => {
             Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()))
         }
-        transport::imbuement::ImbuementReply::Unavailable => None,
+        transport::imbuement::ImbuementReply::Unavailable => {
+            Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()))
+        }
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use crate::foundation::{ChannelId, GameSessionId, WorldId};
@@ -112,6 +114,28 @@ mod tests {
         }
     }
 
+    struct UnavailableQueryOwner;
+
+    impl FreshAdmissionAuthority for UnavailableQueryOwner {
+        async fn admit(
+            &self,
+            _attempt: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+
+        async fn imbuement_command(
+            &self,
+            _admitted: AdmittedSession,
+            _id: u64,
+            _kind: u32,
+            _payload: &[u8],
+            _views: Option<&SessionItemView>,
+        ) -> transport::imbuement::ImbuementReply {
+            transport::imbuement::ImbuementReply::Unavailable
+        }
+    }
+
     #[tokio::test]
     async fn imbuement_details_accepts_both_negotiated_reply_formats() -> Result<(), String> {
         check_query_formats(wire::COMMAND_TYPE_IMBUEMENT_DETAILS).await
@@ -120,6 +144,50 @@ mod tests {
     #[tokio::test]
     async fn imbuement_affordability_accepts_both_negotiated_reply_formats() -> Result<(), String> {
         check_query_formats(wire::COMMAND_TYPE_IMBUEMENT_AFFORDABILITY).await
+    }
+
+    #[tokio::test]
+    async fn unavailable_details_and_affordability_reads_are_terminal_refusals() -> Result<(), String> {
+        let id = [1, 0x90, 0, 0, 0, 9, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 9];
+        let mut admitted = AdmittedSession {
+            game_session_id: GameSessionId::decode(&id).map_err(|e| format!("{e:?}"))?,
+            world_id: WorldId::decode(&id).map_err(|e| format!("{e:?}"))?,
+            channel_id: ChannelId::decode(&id).map_err(|e| format!("{e:?}"))?,
+            runtime_actor: None,
+            first_entry: FirstEntryOutcome::Positioned,
+            controller: None,
+            continuity: SessionContinuity::FRESH,
+            item_fence: None,
+        };
+        let offered = [
+            OfferedCapability { id: 4, requires: &[] },
+            OfferedCapability { id: 68, requires: &[4] },
+            OfferedCapability { id: 447, requires: &[68] },
+            OfferedCapability { id: 582, requires: &[447] },
+        ];
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(&offered, &[4, 68, 447, 582])
+                .ok_or("imbuement selection")?;
+        let item = ItemHandle::new(9).ok_or("item handle")?;
+        let payload = wire::encode_query(item);
+        for (ordinal, command_type) in [
+            wire::COMMAND_TYPE_IMBUEMENT_DETAILS,
+            wire::COMMAND_TYPE_IMBUEMENT_AFFORDABILITY,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let command = ClientCommandView {
+                command_id: ordinal as u64 + 1,
+                command_type,
+                payload: &payload,
+            };
+            assert!(matches!(
+                route(&UnavailableQueryOwner, &admitted, command, &None).await,
+                Some(Dispatch::Reply(CommandStatus::Rejected, bytes)) if bytes.is_empty()
+            ));
+        }
+        Ok(())
     }
 
     async fn check_query_formats(command_type: u32) -> Result<(), String> {

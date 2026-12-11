@@ -31,6 +31,26 @@ fn hireling_postgres_0405_upgrade_preserves_owned_banker_and_real_provenance() -
 fn hireling_postgres_scoped_bank_deposit_withdraw_and_replay() -> TestResult {
     run_case(Case::Bank)
 }
+
+#[test]
+fn house_bank_settlement_uses_a_fresh_window_postgres() -> TestResult {
+    run_case(Case::BankLateSettle)
+}
+
+#[test]
+fn house_bank_lost_enqueue_ack_settles_on_resume_postgres() -> TestResult {
+    run_case(Case::BankEnqueueAckLost)
+}
+
+#[test]
+fn house_sale_receipt_misses_use_original_loss_epoch_postgres() -> TestResult {
+    run_case(Case::SaleReceiptLoss)
+}
+
+#[test]
+fn house_hireling_dialogue_return_lamp_commits_on_same_socket_postgres() -> TestResult {
+    run_case(Case::DialogueReturnLamp)
+}
 #[test]
 fn hireling_postgres_guest_service_rechecks_acl_and_house_content_fence() -> TestResult {
     run_case(Case::GuestAcl)
@@ -39,6 +59,11 @@ fn hireling_postgres_guest_service_rechecks_acl_and_house_content_fence() -> Tes
 fn hireling_postgres_client_use_management_durable_replay_and_lost_ingress_refusal() -> TestResult {
     run_case(Case::Wire)
 }
+#[test]
+fn house_hireling_outfit_lost_ack_settles_on_resume_postgres() -> TestResult {
+    run_case(Case::OutfitAckLost)
+}
+
 #[test]
 fn hireling_postgres_command220_durable_replay_and_lost_ingress_refusal() -> TestResult {
     run_case(Case::LegacyWire)
@@ -60,9 +85,27 @@ fn hireling_postgres_cook_bank_only_payment_without_backpack() -> TestResult {
     run_case(Case::CookBank)
 }
 #[test]
+fn house_hireling_food_lost_ack_settles_on_resume_postgres() -> TestResult {
+    run_case(Case::PurchaseAckLost { package: false })
+}
+#[test]
+fn house_hireling_package_lost_ack_settles_on_resume_postgres() -> TestResult {
+    run_case(Case::PurchaseAckLost { package: true })
+}
+#[test]
 fn hireling_postgres_steward_native_stash_replay_and_revoked_acl() -> TestResult {
     run_case(Case::Steward)
 }
+#[test]
+fn house_stash_post_commit_ack_loss_replays_once() -> TestResult {
+    run_case(Case::StewardCommitLoss { read_fails: false })
+}
+
+#[test]
+fn house_stash_post_commit_probe_failure_resumes_once() -> TestResult {
+    run_case(Case::StewardCommitLoss { read_fails: true })
+}
+
 #[test]
 fn hireling_postgres_trader_wrapped_furniture_native_house_roundtrip() -> TestResult {
     run_case(Case::Furniture)
@@ -99,4 +142,9 @@ fn hireling_postgres_house_acl_loss_gourmet_logout_and_fresh_refusal_cleanup() -
 #[test]
 fn hireling_postgres_house_fresh_restore_refuses_current_hireling_collision() -> TestResult {
     run_case(Case::PositionOccupied)
+}
+
+#[test]
+fn suspended_featherweight_refuses_hireling_stash_withdrawal() -> TestResult {
+    run_case(Case::StewardSuspendedCapacity)
 }

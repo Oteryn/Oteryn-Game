@@ -10,7 +10,16 @@ use std::time::{Duration, Instant};
 
 #[test]
 fn login_form_shows_server_queue_position_and_cancel_stops_admission() -> TestResult {
-    test_thread(|| {
+    login_queue(false)
+}
+
+#[test]
+fn login_form_probes_selected_world_and_renders_online_count() -> TestResult {
+    login_queue(true)
+}
+
+fn login_queue(check_world_probe: bool) -> TestResult {
+    test_thread(move || {
         let refusal = encode_queue_refusal(AdmissionQueue {
             position: 3,
             retry_after_ms: 20_000,
@@ -66,6 +75,17 @@ fn login_form_shows_server_queue_position_and_cancel_stops_admission() -> TestRe
             );
         };
         assert_queue_text(&mut app);
+        if check_world_probe {
+            assert_eq!(
+                stack.world_probes.load(std::sync::atomic::Ordering::SeqCst),
+                1
+            );
+            let world = app.world_mut();
+            assert!(world.query::<&Text>().iter(world).any(|text| {
+                text.0.contains("Players online: 17")
+                    && text.0.contains("No daily boost is available.")
+            }));
+        }
 
         // Reentry after a Channel switch uses the shell while the login window is hidden.
         app.world_mut().non_send_mut::<HostOwner>().login.visible = false;
@@ -135,6 +155,7 @@ fn bevy_explicit_selection(unknown: bool) -> TestResult {
         let deadline = Instant::now() + Duration::from_secs(10);
         while owner.phase == Phase::Entering {
             owner.selection.poll();
+            confirm_fixture_topology(&mut owner);
             assert!(
                 owner.selection.pending().is_none(),
                 "explicit character unexpectedly opened the picker"
@@ -198,6 +219,9 @@ fn authorize_refreshed_roster_refuses_missing_explicit_id_before_ticket() -> Tes
 fn authorize_post_logout(remove_explicit: bool) -> TestResult {
     use crate::character_selection::SelectionAction;
 
+    const ARI: &str = "01890a5d-ac96-774b-bcce-b302099a8058";
+    const CY: &str = "01890a5d-ac96-774b-bcce-b302099a8062";
+
     test_thread(move || {
         let stack = Stack::start_training()?;
         let mut owner = sign_in_with_explicit_character(&stack)?;
@@ -205,7 +229,20 @@ fn authorize_post_logout(remove_explicit: bool) -> TestResult {
         poll_authorize_until(&mut owner, |owner| owner.selection.pending().is_some())?;
         let picker = owner.selection.pending().ok_or("post-logout picker")?;
         assert_eq!(picker.preselect, EXPLICIT_CHARACTER);
-        assert_eq!(picker.rows.len(), 2);
+        let characters: Vec<_> = picker
+            .rows
+            .iter()
+            .map(|row| {
+                (
+                    row.character.character_id.as_str(),
+                    row.character.name.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            characters,
+            [(ARI, "Ari"), (EXPLICIT_CHARACTER, "Bo"), (CY, "Cy")]
+        );
         if remove_explicit {
             let request = picker.id;
             stack.set_training_roster(false);
@@ -213,8 +250,11 @@ fn authorize_post_logout(remove_explicit: bool) -> TestResult {
             poll_authorize_until(&mut owner, |owner| owner.selection.pending().is_some())?;
         }
         let picker = owner.selection.pending().ok_or("character picker")?;
-        assert_eq!(picker.rows.len(), if remove_explicit { 1 } else { 2 });
+        if remove_explicit {
+            assert_eq!(picker.rows.len(), 1);
+        }
         let ari = picker.rows.first().ok_or("Ari is missing")?;
+        assert_eq!(ari.character.character_id, ARI);
         assert_eq!(ari.character.name, "Ari");
         let different = SelectionAction::Play {
             character_id: ari.character.character_id.clone(),
@@ -285,6 +325,191 @@ fn authorize_channel_switch_keeps_explicit_id_and_refuses_different_character() 
     })
 }
 
+#[test]
+fn character_picker_offers_only_the_confirmed_channel() -> TestResult {
+    use crate::character_selection::{SelectionAction, TrainingSelection};
+    use crate::native_entry::test_support::channel_node::CHANNEL_B;
+
+    test_thread(|| {
+        let stack = Stack::start_two_channels()?;
+        let mut config = stack.config();
+        let confirmed = config.channel_ref.clone();
+        config.character_id.clear();
+        let mut owner = HostOwner::new(None)?;
+        owner.request_login();
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        owner.start_saved_login(config, Some(assets.into_os_string()));
+        poll_authorize_until(&mut owner, |owner| owner.selection.pending().is_some())?;
+        let picker = owner.selection.pending().ok_or("character picker")?;
+        let row = picker.rows.first().ok_or("character row")?;
+        let offered: Vec<_> = row
+            .channels
+            .iter()
+            .map(|channel| channel.id.as_str())
+            .collect();
+        assert_eq!(
+            offered,
+            [confirmed.as_str()],
+            "picker offered an unconfirmed Channel"
+        );
+        let id = picker.id;
+        let character_id = row.character.character_id.clone();
+        for action in [
+            SelectionAction::Play {
+                character_id: character_id.clone(),
+                channel_id: Some(CHANNEL_B.into()),
+            },
+            SelectionAction::Train {
+                character_id: character_id.clone(),
+                channel_id: Some(CHANNEL_B.into()),
+            },
+            SelectionAction::TrainMany {
+                characters: vec![TrainingSelection {
+                    character_id: character_id.clone(),
+                    channel_id: Some(CHANNEL_B.into()),
+                }],
+            },
+        ] {
+            assert!(!owner.selection.respond(id, action));
+        }
+        assert_eq!(ticket_requests(&stack), 0);
+        assert!(owner.selection.respond(
+            id,
+            SelectionAction::Play {
+                character_id,
+                channel_id: Some(confirmed.clone()),
+            }
+        ));
+        poll_authorize_until(&mut owner, |owner| owner.phase != Phase::Entering)?;
+        assert_eq!(owner.phase, Phase::Playing, "{}", owner.status);
+        assert_eq!(
+            *stack.node.login_channel.lock().map_err(|_| "channel")?,
+            confirmed
+        );
+        owner.close();
+        stack.finish();
+        Ok(())
+    })
+}
+
+#[test]
+fn in_world_training_validates_batch_before_requesting_logout() -> TestResult {
+    use crate::character_selection::{SelectionAction, TrainingSelection};
+    use crate::native_entry::test_support::channel_node::CHANNEL_B;
+
+    test_thread(|| {
+        let stack = Stack::start_two_channels()?;
+        let confirmed = stack.config().channel_ref;
+        stack.set_training_roster(true);
+        let mut owner = sign_in_with_explicit_character(&stack)?;
+        let (rows, _) = owner.entry.as_ref().ok_or("entry")?.training_roster();
+        let mut rows = rows.to_vec();
+        let row = rows.first_mut().ok_or("training row")?;
+        let character_id = row.character.character_id.clone();
+        // Simulate a picker reply that still includes a different Channel.
+        let mut stale = row.channels.first().ok_or("training Channel")?.clone();
+        stale.id = CHANNEL_B.into();
+        row.channels.push(stale);
+
+        for channel in [CHANNEL_B, confirmed.as_str()] {
+            owner.selection.open_training(&rows, &character_id);
+            let id = owner.selection.pending().ok_or("training picker")?.id;
+            let batch = vec![TrainingSelection {
+                character_id: character_id.clone(),
+                channel_id: Some(channel.into()),
+            }];
+            assert!(owner.selection.respond(
+                id,
+                SelectionAction::TrainMany {
+                    characters: batch.clone()
+                }
+            ));
+            owner.poll([800, 600]);
+            let play = owner.play.as_ref().ok_or("active game session")?;
+            let submitted = play.link.take_training_logout_batch();
+            if channel == CHANNEL_B {
+                assert!(submitted.is_empty(), "invalid batch requested a logout");
+                assert_eq!(owner.phase, Phase::Playing);
+            } else {
+                assert_eq!(submitted, batch, "valid batch did not request a logout");
+            }
+        }
+        owner.close();
+        stack.finish();
+        Ok(())
+    })
+}
+
+#[test]
+fn training_marked_in_the_character_picker_admits_the_confirmed_batch() -> TestResult {
+    use crate::character_selection::{SelectionAction, TrainingSelection};
+
+    test_thread(|| {
+        let stack = Stack::start_two_channels()?;
+        stack.set_training_roster(true);
+        let mut config = stack.config();
+        let confirmed = config.channel_ref.clone();
+        let (mut picker, callback) = crate::bevy_shell::selection::SelectionBridge::new();
+        config.select_character = callback;
+        let queue = config.training_queue.clone();
+        let mut entry = Reentry::new(ClientBootstrap::new()?.with_native_login(config));
+        assert!(entry.request());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let request = loop {
+            picker.poll();
+            if let Some(request) = picker.pending() {
+                break request;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "character picker was not reached"
+            );
+            std::thread::yield_now();
+        };
+        let id = request.id;
+        let characters = request
+            .rows
+            .iter()
+            .take(2)
+            .map(|row| TrainingSelection {
+                character_id: row.character.character_id.clone(),
+                channel_id: row.channels.last().map(|channel| channel.id.clone()),
+            })
+            .collect();
+        assert!(picker.respond(id, SelectionAction::TrainMany { characters }));
+        let result = loop {
+            if let Some(result) = entry.poll_with_admission(|session| session.training_requested())
+            {
+                break result;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "training admission did not finish"
+            );
+            std::thread::yield_now();
+        };
+        assert!(
+            result.is_ok(),
+            "marked training was refused: {:?}",
+            result.as_ref().err()
+        );
+        let (_, _, training_requested) = result?;
+        assert!(training_requested);
+        assert_eq!(
+            queue.remaining(),
+            1,
+            "the remaining marked character was discarded"
+        );
+        assert_eq!(
+            *stack.node.login_channel.lock().map_err(|_| "channel")?,
+            confirmed
+        );
+        entry.shutdown();
+        stack.finish();
+        Ok(())
+    })
+}
+
 fn sign_in_with_explicit_character(stack: &Stack) -> Result<HostOwner, Box<dyn std::error::Error>> {
     let mut config = stack.config();
     config.character_id = EXPLICIT_CHARACTER.into();
@@ -303,6 +528,7 @@ fn poll_authorize_until(owner: &mut HostOwner, done: impl Fn(&HostOwner) -> bool
     let deadline = Instant::now() + Duration::from_secs(10);
     while !done(owner) {
         owner.selection.poll();
+        confirm_fixture_topology(owner);
         owner.poll([800, 600]);
         if Instant::now() >= deadline {
             return Err(format!("Bevy admission did not advance: {}", owner.status).into());
@@ -312,10 +538,74 @@ fn poll_authorize_until(owner: &mut HostOwner, done: impl Fn(&HostOwner) -> bool
     Ok(())
 }
 
+fn confirm_fixture_topology(owner: &mut HostOwner) {
+    if let Some(request) = owner.selection.topology_pending() {
+        assert_eq!(request.worlds.len(), 1);
+        let id = request.id;
+        owner.selection.respond_topology(id, 0, 0);
+    }
+}
+
 fn ticket_requests(stack: &Stack) -> usize {
     stack
         .requests()
         .iter()
         .filter(|request| request.starts_with("POST /api/v1/game-auth/tickets "))
         .count()
+}
+
+#[test]
+fn rem01c_admitted_play_exit_makes_diagnostic_visible() -> TestResult {
+    test_thread(|| {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        rt.block_on(async {
+            let mut owner = HostOwner::new(None)?;
+            let (link, mut peer, task) = crate::play::PlayLink::fixture_start_wire(&[6])
+                .await
+                .map_err(|error| error.to_string())?;
+            let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
+            view.set_preference_character([4; 16]);
+            owner.finish_admission(Ok((view, link)), None);
+            assert_eq!(owner.phase, Phase::Playing);
+            assert!(!owner.login.visible);
+            use oteryn_protocol_oteryn::{FoundationProtocolError, encode_protocol_error};
+            oteryn_session::write_frame(
+                &mut peer,
+                &encode_protocol_error(FoundationProtocolError::MalformedFrame, 1)?,
+            )
+            .await?;
+            task.await?;
+            owner.poll([800, 600]);
+            assert!(owner.login.visible);
+            assert!(
+                owner
+                    .login
+                    .form
+                    .alert()
+                    .is_some_and(|(_, text)| text.contains("Server error"))
+            );
+            Ok(())
+        })
+    })
+}
+
+#[test]
+fn rem01c_switch_maintenance_keeps_carried_advice_through_countdown() -> TestResult {
+    let mut owner = HostOwner::new(None)?;
+    owner.arrival_advice = "Moved 1. 2 remaining.".into();
+    let now = Instant::now();
+    let retry_at = now + Duration::from_secs(120);
+    owner.finish_admission(
+        Err(crate::GameplayEntryError::Maintenance { retry_at }),
+        None,
+    );
+    for instant in [now + Duration::from_secs(1), retry_at] {
+        owner.login.form.refresh_gate_message(instant);
+        assert!(owner.login.visible);
+        let (_, text) = owner.login.form.alert().ok_or("login alert")?;
+        assert!(text.contains("Moved 1. 2 remaining."), "{text}");
+    }
+    Ok(())
 }

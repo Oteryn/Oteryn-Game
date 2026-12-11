@@ -1297,7 +1297,7 @@ async fn exercise_remorse_step(
         _ => return Err("real corpse must be on actual adjacent source tile".into()),
     };
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("actual source Step lane")?;
     let original = owner
@@ -1363,7 +1363,7 @@ async fn exercise_remorse_step(
     );
     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_quest_callback_consumptions WHERE item_instance_id=encode($1,'hex')::uuid AND transition_key='oteryn:quest-transition/soul-war/source-items/remorse'").bind(actual.item.item_instance_id.as_slice()).fetch_one(&h.pool).await?,1);
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("source replay lane")?;
     let context = selected.context();
@@ -1407,7 +1407,7 @@ async fn exercise_remorse_step(
         )
         .map_err(|_| "completed raw movement replay")?;
     }
-    assert!(owner.resolve_spite_steps(&permit).await);
+    assert!(owner.resolve_spite_steps(&permit).await.map_err(debug)?);
     let runtime = owner.runtime.lock().await;
     assert_eq!(
         owner

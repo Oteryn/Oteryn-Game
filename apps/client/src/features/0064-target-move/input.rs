@@ -5,7 +5,10 @@ use oteryn_client_runtime::server_mechanic::ServerMechanicCommand;
 use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
 use oteryn_renderer::TileCoord;
 use oteryn_session::ActorPosition;
-use oteryn_session::target_move::{TargetMoveIntent, encode_target_move_intent};
+use oteryn_session::target_move::{
+    CAPABILITY_TARGET_MOVE_V1, COMMAND_TYPE_TARGET_MOVE_INTENT, TargetMoveIntent,
+    encode_target_move_intent,
+};
 
 impl PlayView {
     pub fn target_move_input(&mut self, link: &PlayLink, events: &[NormalizedInputEvent]) -> bool {
@@ -19,6 +22,12 @@ impl PlayView {
             else {
                 continue;
             };
+            let event = std::slice::from_ref(event);
+            let keypad_diagonal =
+                oteryn_client_ui::diagonal_movement::keypad_step(event, true).is_some() && {
+                    let mailbox = lock(&link.mailbox);
+                    mailbox.diagonal_movement_selected || mailbox.diagonal_selected
+                };
             let intent = if *code == KeyCode::ESCAPE && *modifiers == Modifiers::NONE {
                 TargetMoveIntent::Stop
             } else if (code.get() == 9 && *modifiers == Modifiers::one(Modifier::Control))
@@ -38,14 +47,12 @@ impl PlayView {
                         return true;
                     }
                     TargetMoveIntent::Follow(target)
-                } else if let Some(direction) =
-                    crate::input::arrow_step(std::slice::from_ref(event), false)
-                {
+                } else if let Some(direction) = crate::input::arrow_step(event, false) {
                     TargetMoveIntent::Turn(super::super::step_direction(direction))
                 } else {
                     continue;
                 }
-            } else if crate::input::arrow_step(std::slice::from_ref(event), false).is_some() {
+            } else if keypad_diagonal || crate::input::arrow_step(event, false).is_some() {
                 TargetMoveIntent::Stop
             } else {
                 continue;
@@ -55,42 +62,54 @@ impl PlayView {
             if lock(&link.mailbox).world_input_blocked() {
                 return true;
             }
-            if *repeat {
+            if *repeat && !keypad_diagonal {
                 return !manual;
             }
-            oteryn_client_ui::target_move::cancel(&mut lock(&link.mailbox).target_walk);
-            self.creature_drag.source = None;
-
-            self.inputs.retain(|input| {
-                !matches!(
-                    input,
-                    crate::play::Input::Arrow(_)
-                        | crate::play::Input::TargetWalk(_)
-                ) && (manual || !matches!(input, crate::play::Input::Attack(_)))
-            });
+            self.cancel_target_move_input(link, manual);
+            // The step command cancels the server's route when keypad movement is routed.
+            if keypad_diagonal {
+                return false;
+            }
             if !manual && intent == TargetMoveIntent::Stop
                 && lock(&link.mailbox).battle.combat.is_some()
             {
                 // Domain 10 proves capability 17 is selected; its receipt clears the target.
                 link.request_combat(crate::combat_input::CombatCommand::Stop);
             }
-            if !crate::play::mailbox::lock(&link.mailbox).target_move_selected {
-                return !manual;
-            }
-            if let Ok(payload) = encode_target_move_intent(intent) {
-                let _ = link
-                    .commands
-                    .send(crate::combat_input::PlayCommand::ServerMechanic(
-                        ServerMechanicCommand {
-                            capability: 64,
-                            command_type: 81,
-                            payload,
-                        },
-                    ));
-            }
+            link.send_target_move(intent);
             return !manual;
         }
         false
+    }
+
+    fn cancel_target_move_input(&mut self, link: &PlayLink, manual: bool) {
+        oteryn_client_ui::target_move::cancel(&mut lock(&link.mailbox).target_walk);
+        self.creature_drag.source = None;
+        self.inputs.retain(|input| {
+            !matches!(input, Input::Arrow(_) | Input::TargetWalk(_))
+                && (manual || !matches!(input, Input::Attack(_)))
+        });
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn can_follow_context(&self, link: &PlayLink, target: oteryn_session::EntityRef) -> bool {
+        use oteryn_session::EntityKind;
+        Some(target.identity) != self.scene.own_identity()
+            && lock(&link.mailbox).target_move_selected
+            && self.entities.iter().any(|actor| {
+                actor.entity == target
+                    && actor.position.floor == self.floor
+                    && matches!(actor.kind, EntityKind::Player | EntityKind::Creature)
+            })
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn follow_context(&mut self, link: &PlayLink, target: oteryn_session::EntityRef) -> bool {
+        if self.gameplay_input_blocked(link) || !self.can_follow_context(link, target) {
+            return false;
+        }
+        self.cancel_target_move_input(link, false);
+        link.send_target_move(TargetMoveIntent::Follow(target))
     }
 }
 
@@ -105,6 +124,35 @@ impl PlayView {
 }
 
 impl PlayLink {
+    fn send_target_move(&self, intent: TargetMoveIntent) -> bool {
+        let mailbox = lock(&self.mailbox);
+        if !mailbox.target_move_selected || mailbox.world_input_blocked() {
+            return false;
+        }
+        let Ok(payload) = encode_target_move_intent(intent) else {
+            return false;
+        };
+        if self
+            .commands
+            .send(PlayCommand::ServerMechanic(ServerMechanicCommand {
+                capability: CAPABILITY_TARGET_MOVE_V1,
+                command_type: COMMAND_TYPE_TARGET_MOVE_INTENT,
+                payload,
+            }))
+            .is_err()
+        {
+            return false;
+        }
+        if matches!(intent, TargetMoveIntent::Follow(_))
+            || (intent == TargetMoveIntent::Stop
+                && mailbox.actor_live_state.follow_target().is_some())
+        {
+            let mut mailbox = mailbox;
+            self.queue_follow_state(&mut mailbox);
+        }
+        true
+    }
+
     pub(in crate::play) fn request_target_walk(&self, position: ActorPosition) -> bool {
         let mut mailbox = lock(&self.mailbox);
         if mailbox.world_input_blocked() {

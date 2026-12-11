@@ -26,7 +26,9 @@ fn fresh_admission_retries_only_transient_noncommits() {
         );
         assert!(
             !budget
-                .retries_unavailable(AdmissionRefusal::PremiumRequired)
+                .retries_unavailable(AdmissionRefusal::PremiumRequired(
+                    oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind::PremiumOnlyChannel,
+                ))
                 .await
         );
         assert!(budget.retries_unavailable(AdmissionRefusal::Unavailable).await);
@@ -37,6 +39,45 @@ fn fresh_admission_retries_only_transient_noncommits() {
             fresh_admission_backoff(&high),
             RECONCILE_BACKOFF + Duration::from_millis(63)
         );
+    });
+}
+
+#[test]
+fn productive_join_stage_outlives_wait_deadline() {
+    run_paused(async {
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(100);
+        let joined = connection::join_stage(Some(deadline), async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            "joined"
+        })
+        .await;
+        assert_eq!(joined, Some("joined"));
+    });
+}
+
+#[test]
+fn join_stage_started_after_wait_deadline_still_runs() {
+    run_paused(async {
+        let deadline = tokio::time::Instant::now();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let joined = connection::join_stage(Some(deadline), async { "joined" }).await;
+        assert_eq!(joined, Some("joined"));
+    });
+}
+
+#[test]
+fn unavailable_wait_past_join_deadline_is_refused() {
+    run_paused(async {
+        let session = GameSessionId::decode(&uuid_v7(0x40)).expect("session");
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(100);
+        let retried = crate::durability::with_holder_deadline(deadline, async {
+            let mut budget = AdmissionRetryBudget::new(&session);
+            budget.deadline = deadline;
+            budget.retries_unavailable(AdmissionRefusal::Unavailable).await
+        })
+        .await;
+        assert!(!retried);
+        assert!(tokio::time::Instant::now() >= deadline);
     });
 }
 
@@ -175,6 +216,37 @@ fn stale_rounds_keep_their_round_bound() {
     });
 }
 
+#[test]
+fn stale_retry_does_not_sleep_or_restart_after_join_deadline() {
+    run_paused(async {
+        let session = GameSessionId::decode(&uuid_v7(0x41)).expect("session");
+        let mut budget = AdmissionRetryBudget::new(&session);
+        let deadline = tokio::time::Instant::now();
+        crate::durability::with_holder_deadline(deadline, async {
+            assert!(!budget.retries_stale().await);
+            assert_eq!(tokio::time::Instant::now(), deadline);
+        })
+        .await;
+    });
+}
+
+#[test]
+fn stale_retry_does_not_restart_when_backoff_reaches_join_deadline() {
+    run_paused(async {
+        let session = GameSessionId::decode(&uuid_v7(0x42)).expect("session");
+        let mut budget = AdmissionRetryBudget::new(&session);
+        // The backoff and the join deadline become ready together; the sleep is polled
+        // first, so only the re-check after it can refuse the next round.
+        let deadline = tokio::time::Instant::now() + budget.backoff;
+        let rounds = budget.stale_rounds;
+        crate::durability::with_holder_deadline(deadline, async {
+            assert!(!budget.retries_stale().await);
+        })
+        .await;
+        assert_eq!(budget.stale_rounds, rounds, "no new round after the join deadline");
+    });
+}
+
 /// DEFLAKE-2: a silent admission or resume refusal leaves one closed-schema operator line
 /// naming its kind alone; a refusal that answers the client with a frame leaves none.
 #[test]
@@ -184,7 +256,12 @@ fn silent_admission_refusals_name_their_kind_alone() {
         admission_refused_event(AdmissionRefusal::Unavailable),
         Some("event=admission_refused kind=unavailable")
     );
-    for refusal in [AdmissionRefusal::Rejected, AdmissionRefusal::PremiumRequired] {
+    for refusal in [
+        AdmissionRefusal::Rejected,
+        AdmissionRefusal::PremiumRequired(
+            oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind::PremiumOnlyChannel,
+        ),
+    ] {
         assert_eq!(
             admission_refused_event(refusal),
             Some("event=admission_refused kind=rejected")
@@ -453,7 +530,7 @@ fn review_admission_post_entry_has_retry_time_after_familiar_login() {
             .retry_unavailable(async || {
                 attempts += 1;
                 if attempts == 1 {
-                    Err(post_entry_checkout_refusal(crate::durability::DurabilityError::RootUnavailable))
+                    Err(post_entry_checkout_refusal(crate::durability::DurabilityError::RootNotReady))
                 } else {
                     Ok(())
                 }

@@ -87,6 +87,6 @@ fn middle_third_spawn_anchors_are_realized_by_the_world_loader() -> Result<(), B
     // Includes Crystal 201189f8 Shard of Corruption from world-monster.xml:190614–190616.
     // Includes Crystal 201189f8 Koshei from world-monster.xml:155927–155929.
     // Includes the fixed Renegade Orc at (33059, 31299, 7).
-    assert_eq!(report.points, 88_885);
+    assert_eq!(report.points, 88_889);
     Ok(())
 }

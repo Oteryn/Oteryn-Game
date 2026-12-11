@@ -16,7 +16,8 @@ use crate::combat_pickup::PickupContentError;
 use crate::durability::DurabilityError;
 use crate::durability::item_transfer::{CommittedItemTransfer, TransferShape};
 use crate::foundation::{
-    ChannelId, CommandStatus, GameSessionId, WorldId, encode_command_result, encode_state_delta,
+    ChannelId, CommandStatus, GameSessionId, WorldId, decode_wire_envelope, encode_command_result,
+    encode_state_delta,
 };
 use oteryn_protocol_oteryn::container_tree::{
     CAPABILITY_CONTAINER_TREE_V1, CAPABILITY_CONTAINER_TREE_V1_REQUIRES,
@@ -131,17 +132,17 @@ fn committed() -> CommittedItemTransfer {
     }
 }
 
-fn refused(refusal: ItemTransferRefusal) -> Result<ItemTransferOutcome, GroundPickupError> {
-    Err(GroundPickupError::Transfer(ItemTransferError::Refused(
+fn refused(refusal: ItemTransferRefusal) -> Result<ItemTransferOutcome, CorpsePickupError> {
+    Err(CorpsePickupError::Transfer(ItemTransferError::Refused(
         refusal,
     )))
 }
 
-fn transfer(error: ItemTransferError) -> Result<ItemTransferOutcome, GroundPickupError> {
-    Err(GroundPickupError::Transfer(error))
+fn transfer(error: ItemTransferError) -> Result<ItemTransferOutcome, CorpsePickupError> {
+    Err(CorpsePickupError::Transfer(error))
 }
 
-fn maps(results: Vec<Result<ItemTransferOutcome, GroundPickupError>>, outcome: ItemMoveOutcome) {
+fn maps(results: Vec<Result<ItemTransferOutcome, CorpsePickupError>>, outcome: ItemMoveOutcome) {
     for result in results {
         assert_eq!(outcome_of(&result), outcome, "{result:?}");
     }
@@ -165,7 +166,7 @@ fn stale_is_a_source_no_longer_on_the_corpse_or_another_source() {
     maps(
         vec![
             refused(ItemTransferRefusal::SourceNotOnGround),
-            Err(GroundPickupError::SourceMismatch),
+            Err(CorpsePickupError::SourceMismatch),
         ],
         ItemMoveOutcome::Stale,
     );
@@ -255,10 +256,10 @@ fn rejected_is_every_other_refusal_and_error() {
             transfer(ItemTransferError::CapacityExceeded),
             transfer(ItemTransferError::AuthorityRejected),
             transfer(ItemTransferError::Unavailable(DurabilityError::Unavailable)),
-            Err(GroundPickupError::Content(
+            Err(CorpsePickupError::Content(
                 PickupContentError::DefinitionNotFound,
             )),
-            Err(GroundPickupError::Content(PickupContentError::NotAnItem)),
+            Err(CorpsePickupError::Content(PickupContentError::NotAnItem)),
         ],
         ItemMoveOutcome::Rejected,
     );
@@ -281,16 +282,16 @@ type Slots = Vec<(EquipmentSlot, ViewItem)>;
 /// one observation per item target read.
 struct MoveAuthority {
     replay: Replay,
-    take: RefCell<Option<Result<ItemTransferOutcome, GroundPickupError>>>,
+    take: RefCell<Option<Result<ItemTransferOutcome, CorpsePickupError>>>,
     takes: RefCell<Vec<(u64, ItemKey, ItemKey)>>,
     replays: Cell<u32>,
     inventory: RefCell<Option<InventoryItems>>,
     after_take: Option<InventoryItems>,
     targets: RefCell<VecDeque<Option<ItemTargetObservation>>>,
-    /// EQUIP-WIRE-1: the equipment replay read, one equipment move result and the inventory
+    /// EQUIP-WIRE-1: the equipment replay read, move results and the inventory
     /// (with its slots) the owner shows after it commits.
     equip_replay: Option<EquipmentMoveReplay>,
-    equip_result: Cell<Option<EquipmentMoveResult>>,
+    equip_results: RefCell<VecDeque<EquipmentMoveResult>>,
     equip_moves: RefCell<Vec<(u64, EquipmentMove)>>,
     equipment: RefCell<Option<Vec<(EquipmentSlot, ViewItem)>>>,
     after_equip: Option<InventoryItems>,
@@ -316,7 +317,7 @@ impl MoveAuthority {
             after_take: None,
             targets: RefCell::new(targets.into()),
             equip_replay: Some(EquipmentMoveReplay::Absent),
-            equip_result: Cell::new(None),
+            equip_results: RefCell::new(VecDeque::new()),
             equip_moves: RefCell::new(Vec::new()),
             equipment: RefCell::new(Some(Vec::new())),
             after_equip: None,
@@ -352,7 +353,7 @@ impl MoveAuthority {
         after: Option<InventoryItems>,
     ) -> Self {
         self.show(Some(shown));
-        self.equip_result = Cell::new(Some(result));
+        self.equip_results.get_mut().push_back(result);
         self.after_equip = after;
         self
     }
@@ -367,7 +368,7 @@ impl MoveAuthority {
 
     fn taking(
         mut self,
-        result: Result<ItemTransferOutcome, GroundPickupError>,
+        result: Result<ItemTransferOutcome, CorpsePickupError>,
         after: Option<InventoryItems>,
     ) -> Self {
         self.take = RefCell::new(Some(result));
@@ -422,8 +423,22 @@ impl FreshAdmissionAuthority for MoveAuthority {
         &self,
         _actor: ExactActorRef,
         _command: UseCommand,
-    ) -> Option<EquipmentMoveReplay> {
-        self.equip_replay
+    ) -> crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>
+    {
+        match self.equip_replay {
+            Some(EquipmentMoveReplay::Moved) => {
+                crate::gameplay_transport::ReceiptOutcome::Committed(ItemMoveOutcome::Moved)
+            }
+            Some(EquipmentMoveReplay::Conflicting) => {
+                crate::gameplay_transport::ReceiptOutcome::Committed(ItemMoveOutcome::Rejected)
+            }
+            Some(EquipmentMoveReplay::Absent) => {
+                crate::gameplay_transport::ReceiptOutcome::not_issued()
+            }
+            None => crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            ),
+        }
     }
 
     async fn move_equipment(
@@ -435,7 +450,11 @@ impl FreshAdmissionAuthority for MoveAuthority {
         self.equip_moves
             .borrow_mut()
             .push((command.command_id, request));
-        let result = self.equip_result.take().expect("one equipment move");
+        let result = self
+            .equip_results
+            .borrow_mut()
+            .pop_front()
+            .expect("equipment move result");
         if result == EquipmentMoveResult::Committed {
             self.show(self.after_equip.clone());
         }
@@ -446,8 +465,20 @@ impl FreshAdmissionAuthority for MoveAuthority {
         &self,
         _actor: ExactActorRef,
         _command: UseCommand,
-    ) -> Option<LoopMoveReplay> {
-        self.loop_replay
+    ) -> crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>
+    {
+        match self.loop_replay {
+            Some(LoopMoveReplay::Moved) => {
+                crate::gameplay_transport::ReceiptOutcome::Committed(ItemMoveOutcome::Moved)
+            }
+            Some(LoopMoveReplay::Conflicting) => {
+                crate::gameplay_transport::ReceiptOutcome::Committed(ItemMoveOutcome::Rejected)
+            }
+            Some(LoopMoveReplay::Absent) => crate::gameplay_transport::ReceiptOutcome::not_issued(),
+            None => crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            ),
+        }
     }
 
     async fn move_loop_item(
@@ -496,7 +527,7 @@ impl FreshAdmissionAuthority for MoveAuthority {
         command: UseCommand,
         corpse: ItemKey,
         entry: ItemKey,
-    ) -> Result<ItemTransferOutcome, GroundPickupError> {
+    ) -> Result<ItemTransferOutcome, CorpsePickupError> {
         self.takes
             .borrow_mut()
             .push((command.command_id, corpse, entry));
@@ -624,6 +655,23 @@ fn a_committed_take_answers_moved_then_the_corpse_and_backpack_deltas_keeping_th
 }
 
 #[test]
+fn a_corpse_out_of_reach_at_admission_answers_too_far() -> TestResult {
+    run(async {
+        let mut view = opened();
+        let source = entry(&view, 5);
+        let authority =
+            MoveAuthority::new(Replay::Nothing, vec![Some(observe(HERE, NEAR, &[5, 6]))])
+                .taking(Err(CorpsePickupError::TooFar), None);
+        assert_eq!(
+            step(&authority, &mut view, &into_backpack(source), CORPSE_ONLY).await,
+            result(ItemMoveOutcome::TooFar)
+        );
+        assert_eq!(*authority.takes.borrow(), [(1, corpse(7), instance(5))]);
+        Ok(())
+    })
+}
+
+#[test]
 fn replay_first_answers_moved_for_a_stale_handle_without_a_transfer() -> TestResult {
     run(async {
         let mut view = opened();
@@ -643,14 +691,14 @@ fn replay_first_answers_moved_for_a_stale_handle_without_a_transfer() -> TestRes
 }
 
 #[test]
-fn an_unknown_replay_disconnects_and_a_conflicting_one_is_rejected() -> TestResult {
+fn unavailable_and_conflicting_receipt_reads_have_distinct_outcomes() -> TestResult {
     run(async {
         let mut view = opened();
         let source = entry(&view, 5);
         let authority = MoveAuthority::new(Replay::Unavailable, Vec::new());
         assert_eq!(
             step(&authority, &mut view, &into_backpack(source), CORPSE_ONLY).await,
-            ItemMoveStep::Disconnect
+            ItemMoveStep::ReceiptUnavailable
         );
         let authority = MoveAuthority::new(Replay::Conflicting, Vec::new());
         assert_eq!(
@@ -779,7 +827,7 @@ fn a_refused_transfer_answers_its_outcome_without_deltas() -> TestResult {
 }
 
 #[test]
-fn an_unknown_transfer_or_an_unreadable_backpack_after_it_disconnects() -> TestResult {
+fn unknown_transfer_disconnects_but_unreadable_backpack_preserves_commit() -> TestResult {
     run(async {
         let mut view = opened();
         let source = entry(&view, 5);
@@ -790,7 +838,7 @@ fn an_unknown_transfer_or_an_unreadable_backpack_after_it_disconnects() -> TestR
             );
         assert_eq!(
             step(&authority, &mut view, &into_backpack(source), CORPSE_ONLY).await,
-            ItemMoveStep::Disconnect
+            ItemMoveStep::IssuedUnknown
         );
         let authority = MoveAuthority::new(
             Replay::Nothing,
@@ -803,7 +851,7 @@ fn an_unknown_transfer_or_an_unreadable_backpack_after_it_disconnects() -> TestR
         *authority.inventory.borrow_mut() = None;
         assert_eq!(
             step(&authority, &mut view, &into_backpack(source), CORPSE_ONLY).await,
-            ItemMoveStep::Disconnect
+            result(ItemMoveOutcome::Moved)
         );
         Ok(())
     })
@@ -1399,7 +1447,7 @@ fn a_refused_loop_move_answers_its_outcome_without_deltas() -> TestResult {
                 (LoopMoveResult::Refused(Refusal::Overweight), Some(outcome)) => {
                     ItemMoveStep::Refused(outcome, RefusalDetail::NotEnoughCapacity)
                 }
-                (_, outcome) => outcome.map_or(ItemMoveStep::Disconnect, result),
+                (_, outcome) => outcome.map_or(ItemMoveStep::IssuedUnknown, result),
             };
             assert_eq!(
                 step(&authority, &mut view, &payload, selection).await,
@@ -1414,7 +1462,7 @@ fn a_refused_loop_move_answers_its_outcome_without_deltas() -> TestResult {
 }
 
 /// Replay first: a committed loop receipt answers `MOVED` for a stale handle without a move, a
-/// receipt of another Character is `REJECTED` and an unreadable one disconnects.
+/// receipt of another Character is `REJECTED`, and an unreadable one reports a failed read.
 #[test]
 fn the_loop_replay_answers_moved_for_a_stale_handle_without_a_move() -> TestResult {
     run(async {
@@ -1423,7 +1471,7 @@ fn the_loop_replay_answers_moved_for_a_stale_handle_without_a_move() -> TestResu
                 Some(LoopMoveReplay::Conflicting),
                 result(ItemMoveOutcome::Rejected),
             ),
-            (None, ItemMoveStep::Disconnect),
+            (None, ItemMoveStep::ReceiptUnavailable),
         ] {
             let mut view = wearing(inventory(&[1]));
             let mut authority = MoveAuthority::new(Replay::Nothing, Vec::new());
@@ -1475,7 +1523,7 @@ fn the_equipment_replay_answers_moved_for_a_stale_handle_without_a_move() -> Tes
         authority.equip_replay = None;
         assert_eq!(
             step(&authority, &mut view, &worn_two, EQUIP).await,
-            ItemMoveStep::Disconnect
+            ItemMoveStep::ReceiptUnavailable
         );
         assert!(authority.equip_moves.borrow().is_empty());
         Ok(())
@@ -1483,7 +1531,7 @@ fn the_equipment_replay_answers_moved_for_a_stale_handle_without_a_move() -> Tes
 }
 
 #[test]
-fn an_unknown_equipment_move_or_unreadable_slots_after_it_disconnect() -> TestResult {
+fn unknown_equipment_move_disconnects_but_unreadable_slots_preserve_commit() -> TestResult {
     run(async {
         let shown = inventory(&[1, 2]);
         let mut view = wearing(shown.clone());
@@ -1501,7 +1549,7 @@ fn an_unknown_equipment_move_or_unreadable_slots_after_it_disconnect() -> TestRe
                 EQUIP
             )
             .await,
-            ItemMoveStep::Disconnect
+            ItemMoveStep::IssuedUnknown
         );
         let authority = MoveAuthority::new(Replay::Nothing, Vec::new()).equipping(
             shown,
@@ -1516,7 +1564,7 @@ fn an_unknown_equipment_move_or_unreadable_slots_after_it_disconnect() -> TestRe
                 EQUIP
             )
             .await,
-            ItemMoveStep::Disconnect
+            result(ItemMoveOutcome::Moved)
         );
         Ok(())
     })
@@ -1746,7 +1794,7 @@ fn a_command_that_committed_before_a_reconnect_answers_moved_with_its_stale_hand
 }
 
 #[test]
-fn an_unknown_outcome_ends_the_connection_before_the_command_id_advances() -> TestResult {
+fn an_unreadable_receipt_returns_a_sequenced_refusal() -> TestResult {
     run(async {
         let carried = ItemViewContinuity {
             open_corpse: Some(corpse(7)),
@@ -1769,33 +1817,41 @@ fn an_unknown_outcome_ends_the_connection_before_the_command_id_advances() -> Te
             )?],
         )
         .await?;
-        assert_eq!(ended(end)?.next_command_id, 1);
-        // Only the snapshot was written.
-        let (_, snapshot) = serve(&authority, session(carried)?, &[]).await?;
-        assert_eq!(frames, snapshot);
+        assert_eq!(ended(end)?.next_command_id, 2);
+        let frame = decode_wire_envelope(frames.last().ok_or("sequenced refusal")?)?;
+        let result = oteryn_protocol_oteryn::decode_command_result(frame.payload())?;
+        assert_eq!(result.command_id, 1);
+        assert_eq!(result.status, CommandStatus::Rejected);
+        assert_eq!(
+            oteryn_protocol_oteryn::item_view::decode_item_move_result(result.payload)
+                .map_err(fault)?,
+            ItemMoveOutcome::Rejected,
+        );
+        assert!(authority.takes.borrow().is_empty());
         Ok(())
     })
 }
+
+const EQUIP_OFFERED: &[OfferedCapability] = &[
+    OfferedCapability {
+        id: CAPABILITY_ITEM_VIEW_MOVE_V1,
+        requires: CAPABILITY_ITEM_VIEW_MOVE_V1_REQUIRES,
+    },
+    OfferedCapability {
+        id: CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        requires: &[],
+    },
+    OfferedCapability {
+        id: CAPABILITY_ITEM_EQUIP_DROP_V1,
+        requires: &[CAPABILITY_ITEM_VIEW_MOVE_V1],
+    },
+];
 
 /// EQUIP-WIRE-1: capabilities 4, 6 and 12 equip one backpack entry by command 9, and its
 /// result and domain 9 delta carry the capability 12 encoding.
 #[test]
 fn capability_12_equips_a_backpack_entry_by_command_9() -> TestResult {
     run(async {
-        const EQUIP_OFFERED: &[OfferedCapability] = &[
-            OfferedCapability {
-                id: CAPABILITY_ITEM_VIEW_MOVE_V1,
-                requires: CAPABILITY_ITEM_VIEW_MOVE_V1_REQUIRES,
-            },
-            OfferedCapability {
-                id: CAPABILITY_WORLD_SPATIAL_ENTITIES,
-                requires: &[],
-            },
-            OfferedCapability {
-                id: CAPABILITY_ITEM_EQUIP_DROP_V1,
-                requires: &[CAPABILITY_ITEM_VIEW_MOVE_V1],
-            },
-        ];
         let selected = SelectedCapabilities::select(EQUIP_OFFERED, &[4, 6, 12]).expect("select");
         assert_eq!(selected.as_slice(), [4, 6, 12]);
         let shown = inventory(&[1, 2]);
@@ -1849,6 +1905,62 @@ fn capability_12_equips_a_backpack_entry_by_command_9() -> TestResult {
         let ended = ended(end)?;
         assert_eq!(ended.next_command_id, 2);
         assert_eq!(ended.item_view, mirror.continuity());
+        Ok(())
+    })
+}
+
+#[test]
+fn extra_unequip_retries_reward_deferral_on_the_same_wire_command() -> TestResult {
+    run(async {
+        let shown = worn(&[1], &[(EquipmentSlot::Ammo, 2)]);
+        let view = wearing(shown.clone());
+        let mut authority = MoveAuthority::new(Replay::Nothing, Vec::new()).equipping(
+            shown,
+            EquipmentMoveResult::Deferred,
+            Some(inventory(&[1, 2])),
+        );
+        authority
+            .equip_results
+            .get_mut()
+            .push_back(EquipmentMoveResult::Committed);
+        let mut admitted = session(ItemViewContinuity::default())?;
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(EQUIP_OFFERED, &[4, 6, 12]).expect("select");
+        let (end, frames) = serve(
+            &authority,
+            admitted,
+            &[command(
+                1,
+                COMMAND_TYPE_ITEM_MOVE_INTENT,
+                &into_backpack(entry(&view, 2)),
+            )?],
+        )
+        .await?;
+        let attempt = (
+            1,
+            EquipmentMove::Unequip {
+                item: instance(2),
+                from: EquipmentSlot::Ammo,
+            },
+        );
+        assert_eq!(*authority.equip_moves.borrow(), [attempt, attempt]);
+        let mut results = Vec::new();
+        for frame in &frames {
+            let envelope = decode_wire_envelope(frame)?;
+            if envelope.message_type() == oteryn_protocol_oteryn::MessageType::CommandResult {
+                results.push(oteryn_protocol_oteryn::decode_command_result(
+                    envelope.payload(),
+                )?);
+            }
+        }
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].command_id, 1);
+        assert_eq!(results[0].status, CommandStatus::Accepted);
+        assert_eq!(
+            results[0].payload,
+            encode_item_move_result_with_equip_drop(ItemMoveOutcome::Moved, true).map_err(fault)?,
+        );
+        assert_eq!(ended(end)?.next_command_id, 2);
         Ok(())
     })
 }

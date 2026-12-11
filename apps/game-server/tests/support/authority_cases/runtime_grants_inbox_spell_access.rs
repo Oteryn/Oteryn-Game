@@ -123,8 +123,7 @@ async fn read_exiva(h: &Harness) -> TestResult<ExivaDecision> {
     let permit = SpellLanePermit::of_fresh_scope(fence.runtime_scope).await?;
     let command = CommandRef::new(fence.game_session_id, CommandId::new(1).map_err(debug)?);
     let mut context = (h, recovery, permit);
-    h.root
-        .try_issue_semantic_pass()?
+    (match h.root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy)), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })?
         .run_with_context(
             &mut context,
             move |holder, deadline, (h, recovery, permit)| {

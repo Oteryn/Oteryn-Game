@@ -201,7 +201,7 @@ pub(super) async fn use_gourmet(
     if record(native, &entry.item.definition).is_none() {
         return Some(Err(UseDisposition::Rejected));
     }
-    let Some(_permit) = owner.spell_lane_permit().await else {
+    let Some(_permit) = owner.optional_spell_lane_permit().await else {
         return Some(Err(UseDisposition::Rejected));
     };
     if !owner
@@ -383,7 +383,7 @@ async fn checkpoint_inner(
             return true;
         }
     }
-    let Some(_permit) = owner.spell_lane_permit().await else {
+    let Some(_permit) = owner.optional_spell_lane_permit().await else {
         return false;
     };
     let fence = if let Some(fence) = admitted_fence {
@@ -447,7 +447,7 @@ async fn checkpoint_inner(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;

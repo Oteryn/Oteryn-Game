@@ -3,6 +3,7 @@ use crate::play::feature_0287_actor_spell_catalog::view::{
     SPELLBOOK_GROUPS, SPELLBOOK_VOCATIONS, SpellbookFilter,
 };
 use oteryn_client_ui::quest_log::{self, QuestLogQuery, QuestSort};
+
 #[derive(Default)]
 pub(super) struct Values {
     pub search: String,
@@ -47,7 +48,11 @@ pub(super) fn perform(
     if !visible {
         return false;
     }
-    state.feedback.clear();
+    state.validation_error = None;
+    let displayed_spell = |id| {
+        book.visible_entries()
+            .any(|(_, entry)| entry.spell.cast_index == id)
+    };
     match action.kind {
         Kind::Quests => {
             open_quests(owner);
@@ -64,19 +69,14 @@ pub(super) fn perform(
         }
         Kind::Quest(id) => {
             if let Some(query) = quest_log::quest_row_query(&quest, &[id], 0) {
-                link.quest_request(&query);
-                return true;
+                return link.quest_request(&query);
             }
             return false;
         }
         Kind::Mission(quest, mission) => return link.quest_select_mission(quest, mission),
         Kind::Spell(id) => {
             if book.selected {
-                if !book.page.as_ref().is_some_and(|page| {
-                    page.entries
-                        .iter()
-                        .any(|entry| entry.spell.cast_index == id)
-                }) {
+                if !displayed_spell(id) {
                     return false;
                 }
             } else if !link.spell_catalog_select(id) {
@@ -85,13 +85,10 @@ pub(super) fn perform(
             state.selected_spell = Some(id);
             return true;
         }
-        Kind::Track => {
-            if let Some(query) = quest_log::tracking_query(&quest) {
-                link.quest_request(&query);
-                return true;
-            }
-            return false;
+        Kind::LearnedOnly => {
+            return action.key.tab == Tab::Spells && link.spellbook_toggle_learned_only();
         }
+        Kind::Track => return link.quest_toggle_tracking(),
         Kind::Cast => {
             if action.key.tab != Tab::Spells {
                 return false;
@@ -100,19 +97,11 @@ pub(super) fn perform(
                 state
                     .selected_spell
                     .or_else(|| {
-                        book.page
-                            .as_ref()?
-                            .entries
-                            .first()
-                            .map(|entry| entry.spell.cast_index)
+                        book.visible_entries()
+                            .next()
+                            .map(|(_, entry)| entry.spell.cast_index)
                     })
-                    .filter(|id| {
-                        book.page.as_ref().is_some_and(|page| {
-                            page.entries
-                                .iter()
-                                .any(|entry| entry.spell.cast_index == *id)
-                        })
-                    })
+                    .filter(|id| displayed_spell(*id))
             } else {
                 catalogue.selected_spell().map(|spell| spell.cast_index)
             };
@@ -124,13 +113,7 @@ pub(super) fn perform(
         }
         Kind::Assign(slot) => {
             let id = if book.selected {
-                state.selected_spell.filter(|id| {
-                    book.page.as_ref().is_some_and(|page| {
-                        page.entries
-                            .iter()
-                            .any(|entry| entry.spell.cast_index == *id)
-                    })
-                })
+                state.selected_spell.filter(|id| displayed_spell(*id))
             } else {
                 catalogue.selected_spell().map(|spell| spell.cast_index)
             };
@@ -139,33 +122,33 @@ pub(super) fn perform(
         Kind::Previous | Kind::Next => {
             let next = matches!(action.kind, Kind::Next);
             if action.key.tab == Tab::Quests {
-                let pages = model::quest_rows(&quest, state.hide_completed)
-                    .len()
-                    .div_ceil(32)
-                    .max(1);
-                state.quest_page = if next {
-                    state.quest_page.saturating_add(1).min(pages - 1)
-                } else {
-                    state.quest_page.saturating_sub(1)
+                let Some((shown, pages)) = state.displayed_quest_page else {
+                    return false;
                 };
+                if state.quest_page.min(pages - 1) != shown {
+                    return false;
+                }
+                let last = model::visible_quests(&quest, state.hide_completed)
+                    .count()
+                    .div_ceil(model::QUEST_PAGE_SIZE)
+                    .saturating_sub(1);
+                let target = if next {
+                    shown.saturating_add(1)
+                } else {
+                    shown.saturating_sub(1)
+                };
+                state.quest_page = target.min(last);
                 return true;
             }
-            if !book.selected {
-                link.spell_catalog_navigate(next);
-                return true;
+            if book.selected {
+                return state.displayed_spellbook_page.as_ref().is_some_and(
+                    |(filter, page, total)| link.spellbook_page(filter, *page, *total, next),
+                );
             }
-            let current = book.page.as_ref().map_or(0, |p| p.page);
-            let maximum = book.page.as_ref().map_or(0, |p| {
-                u16::try_from(usize::from(p.total).div_ceil(32).saturating_sub(1)).unwrap_or(0)
-            });
-            let page = if book.confirmed_filter.as_ref() != Some(&book.filter) {
-                0
-            } else if next {
-                current.saturating_add(1).min(maximum)
-            } else {
-                current.saturating_sub(1)
-            };
-            return link.spellbook_request(book.filter, page);
+            return state
+                .displayed_catalogue
+                .as_ref()
+                .is_some_and(|displayed| link.spell_catalog_page(displayed, next));
         }
         _ => {}
     }
@@ -180,19 +163,22 @@ pub(super) fn perform(
                     return false;
                 }
                 state.quest_page = 0;
+                state.displayed_quest_page = None;
             }
             Kind::ShowHidden => {
                 link.quest_toggle_hidden_filter();
                 state.quest_page = 0;
+                state.displayed_quest_page = None;
             }
             Kind::Completed => {
                 state.hide_completed = !state.hide_completed;
                 state.quest_page = 0;
+                state.displayed_quest_page = None;
             }
-            Kind::Refresh => link.quest_request(&QuestLogQuery::ListOnly),
+            Kind::Refresh => return link.quest_request(&QuestLogQuery::ListOnly),
             Kind::Search | Kind::Sort => {
                 if values.search.len() > 512 || values.search.contains('\0') {
-                    state.feedback = "Search is too long.".into();
+                    state.validation_error = Some(ValidationError::SearchTooLong);
                     return false;
                 }
                 let sort = if matches!(action.kind, Kind::Sort) {
@@ -203,6 +189,9 @@ pub(super) fn perform(
                 } else {
                     quest.list_sort
                 };
+                if quest.list_search != values.search || quest.list_sort != sort {
+                    state.displayed_quest_page = None;
+                }
                 link.quest_list_options(&values.search, sort);
                 state.quest_page = 0;
             }
@@ -213,15 +202,13 @@ pub(super) fn perform(
     let own_vocation = if matches!(action.kind, Kind::MyVocation) {
         let panel = link.cyclopedia_character_panel();
         if !panel.selected || !panel.extensions.vocation {
-            state.feedback = "Character vocation is unavailable in this session.".into();
+            state.validation_error = Some(ValidationError::VocationUnavailable);
             return false;
         }
         let Some(id) = panel.own_vocation_id else {
             link.cyclopedia_character_request(
                 oteryn_client_ui::cyclopedia_character::Intent::OwnVocation,
             );
-            state.feedback =
-                "Waiting for character vocation. Try again after character stats arrive.".into();
             return false;
         };
         Some(id)
@@ -284,11 +271,11 @@ pub(super) fn perform(
         );
     }
     let Some(minimum) = number(&values.minimum) else {
-        state.feedback = "Enter a valid minimum level.".into();
+        state.validation_error = Some(ValidationError::MinimumLevel);
         return false;
     };
     let Some(maximum) = number(&values.maximum) else {
-        state.feedback = "Enter a valid maximum level.".into();
+        state.validation_error = Some(ValidationError::MaximumLevel);
         return false;
     };
     let mut filter = SpellbookFilter {
@@ -300,7 +287,7 @@ pub(super) fn perform(
     match action.kind {
         Kind::Castable => {
             let Some(level) = link.spellbook_actor_level() else {
-                state.feedback = "Actor level has not been received.".into();
+                state.validation_error = Some(ValidationError::ActorLevelUnavailable);
                 return false;
             };
             filter.min_level = 0;
@@ -331,7 +318,7 @@ pub(super) fn perform(
         _ => return false,
     }
     if !filter.valid() {
-        state.feedback = "Check the search and level range.".into();
+        state.validation_error = Some(ValidationError::InvalidSpellFilter);
         return false;
     }
     link.spellbook_request(filter, 0)
@@ -343,3 +330,7 @@ fn number(value: &str) -> Option<u32> {
         value.trim().parse().ok()
     }
 }
+
+#[cfg(test)]
+#[path = "mission_tracking_tests.rs"]
+mod mission_tracking_tests;

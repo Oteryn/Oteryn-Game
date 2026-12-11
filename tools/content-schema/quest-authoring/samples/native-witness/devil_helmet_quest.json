@@ -1,0 +1,51 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.devil_helmet_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.key.id3610",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/key/id3610"
+      },
+      "recipe_digest": "sha256:ba0b196c24b527266bef966a5b517f462b0af1ad6bc7b0b03f199b0d2c59b743",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.quest.key.id3610"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.key.id3610"
+      },
+      "pg_case": "r4_c01_devil_helmet_quest_claims_use_refusal_and_replay",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.key.id3667",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/key/id3667"
+      },
+      "recipe_digest": "sha256:ba0b196c24b527266bef966a5b517f462b0af1ad6bc7b0b03f199b0d2c59b743",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.quest.key.id3667"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.key.id3667"
+      },
+      "pg_case": "r4_c01_devil_helmet_quest_claims_use_refusal_and_replay",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

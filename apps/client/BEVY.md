@@ -2,7 +2,7 @@
 
 The Bevy host is the desktop presentation over the existing Rust admission,
 session, gameplay, preferences, scene and audio owners. On Windows it is
-`oteryn-client.exe` itself; on Linux and macOS it is the opt-in
+`oteryn-client.exe`, on Linux it is `oteryn-client` with `bevy-shell`, and on macOS it is the opt-in
 `oteryn-client-bevy`. Build it from the same checkout as the server and its pinned
 content.
 
@@ -19,7 +19,11 @@ cargo build --locked -p oteryn-client --bin oteryn-client
 ```
 
 The output is `target\debug\oteryn-client.exe`; the Windows installer ships the release
-build of the same executable (`apps/client/installer/`). On Linux or macOS:
+build of the same executable (`apps/client/installer/`).
+
+On Linux x86_64, build and run with `cargo run --locked -p oteryn-client --features bevy-shell --bin oteryn-client -- --ui-assets /explicit/ui-art-root`. Remembered sign-in requires `secret-tool`, `busctl`, and a desktop Secret Service when `OTERYN_NATIVE_REMEMBERED_DEVICES_ENABLED=true`.
+
+On macOS:
 
 ```sh
 cargo build --locked -p oteryn-client --bin oteryn-client-bevy --features bevy-shell
@@ -49,7 +53,8 @@ On Linux/macOS, after the approved test connection environment is loaded:
 
 ```sh
 export OTERYN_ASSET_DIR='/explicit/world-asset-root'
-./target/debug/oteryn-client-bevy --ui-assets '/explicit/ui-art-root'
+# On macOS, use oteryn-client-bevy.
+./target/debug/oteryn-client --ui-assets '/explicit/ui-art-root'
 ```
 
 On Windows PowerShell:

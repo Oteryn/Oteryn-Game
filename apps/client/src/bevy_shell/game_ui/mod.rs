@@ -5,6 +5,8 @@ mod bestiary;
 mod bosstiary;
 mod bug_report;
 mod chat;
+#[cfg(test)]
+pub(super) use chat::fixture_transcript_text;
 mod clipboard_writer;
 mod coin_market;
 mod cyclopedia;
@@ -49,9 +51,12 @@ mod proficiency;
 mod projection;
 pub(super) use projection::project;
 mod quick_loot;
+#[cfg(test)]
+mod refusal_tests;
 mod reward_wall;
 pub(super) mod rule_violation;
 pub(super) mod satellite_map;
+mod spell_art;
 mod stash;
 mod store;
 mod store_inbox;
@@ -145,3 +150,94 @@ pub(super) fn open_party(owner: &mut HostOwner) {
 #[cfg(test)]
 #[path = "native_tests/pointer_layout.rs"]
 mod pointer_layout;
+
+#[cfg(test)]
+pub(crate) fn lifecycle_app(
+    link: crate::play::PlayLink,
+    journal: bool,
+) -> Result<App, Box<dyn std::error::Error + Send + Sync>> {
+    use super::owner::{ActivePlay, HostOwner, Phase};
+    use bevy::{asset::AssetPlugin, input_focus::InputFocus};
+
+    let mut owner = HostOwner::new(None).map_err(|error| error.to_string())?;
+    owner.play = Some(ActivePlay {
+        link,
+        view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+    });
+    owner.phase = Phase::Playing;
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .init_resource::<InputFocus>()
+        .insert_non_send(owner)
+        .add_systems(Startup, super::ui::setup);
+    modal::install(&mut app);
+    if journal {
+        app.add_message::<bevy::input::keyboard::KeyboardInput>();
+        self::journal::install(&mut app);
+    } else {
+        store_inbox::install(&mut app);
+    }
+    app.update();
+    Ok(app)
+}
+
+#[cfg(test)]
+pub(crate) fn lifecycle_open_journal(app: &mut App) {
+    journal::open_spells(&mut app.world_mut().non_send_mut::<super::owner::HostOwner>());
+    app.update();
+}
+
+#[cfg(test)]
+pub(crate) fn paging_sweep_app(
+    link: crate::play::PlayLink,
+    window: &str,
+) -> Result<App, Box<dyn std::error::Error + Send + Sync>> {
+    use super::owner::{ActivePlay, HostOwner, Phase};
+    use bevy::{asset::AssetPlugin, input_focus::InputFocus};
+
+    let mut owner = HostOwner::new(None).map_err(|error| error.to_string())?;
+    owner.play = Some(ActivePlay {
+        link,
+        view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+    });
+    owner.phase = Phase::Playing;
+    if window == "bosstiary" {
+        owner
+            .settings
+            .preferences
+            .visible_panels
+            .push("bosstiary".into());
+    }
+    let generation = owner.generation();
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .init_resource::<InputFocus>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .insert_non_send(owner)
+        .add_systems(Startup, super::ui::setup);
+    modal::install(&mut app);
+    match window {
+        "analyser" => analyser::install(&mut app),
+        "bosstiary" => bosstiary::install(&mut app),
+        "boss-cooldowns" => feature_forms::install(&mut app),
+        "journal" => {
+            app.add_message::<bevy::input::keyboard::KeyboardInput>();
+            journal::install(&mut app);
+        }
+        "houses" => {
+            app.add_message::<bevy::input::keyboard::KeyboardInput>();
+            feature_dialogs::paging_sweep_houses(&mut app, generation);
+        }
+        "stash" => stash::install(&mut app),
+        "atlas" => cyclopedia_map::install(&mut app),
+        "store" => store::install(&mut app),
+        "outfit" => outfit::install(&mut app),
+        _ => return Err("unknown paging fixture".into()),
+    }
+    app.update();
+    Ok(app)
+}

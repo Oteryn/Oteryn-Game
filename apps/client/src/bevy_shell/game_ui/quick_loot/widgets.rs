@@ -1,7 +1,9 @@
 use super::*;
+mod destinations;
 use bevy::{
     input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ScrollArea,
 };
+use oteryn_client_ui::quick_loot::{DestinationEdit, DestinationKind};
 use oteryn_client_ui_bevy as source;
 pub(super) struct Widgets {
     pub overlay: Entity,
@@ -74,12 +76,6 @@ pub(super) fn render(
     }
     let content = column(commands, widgets.panel);
     widgets.content = Some(content);
-    text(
-        commands,
-        skins,
-        content,
-        "Saved settings cannot be read back. Changes shown here were confirmed during this session.",
-    );
     let body = commands
         .spawn(Node {
             width: percent(100.),
@@ -107,103 +103,10 @@ pub(super) fn render(
         ))
         .id();
     commands.entity(body).add_child(destinations);
-    text(commands, skins, destinations, "Loot containers");
-    for (category, label) in [
-        (None, "Default"),
-        (Some(Category::Gold), "Gold"),
-        (Some(Category::CreatureProduct), "Creature products"),
-        (Some(Category::Equipment), "Equipment"),
-        (Some(Category::Consumable), "Consumables"),
-        (Some(Category::Other), "Other"),
-    ] {
-        let row = column(commands, destinations);
-        text(commands, skins, row, label);
-        let confirmed = panel
-            .destinations
-            .iter()
-            .find(|action| matches!(action,Action::Destination {category:c,..} if *c==category));
-        if let Some(Action::Destination {
-            recipient,
-            fallback,
-            ..
-        }) = confirmed
-        {
-            let recipient = match recipient {
-                Recipient::MainContainer => "Main backpack",
-                Recipient::Container => "Container",
-                Recipient::GoldPouch => "Gold pouch",
-            };
-            text(
-                commands,
-                skins,
-                row,
-                format!(
-                    "Confirmed: {recipient}; fallback {}",
-                    if *fallback { "on" } else { "off" }
-                ),
-            );
-        } else {
-            text(commands, skins, row, "Saved destination not available");
-        }
-        let buttons = row_node(commands, row);
-        if matches!(
-            confirmed,
-            Some(Action::Destination {
-                recipient: Recipient::MainContainer,
-                ..
-            })
-        ) {
-            button(
-                commands,
-                skins,
-                buttons,
-                key,
-                Kind::OpenDestination(category),
-                "Open",
-                60.,
-                panel,
-            );
-        }
-        for (fallback, label) in [(false, "Use main"), (true, "Main + fallback")] {
-            button(
-                commands,
-                skins,
-                buttons,
-                key,
-                Kind::Request(Action::Destination {
-                    category,
-                    recipient: Recipient::MainContainer,
-                    id: None,
-                    fallback,
-                }),
-                label,
-                102.,
-                panel,
-            );
-        }
-        if let Some(Action::Destination {
-            category,
-            recipient,
-            id,
-            fallback,
-        }) = confirmed
-        {
-            button(
-                commands,
-                skins,
-                row,
-                key,
-                Kind::Request(Action::Destination {
-                    category: *category,
-                    recipient: *recipient,
-                    id: *id,
-                    fallback: !*fallback,
-                }),
-                "Toggle confirmed fallback",
-                190.,
-                panel,
-            );
-        }
+    if panel.destinations_selected {
+        destinations::render(commands, skins, destinations, key, panel);
+    } else {
+        legacy_destinations(commands, skins, destinations, key, panel);
     }
     let filters = commands
         .spawn((
@@ -371,6 +274,112 @@ pub(super) fn render(
         panel,
     );
 }
+fn legacy_destinations(
+    commands: &mut Commands,
+    skins: &Skins,
+    destinations: Entity,
+    key: Key,
+    panel: &Panel,
+) {
+    text(commands, skins, destinations, "Loot containers");
+    for (category, label) in [
+        (None, "Default"),
+        (Some(Category::Gold), "Gold"),
+        (Some(Category::CreatureProduct), "Creature products"),
+        (Some(Category::Equipment), "Equipment"),
+        (Some(Category::Consumable), "Consumables"),
+        (Some(Category::Other), "Other"),
+    ] {
+        let row = column(commands, destinations);
+        text(commands, skins, row, label);
+        let confirmed = panel
+            .destinations
+            .iter()
+            .find(|action| matches!(action,Action::Destination {category:c,..} if *c==category));
+        if let Some(Action::Destination {
+            recipient,
+            fallback,
+            ..
+        }) = confirmed
+        {
+            let recipient = match recipient {
+                Recipient::MainContainer => "Main backpack",
+                Recipient::Container => "Container",
+                Recipient::GoldPouch => "Gold pouch",
+            };
+            text(
+                commands,
+                skins,
+                row,
+                format!(
+                    "Confirmed: {recipient}; fallback {}",
+                    if *fallback { "on" } else { "off" }
+                ),
+            );
+        } else {
+            text(commands, skins, row, "Saved destination not available");
+        }
+        let buttons = row_node(commands, row);
+        if matches!(
+            confirmed,
+            Some(Action::Destination {
+                recipient: Recipient::MainContainer,
+                ..
+            })
+        ) {
+            button(
+                commands,
+                skins,
+                buttons,
+                key,
+                Kind::OpenDestination(category),
+                "Open",
+                60.,
+                panel,
+            );
+        }
+        for (fallback, label) in [(false, "Use main"), (true, "Main + fallback")] {
+            button(
+                commands,
+                skins,
+                buttons,
+                key,
+                Kind::Request(Action::Destination {
+                    category,
+                    recipient: Recipient::MainContainer,
+                    id: None,
+                    fallback,
+                }),
+                label,
+                102.,
+                panel,
+            );
+        }
+        if let Some(Action::Destination {
+            category,
+            recipient,
+            id,
+            fallback,
+        }) = confirmed
+        {
+            button(
+                commands,
+                skins,
+                row,
+                key,
+                Kind::Request(Action::Destination {
+                    category: *category,
+                    recipient: *recipient,
+                    id: *id,
+                    fallback: !*fallback,
+                }),
+                "Toggle confirmed fallback",
+                190.,
+                panel,
+            );
+        }
+    }
+}
 fn column(commands: &mut Commands, parent: Entity) -> Entity {
     let entity = commands
         .spawn(Node {
@@ -425,10 +434,31 @@ fn button(
     panel: &Panel,
 ) {
     let enabled = kind == Kind::Close || panel.selected && panel.pending.is_none();
+    use crate::bevy_shell::gameplay_dialogs::PremiumLootControl;
+    let requires_premium = matches!(
+        &kind,
+        Kind::Request(Action::Destination {
+            category: Some(_),
+            ..
+        })
+    );
+    if matches!(
+        &kind,
+        Kind::Request(Action::Managed(
+            DestinationEdit::Clear(DestinationKind::Obtain, _)
+                | DestinationEdit::Clear(DestinationKind::Loot, Some(_))
+        ))
+    ) {
+        // The managed row also contains its container picker.
+        commands.entity(parent).insert(PremiumLootControl);
+    }
     let mut entity = commands.spawn((
         source::button(skins.buttons.clone(), width),
         Control { key, kind },
     ));
+    if requires_premium {
+        entity.insert(PremiumLootControl);
+    }
     if !enabled {
         entity.insert(InteractionDisabled);
     }

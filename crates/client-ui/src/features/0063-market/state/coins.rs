@@ -241,11 +241,15 @@ pub fn coin_control(
 }
 pub fn coin_result(p: &mut CoinPanel, r: &ServerMechanicResponse) {
     let pending = p.pending.take();
-    if !matches!(
-        r.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
-        p.feedback = "Server refused the request; retry retains the confirmation key".into();
+    let refused = match r.status {
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay => None,
+        CommandStatus::Rejected => Some("The server refused the Coin Market request."),
+        CommandStatus::DuplicateOutcomeExpired => Some(
+            "The Coin Market result has expired. Check recent operations before placing another trade.",
+        ),
+    };
+    if let Some(message) = refused {
+        p.feedback = message.into();
         return;
     }
     let Some(value) = wire::decode_reply(&r.payload)
@@ -296,10 +300,7 @@ pub fn coin_result(p: &mut CoinPanel, r: &ServerMechanicResponse) {
     } else if value["result"] == "ok" {
         "Server confirmed".into()
     } else {
-        value["result"]
-            .as_str()
-            .unwrap_or("invalid response")
-            .replace('_', " ")
+        presentation::refusal(value["result"].as_str().unwrap_or_default()).into()
     };
     p.view = Some(presentation::render(&value));
 }
@@ -320,6 +321,37 @@ pub fn coin_text(p: &CoinPanel) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coin_operation_detail_shows_reconciliation_error() -> Result<(), String> {
+        let mut panel = CoinPanel::default();
+        let payload = wire::encode_reply(
+            &serde_json::json!({
+                "result": "ok",
+                "operation": "01900000-0000-7000-8000-000000000001",
+                "kind": "settle",
+                "amount": 25,
+                "price": 100,
+                "pending": true,
+                "error": "unavailable"
+            })
+            .to_string(),
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        coin_result(
+            &mut panel,
+            &ServerMechanicResponse {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload,
+            },
+        );
+        let text = coin_text(&panel);
+        assert!(text.contains("pending reconciliation"));
+        assert!(text.contains("The Coin Market is currently unavailable. Try again later."));
+        Ok(())
+    }
 
     #[test]
     fn market_review_shows_2026_10_placement_fee() {

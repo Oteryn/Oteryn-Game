@@ -139,6 +139,43 @@ pub(super) fn native_owner_turn(
     }
 }
 
+type ProfileSqlResult = (
+    Option<u64>,
+    Vec<crate::ai_think::profile_schedule::ProfileAbilityProposal>,
+    Vec<crate::foundation::ExactActorRef>,
+    ProfileProgress,
+);
+
+pub(super) enum ProfileProgress {
+    Deferred,
+    MonsterPushCommitted,
+    Complete,
+}
+
+pub(super) enum ProfileTurnStop {
+    MonsterPushCommitted,
+    Unavailable,
+    Retry(super::HolderBusy),
+    GhuloshBeam(Option<Box<crate::durability::SemanticPassReturn<Option<ProfileSqlResult>>>>),
+}
+
+impl std::fmt::Debug for ProfileTurnStop {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::MonsterPushCommitted => "MonsterPushCommitted",
+            Self::Unavailable => "Unavailable",
+            Self::Retry(_) => "Retry",
+            Self::GhuloshBeam(_) => "GhuloshBeam",
+        })
+    }
+}
+
+impl From<()> for ProfileTurnStop {
+    fn from((): ()) -> Self {
+        Self::Unavailable
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn drive_monster_profiles(
@@ -153,7 +190,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         candidates: &[crate::ai_think::targeting::TargetCandidate],
         now: u64,
         native_health_names: &super::source_names::NativeHealthNamesData,
-    ) -> Result<(Option<u64>, Vec<crate::foundation::ExactActorRef>, bool), ()> {
+    ) -> Result<(Option<u64>, Vec<crate::foundation::ExactActorRef>, bool), ProfileTurnStop> {
         use crate::durability::spell_item_transaction::{
             assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
         };
@@ -180,7 +217,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if now > execution_now {
             #[cfg(test)]
             native_owner_turn(room, "profile_time", "future_original");
-            return Err(());
+            return Err(ProfileTurnStop::Unavailable);
         }
         if primal_pending
             .as_ref()
@@ -188,7 +225,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             #[cfg(test)]
             native_owner_turn(room, "profile_start", "primal_pending_refused");
-            return Err(());
+            return Err(ProfileTurnStop::Unavailable);
         }
         runtime
             .note_rotten_movement_time(execution_now)
@@ -271,22 +308,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 // The outer native loop drops its guards before executing the
                 // exact retained copied action, including all physical SQL.
-                Err(())
+                Err(ProfileTurnStop::Unavailable)
             };
+        }
+        if resume_profile
+            && let Some(pending) = native_pending.as_ref()
+            && physical_spell::is_detached_ghulosh_beam(runtime, states, native, pending)?
+        {
+            return Err(ProfileTurnStop::GhuloshBeam(None));
         }
         // The coalesced monster scheduler must not retake the returned holder
         // ahead of a waiting foreground owner (notably logout during world boot).
-        let pass = self
+        use super::CheckoutOutcome;
+        let pass = match self
             .root
-            .try_issue_background_semantic_pass()
-            .inspect_err(|_| {
+            .checkout_background_semantic_pass()
+            .checkout_outcome()
+        {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => {
                 #[cfg(test)]
                 native_owner_turn(room, "profile_checkout", "refused");
-            })
-            .map_err(|_| ())?;
+                return Err(ProfileTurnStop::Retry(busy));
+            }
+            CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                #[cfg(test)]
+                native_owner_turn(room, "profile_checkout", "refused");
+                return Err(ProfileTurnStop::Unavailable);
+            }
+        };
         #[cfg(test)]
         native_owner_turn(room, "profile_checkout", "acquired");
-        let (next_due, proposals, native_actors, ran_profile) = {
+        let (next_due, proposals, native_actors, progress) = {
             let mut context = (
                 self,
                 &mut *runtime,
@@ -301,7 +355,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 native_pending.as_ref(),
                 native_health_names,
             );
-            pass.run_with_context(&mut context, move |holder, deadline, context| {
+            let returning = pass.run_before_pool_return(&mut context, move |holder, deadline, context| {
             Box::pin(async move {
                 let (owner, runtime, states, attack, room, native, permit, revisions, candidates, primal_pending, native_pending, native_health_names) =
                     context;
@@ -361,6 +415,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let objects = owner.door.lock().await;
                 let mut map =
                     CurrentMonsterMap::new(&mut tx, &authority, runtime, room, &objects, native);
+                map.bind_monster_push_holder(owner.holder);
                 map.bind_source_ground_steps(Arc::clone(&states.spite_steps.creatures), owner.reset_epoch)
                     .inspect_err(|_| {
                         #[cfg(test)]
@@ -377,7 +432,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             #[cfg(test)]
                             native_owner_turn(room, "profile_source", "work_drive_refused");
                         })
-                        .map_err(|()|crate::durability::DurabilityError::Unavailable)?;
+                        .map_err(super::source_death::KillDrainError::into_durability)?;
                     if !complete || !map.validate_transaction(runtime).await {
                         #[cfg(test)]
                         native_owner_turn(room, "profile_source", if complete { "work_map_refused" } else { "work_unfinished" });
@@ -392,7 +447,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // work; it does not replace a source timer deadline.
                     #[cfg(test)]
                     native_owner_turn(room, "profile_source", "work_completed");
-                    return Ok((Some(now), Vec::new(), Vec::new(), false));
+                    return Ok(Some((Some(now), Vec::new(), Vec::new(), ProfileProgress::Deferred)));
                 }
                 if states.spite_steps.creatures.is_pending() {
                     #[cfg(test)]
@@ -447,7 +502,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         player_waiting,
                         &mut map,
                     )
-                    .await;
+                    .await.map_err(super::spell_item_durability_error)?;
+                if map.ground_push_written() {
+                    drop(map);
+                    commit_prepared_monster_push(tx, &owner.states.loop_ground).await?;
+                    return Ok(Some((None, Vec::new(), Vec::new(), ProfileProgress::MonsterPushCommitted)));
+                }
                 if states.spite_steps.creatures.is_pending() {
                     #[cfg(test)]
                     native_owner_turn(room, "profile_guard", "spite_after_movement");
@@ -480,7 +540,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             false,
                             &mut map,
                         )
-                        .await;
+                        .await.map_err(super::spell_item_durability_error)?;
+                    if map.ground_push_written() {
+                        drop(map);
+                        commit_prepared_monster_push(tx, &owner.states.loop_ground).await?;
+                        return Ok(Some((None, Vec::new(), Vec::new(), ProfileProgress::MonsterPushCommitted)));
+                    }
                     if states.spite_steps.creatures.is_pending() {
                         #[cfg(test)]
                         native_owner_turn(room, "profile_guard", "spite_after_chase");
@@ -558,7 +623,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         &mut tx, owner.holder, &claim,
                     ).await?;
                     tx.commit().await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-                    return Ok((Some(0), Vec::new(), Vec::new(), false));
+                    return Ok(Some((Some(0), Vec::new(), Vec::new(), ProfileProgress::Deferred)));
                 }
                 let published_soul_war_world = owner.active_generation
                     .and_then(|active|active.qualify_published_world_context(room,runtime.content_pin()));
@@ -566,25 +631,54 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     published_soul_war_world.as_ref(), now)
                     .map_err(|()|crate::durability::DurabilityError::Unavailable)? {
                     // The native occurrence remains reserved until the original
-                    // cohort finishes. This branch issued no physical/Quest
-                    // writes. Drop the existing read transaction, then perform
-                    // the detached scoped read outside runtime/state guards.
+                    // cohort finishes. Close the Item transaction before the
+                    // detached scoped read outside runtime/state guards.
                     drop(map);
                     drop(tx);
-                    return Ok((Some(0),Vec::new(),Vec::new(), false));
+                    return Ok(Some((Some(0),Vec::new(),Vec::new(), ProfileProgress::Deferred)));
                 }
                 super::soul_war_callbacks::refresh_taints(owner.root,runtime,states,room,native,&mut map,execution_now,published_soul_war_world.as_ref())
                     .await.map_err(|()|crate::durability::DurabilityError::Unavailable)?;
                 super::soul_war_callbacks::drive(
                     runtime, states, attack, room, native, &mut map, batch.occurrences(), now, execution_now, &owner.states.server_messages,
                 ).await.map_err(|()| crate::durability::DurabilityError::Unavailable)?;
+                if let Some(cleanup) = states.soul_war_callbacks.pending_megalomania_flood() {
+                    // This pass keeps its existing read-only contract. Flood owns
+                    // a separate commit and resumes the same reserved Think after ACK.
+                    drop(map);
+                    tx.rollback().await?;
+                    let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
+                    let authority = assert_spell_item_scope_in_transaction(
+                        &mut tx, permit, owner.root, owner.character, owner.holder,
+                        scope, binding.scope_generation().get(),
+                    ).await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    cleanup.execute_in_transaction(&mut tx, &authority, runtime).await
+                        .inspect_err(|_error| {
+                            #[cfg(test)]
+                            eprintln!("SRX3_MEGALOMANIA_FLOOD_PREPARE_REFUSED: {_error:?}");
+                        })
+                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    crate::durability::spell_item_transaction::commit_creature_item_owner_transaction(tx, deadline).await
+                        .inspect_err(|_error| {
+                            #[cfg(test)]
+                            eprintln!("SRX3_MEGALOMANIA_FLOOD_COMMIT_REFUSED: {_error:?}");
+                        })?;
+                    owner.states.loop_ground.invalidate();
+                    #[cfg(test)]
+                    if std::mem::take(&mut states.soul_war_callbacks.interrupt_flood_ack) {
+                        return Err(crate::durability::DurabilityError::Unavailable);
+                    }
+                    states.soul_war_callbacks.acknowledge_megalomania_flood()
+                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    return Ok(Some((Some(now), Vec::new(), Vec::new(), ProfileProgress::Deferred)));
+                }
                 let primal_due = if room.pinned_activity_source_room() == Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Primal)
                     && matches!(runtime.binding().runtime_scope(),crate::foundation::RuntimeScopeRefV1::Instance{..}) {
                     if primal_pending.is_none() {
                         states.primal_callbacks.prepare_normal_shared(pending.shared_batch())
                             .map_err(|_|crate::durability::DurabilityError::Unavailable)?;
                         drop(map); drop(tx);
-                        return Ok((Some(0),Vec::new(),Vec::new(), false));
+                        return Ok(Some((Some(0),Vec::new(),Vec::new(), ProfileProgress::Deferred)));
                     }
                     states.primal_callbacks.next_retained_due_us()
                 } else { None };
@@ -732,7 +826,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         player_waiting_now,
                         &mut reader.map,
                     )
-                    .await;
+                    .await.map_err(super::spell_item_durability_error)?;
+                    if reader.map.ground_push_written() {
+                        drop(reader);
+                        commit_prepared_monster_push(tx, &owner.states.loop_ground).await?;
+                        return Ok(Some((None, Vec::new(), Vec::new(), ProfileProgress::MonsterPushCommitted)));
+                    }
                     if states.spite_steps.creatures.is_pending() {
                         return Err(crate::durability::DurabilityError::Unavailable);
                     }
@@ -742,7 +841,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if !reader.map.validate_transaction(runtime).await {
                     return Err(crate::durability::DurabilityError::Unavailable);
                 }
-                // Transaction is read-only. Keep its scope lock until every synchronous consumer ends.
+                // Keep the Item scope lock until every synchronous consumer ends.
                 let mut map = reader.map;
                 let next_due = table.earliest_due().into_iter().chain(next_step).min();
                 if !pending.heals_known() {
@@ -783,16 +882,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
                 // Preserve the native scheduler's proposal order across ordinary
                 // attacks and source callbacks. Delayed work also runs on idle turns.
-                let callback_result: Result<(), ()> = async {
-                    while !pending.items_ready() {
-                        if !retained::resume_one_due(owner,runtime,states,attack,room,native,
-                            &mut map,&parties,now,execution_now,native_health_names).await? {
-                            return Err(());
-                        }
+                while !pending.items_ready() {
+                    if physical_spell::is_detached_ghulosh_beam(runtime, states, native, &pending)
+                        .map_err(|()| crate::durability::DurabilityError::Unavailable)?
+                    {
+                        // Drop queues the rollback. The outer owner releases its
+                        // runtime guards and lane before SQLx flushes it and pings.
+                        drop(map);
+                        drop(tx);
+                        return Ok(None);
                     }
-                    Ok(())
-                }.await;
-                callback_result.map_err(|()| crate::durability::DurabilityError::Unavailable)?;
+                    if !retained::resume_one_due(owner,runtime,states,attack,room,native,
+                        &mut map,&parties,now,execution_now,native_health_names)
+                        .await.map_err(|()| crate::durability::DurabilityError::Unavailable)? {
+                        return Err(crate::durability::DurabilityError::Unavailable);
+                    }
+                }
 
                 drop(map);
                 let next_due = next_due.into_iter()
@@ -805,26 +910,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .chain(states.monster_spells.next_windup_due_time().map(|due| due.get()))
                     .chain(states.monster_chains.as_ref().and_then(|owner| owner.next_due_time()).map(|due| due.get()))
                     .min();
-                tx.rollback()
-                    .await
-                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                Ok((next_due, proposals, native_actors, true))
+                tx.rollback().await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                Ok(Some((next_due, proposals, native_actors, ProfileProgress::Complete)))
             })
         })
-        .await
-        .inspect_err(|_| {
-            #[cfg(test)]
-            native_owner_turn(room, "profile_transaction", "pass_refused");
-        })
-        .map_err(|_| ())?
+        .await;
+            if matches!(returning.result(), Ok(None)) {
+                return Err(ProfileTurnStop::GhuloshBeam(Some(Box::new(returning))));
+            }
+            let result = returning.finish().await.inspect_err(|_| {
+                #[cfg(test)]
+                native_owner_turn(room, "profile_transaction", "pass_refused");
+            });
+            match super::CheckoutResult::classify(result).checkout_outcome() {
+                CheckoutOutcome::Acquired(Some(turn)) => turn,
+                CheckoutOutcome::Busy(busy) => return Err(ProfileTurnStop::Retry(busy)),
+                CheckoutOutcome::Acquired(None) => return Err(ProfileTurnStop::Unavailable),
+                CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    return Err(ProfileTurnStop::Unavailable);
+                }
+            }
         };
         // A due-only turn can finish while an older cancelled pass already owns
         // its Item suffix. Do not acknowledge that suffix with empty results.
-        if !ran_profile {
-            return Ok((next_due, native_actors, false));
+        match progress {
+            ProfileProgress::MonsterPushCommitted => {
+                return Err(ProfileTurnStop::MonsterPushCommitted);
+            }
+            ProfileProgress::Deferred => return Ok((next_due, native_actors, false)),
+            ProfileProgress::Complete => {}
         }
         if states.rotten_blood_callbacks.critical_scope_pending() {
-            return Err(());
+            return Err(ProfileTurnStop::Unavailable);
         }
         let Some(pending) = states
             .native_profile_pass
@@ -833,13 +951,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok((next_due, native_actors, false));
         };
-        // End the read transaction and semantic pass before the existing durable Item
+        // End the movement transaction and semantic pass before the existing durable Item
         // owner opens its own fenced write transaction for the same source occurrence.
-        source_items::execute(self, runtime, room, native, permit, &proposals)
+        let results = source_items::execute(self, runtime, room, native, permit, &proposals)
             .await
-            .map_err(|_| ())?;
+            .map_err(super::spell_item_durability_error);
+        let results = match super::CheckoutResult::classify(results).checkout_outcome() {
+            CheckoutOutcome::Acquired(results) => results,
+            CheckoutOutcome::Busy(busy) => return Err(ProfileTurnStop::Retry(busy)),
+            CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return Err(ProfileTurnStop::Unavailable);
+            }
+        };
+        for (_, result) in results {
+            if let Err(error) = result
+                && let Some(busy) =
+                    super::checkout_outcome(&super::spell_item_durability_error(error))
+            {
+                return Err(ProfileTurnStop::Retry(busy));
+            }
+        }
         if !pending.batch().current_for(runtime) {
-            return Err(());
+            return Err(ProfileTurnStop::Unavailable);
         }
         if let Some(pending) = primal_pending.as_ref() {
             states.primal_callbacks.complete_normal(pending)?;
@@ -847,4 +981,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         states.native_profile_pass.complete(&pending)?;
         Ok((next_due, native_actors, true))
     }
+}
+
+// The movement timer remains reserved until a fresh profile-cycle transaction
+// observes the committed Ground receipt. A failed commit cannot publish a step.
+async fn commit_prepared_monster_push(
+    tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    ground: &super::loop_move::LoopGroundCache,
+) -> Result<(), crate::durability::DurabilityError> {
+    let _ground_change = super::loop_move::GroundChange(Some(ground));
+    tx.commit()
+        .await
+        .map_err(crate::durability::DurabilityError::from)
 }

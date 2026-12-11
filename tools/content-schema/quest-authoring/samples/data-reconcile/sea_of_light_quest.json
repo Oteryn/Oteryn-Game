@@ -1,0 +1,45 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.sea_of_light_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "condition": {
+          "position_operand": "toPosition",
+          "op": "==",
+          "x": 32011,
+          "y": 31709,
+          "z": 7
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/sea_of_light/actions_sea_of_light.lua",
+        "line": 9
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "condition": {
+          "position_operand": "toPosition",
+          "op": "==",
+          "x": 32011,
+          "y": 31709,
+          "z": 7
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/sea_of_light/actions_sea_of_light.lua",
+        "line": 9
+      }
+    }
+  ],
+  "unresolved": []
+}

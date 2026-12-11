@@ -62,9 +62,14 @@ impl FreshAdmissionAuthority for EquipAuthority {
         _: ExactActorRef,
         command: UseCommand,
         request: Request,
-    ) -> Option<ItemMoveOutcome> {
+    ) -> Result<
+        crate::gameplay_transport::ReceiptOutcome<ItemMoveOutcome>,
+        crate::durability::HolderBusy,
+    > {
         if (self.committed_first || self.committed_ammo) && command.command_id == 1 {
-            return Some(ItemMoveOutcome::Moved);
+            return Ok(crate::gameplay_transport::ReceiptOutcome::Committed(
+                ItemMoveOutcome::Moved,
+            ));
         }
         tokio::time::sleep_until(self.due.get()).await;
         let now = tokio::time::Instant::now();
@@ -72,31 +77,35 @@ impl FreshAdmissionAuthority for EquipAuthority {
             .borrow_mut()
             .push((command.command_id, request.definition.get(), now));
         self.due.set(now + Duration::from_millis(200));
-        Some(ItemMoveOutcome::Moved)
+        Ok(crate::gameplay_transport::ReceiptOutcome::Committed(
+            ItemMoveOutcome::Moved,
+        ))
     }
 
     async fn committed_equipment_move(
         &self,
         _: ExactActorRef,
         command: UseCommand,
-    ) -> Option<EquipmentMoveReplay> {
-        Some(if self.committed_first && command.command_id == 1 {
-            EquipmentMoveReplay::Moved
+    ) -> crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>
+    {
+        if self.committed_first && command.command_id == 1 {
+            crate::gameplay_transport::ReceiptOutcome::Committed(ItemMoveOutcome::Moved)
         } else {
-            EquipmentMoveReplay::Absent
-        })
+            crate::gameplay_transport::ReceiptOutcome::not_issued()
+        }
     }
 
     async fn committed_loop_move(
         &self,
         _: ExactActorRef,
         command: UseCommand,
-    ) -> Option<LoopMoveReplay> {
-        Some(if self.committed_ammo && command.command_id == 1 {
-            LoopMoveReplay::Moved
+    ) -> crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>
+    {
+        if self.committed_ammo && command.command_id == 1 {
+            crate::gameplay_transport::ReceiptOutcome::Committed(ItemMoveOutcome::Moved)
         } else {
-            LoopMoveReplay::Absent
-        })
+            crate::gameplay_transport::ReceiptOutcome::not_issued()
+        }
     }
 }
 

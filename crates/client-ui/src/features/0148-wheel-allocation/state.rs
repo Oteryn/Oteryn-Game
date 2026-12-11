@@ -24,6 +24,7 @@ pub struct WheelPanel {
     /// Capability 483 is negotiated: the Atelier speaks commands 6210-6214 and reports twelve
     /// Gem Vessel slots.
     pub atelier_v2: bool,
+    pub reshape_choice_selected: bool,
     /// The Gem Vessel facts of the last confirmed v2 reply.
     /// Named preset targets for individually confirmed v2 vessel changes.
     pub preset_vessels: Option<Vec<Option<[u8; 16]>>>,
@@ -32,6 +33,7 @@ pub struct WheelPanel {
     pub synchronized: bool,
     pub confirmed_wheel: Option<wheel::WheelAllocationReply>,
     pub confirmed_atelier: Option<atelier::AtelierReply>,
+    pub resources_rejected: bool,
     pub confirmed_resources: Option<atelier::resources::ResourceBalances>,
     pub points: [u16; 36],
     pub vessels: wheel::WheelVessels,
@@ -43,11 +45,20 @@ pub struct WheelPanel {
     pub quality: u8,
     /// Mod Reshaping context. `None` until the server reports it, which keeps Reshape disabled.
     pub in_temple: Option<bool>,
+    pub reshape_context_observed_at: Option<std::time::Instant>,
     pub premium: Option<bool>,
+    pub reshape_offer: Option<atelier::v2::ReshapeOffer>,
+    /// Atelier revision and the stored grades of the current and drawn modifiers.
+    pub reshape_offer_grades: Option<(u64, [u8; 2])>,
     pub pending: Option<WheelCommand>,
     /// Exact logical occurrence and expected revision survive an indeterminate response.
     pub retry: Option<WheelCommand>,
     pub feedback: Option<&'static str>,
+    pub atelier_feedback: Option<&'static str>,
+    pub gift_status: Option<(u8, u64)>,
+    pub gift_status_refresh_at: Option<std::time::Instant>,
+    pub gift_activation: Option<wheel::GiftActivationReply>,
+    pub gift_activation_feedback: Option<&'static str>,
 }
 
 impl Default for WheelPanel {
@@ -61,12 +72,14 @@ impl Default for WheelPanel {
             preset_feedback: String::new(),
             selected: false,
             atelier_v2: false,
+            reshape_choice_selected: false,
             preset_vessels: None,
             vessel_board: None,
             open: false,
             synchronized: false,
             confirmed_wheel: None,
             confirmed_atelier: None,
+            resources_rejected: false,
             confirmed_resources: None,
             points: [0; 36],
             vessels: [None; 4],
@@ -76,10 +89,18 @@ impl Default for WheelPanel {
             vessel_slot: 0,
             quality: 0,
             in_temple: None,
+            reshape_context_observed_at: None,
             premium: None,
+            reshape_offer: None,
+            reshape_offer_grades: None,
             pending: None,
             retry: None,
             feedback: None,
+            atelier_feedback: None,
+            gift_status: None,
+            gift_status_refresh_at: None,
+            gift_activation: None,
+            gift_activation_feedback: None,
         }
     }
 }
@@ -96,15 +117,39 @@ impl WheelPanel {
 
     /// Both native Atelier views use the same admission and current-selection checks.
     pub fn can_reshape(&self) -> bool {
+        self.reshape_ready()
+            && self
+                .selected_gem()
+                .is_some_and(|gem| super::reshape_block(self, gem).is_none())
+    }
+
+    pub fn reshape_needs_refresh(&self, now: std::time::Instant) -> bool {
+        use super::ReshapeBlock;
+        self.reshape_ready()
+            && self.selected_gem().is_some_and(|gem| {
+                !gem.locked
+                    && super::reshape_position(self, gem).is_some()
+                    && (self.reshape_context_observed_at.is_none_or(|observed| {
+                        now.saturating_duration_since(observed) >= std::time::Duration::from_secs(5)
+                    }) || matches!(
+                        super::reshape_block(self, gem),
+                        Some(
+                            ReshapeBlock::NotPremium
+                                | ReshapeBlock::NotInTemple
+                                | ReshapeBlock::Gold
+                        )
+                    ))
+            })
+    }
+
+    fn reshape_ready(&self) -> bool {
         self.ready()
             && self.atelier_v2
+            && self.reshape_offer.is_none()
             && !self.dirty()
             && self.gems.pending.is_none()
             && self.diagram.pending.is_none()
             && self.gems.review.is_none()
-            && self
-                .selected_gem()
-                .is_some_and(|gem| super::reshape_block(self, gem).is_none())
     }
 
     pub fn selected_gem(&self) -> Option<&atelier::GemView> {
@@ -142,20 +187,36 @@ impl WheelPanel {
     }
 
     pub fn grade(&self, kind: u8, mod_id: u16) -> u8 {
-        self.confirmed_atelier
-            .as_ref()
-            .and_then(|state| {
-                state
-                    .grades
-                    .iter()
-                    .find(|grade| grade.kind == kind && grade.mod_id == mod_id)
-            })
-            .map_or(0, |grade| grade.grade)
+        self.reshape_grade(kind, mod_id).unwrap_or_else(|| {
+            self.confirmed_atelier
+                .as_ref()
+                .map_or(0, |state| atelier_grade(state, kind, mod_id))
+        })
     }
 
-    /// Selectable Gem Vessel slots: twelve with capability 483, else the four draft vessels.
+    pub(super) fn reshape_grade(&self, kind: u8, mod_id: u16) -> Option<u8> {
+        let offer = self.reshape_offer?;
+        let (_, grades) = self.reshape_offer_grades?;
+        (kind == u8::from(offer.position == 3))
+            .then(|| {
+                [offer.current, offer.draw]
+                    .iter()
+                    .position(|id| *id == mod_id)
+            })
+            .flatten()
+            .map(|index| grades[index])
+    }
+
+    /// Selectable Gem Vessel slots in the received layout, or the four legacy draft vessels.
     pub fn vessel_slot_count(&self) -> u8 {
-        if self.atelier_v2 { 12 } else { 4 }
+        if self.atelier_v2 {
+            self.vessel_board
+                .as_ref()
+                .and_then(|b| u8::try_from(b.slots.len()).ok())
+                .unwrap_or(8)
+        } else {
+            4
+        }
     }
 
     /// The wire still reports a vessel's slot index in the gem's legacy `domain` field. With
@@ -242,4 +303,12 @@ impl WheelPanel {
             self.modifier = modifiers.first().copied();
         }
     }
+}
+
+pub(super) fn atelier_grade(state: &atelier::AtelierReply, kind: u8, mod_id: u16) -> u8 {
+    state
+        .grades
+        .iter()
+        .find(|grade| grade.kind == kind && grade.mod_id == mod_id)
+        .map_or(0, |grade| grade.grade)
 }

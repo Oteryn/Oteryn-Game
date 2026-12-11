@@ -49,7 +49,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .read_arena_native_origin(self.character, self.holder, fence, &origin)
             .await
             .ok()?;
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let mut fence = self.current_quest_fence(session).await.ok()??;
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
         fence.expected_character_revision = slot.cursor(self.root, self.character).await.ok()?;

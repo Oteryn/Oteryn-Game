@@ -90,6 +90,19 @@
       "sha256": "56d618bc23e51d73d52d2d100d768cb7d36c96229ed38f4983b94e9ae9fa08f6"
     }
   ],
+  "client_weight_override": {
+    "item_ids": [
+      37448,
+      37452,
+      37459
+    ],
+    "primary_source": "crystal-201189f/data/items/items.xml",
+    "corroborating_source": "canary-47dfd51f/data/items/items.xml",
+    "primary_weight": 20,
+    "client_weight": 100,
+    "client_read": "1.00 oz each (native Tibia client)",
+    "decision": "Owner decision 2026-12-04 (Oteryn #3165 and #3164)"
+  },
   "world_layers_sha256": "e37e5c88a71e65b06776f447f31bf8cc8ca1f7c64140e078154dc3ad054106c7",
   "event_actions_sha256": "05d892cf95917dae958d556dc8c3aeeab0ed7a98f49168e9d1047b5c0cfe22fc",
   "novelty_actions_sha256": "af6dd12b945041144925c369d37ad24a7d943a6fa3d3fef8e10f2f1f0b380e3b",

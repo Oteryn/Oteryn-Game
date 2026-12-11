@@ -17,7 +17,7 @@ def extend_records(records, root):
     expected = definition(KEY)
     # Crystal 201189f8 items.xml:81432-81441 omits 48227. The protobuf
     # appearance and src/items/items.cpp:171-181,219-251 define ground and
-    # physical flags. The defaults come from src/items/items.hpp:276-300.
+    # physical flags. The defaults come from src/items/items.hpp:276-306.
     expected['semantics'].update({
         'charges': {'state': 'NOT_APPLICABLE'},
         'classification': {'state': 'KNOWN', 'value': {
@@ -30,6 +30,14 @@ def extend_records(records, root):
             'pickupable': {'state': 'KNOWN', 'value': False},
             'weight': {'state': 'KNOWN', 'value': 0},
         }},
+        # Both pinned appearances omit name and description. Crystal loads no
+        # description and applies no armor or abilities to this ground item.
+        'presentation': {'state': 'KNOWN', 'value': {
+            'name': {'state': 'UNKNOWN'},
+            'description': {'state': 'NOT_APPLICABLE'},
+        }},
+        'protection': {'state': 'NOT_APPLICABLE'},
+        'skill_modifiers': {'state': 'NOT_APPLICABLE'},
         'stack': {'state': 'KNOWN', 'value': {
             'stackable': {'state': 'KNOWN', 'value': False},
             'stack_max': {'state': 'NOT_APPLICABLE'},

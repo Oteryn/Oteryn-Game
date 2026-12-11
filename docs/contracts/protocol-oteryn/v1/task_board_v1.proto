@@ -80,6 +80,7 @@ message TaskBoardBountyV1 {
   optional TaskBoardBountyOfferV1 active = 8;
   repeated TaskBoardListSlotV1 lists = 9; // <=5
   bool elite = 10; // next-roll preference; capability 474 only
+  optional bool daily_bounty_claimed_for_committed_reset = 11; // present with capability 741 only
 }
 message TaskBoardTalismanPathV1 {
   uint32 level = 1;

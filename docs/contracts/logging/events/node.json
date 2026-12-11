@@ -111,6 +111,36 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "boot_holder_maintenance_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [
+        "E2002"
+      ],
+      "note": "Database holder maintenance failed during a boot retry."
+    },
+    {
+      "event": "boot_holder_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [
+        "E2002"
+      ],
+      "note": "The database holder was unavailable before a boot operation."
+    },
+    {
+      "event": "boot_maintenance_task_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [
+        "E2002"
+      ],
+      "note": "The boot database maintenance task failed to join during shutdown."
+    },
+    {
       "event": "boot_step_failed",
       "level": "info",
       "span": false,
@@ -125,6 +155,16 @@
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "bulletin_source_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [
+        "E2001"
+      ],
+      "note": "The node could not initialize the configured bulletin source."
     },
     {
       "event": "bundle_combat",
@@ -231,6 +271,42 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "daily_world_change_item",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "appearance",
+        "x",
+        "y",
+        "z"
+      ],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Daily world change item placement refused at the given position; state is refused."
+    },
+    {
+      "event": "daily_world_change_npc",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "state",
+        "npc_key",
+        "reason"
+      ],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Daily world change NPC placement refused; reason is the closed placement error."
+    },
+    {
+      "event": "event_instances",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "detail"
+      ],
+      "codes": [],
+      "note": "Event instance reporting failed. Detail carries the snapshot read or delivery failure state."
+    },
+    {
       "event": "game_journal_configuration",
       "level": "error",
       "span": false,
@@ -273,12 +349,34 @@
       "note": "Seeded from current server code."
     },
     {
+      "event": "log_file_disabled",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "detail"
+      ],
+      "codes": [
+        "E2007"
+      ],
+      "note": "A write failure disabled the diagnostic log file. Detail contains the I/O error kind."
+    },
+    {
       "event": "market_world_pass",
       "level": "info",
       "span": false,
       "fields": [],
       "codes": [],
       "note": "Seeded from current server code."
+    },
+    {
+      "event": "metrics_exporter",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "detail"
+      ],
+      "codes": [],
+      "note": "The metrics exporter stopped after a listener error. Detail carries the stopped state and I/O error kind."
     },
     {
       "event": "npc_actor_skipped",
@@ -321,6 +419,16 @@
       "note": "Seasonal NPC presence refresh retries on transient failure."
     },
     {
+      "event": "npc_placement_clock_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [
+        "E2009"
+      ],
+      "note": "NPC placement could not read the current clock and used the epoch fallback."
+    },
+    {
       "event": "ops_diagnose",
       "level": "info",
       "span": false,
@@ -335,6 +443,46 @@
       "fields": [],
       "codes": [],
       "note": "A privacy-safe local node health snapshot was served."
+    },
+    {
+      "event": "platform_loyalty_stream_disabled",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "The optional Loyalty stream could not be prepared. Required streams are evaluated independently."
+    },
+    {
+      "event": "platform_streams_disabled",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "Optional Platform streams could not be prepared."
+    },
+    {
+      "event": "premium_snapshot_client_disabled",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "The optional Premium snapshot client could not be prepared."
+    },
+    {
+      "event": "projection_privilege_probe_failed",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "error"
+      ],
+      "codes": [],
+      "note": "The publisher privilege probe could not obtain a definitive answer. Error contains a durability failure classification. The node retains the existing retry backoff."
     },
     {
       "event": "public_projections",
@@ -355,6 +503,16 @@
       ],
       "codes": [],
       "note": "Qualification fixture preparation refused; session and profile only past the early refusal."
+    },
+    {
+      "event": "qualification_forge",
+      "level": "debug",
+      "span": false,
+      "fields": [
+        "marked"
+      ],
+      "codes": [],
+      "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Qualification-spawn diagnostic for the forge probe (test or qualification-spawn feature builds only)."
     },
     {
       "event": "qualification_spawn_cleanup_failed",

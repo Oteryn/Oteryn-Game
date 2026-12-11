@@ -174,7 +174,8 @@ async fn exercise(h: &fixture::Harness, day: i32, expire_offline: bool) -> fixtu
     sqlx::query("UPDATE game_world_raid_firings SET state=2 WHERE world_id=encode($1,'hex')::uuid AND raid_key='raid:qn5.ordinary_a'")
         .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
     let mut next = request.clone();
-    next.now_ms += 60_000;
+    let second_at = now + 60_000;
+    next.now_ms = second_at;
     next.candidates
         .retain(|candidate| candidate.key.as_str() == "raid:qn5.ordinary_b");
     let second = h
@@ -206,7 +207,9 @@ async fn exercise(h: &fixture::Harness, day: i32, expire_offline: bool) -> fixtu
                 .check_raid_schedules(&authority, &h.node, expiry)
                 .await?;
         } else {
-            for _ in 0..32 {
+            for ordinal in 0..32 {
+                // Claim and deliver the opening announcement before advancing to expiry.
+                let step_at = if ordinal == 0 { second_at } else { expired_at };
                 let step = h
                     .root
                     .advance_raid_run(
@@ -215,7 +218,7 @@ async fn exercise(h: &fixture::Harness, day: i32, expire_offline: bool) -> fixtu
                         request.channel,
                         request.generation,
                         feroxa_definition.clone(),
-                        expired_at,
+                        step_at,
                     )
                     .await?
                     .ok_or("Feroxa due lifecycle step")?;
@@ -231,7 +234,7 @@ async fn exercise(h: &fixture::Harness, day: i32, expire_offline: bool) -> fixtu
                 };
                 let finished = matches!(step.action, CommittedRaidAction::Complete { .. });
                 h.root
-                    .acknowledge_raid_effect(&h.node, step.identity, outcomes, expired_at)
+                    .acknowledge_raid_effect(&h.node, step.identity, outcomes, step_at)
                     .await?;
                 if finished {
                     break;

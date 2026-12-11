@@ -1,8 +1,9 @@
 # Achievement Display Contract V1
 
-- Status: Contract candidate. Owner direction 2026-09-30, recorded verbatim on #162 (owner decision record,
-  comment 5911933242); the control plane assigned D223-D228 (display-1 to display-6). Needs exact-head
-  independent review (wire contract, D49 display amendment) before it is accepted.
+- Status: accepted-candidate. Owner direction 2026-09-30 is recorded verbatim on #162 (owner decision record,
+  comment 5911933242); the control plane assigned D223-D228 (display-1 to display-6). Exact-head review evidence
+  is recorded below. Acceptance still needs an independent exact-head review; this status grants no
+  production authority.
 - Owner decision record: <https://github.com/Oteryn/Oteryn-Game/issues/162#issuecomment-5911933242>
 - Date: 2026-09-30
 - Issue: #162; lane `ACHIEVEMENT` (D126)
@@ -16,6 +17,30 @@
   (571 records)
 - Does not authorize: a `.proto` file, a registry entry, fixtures, server or client code, a runtime catalogue
   loader, a migration, or the website and ranking export
+
+## Exact-head review evidence (Platform #323, G-4)
+
+- Reviewed commit: `839cc2482ac801d36ccacc91667f3f5b30d53ce1` (the exact G-4 base head).
+- Checked: this contract's D49 amendment, earned-fact display semantics and fail-closed integrity rule;
+  `tools/game-platform-catalog/producer.py`; `tools/game-platform-catalog/build.py`; and
+  `docs/contracts/OTERYN_GAME_PLATFORM_CATALOG_EXPORT_V1.md` for the catalogue and earned-achievement inputs
+  required by Platform #323.
+- Achievement export fixture: **DEFERRED** for the reason below; the current producer cannot represent
+  the canonical achievement identity truthfully.
+- Result: the catalogue envelope recognizes the `achievement` capability, but the current build emits none,
+  the export contract has no achievement payload revision, and the producer's entity-key grammar rejects the
+  canonical `oteryn:achievement/<slug>` keys in `content/achievements/`. The export also carries static catalogue
+  records only; it defines no earned-achievement source, completeness watermark, freshness bound, or stale-feed
+  failure semantics. No achievement fixture was added because an existing accepted fixture cannot represent an
+  Oteryn achievement identity truthfully.
+- Open items before production use: Game must supply the versioned catalogue payload (stable key, version and
+  provenance) and the versioned earned-achievement source (explicit completeness and freshness); Platform must
+  define a bounded owner selection for featured achievements and fail closed on stale or unavailable inputs.
+  A future fixture may use Oteryn-owned achievement IDs and names from `content/achievements/`, but must not copy
+  third-party descriptions or icons.
+- Authority: accepted-candidate records reviewed design evidence only. It does not authorize production
+  publication or consumption, a fixture, a featured set, or any Game, Platform, Atlas, website, or ranking
+  implementation.
 
 ## 1. Scope
 

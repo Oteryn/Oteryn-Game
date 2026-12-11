@@ -10,7 +10,7 @@ pub(super) async fn publish_native_fixture_player_source(
     now: u64,
 ) -> TestResult {
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("actual source lane")?;
     let active = owner
@@ -26,9 +26,7 @@ pub(super) async fn publish_native_fixture_player_source(
     let mut runtime = owner.runtime.lock().await;
     let states = owner.states.spell_states.lock().await;
     let mut context = (&mut *runtime, &*states, &permit);
-    owner
-        .root
-        .try_issue_semantic_pass()?
+    crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?
         .run_with_context(&mut context, move |holder, deadline, context| {
             Box::pin(async move {
                 use crate::durability::spell_item_transaction::{

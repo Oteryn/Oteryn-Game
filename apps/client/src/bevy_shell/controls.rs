@@ -3,7 +3,7 @@
 mod container;
 use super::owner::HostOwner;
 use crate::{input::MouseActions, spell::SpellHotkeys};
-use oteryn_input_actions::{InputError, NormalizedInputEvent, RepeatPolicy};
+use oteryn_input_actions::{InputError, Modifier, NormalizedInputEvent, RepeatPolicy};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ContainerTool {
     BrowseField,
@@ -77,12 +77,12 @@ impl Controls {
     }
     // Team Finder opens through the discovery panel and its retained Bevy window.
     fn discovery(link: &crate::play::PlayLink, events: &[NormalizedInputEvent]) -> bool {
-        let handled = link.discovery_input(events);
-        if handled && oteryn_client_ui::purchase_history::open_key(events) {
-            link.store_set_open(true);
-            link.purchase_history(false);
+        if oteryn_client_ui::purchase_history::open_key(events) {
+            link.store_open_history();
+            true
+        } else {
+            link.discovery_input(events)
         }
-        handled
     }
 }
 impl HostOwner {
@@ -196,6 +196,15 @@ impl HostOwner {
             play.link.bug_report_open();
             return;
         }
+        // The exact Battle Instinct chord also matches Browse Field's broader modifier check.
+        if play.link.condition_status_input(&routed)
+            || play.link.rest_status_input(&routed)
+            || play.link.battle_instinct_status_input(&routed)
+            || play.link.skill_progress_input(&routed)
+            || play.link.mechanics_status_input(&routed)
+        {
+            return;
+        }
         if play.link.analyser_input(&routed)
             || play.link.mount_input(&routed)
             || play.link.appearance_input(&routed)
@@ -268,8 +277,7 @@ impl HostOwner {
         }
         if oteryn_client_ui::highscores::open_key(&routed) {
             self.controls.highscores_generation = Some(generation);
-            play.link
-                .highscores_request(oteryn_client_ui::highscores::Action::Refresh);
+            play.link.highscores_open();
             return;
         }
         if play.link.imbue_input(&routed) {
@@ -302,7 +310,7 @@ impl HostOwner {
             return;
         }
         if crate::input::store_key(&routed) {
-            play.link.store_set_open(!play.link.store_panel().open);
+            play.link.store_toggle_open();
             return;
         }
         if oteryn_client_ui::minimap::create_mark_key(&routed) && play.view.minimap_input(&routed) {
@@ -324,7 +332,7 @@ impl HostOwner {
             if self.settings.preferences.miscellaneous.confirm_logout {
                 self.request_logout_confirmation();
             } else {
-                play.view.logout();
+                play.view.logout(&play.link);
             }
             return;
         }
@@ -334,12 +342,27 @@ impl HostOwner {
             .unwrap_or(true);
         play.view.observe_bar_pointer(&play.link);
         let mut context = None;
+        let scheme = self.settings.preferences.controls.scheme;
         for click in clicks {
             if click.secondary && play.view.secondary_click_cancels_targeting(&play.link) {
                 continue;
             }
+            let Some(tile) = play.view.click_tile(click.x, click.y) else {
+                continue;
+            };
+            // Classic uses Ctrl with either button for the menu. Keep Ctrl+secondary
+            // available when a loot preference takes over the unmodified secondary click.
+            if click.shortcut == Some(Modifier::Control)
+                && (scheme == crate::play::MouseScheme::Classic
+                    || (click.secondary && play.view.secondary_click_reserved_for_loot()))
+            {
+                if !play.view.gameplay_input_blocked(&play.link) {
+                    context = Some(tile);
+                    break;
+                }
+                continue;
+            }
             if (click.secondary || !suppress_primary)
-                && let Some(tile) = play.view.click_tile(click.x, click.y)
                 && play
                     .view
                     .loot_click(&play.link, tile, click.secondary, click.shortcut)
@@ -347,37 +370,33 @@ impl HostOwner {
                 continue;
             }
             if let Some(modifier) = click.shortcut {
-                if let Some(tile) = play.view.click_tile(click.x, click.y) {
-                    play.view.modifier_click(tile, &play.link, modifier);
-                }
+                play.view.modifier_click(tile, &play.link, modifier);
                 continue;
             }
             if suppress_primary && !click.secondary {
                 continue;
             }
-            if let Some(tile) = play.view.click_tile(click.x, click.y) {
-                let scheme = self.settings.preferences.controls.scheme;
-                let direct = matches!(
-                    (scheme, click.secondary),
-                    (crate::play::MouseScheme::Classic, true)
-                        | (crate::play::MouseScheme::LeftSmart, false)
-                );
-                if click.secondary && play.view.gameplay_secondary_click(&play.link) {
-                    continue;
-                }
-                if direct && play.view.direct_click(tile, &play.link, scheme) {
-                    continue;
-                }
-                if click.secondary {
-                    context = Some(tile);
-                    self.controls.mouse.context_closed();
-                    break;
-                } else if let Err(error) = play.view.primary_click(tile, &play.link) {
-                    self.status = format!("Scene input failed: {error}");
-                }
+            let direct = matches!(
+                (scheme, click.secondary),
+                (crate::play::MouseScheme::Classic, true)
+                    | (crate::play::MouseScheme::LeftSmart, false)
+            );
+            if click.secondary && play.view.gameplay_secondary_click(&play.link) {
+                continue;
+            }
+            if direct && play.view.direct_click(tile, &play.link, scheme) {
+                continue;
+            }
+            if click.secondary {
+                context = Some(tile);
+                break;
+            }
+            if let Err(error) = play.view.primary_click(tile, &play.link) {
+                self.status = format!("Scene input failed: {error}");
             }
         }
         if let Some(tile) = context {
+            self.pointer_context_closed();
             self.request_world_context(tile);
         }
     }
@@ -409,3 +428,43 @@ mod tests;
 #[cfg(test)]
 #[path = "controls/parity_tests.rs"]
 mod parity_tests;
+
+#[cfg(test)]
+#[test]
+fn s6fu1_history_coin_market_and_item_catalogue_hotkeys_defer_until_admitted()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::{
+        bevy_shell::owner::ActivePlay,
+        combat_input::PlayCommand,
+        play::{PlayView, play_channel},
+    };
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers};
+    let mut owner = HostOwner::new(None)?;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.begin_exchange_admission();
+    owner.play = Some(ActivePlay {
+        view: PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+        link,
+    });
+    for code in [11, 65, 12] {
+        owner.route_input(
+            &[NormalizedInputEvent::Key {
+                code: KeyCode::new(code)?,
+                state: ButtonState::Pressed,
+                modifiers: Modifiers::one(Modifier::Control).with(Modifier::Alt),
+                repeat: false,
+            }],
+            false,
+        );
+    }
+    assert!(commands.try_recv().is_err());
+    outbox.finish_test_panel_admission();
+    for capability in [285, 63, 132] {
+        let command = commands.try_recv();
+        assert!(
+            matches!(command, Ok(PlayCommand::ServerMechanic(command)) if command.capability == capability),
+            "missing or out-of-order first read for {capability}"
+        );
+    }
+    Ok(())
+}

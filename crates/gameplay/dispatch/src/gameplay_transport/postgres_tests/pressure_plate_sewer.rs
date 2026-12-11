@@ -33,6 +33,11 @@ fn devil_helmet_pressure_plate_sewer_refuses_missing_landing() -> TestResult {
     scenario("devil-helmet-sewer-use-blocked")
 }
 
+#[test]
+fn devil_helmet_sewer_use_queues_on_busy_movement_policy() -> TestResult {
+    scenario("devil-helmet-sewer-use-busy")
+}
+
 fn scenario(name: &'static str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());

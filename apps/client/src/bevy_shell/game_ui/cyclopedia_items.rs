@@ -376,7 +376,7 @@ fn finish(
             if state.filters.level && character.general.is_none()
                 || state.filters.vocation && character.vocation_id.is_none()
             {
-                play.link.cyclopedia_character_request(
+                play.link.catalogue_character_request(
                     oteryn_client_ui::cyclopedia_character::Intent::SelectTab(
                         oteryn_client_runtime::cyclopedia_character::CharacterTab::GeneralStats,
                     ),

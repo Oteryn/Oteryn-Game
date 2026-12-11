@@ -72,6 +72,117 @@ impl Play {
         Ok(())
     }
 }
+
+#[test]
+fn single_sound_preserves_source_and_identity_and_is_consumed_once() -> TestResult {
+    // audit row L13-309
+    let mut play = Play::new()?;
+    let spatial = PresentationEventKind::Sound {
+        position: oteryn_session::ActorPosition {
+            x: 8,
+            y: 9,
+            floor: 7,
+        },
+        cue_id: 202,
+        source: PresentationSource::Others,
+        secondary_cue_id: 0,
+    };
+    play.events(vec![sound(101)])?;
+    assert_eq!(
+        play.view.take_sound_cues(),
+        [SoundCue {
+            id: 101,
+            source: PresentationSource::Own,
+            ambient: false
+        }]
+    );
+    play.events(vec![spatial])?;
+    assert_eq!(
+        play.view.take_sound_cues(),
+        [SoundCue {
+            id: 202,
+            source: PresentationSource::Others,
+            ambient: false
+        }]
+    );
+    assert!(play.view.take_sound_cues().is_empty());
+    Ok(())
+}
+
+#[test]
+fn double_sound_remains_paired_and_plays_neither_half_twice() -> TestResult {
+    // audit row L13-310
+    let mut play = Play::new()?;
+    play.events(vec![PresentationEventKind::Sound {
+        position: oteryn_session::ActorPosition {
+            x: 3,
+            y: 4,
+            floor: 5,
+        },
+        cue_id: 301,
+        source: PresentationSource::Others,
+        secondary_cue_id: 302,
+    }])?;
+    assert_eq!(
+        play.view.take_sound_cues(),
+        [
+            SoundCue {
+                id: 301,
+                source: PresentationSource::Others,
+                ambient: false
+            },
+            SoundCue {
+                id: 302,
+                source: PresentationSource::Others,
+                ambient: false
+            },
+        ]
+    );
+    assert!(play.view.take_sound_cues().is_empty());
+    Ok(())
+}
+
+#[test]
+fn ambient_updates_recover_latest_area_then_silence_without_retaining_old_area() -> TestResult {
+    // audit row L13-311
+    let mut play = Play::new()?;
+    for cue_id in [41, 42, 0] {
+        play.events(vec![PresentationEventKind::AmbientSound { cue_id }])?;
+    }
+    assert_eq!(
+        play.view.take_sound_cues(),
+        [SoundCue {
+            id: 0,
+            source: PresentationSource::Global,
+            ambient: true
+        }]
+    );
+    assert!(play.view.take_sound_cues().is_empty());
+    Ok(())
+}
+
+#[test]
+// DEFECT L13-312: expected Replacement remains authoritative and explicit stop remains silent; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn music_replacement_and_stop_do_not_accept_a_delayed_stale_frame_observed_defect_l13_312()
+-> TestResult {
+    // audit row L13-312
+    // The wire has no music event; exercise the actual loop reducer and pin the observed defect:
+    // an old loop accepted after a stop restarts playback.
+    let mut play = Play::new()?;
+    for cue_id in [52, 0, 51] {
+        play.events(vec![PresentationEventKind::AmbientSound { cue_id }])?;
+    }
+    assert_eq!(
+        play.view.take_sound_cues(),
+        [SoundCue {
+            id: 51,
+            source: PresentationSource::Global,
+            ambient: true
+        }]
+    );
+    Ok(())
+}
+
 fn sound(id: u32) -> PresentationEventKind {
     PresentationEventKind::Sound {
         position: oteryn_session::ActorPosition {

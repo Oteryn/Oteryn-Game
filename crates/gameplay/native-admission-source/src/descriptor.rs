@@ -31,8 +31,10 @@ pub enum Operation {
     ReadCharacterBootstrapIntentV1,
     /// Purpose-separated authenticated Premium snapshot pull.
     ReadPremiumSnapshotV1,
+    ReportEventInstancesV1,
     /// Node runtime-status report (`oteryn-game-native-runtime-status-v1` §3).
     ReportRuntimeStatusV1,
+    ReportRecoveryLocatorV1,
     /// `ListCharactersForAccount` snapshot (`oteryn-game-list-characters-for-account-v1` §3).
     PublishAccountCharactersV1,
     /// `ListCharactersForAccount` liveness watermark (same contract, §5.1).
@@ -79,6 +81,7 @@ pub enum Operation {
     /// Public projection liveness watermark (same contract, §5.1).
     PublishPublicProjectionWatermarkV1,
     PublishGameRestoreNoticeV1,
+    PublishWorldTransferRecoveryEvidenceV1,
     ListPendingBazaarCommandsV1,
     ReadBazaarCommandIntentV1,
     ListBazaarCommandStatesV1,
@@ -115,7 +118,9 @@ impl Operation {
                 "/internal/v1/game-auth/character-bootstrap-intents/read"
             }
             Self::ReadPremiumSnapshotV1 => "/v1/premium/snapshot",
+            Self::ReportEventInstancesV1 => super::event_instances::PATH,
             Self::ReportRuntimeStatusV1 => "/internal/v1/game-auth/native-runtime-status",
+            Self::ReportRecoveryLocatorV1 => super::recovery_locator::PATH,
             Self::PublishAccountCharactersV1 => "/internal/v1/game-auth/native-account-characters",
             Self::PublishProjectionWatermarkV1 => {
                 "/internal/v1/game-auth/native-account-characters/watermark"
@@ -158,6 +163,9 @@ impl Operation {
             Self::PublishPublicProjectionWatermarkV2 => "/internal/v2/game-public/watermark",
             Self::PublishPublicProjectionWatermarkV1 => super::public_projections::WATERMARK_PATH,
             Self::PublishGameRestoreNoticeV1 => super::restore_notice::PATH,
+            Self::PublishWorldTransferRecoveryEvidenceV1 => {
+                super::transfer_placement::RECOVERY_PATH
+            }
             Self::ListPendingBazaarCommandsV1 => "/internal/v1/bazaar/commands/pending",
             Self::ReadBazaarCommandIntentV1 => "/internal/v1/bazaar/commands/read",
             Self::ListBazaarCommandStatesV1 => "/internal/v1/bazaar/commands/reconcile",
@@ -188,7 +196,9 @@ impl Operation {
             Self::PublishBazaarTransferabilityV1 => super::bazaar::transport::TRANSFERABILITY_BYTES,
             Self::PublishBazaarListingStatusV1 => super::bazaar::transport::STATUS_BYTES,
             Self::PublishBazaarCharacterCommandReceiptV2 => super::bazaar::transport::RECEIPT_BYTES,
+            Self::ReportEventInstancesV1 => super::event_instances::REPORT_BYTES,
             Self::ReportRuntimeStatusV1 => super::runtime_status::REPORT_BYTES,
+            Self::ReportRecoveryLocatorV1 => super::recovery_locator::REPORT_BYTES,
             Self::PublishAccountCharactersV1 => super::account_characters::SNAPSHOT_BYTES,
             Self::PublishProjectionWatermarkV1 => super::account_characters::WATERMARK_BYTES,
             Self::ReportScopeAssignmentV1 | Self::ReportScopeRevocationV1 => {
@@ -226,6 +236,9 @@ impl Operation {
             Self::PublishPublicProjectionWatermarkV2 => 512,
             Self::PublishPublicProjectionWatermarkV1 => super::public_projections::WATERMARK_BYTES,
             Self::PublishGameRestoreNoticeV1 => super::restore_notice::NOTICE_BYTES,
+            Self::PublishWorldTransferRecoveryEvidenceV1 => {
+                super::transfer_placement::RECOVERY_BYTES
+            }
             Self::ListPendingCharacterCommandsV2 => 512,
             Self::ReadCharacterCommandIntentV2 => 512,
             Self::PublishCharacterCommandReceiptV2 => 1024,

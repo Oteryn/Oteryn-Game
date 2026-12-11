@@ -543,6 +543,7 @@ impl NpcRuleCatalog {
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/draconia.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/hunting-tasks.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/gnomally-renown.json"),
+                    include_str!("../../../../../content/dialogues/quest-rules-supplemental/isle-of-evil-travel.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/lost-brother.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/m41-kilmaresh.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/postman.json"),
@@ -597,6 +598,7 @@ impl NpcRuleCatalog {
                                 | "oteryn:quest.the_white_raven_monastery_quest"
                                 | "oteryn:quest.the_dream_courts_quest"
                                 | "oteryn:quest.the_hidden_city_of_beregar_quest"
+                                | super::isle_of_evil::QUEST
                                 | "oteryn:quest.the_order_of_the_stag_quest"
                                 | "oteryn:quest.spike_task"
                                 | "oteryn:quest.the_postman_missions_quest"
@@ -654,6 +656,32 @@ impl NpcRuleCatalog {
         input: &NpcRuleInput<'_>,
     ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
         evaluate::plan(self, input, &BTreeMap::new(), true)
+    }
+
+    /// Gnomelvis owns seven independent four-way draws when starting the soul melody.
+    pub fn plan_storage_with_soul_melody(
+        &self,
+        input: &NpcRuleInput<'_>,
+        mut draw: impl FnMut(u8) -> Option<u8>,
+    ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
+        const START: &str = "oteryn:quest-npc/bigfoot_s_burden_quest/gnomelvis/musical-start-True";
+
+        match self.plan_storage(input) {
+            Err(NpcRuleError::MissingNativeResolution(rule)) if rule == START => {
+                let tones = (1..=7)
+                    .map(|note| -> Result<_, NpcRuleError> {
+                        let value = draw(note)
+                            .ok_or_else(|| NpcRuleError::MissingNativeResolution(START.into()))?;
+                        Ok(NpcRuleEffect::Set {
+                            track: evaluate::soul_melody_track(note),
+                            value: i64::from(value) + 1,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                evaluate::plan(self, input, &BTreeMap::from([(rule, tones)]), true)
+            }
+            result => result,
+        }
     }
 
     /// Inventory recipes own exact carried items and UTC calendar facts. Other
@@ -792,6 +820,10 @@ fn additive_legacy_owner(program: &NpcRuleProgram) -> bool {
             ),
             ("oteryn:quest.elemental_spheres_quest", None)
                 | ("oteryn:quest.troll_sabotage_quest", None)
+                | (
+                    super::isle_of_evil::QUEST,
+                    Some("oteryn:quest-npc-program.isle-of-evil-travel")
+                )
                 | (
                     "oteryn:quest.outfit_and_addon_quests",
                     Some("oteryn:quest-npc-program.citizen-source-sagas")

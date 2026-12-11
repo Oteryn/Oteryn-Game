@@ -56,6 +56,7 @@ const REWARD_CALLBACKS: &[&str] = &[
     include_str!("../../../../content/quests/npc-callbacks/classic-quest-rewards.json"),
     include_str!("../../../../content/quests/npc-callbacks/classic-quests.json"),
     include_str!("../../../../content/quests/npc-callbacks/classic-missions.json"),
+    include_str!("../../../../content/quests/npc-callbacks/emael-catalysts.json"),
     include_str!("../../../../content/quests/npc-callbacks/fibula.json"),
     include_str!("../../../../content/quests/npc-callbacks/hunting-tasks.json"),
     include_str!("../../../../content/quests/npc-callbacks/l13-outfits.json"),
@@ -65,7 +66,9 @@ const REWARD_CALLBACKS: &[&str] = &[
     include_str!("../../../../content/quests/npc-callbacks/m13-goblin-capture.json"),
     include_str!("../../../../content/quests/npc-callbacks/m16-targuna-marker.json"),
     include_str!("../../../../content/quests/npc-callbacks/newhaven-gustavo.json"),
+    include_str!("../../../../content/quests/npc-callbacks/lantern-standard.json"),
     include_str!("../../../../content/quests/npc-callbacks/quest-contacts.json"),
+    include_str!("../../../../content/quests/npc-callbacks/radiant-expedition.json"),
     include_str!("../../../../content/quests/npc-callbacks/tibia-tales.json"),
     include_str!("../../../../content/quests/npc-callbacks/travora-tickets.json"),
 ];
@@ -257,6 +260,7 @@ pub struct NpcTalkEntry {
     focus_farewell: Option<source_dialogue::FocusReply>,
     source_name_templates: bool,
     source_walkaway: Option<String>,
+    send_trade: Vec<String>,
     /// The service lines, joined; `None` when the NPC has no service.
     topic_reply: Option<String>,
     /// The admitted offers of every Service of the NPC, in source order (NPC-CMD-1b).
@@ -290,6 +294,11 @@ impl NpcTalkEntry {
     /// The admitted offers the trade window projects.
     pub fn offers(&self) -> &[ProjectV2ServiceOffer] {
         &self.offers
+    }
+
+    /// The authored messages sent when the shop window opens.
+    pub fn send_trade(&self) -> &[String] {
+        &self.send_trade
     }
 
     /// Whether the message contains a greeting authored for this NPC.
@@ -413,6 +422,7 @@ impl NpcTalkEntry {
             focus_farewell: None,
             source_name_templates: false,
             source_walkaway: None,
+            send_trade: Vec::new(),
             topic_reply: topic.map(str::to_owned),
             offers: Vec::new(),
             premium_services: Vec::new(),
@@ -627,6 +637,7 @@ impl NpcTalkBook {
                 &reference.key,
                 &npc.services,
             );
+            let rotem_valos = reference.key == crate::content::npc_catalogue::rotem_valos::NPC;
             // The paid-travel owner checks these quest gates against locked
             // durable progress at quote and commit, independently of NPC scripts.
             let travel_routes = crate::content::npc_catalogue::travel::resolve(
@@ -643,7 +654,7 @@ impl NpcTalkBook {
                         reference.key.as_str(),
                         "oteryn:npc.dalbrect" | "oteryn:npc.rapanaio_boat"
                     )
-                    || route.quest_gate.is_none()
+                    || (route.quest_gate.is_none() && route.route.required_quest_tracks.is_empty())
             })
             .collect::<Vec<_>>();
             let travel_declines = travel_routes
@@ -1001,13 +1012,25 @@ impl NpcTalkBook {
                     Vec::new(),
                 )
             } else if !travel_routes.is_empty() {
+                let mut greeting = format!("Greetings, I am {}.", npc.name);
+                let mut farewell = "Farewell.".to_owned();
+                if matches!(
+                    reference.key.as_str(),
+                    "oteryn:npc.arden_cole" | "oteryn:npc.mira_sedge"
+                ) && let Some(dialogue) = &npc.bank_dialogue
+                    && let ([greet], [bye]) =
+                        (dialogue.greet.as_slice(), dialogue.farewell.as_slice())
+                {
+                    greeting.clone_from(greet);
+                    farewell.clone_from(bye);
+                }
                 (
-                    format!("Greetings, I am {}.", npc.name),
-                    "Farewell.".into(),
+                    greeting,
+                    farewell,
                     Some("Ask me for a passage to your destination.".into()),
                     Vec::new(),
                 )
-            } else if !premium_services.is_empty() {
+            } else if !premium_services.is_empty() && !rotem_valos {
                 (
                     format!("Greetings, I am {}.", npc.name),
                     "Farewell.".into(),
@@ -1188,6 +1211,10 @@ impl NpcTalkBook {
                 }
             }
             offers.retain(|offer| !held_rune_shop_offer(&reference.key, offer));
+            if rotem_valos {
+                greeting_reply = literal_contacts::ROTEM_GREETING.into();
+                literal_contacts::add_promotion_alias(&mut dialogue_keywords);
+            }
             book.npcs.insert(
                 reference.key.clone(),
                 NpcTalkEntry {
@@ -1195,7 +1222,7 @@ impl NpcTalkBook {
                     admitted_dialogue: !journal_fallback
                         && !matches!(reference.key.as_str(), YASIR | OROCKLE)
                         && (npc.dialogue.is_some() || regional.is_some())
-                        && premium_services.is_empty()
+                        && (premium_services.is_empty() || rotem_valos)
                         && travel_routes.is_empty(),
                     travel_declines,
                     travel_routes,
@@ -1272,7 +1299,11 @@ impl NpcTalkBook {
                         Some(line)
                     } else if dark_messages.is_some() {
                         Some(dark_trails::WALKAWAY.into())
-                    } else if rune_shop || reference.key == MORDECAI || valentina {
+                    } else if rune_shop
+                        || reference.key == MORDECAI
+                        || valentina
+                        || reference.key == "oteryn:npc.zella_fenwick"
+                    {
                         npc.bank_dialogue
                             .as_ref()
                             .and_then(|dialogue| dialogue.walkaway.first().cloned())
@@ -1298,6 +1329,10 @@ impl NpcTalkBook {
                                 })
                             })
                     },
+                    send_trade: npc
+                        .bank_dialogue
+                        .as_ref()
+                        .map_or_else(Vec::new, |dialogue| dialogue.send_trade.clone()),
                     topic_reply,
                     dialogue_keywords,
                     source_keyword_count: source_dialogue.map_or(0, |source| source.keywords.len()),
@@ -1577,6 +1612,61 @@ mod tests {
             let messages = reward_messages(&format!("oteryn:npc.{key}")).ok_or(key)?;
             assert_eq!(messages.farewell, "Good bye, |PLAYERNAME|.");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn rotem_valos_promotion_dialogue() -> Result<(), String> {
+        use crate::content::npc_catalogue::premium_services::PremiumNpcService;
+        use crate::npc_promotion::{prompt, select};
+
+        let catalogue = crate::content::NpcDataCatalogue::load(
+            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
+            std::ffi::OsStr::new("world"),
+            crate::content::npc_catalogue_preproduction_limits(),
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        let model = catalogue
+            .service_model_for_project()
+            .map_err(|error| format!("{error:?}"))?;
+        let book = NpcTalkBook::from_model(&model);
+        let entry = book
+            .get("oteryn:npc.rotem_valos")
+            .ok_or("Rotem Valos has no production dialogue")?;
+        let position = at(100);
+        let npcs = [TalkNpc {
+            id: "rotem_valos",
+            position,
+            entry,
+        }];
+        let mut engaged = None;
+        let greeting = talk(position, "hi", &npcs, &mut engaged).ok_or("Rotem Valos greeting")?;
+        let service = select("advancement", &entry.premium_services)
+            .ok_or("Rotem Valos does not offer advancement")?;
+        assert_eq!(
+            greeting.text,
+            "Welcome to the Adventurers' Guild, my friend."
+        );
+        assert_eq!(
+            service,
+            &PremiumNpcService::Promotion {
+                service: "oteryn:service.promotion.rotem_valos".into(),
+            }
+        );
+        assert_eq!(
+            prompt(service),
+            "Do you want to be promoted in your vocation for 20000 gold?"
+        );
+        for topic in ["promotion", "promotions"] {
+            assert!(select(topic, &entry.premium_services).is_none());
+            let reply = talk(position, topic, &npcs, &mut engaged).ok_or(topic)?;
+            assert_eq!(
+                reply.text,
+                "A promotion is available to premium account adventurers with some basic experience, at level 20. ... A promotion will increase your health and mana regeneration, help you lose less experience and training if you die, and will give you access to additional useful and powerful spells. ... A promotion is available from me or one of the great leaders of the nations for the cost of 20.000 gold. ... If you are prepared for your promotion, let us talk about your advancement."
+            );
+        }
+        assert!(select("yes", &entry.premium_services).is_none());
+        assert!(talk(position, "depot", &npcs, &mut engaged).is_some());
         Ok(())
     }
 
@@ -2929,6 +3019,25 @@ mod s10_tests {
                 "quest-only route escaped admission: {key}"
             );
         }
+        let key = "oteryn:npc.dalbrect";
+        let native_book = super::NpcTalkBook::from_model_with_native_quests(&model, &[key]);
+        let passage = native_book
+            .get(key)
+            .and_then(|entry| {
+                entry
+                    .travel_routes
+                    .iter()
+                    .find(|route| route.keyword == "passage")
+            })
+            .ok_or("native Dalbrect passage")?;
+        let [requirement] = passage.route.required_quest_tracks.as_slice() else {
+            return Err("Dalbrect passage must carry one quest requirement".into());
+        };
+        assert_eq!(
+            requirement.track,
+            "oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/passage"
+        );
+        assert_eq!((requirement.minimum, requirement.maximum), (2, None));
         Ok(())
     }
 

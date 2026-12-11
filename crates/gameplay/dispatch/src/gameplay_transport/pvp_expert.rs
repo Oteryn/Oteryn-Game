@@ -16,6 +16,16 @@ pub(super) fn effective_mode(mode: ExpertMode, black: bool) -> RuleMode {
     }
 }
 
+use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
+
+pub(super) fn root_refusal(error: &DurabilityError) -> RefusalDetail {
+    if error.is_holder_unavailable() || matches!(error, DurabilityError::RootPassDeadlineExceeded) {
+        RefusalDetail::Busy
+    } else {
+        RefusalDetail::Unavailable
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     async fn expert_context(
         &self,
@@ -31,13 +41,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(unavailable)?;
         let fence = self
             .current_quest_fence_durable(session)
-            .await?
+            .await
+            .inspect_err(|error| {
+                if let Some(busy) = super::checkout_outcome(error) {
+                    super::flag_busy(busy);
+                }
+            })?
             .ok_or(DurabilityError::Unavailable)?;
         let command = CommandRef::new(
             session,
             CommandId::new(command_id).map_err(|_| DurabilityError::Unavailable)?,
         );
-        let pass = self.root.try_issue_semantic_pass()?;
+        let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                Err(crate::durability::DurabilityError::RootNotReady)
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => Err(error),
+        })?;
         let mut context = (self, runtime);
         pass.run_with_context(&mut context, move |holder, deadline, ctx| {
             Box::pin(async move {
@@ -72,41 +94,57 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
         command_id: u64,
-        mut modes: ExpertFightModes,
+        modes: ExpertFightModes,
     ) -> Result<AttackIntentDisposition, DurabilityError> {
-        let permit = self.try_spell_lane_permit().await?;
+        self.set_expert_fight_modes_with_refusal(actor, session, command_id, modes)
+            .await
+            .map(|outcome| outcome.unwrap_or(AttackIntentDisposition::Rejected))
+    }
+
+    pub(super) async fn set_expert_fight_modes_with_refusal(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        mut modes: ExpertFightModes,
+    ) -> Result<Result<AttackIntentDisposition, RefusalDetail>, DurabilityError> {
+        let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+            super::CheckoutOutcome::Acquired(permit) => permit,
+            super::CheckoutOutcome::Busy(busy) => {
+                super::flag_busy(busy);
+                return Err(DurabilityError::RootNotReady);
+            }
+            super::CheckoutOutcome::Failed(error) => return Err(error),
+        };
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         if states.get(&runtime, actor, session).is_none() {
-            return Ok(AttackIntentDisposition::Rejected);
+            return Ok(Err(RefusalDetail::AuthorityChanged));
         }
         let (world, black) = self
             .expert_context(&runtime, actor, session, command_id, &permit)
             .await?;
         // Global fixes Hardcore to Red Fist; ignore the requested expert choice there.
-        if world == WorldPvpType::Hardcore {
+        if world.is_hardcore() {
             modes.expert = ExpertMode::RedFist;
             modes.modes.secure = false;
         } else if world == WorldPvpType::Optional {
             // Expert controls are disabled outside Open PvP; ignore the requested choice.
             modes.expert = ExpertMode::Dove;
+        } else if world == WorldPvpType::RetroOpen {
+            modes.expert = ExpertMode::RedFist;
         } else if black && modes.expert == ExpertMode::RedFist {
-            return Ok(AttackIntentDisposition::Rejected);
+            return Ok(Err(RefusalDetail::BlackSkullModeRestricted));
         }
         // No combat/skull lock on switching to peaceful modes is supported by the references.
-        Ok(
-            if self
-                .states
-                .attack
-                .lock()
-                .await
-                .set_expert_modes(&runtime, actor, session, modes)
-            {
-                AttackIntentDisposition::Ok
-            } else {
-                AttackIntentDisposition::Rejected
-            },
-        )
+        Ok(self
+            .states
+            .attack
+            .lock()
+            .await
+            .set_expert_modes(&runtime, actor, session, modes)
+            .then_some(AttackIntentDisposition::Ok)
+            .ok_or(RefusalDetail::AuthorityChanged))
     }
 
     pub(super) async fn observe_expert_fight_modes(
@@ -114,7 +152,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Option<ExpertFightModes> {
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         states.get(&runtime, actor, session)?;
@@ -125,11 +163,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .ok()?;
         match world {
-            WorldPvpType::Hardcore => {
+            WorldPvpType::Hardcore | WorldPvpType::RetroHardcore => {
                 modes.expert = ExpertMode::RedFist;
                 modes.modes.secure = false;
             }
             WorldPvpType::Optional => modes.expert = ExpertMode::Dove,
+            WorldPvpType::RetroOpen => modes.expert = ExpertMode::RedFist,
             WorldPvpType::Open if black && modes.expert == ExpertMode::RedFist => {
                 modes.expert = ExpertMode::Dove;
             }
@@ -144,7 +183,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use oteryn_gameplay_combat_rules::pvp::{

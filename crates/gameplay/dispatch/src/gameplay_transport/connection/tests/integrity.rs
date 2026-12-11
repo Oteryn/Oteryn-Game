@@ -135,13 +135,15 @@ fn sec1_replay_flood_is_backpressured_without_reexecuting() -> Result<(), Box<dy
 #[test]
 fn sec1_flood_preserves_use_and_cast_refusal_payloads() -> Result<(), Box<dyn Error>> {
     run(async {
-        for (command_type, payload) in [
+        for (command_type, status, payload) in [
             (
                 2,
-                encode_use_result(UseDisposition::Exhausted).map_err(|_| "use result")?,
+                CommandStatus::Rejected,
+                encode_use_result(UseDisposition::Rejected).map_err(|_| "use result")?,
             ),
             (
                 3,
+                CommandStatus::Accepted,
                 encode_spell_cast_result(SpellCastDisposition::CoolingDown),
             ),
         ] {
@@ -157,7 +159,7 @@ fn sec1_flood_preserves_use_and_cast_refusal_payloads() -> Result<(), Box<dyn Er
             );
             let envelope = decode_wire_envelope(frames.last().ok_or("last result")?)?;
             let last = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
-            assert_eq!(last.status, CommandStatus::Accepted);
+            assert_eq!(last.status, status);
             assert_eq!(last.payload, payload);
         }
         Ok(())
@@ -179,7 +181,9 @@ fn run_detector_test<F: std::future::Future<Output = Result<(), Box<dyn Error>>>
 fn throttled_use_and_cast_keep_session_status_pairing() -> Result<(), Box<dyn Error>> {
     run_detector_test(|| async {
         tokio::time::pause();
-        for command_type in [2, 3] {
+        for (command_type, expected_status) in
+            [(2, CommandStatus::Rejected), (3, CommandStatus::Accepted)]
+        {
             let authority = IntegrityAuthority::new();
             let mut commands: Vec<_> = (1..=100)
                 .map(|id| command(1, id, 0x7fff, StepDirection::East))
@@ -189,9 +193,8 @@ fn throttled_use_and_cast_keep_session_status_pairing() -> Result<(), Box<dyn Er
             let envelope = decode_wire_envelope(frames.last().ok_or("missing refusal")?)?;
             let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
             assert_eq!(
-                result.status,
-                CommandStatus::Accepted,
-                "typed non-Rejected disposition must keep the session usable: command_type={command_type}"
+                result.status, expected_status,
+                "typed refusal must match its envelope status: command_type={command_type}"
             );
         }
         Ok(())
@@ -255,6 +258,7 @@ fn sec1_detect_cadence_burst_flags_without_changing_outcomes() -> Result<(), Box
                 ..UseOutcome::rejected()
             }),
             Dispatch::Spell(SpellCastOutcome {
+                refusal_detail: None,
                 disposition: SpellCastDisposition::CoolingDown,
                 vitals: None,
             }),
@@ -286,6 +290,7 @@ fn sec1_detect_cadence_burst_flags_without_changing_outcomes() -> Result<(), Box
         }
         for _ in 0..4 {
             mixed(&Dispatch::Spell(SpellCastOutcome {
+                refusal_detail: None,
                 disposition: SpellCastDisposition::CoolingDown,
                 vitals: None,
             }));
@@ -356,6 +361,7 @@ fn sec1_detect_no_flag_for_paced_play() -> Result<(), Box<dyn Error>> {
             );
             assert_eq!(
                 probe(&Dispatch::Spell(SpellCastOutcome {
+                    refusal_detail: None,
                     disposition: SpellCastDisposition::Cast,
                     vitals: None
                 }))

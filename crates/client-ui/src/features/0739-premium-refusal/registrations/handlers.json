@@ -1,0 +1,23 @@
+{
+  "mechanic": "0739-premium-refusal",
+  "kind": "handlers",
+  "id": "0739-premium-refusal-native-entry",
+  "status": "supported",
+  "commands": [],
+  "direction": "server_to_client",
+  "capability": 739,
+  "entry_owner": "native",
+  "entry": "native_entry.rs::NativeAttempt::admit",
+  "push_messages": [
+    "ProtocolError"
+  ],
+  "reducer": "features/local-native-login/refusal.rs::error_text",
+  "test": "native_entry/tests.rs::premium_channel_trigger_reaches_the_native_login_error",
+  "not_applicable": {
+    "state": "The NativeAttempt retains the trigger in the terminal admission error.",
+    "protocol": "Session decodes the generation-zero ProtocolError and passes the trigger to native login.",
+    "view": "The existing login error view names the Premium-only Channel.",
+    "input": "The existing sign-in action performs admission.",
+    "settings": "Bootstrap advertises the capability automatically."
+  }
+}

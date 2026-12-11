@@ -38,7 +38,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
-        let _permit = self.spell_lane_permit().await?;
+        let _permit = self.optional_spell_lane_permit().await?;
         // No runtime or spell-state guard crosses this durable await.
         let mut observation = self
             .root

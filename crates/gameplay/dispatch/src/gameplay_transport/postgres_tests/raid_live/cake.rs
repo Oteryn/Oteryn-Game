@@ -4,10 +4,33 @@ use crate::foundation::MovementLocalPosition;
 
 #[test]
 fn w05d_cake_real_raid_step_extracts_without_kill_and_replays_postgres() -> TestResult {
+    run_cake_case("cake_real_extraction", CakeCase::Extraction)
+}
+
+#[test]
+fn w05d_cake_live_first_claim_samples_clock_under_firing_lock_postgres() -> TestResult {
+    use oteryn_gameplay_encounter_rules::raid::CHECK_INTERVAL_MS;
+
+    for (label, stored_deadline_ms, already_claimed) in [
+        ("cake_live_retained_cutoff", 0, false),
+        ("cake_live_extended_cutoff", CHECK_INTERVAL_MS, false),
+        ("cake_live_claimed_drains", CHECK_INTERVAL_MS, true),
+    ] {
+        run_cake_case(label, CakeCase::LiveDeadline { stored_deadline_ms, already_claimed })?;
+    }
+    Ok(())
+}
+
+enum CakeCase {
+    Extraction,
+    LiveDeadline { stored_deadline_ms: i64, already_claimed: bool },
+}
+
+fn run_cake_case(label: &'static str, case: CakeCase) -> TestResult {
     let Some(admin) = crate::bestiary_postgres_harness::configured_admin() else {
         assert!(
             std::env::var_os("OTERYN_REQUIRE_PG").is_none(),
-            "Cake extraction requires PostgreSQL"
+            "Cake raid case requires PostgreSQL"
         );
         return Ok(());
     };
@@ -18,12 +41,12 @@ fn w05d_cake_real_raid_step_extracts_without_kill_and_replays_postgres() -> Test
                 crate::bestiary_postgres_harness::runtime()?.block_on(async {
                     let h = Harness::create_with_admission_seed(
                         admin,
-                        "cake_real_extraction",
+                        label,
                         false,
                         false,
                     )
                     .await?;
-                    let result = scenario(&h).await;
+                    let result = scenario(&h, case).await;
                     let cleanup = h.cleanup().await;
                     result?;
                     cleanup
@@ -35,7 +58,7 @@ fn w05d_cake_real_raid_step_extracts_without_kill_and_replays_postgres() -> Test
         .map_err(|_| "Cake extraction thread")??;
     Ok(())
 }
-async fn scenario(h: &Harness) -> TestResult {
+async fn scenario(h: &Harness, case: CakeCase) -> TestResult {
     let started = std::time::Instant::now();
     super::super::reset();
     prepare_current_session(h).await?;
@@ -131,7 +154,17 @@ async fn scenario(h: &Harness) -> TestResult {
         .ok_or("actual Cake catalogue")?
         .select(bundle_digest, firing)
         .map_err(debug)?;
-    seed_cake(h, &owner, &key, &selected, firing, bundle_digest).await?;
+    let stored_deadline_ms = match case {
+        CakeCase::Extraction => {
+            i64::from(selected.definition.waves.iter().map(|wave| wave.delay_ms).max().ok_or("wave")?)
+                + i64::from(selected.definition.despawn_after_ms.unwrap_or(0))
+        }
+        CakeCase::LiveDeadline { stored_deadline_ms, .. } => stored_deadline_ms,
+    };
+    seed_cake(h, &owner, &key, firing, bundle_digest, stored_deadline_ms).await?;
+    if let CakeCase::LiveDeadline { already_claimed, .. } = case {
+        return exercise_live_claim_deadline(h, &owner, &selected, firing, already_claimed).await;
+    }
     let generation = ScopeOwnershipGeneration::new(1).map_err(debug)?;
     let now = i64::from(selected.definition.waves[0].delay_ms);
     let wave = h
@@ -148,7 +181,7 @@ async fn scenario(h: &Harness) -> TestResult {
         .ok_or("real Cake wave")?;
     {
         let probe = at(32381, 31785);
-        let permit = owner.spell_lane_permit().await.ok_or("probe lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("probe lane")?;
         let runtime = deps.runtime.lock().await;
         let objects = deps.door.lock().await;
         let mut tx = h.pool.begin().await?;
@@ -207,7 +240,8 @@ async fn scenario(h: &Harness) -> TestResult {
     let outcomes = owner
         .apply_raid_wave(&wave, &selected, bundle_digest)
         .await
-        .map_err(|_| "real physical Cake wave")?;
+        .map_err(|_| "real physical Cake wave")?
+        .ok_or("physical Cake wave parked")?;
     assert_eq!(
         outcomes.len(),
         100,
@@ -240,7 +274,7 @@ async fn scenario(h: &Harness) -> TestResult {
         actor
     };
     {
-        let permit = owner.spell_lane_permit().await.ok_or("current lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("current lane")?;
         let mut runtime = deps.runtime.lock().await;
         let objects = deps.door.lock().await;
         let mut tx = h.pool.begin().await?;
@@ -384,13 +418,120 @@ async fn scenario(h: &Harness) -> TestResult {
     Ok(())
 }
 
+async fn exercise_live_claim_deadline(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    selected: &SelectedRaid,
+    firing: [u8; 16],
+    already_claimed: bool,
+) -> TestResult {
+    use crate::durability::DurabilityRoot;
+    use oteryn_foundation::CancellationToken;
+    use oteryn_gameplay_encounter_rules::raid::CHECK_INTERVAL_MS;
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::time::Duration;
+
+    let cutoff = CHECK_INTERVAL_MS;
+    let time = AtomicI64::new(cutoff - 1);
+    let barrier = if already_claimed {
+        let step = h
+            .root
+            .advance_raid_run(
+                &h.node,
+                firing,
+                owner.channel_id,
+                ScopeOwnershipGeneration::new(1).map_err(debug)?,
+                selected.definition.clone(),
+                cutoff - 1,
+            )
+            .await?
+            .ok_or("pre-cutoff claim")?;
+        assert!(matches!(step.action, CommittedRaidAction::Wave { .. }));
+        time.store(cutoff, Ordering::SeqCst);
+        None
+    } else {
+        let mut tx = h.pool.begin().await?;
+        let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *tx)
+            .await?;
+        sqlx::query("SELECT state FROM game_world_raid_firings WHERE firing_id=encode($1,'hex')::uuid FOR UPDATE")
+            .bind(firing.as_slice()).fetch_one(&mut *tx).await?;
+        Some((tx, blocker))
+    };
+    let probe = async {
+        let limit = tokio::time::Instant::now() + Duration::from_secs(10);
+        if let Some((tx, blocker)) = barrier {
+            // Only the live worker runs here. Seeing its lock wait proves its
+            // poll sampled cutoff - 1 before the barrier advances the clock.
+            loop {
+                let blocked: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))"
+                ).bind(blocker).fetch_one(&h.pool).await?;
+                if blocked {
+                    break;
+                }
+                assert!(tokio::time::Instant::now() < limit, "Cake worker never waited for the firing lock");
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            time.store(cutoff, Ordering::SeqCst);
+            tx.commit().await?;
+        }
+        await_cake_terminal(h, firing, already_claimed, cutoff, limit).await
+    };
+    let shutdown = CancellationToken::new();
+    let clock = || Some(time.load(Ordering::SeqCst));
+    crate::gameplay_transport::first(probe, async {
+        DurabilityRoot::with_background_holder(owner.run_raid_effects_with_clock(&shutdown, &clock)).await;
+    })
+    .await
+    .ok_or("Cake worker stopped before settling the firing")?
+}
+
+async fn await_cake_terminal(
+    h: &Harness,
+    firing: [u8; 16],
+    already_claimed: bool,
+    cutoff: i64,
+    limit: tokio::time::Instant,
+) -> TestResult {
+    loop {
+        let terminal: Option<(i16, i64, i64)> = sqlx::query_as(
+            "SELECT e.action_kind,r.committed_at_ms,e.settled_at_ms
+             FROM game_world_raid_effects e JOIN game_world_raid_step_receipts r
+               USING(firing_id,channel_id,step_ordinal)
+             WHERE firing_id=encode($1,'hex')::uuid AND e.action_kind IN (3,4) AND e.state=2"
+        ).bind(firing.as_slice()).fetch_optional(&h.pool).await?;
+        if let Some((terminal, committed_at_ms, settled_at_ms)) = terminal {
+            let wave_receipt: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM game_world_raid_step_receipts WHERE firing_id=encode($1,'hex')::uuid AND action_kind=2)"
+            ).bind(firing.as_slice()).fetch_one(&h.pool).await?;
+            let placement_count: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_world_raid_creature_placements WHERE firing_id=encode($1,'hex')::uuid"
+            ).bind(firing.as_slice()).fetch_one(&h.pool).await?;
+            assert_eq!(terminal, if already_claimed { 3 } else { 4 });
+            assert_eq!((committed_at_ms, settled_at_ms), (cutoff, cutoff));
+            assert_eq!(wave_receipt, already_claimed);
+            assert_eq!(placement_count > 0, already_claimed);
+            if already_claimed {
+                let placed: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM game_world_raid_creature_placements WHERE firing_id=encode($1,'hex')::uuid AND placed)"
+                ).bind(firing.as_slice()).fetch_one(&h.pool).await?;
+                assert!(placed, "the claimed Cake wave must have a physical placement");
+            }
+            return Ok(());
+        }
+        assert!(tokio::time::Instant::now() < limit, "Cake worker did not settle");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
 async fn seed_cake(
     harness: &Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     key: &ProductionKey,
-    selected: &SelectedRaid,
     firing: [u8; 16],
     digest: [u8; 32],
+    stored_deadline_ms: i64,
 ) -> TestResult {
     sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'raid-test-map',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,TIMESTAMPTZ '2030-02-21 06:00 Europe/Berlin','2030-02')")
         .bind(owner.world_id.as_bytes().as_slice()).bind(digest.as_slice()).execute(&harness.pool).await?;
@@ -402,8 +543,7 @@ async fn seed_cake(
         .bind(owner.world_id.as_bytes().as_slice()).bind(key.as_str()).execute(&harness.pool).await?;
     sqlx::query("INSERT INTO game_world_raid_firings VALUES(encode($1,'hex')::uuid,$2,1,encode($3,'hex')::uuid,1,0,$4,$5,1)")
         .bind(owner.world_id.as_bytes().as_slice()).bind(key.as_str()).bind(firing.as_slice())
-        .bind(i64::from(selected.definition.waves.iter().map(|wave| wave.delay_ms).max().ok_or("wave")?)
-            + i64::from(selected.definition.despawn_after_ms.unwrap_or(0))).bind(digest.as_slice()).execute(&harness.pool).await?;
+        .bind(stored_deadline_ms).bind(digest.as_slice()).execute(&harness.pool).await?;
     sqlx::query("INSERT INTO game_world_raid_targets VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1)")
         .bind(firing.as_slice()).bind(owner.channel_id.as_bytes().as_slice()).execute(&harness.pool).await?;
     sqlx::query("INSERT INTO game_world_event_epochs(world_id,reset_epoch,active,announcement,seasonal_calendar_revision,seasonal_event_keys) VALUES(encode($1,'hex')::uuid,1,true,'Cake source window',1,ARRAY['piece_of_cake'])").bind(owner.world_id.as_bytes().as_slice()).execute(&harness.pool).await?;

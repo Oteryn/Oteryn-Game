@@ -99,6 +99,7 @@ fn fuzz_decode_actor_vitals() {
             soul: rng.below(u64::from(MAX_SOUL) + 1) as u32,
             harmony: rng.below(6) as u32,
             serene: rng.bool(),
+            death_occurrence_id: None,
         },
         decode_actor_vitals,
         |v| encode_actor_vitals(v).expect("vitals"),

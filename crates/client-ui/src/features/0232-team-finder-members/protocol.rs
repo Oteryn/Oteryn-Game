@@ -35,6 +35,7 @@ pub fn query(panel: &mut Panel, applicants: bool, next: bool) -> Option<ServerMe
     .ok()?;
     let command = request(panel, 444, payload)?;
     panel.applicants = applicants;
+    panel.first_applicants_page = applicants && after.is_none();
     panel.selected_row = 0;
     panel.result = None;
     Some(command)
@@ -56,10 +57,7 @@ pub fn member(panel: &mut Panel, cancel: bool) -> Option<ServerMechanicCommand> 
     )
 }
 pub fn leader(panel: &mut Panel, action: u8) -> Option<ServerMechanicCommand> {
-    if !panel.applicants {
-        return None;
-    }
-    let member = panel.handle()?;
+    let member = panel.decision_handle()?;
     let action = match action {
         2 => LeaderAction::Invite { member },
         3 => LeaderAction::Accept { member },
@@ -73,25 +71,43 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
     let Some(kind) = panel.pending.take() else {
         return false;
     };
-    if matches!(
-        response.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
-        if kind == 444 {
-            if let Ok(result) = decode_result(&response.payload)
-                && matches!(result, TeamFinderResult::Applicants { .. }) == panel.applicants
-            {
-                panel.result = Some(result);
-                panel.selected_row = 0;
-                panel.feedback = tr!("Page received").into();
-                return true;
+    panel.feedback = match response.status {
+        CommandStatus::Rejected if kind == 444 => {
+            if panel.applicants {
+                tr!("The server refused to show team applicants")
+            } else {
+                tr!("The server refused to show team listings")
             }
-        } else if response.payload.is_empty() {
+        }
+        CommandStatus::Rejected => tr!("The server refused the request"),
+        CommandStatus::DuplicateOutcomeExpired => {
+            "The Team Finder outcome expired. Refresh to continue."
+        }
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay if kind == 444 => {
+            match decode_result(&response.payload) {
+                Err(_) => "Invalid Team Finder page. Refresh to try again.",
+                Ok(result)
+                    if matches!(result, TeamFinderResult::Applicants { .. })
+                        != panel.applicants =>
+                {
+                    "The server returned the wrong Team Finder list. Refresh to try again."
+                }
+                Ok(result) => {
+                    panel.result = Some(result);
+                    panel.selected_row = 0;
+                    panel.feedback = tr!("Page received").into();
+                    return true;
+                }
+            }
+        }
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay if response.payload.is_empty() => {
             panel.result = None;
-            panel.feedback = tr!("Decision confirmed; refresh to see current membership").into();
-            return false;
+            tr!("Decision confirmed; refresh to see current membership")
+        }
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+            "Invalid Team Finder decision reply. Refresh to see current membership."
         }
     }
-    panel.feedback = tr!("Team Finder request refused or invalid reply; refresh").into();
+    .into();
     false
 }

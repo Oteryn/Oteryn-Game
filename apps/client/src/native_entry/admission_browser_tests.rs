@@ -17,7 +17,8 @@ fn shutdown_before_spawn_prevents_helper_side_effect() -> Result<(), Box<dyn std
         })),
         ..Default::default()
     });
-    let mut entry = admission_with_workers(&workers)?;
+    let stack = crate::native_entry::test_support::Stack::start(Vec::new())?;
+    let mut entry = admission_with_workers(&workers, stack.config())?;
     assert!(entry.request());
     started.recv_timeout(Duration::from_secs(5))?;
     assert!(entry.cancel_entry());
@@ -44,18 +45,14 @@ fn shutdown_before_spawn_prevents_helper_side_effect() -> Result<(), Box<dyn std
 #[cfg(unix)]
 fn admission_with_workers(
     workers: &Arc<BrowserEpoch>,
+    mut config: NativeLoginConfig,
 ) -> Result<crate::reentry::Reentry, Box<dyn std::error::Error>> {
     let owner = workers.clone();
     let system = SystemBrowser {
         opener: Arc::new(move |url| deliver_system_url(url, &owner, None, None)),
         workers: workers.clone(),
     };
-    let mut config = NativeLoginConfig::from_env(|key| match key {
-        "OTERYN_PLATFORM_URL" | "OTERYN_GATEWAY_URL" => Some("http://127.0.0.1:1".into()),
-        "OTERYN_OAUTH_CLIENT_ID" => Some("native".into()),
-        _ => None,
-    })?
-    .ok_or("config")?;
+    config.open_browser = system.opener.clone();
     config.bind_system_browser(system);
     let mut client = crate::ClientBootstrap::new()?;
     client.native_login = Some(config);
@@ -83,7 +80,8 @@ fn admission_cancellation_during_spawn_returns_and_reaps_helper()
         })),
         ..Default::default()
     });
-    let mut entry = admission_with_workers(&workers)?;
+    let stack = crate::native_entry::test_support::Stack::start(Vec::new())?;
+    let mut entry = admission_with_workers(&workers, stack.config())?;
     assert!(entry.request());
     let pid = started.recv_timeout(Duration::from_secs(5))?;
     let process = PathBuf::from("/proc").join(pid.to_string());
@@ -133,7 +131,8 @@ fn admission_close_cannot_overtake_the_committed_spawn() -> Result<(), Box<dyn s
         })),
         ..Default::default()
     });
-    let mut entry = admission_with_workers(&workers)?;
+    let stack = crate::native_entry::test_support::Stack::start(Vec::new())?;
+    let mut entry = admission_with_workers(&workers, stack.config())?;
     assert!(entry.request());
     entered.recv_timeout(Duration::from_secs(5))?;
     let (closing, started) = std::sync::mpsc::channel();

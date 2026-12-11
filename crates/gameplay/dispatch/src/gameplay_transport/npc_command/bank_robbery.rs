@@ -104,8 +104,8 @@ pub(super) async fn talk(
         let (Some(native), Some(permit)) = (native, permit) else {
             return reply("Sorry, not possible.");
         };
-        let weights = super::super::item_ref_admission::NativeItemWeights(native)
-            .with_wheel(admission.premium_coordinator);
+        let weights =
+            super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
         let result = admission
             .root
             .return_bank_robbery_bag(

@@ -21,6 +21,7 @@ pub struct Panel {
     pub pending: bool,
     pub discard_capture: bool,
     pub capture_pending: bool,
+    pub capture_feedback: Option<&'static str>,
     pub capture_stages: Option<BestiaryStages>,
     pub pending_kind: u32,
     pub fields: [String; 2],

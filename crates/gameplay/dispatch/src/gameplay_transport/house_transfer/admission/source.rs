@@ -59,12 +59,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .await
                         .map_err(|_| Unavailable)?;
                 }
-                let permit = self.spell_lane_permit().await.ok_or(Unavailable)?;
                 let fence = self
                     .current_quest_fence(source.game_session_id)
                     .await
                     .map_err(|_| Unavailable)?
                     .ok_or(Unavailable)?;
+                let permit = self.optional_spell_lane_permit().await.ok_or(Unavailable)?;
                 self.resume_pending_player_death_items(&permit, fence)
                     .await
                     .map_err(|_| Unavailable)?;
@@ -122,8 +122,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // use the real source identity, before the later House handoff retires it.
         let account = source.controller.ok_or(Unavailable)?.account_id;
         self.admit_premium(account, source.game_session_id);
-        self.admit_promotion(source.game_session_id).await;
-        self.refresh_session_titles(source.game_session_id).await;
+        self.admit_promotion(source.game_session_id).await?;
+        self.refresh_login_titles(item.character_id, Some(item))
+            .await;
         self.bind_house_source_progression(&source, &budget).await?;
         budget
             .retry_unavailable(async || {
@@ -211,6 +212,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(AdmissionRefusal::Rejected);
         }
+        let expected = self
+            .runtime
+            .lock()
+            .await
+            .read_house_movement(actor, admitted.game_session_id)
+            .map_err(|_| Unavailable)?;
         let revision = self
             .root
             .read_current_character(self.character, fence.character_id)
@@ -259,11 +266,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(Unavailable);
         }
-        let mut runtime = self.runtime.lock().await;
-        let house = runtime
-            .house_actor_state(actor, admitted.game_session_id)
+        let (mut runtime, mut states) = self.runtime_with_spell_states().await;
+        let movement = runtime
+            .read_house_movement(actor, admitted.game_session_id)
             .map_err(|_| Unavailable)?;
-        if house.scope != fence.runtime_scope
+        let house = movement.state();
+        if movement != expected
+            || !states.current_cooldown_transport(
+                actor,
+                admitted.game_session_id,
+                fence.connection_generation.get(),
+            )
+            || house.scope != fence.runtime_scope
             || house.generation != fence.scope_ownership_generation
             || house.lease.character_id().as_bytes() != fence.character_id.as_bytes()
             || house.lease.generation() != fence.character_lease_generation
@@ -273,7 +287,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         runtime
             .install_house_hazard_level(actor, admitted.game_session_id, hazard)
             .map_err(|_| Unavailable)?;
-        let mut states = self.states.spell_states.lock().await;
         if let Some((reply, permanent)) = prey {
             states
                 .load_house_prey(

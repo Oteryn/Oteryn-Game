@@ -66,7 +66,11 @@ pub(in crate::bevy_shell) fn open_toolbar(owner: &mut HostOwner, control: Contro
     match control {
         Control::Options => owner.open_graphics(),
         Control::ChangeChannel => owner.request_channel_switch(),
-        Control::Shortcut(id) => return shortcuts::open(owner, id),
+        Control::Shortcut(id) => {
+            if !shortcuts::open(owner, id) {
+                return false;
+            }
+        }
         Control::Depot => {
             if let Some(play) = &owner.play {
                 play.link.open_depot();
@@ -102,8 +106,7 @@ pub(in crate::bevy_shell) fn open_toolbar(owner: &mut HostOwner, control: Contro
                     if visible {
                         play.link.vip_close();
                     } else {
-                        play.link
-                            .vip_request(oteryn_client_ui::vip::Intent::Query(0));
+                        play.link.vip_open();
                     }
                 }
             }
@@ -149,6 +152,12 @@ pub(in crate::bevy_shell) fn open_toolbar(owner: &mut HostOwner, control: Contro
             }
         }
         _ => return false,
+    }
+    // A toolbar action can open a window before the next WindowStack projection.
+    if !matches!(control, Control::Market)
+        && let Some(play) = &owner.play
+    {
+        play.link.market_cancel_open_book();
     }
     true
 }

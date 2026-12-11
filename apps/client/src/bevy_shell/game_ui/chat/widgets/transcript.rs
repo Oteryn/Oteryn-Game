@@ -13,6 +13,7 @@ pub(in crate::bevy_shell::game_ui::chat) fn transcript_rows(
         text,
         line: None,
         recipient: None,
+        npc: None,
         font_px,
     };
     single.feedback = None;
@@ -50,20 +51,27 @@ pub(in crate::bevy_shell::game_ui::chat) fn transcript_rows(
                 ),
                 recipient: single.recipients[0].clone(),
                 line: Some(line.clone()),
+                npc: None,
                 font_px,
             });
         }
     }
     let console = &panel.console;
-    use oteryn_client_ui::chat::{ChannelTab, NoticeScope};
+    use oteryn_client_ui::chat::ChannelTab;
     match &console.current {
         Some(ChannelTab::Npc) => {
-            rows.extend(
-                console
-                    .npc_lines
-                    .iter()
-                    .map(|line| plain(format!("{line}\n"))),
-            );
+            for line in &console.npc_lines {
+                let (mut text, spans) = oteryn_client_ui::chat::npc_line(line);
+                text.push('\n');
+                let mut row = plain(text);
+                if !spans.is_empty() {
+                    row.npc = Some(NpcKeywords {
+                        source: line.clone(),
+                        spans,
+                    });
+                }
+                rows.push(row);
+            }
         }
         Some(ChannelTab::Private(id))
             if console.show_server_messages && console.shows_messages(ConsoleTab::Private) =>
@@ -77,21 +85,13 @@ pub(in crate::bevy_shell::game_ui::chat) fn transcript_rows(
                 rows.push(plain(format!("{text}\n")));
             }
         }
-        tab if console.show_server_messages => {
-            let combined = NoticeScope::Combined {
-                loot_tab_open: console.channels.contains(&ChannelTab::Loot),
-            };
-            let scope = match tab {
-                Some(ChannelTab::Loot) => Some(NoticeScope::LootOnly),
-                Some(ChannelTab::ServerLog) => Some(combined),
-                None if console.tab == ConsoleTab::All && console.show_messages => Some(combined),
-                _ => None,
-            };
-            if let Some(scope) = scope {
+        _ => {
+            if let Some(scope) =
+                crate::play::feature_0007_chat::view::transcript_notice_scope(console)
+            {
                 rows.extend(notice_rows(console, scope).into_iter().map(plain));
             }
         }
-        _ => {}
     }
     if let Some(feedback) = &panel.feedback
         && console.presentation.feedback

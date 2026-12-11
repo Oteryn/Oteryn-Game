@@ -16,6 +16,7 @@ enum OwnedField {
 pub struct Span {
     process: String,
     requested_level: Level,
+    end_level: Level,
     module: &'static str,
     event: &'static str,
     trace: Option<String>,
@@ -49,6 +50,7 @@ impl Span {
         Self {
             process,
             requested_level: level,
+            end_level: Level::Info,
             module,
             event,
             trace: trace.map(str::to_owned),
@@ -73,6 +75,13 @@ impl Span {
     #[must_use]
     pub fn slow_after(mut self, duration: Duration) -> Self {
         self.slow_after = Some(duration);
+        self
+    }
+
+    /// Set the level for an uncoded, non-slow end with a set outcome.
+    #[must_use]
+    pub fn with_end_level(mut self, level: Level) -> Self {
+        self.end_level = level;
         self
     }
 
@@ -161,7 +170,7 @@ impl Drop for Span {
         } else if slow {
             Level::Warn
         } else {
-            Level::Info
+            self.end_level
         };
         if !filter().allows(level, self.module, self.code.is_some()) {
             return;

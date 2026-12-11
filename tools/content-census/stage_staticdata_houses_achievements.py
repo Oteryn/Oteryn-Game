@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage 15.30 client staticdata/staticmapdata House and Achievement observations.
+"""Stage client staticdata/staticmapdata House and Achievement observations.
 
 The two inputs are the pinned, owner-provided official client files under
 content/assets/files/. They are raw protobuf without a shipped schema, so a
@@ -16,15 +16,22 @@ import json
 from pathlib import Path
 import sys
 
-INPUTS = {
-    "staticdata": "62d3f5f761a4c8cab02c89bd1a351770aca3504a74f1b34f457f0a0451dcd128",
-    "staticmapdata": "0967af2eacdd8f2a608e738b9042362676167d6c6455e60d08db7ae16cf7ea53",
+CLIENT_VERSION = "Global client 2026-12-01"
+LEGACY_VERSION = "15.30"
+STATICDATA_SHAS = {
+    CLIENT_VERSION: "174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8",
+    LEGACY_VERSION: "62d3f5f761a4c8cab02c89bd1a351770aca3504a74f1b34f457f0a0451dcd128",
 }
+STATICMAPDATA_SHA = "0967af2eacdd8f2a608e738b9042362676167d6c6455e60d08db7ae16cf7ea53"
+LEGACY_ACHIEVEMENTS = "achievements/achievements-00000-00367.json"
 DEFAULT_INPUT_DIR = Path("content/assets/files")
 DEFAULT_OUTPUT = Path("imports/cipsoft-staticdata")
 SHARDS = {"houses": 250, "achievements": 500}
 HOUSE_TABLE, ACHIEVEMENT_TABLE = 4, 3
-EXPECTED_COUNTS = {"houses": 995, "achievements": 368}
+EXPECTED_COUNTS = {
+    CLIENT_VERSION: {"houses": 995, "achievements": 380},
+    LEGACY_VERSION: {"houses": 995, "achievements": 368},
+}
 AUTHORITY = "SOURCE_OBSERVATIONS_ONLY; no Oteryn ProductionKeys or gameplay promotion"
 ITEM_EXTRA_FIELDS = {101, 102}
 
@@ -91,9 +98,14 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def read_input(directory: Path, role: str) -> bytes:
-    data = (directory / f"{role}-{INPUTS[role]}.dat").read_bytes()
-    if digest(data) != INPUTS[role]:
+def input_pins(client_version: str) -> dict[str, str]:
+    return {"staticdata": STATICDATA_SHAS[client_version], "staticmapdata": STATICMAPDATA_SHA}
+
+
+def read_input(directory: Path, role: str, client_version: str = CLIENT_VERSION) -> bytes:
+    sha = input_pins(client_version)[role]
+    data = (directory / f"{role}-{sha}.dat").read_bytes()
+    if digest(data) != sha:
         raise ValueError(f"{role}: input digest mismatch")
     return data
 
@@ -199,7 +211,7 @@ def dumps(payload: dict, *, indent: bool = False) -> bytes:
     return (json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode()
 
 
-def build(staticdata: bytes, staticmapdata: bytes) -> dict[str, bytes]:
+def build(staticdata: bytes, staticmapdata: bytes, *, client_version: str = CLIENT_VERSION) -> dict[str, bytes]:
     """Return {relative output path: bytes} for every generated file."""
     sets = {
         "houses": (stage_houses(staticdata, staticmapdata), "House", "houses"),
@@ -207,8 +219,9 @@ def build(staticdata: bytes, staticmapdata: bytes) -> dict[str, bytes]:
     }
     outputs: dict[str, bytes] = {}
     for directory, (rows, family, stem) in sets.items():
-        if len(rows) != EXPECTED_COUNTS[directory]:
-            raise ValueError(f"{directory}: expected {EXPECTED_COUNTS[directory]} records, found {len(rows)}")
+        expected_count = EXPECTED_COUNTS[client_version][directory]
+        if len(rows) != expected_count:
+            raise ValueError(f"{directory}: expected {expected_count} records, found {len(rows)}")
         files = []
         for start in range(0, len(rows), SHARDS[directory]):
             chunk = rows[start:start + SHARDS[directory]]
@@ -218,15 +231,35 @@ def build(staticdata: bytes, staticmapdata: bytes) -> dict[str, bytes]:
             files.append({"path": name, "records": len(chunk), "sha256": digest(data)})
         manifest = {
             "schema": f"OTERYN_CIPSOFT_STATICDATA_{family.upper()}_SOURCE_MANIFEST/v1",
-            "source": "CIPSOFT_CLIENT_STATICDATA", "client_version": "15.30", "family": family,
+            "source": "CIPSOFT_CLIENT_STATICDATA", "client_version": client_version, "family": family,
             "identity_namespace": f"cipsoft/staticdata/{family.lower()}_id",
             "record_count": len(rows), "authority": AUTHORITY,
-            "inputs": {role: {"sha256": sha, "file": f"content/assets/files/{role}-{sha}.dat"} for role, sha in INPUTS.items()
+            "inputs": {role: {"sha256": sha, "file": f"content/assets/files/{role}-{sha}.dat"} for role, sha in input_pins(client_version).items()
                        if directory == "houses" or role == "staticdata"},
             "files": files,
         }
         outputs[f"{directory}/manifest.json"] = dumps(manifest, indent=True)
     return outputs
+
+
+def build_from_inputs(directory: Path, client_version: str = CLIENT_VERSION) -> dict[str, bytes]:
+    staticdata = read_input(directory, "staticdata", client_version)
+    staticmapdata = read_input(directory, "staticmapdata", client_version)
+    outputs = build(staticdata, staticmapdata, client_version=client_version)
+    if client_version == CLIENT_VERSION:
+        # The 15.30 catalogue and TibiaWiki join still use this exact source shard.
+        legacy = read_input(directory, "staticdata", LEGACY_VERSION)
+        outputs[LEGACY_ACHIEVEMENTS] = build(
+            legacy, staticmapdata, client_version=LEGACY_VERSION,
+        )[LEGACY_ACHIEVEMENTS]
+    return outputs
+
+
+def add_version_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--client-version", choices=STATICDATA_SHAS, default=CLIENT_VERSION,
+        help="select a pinned client snapshot (defaults to the latest)",
+    )
 
 
 def compare(output: Path, expected: dict[str, bytes]) -> list[str]:
@@ -245,11 +278,12 @@ def compare(output: Path, expected: dict[str, bytes]) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    add_version_argument(parser)
     parser.add_argument("--input-dir", type=Path, default=DEFAULT_INPUT_DIR)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--check", action="store_true", help="verify committed bytes equal regeneration; write nothing")
     args = parser.parse_args(argv)
-    expected = build(*(read_input(args.input_dir, role) for role in INPUTS))
+    expected = build_from_inputs(args.input_dir, args.client_version)
     if args.check:
         problems = compare(args.output, expected)
         for problem in problems:

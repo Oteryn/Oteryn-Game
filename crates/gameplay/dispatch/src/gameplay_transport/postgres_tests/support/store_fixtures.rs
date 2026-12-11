@@ -2,7 +2,7 @@
 
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
-use super::fixture::{debug, id};
+use super::fixture::{Harness, debug, id};
 
 use super::TestResult;
 
@@ -30,12 +30,15 @@ use sha2::{Digest, Sha256};
 #[derive(Default)]
 pub(super) struct Ledger {
     pub(super) balance: u64,
+    pub(super) fail_balance: bool,
+    pub(super) fail_balance_after_receipt: bool,
     pub(super) world: String,
     pub(super) purchases: usize,
     pub(super) debits: Vec<u64>,
     pub(super) intents: BTreeMap<String, serde_json::Value>,
     pub(super) receipts: usize,
     pub(super) fail_receipt: bool,
+    pub(super) lose_next_delivery_receipt_ack: bool,
     pub(super) recovery_generation: Option<String>,
     pub(super) advertise_claims: bool,
     pub(super) advertise_deliveries: bool,
@@ -77,6 +80,9 @@ impl StoreTransport for FakePlatform {
         if operation == Operation::PurchaseStoreOfferV1 { assert_eq!(request["world_id"], ledger.world); }
         let answer = match operation {
             Operation::ReadStoreBalanceV1 => {
+                if ledger.fail_balance || (ledger.fail_balance_after_receipt && ledger.receipts > 0) {
+                    return Box::pin(async { Err(TransportFailure::Unavailable) });
+                }
                 platform_balance(&request, ledger.balance)
             }
             Operation::PurchaseStoreOfferV1 => {
@@ -90,24 +96,24 @@ impl StoreTransport for FakePlatform {
                         else { Err(TransportFailure::Conflict) };
                     return Box::pin(async move { result });
                 }
-                let imported_kind = if ledger.enforce_active_import {
+                let imported_unit = if ledger.enforce_active_import {
                     let bytes = include_bytes!(
                         "../../../../../../../rulesets/economy/store/platform-catalogue.json"
                     );
                     let imported: serde_json::Value = serde_json::from_slice(bytes).expect("Platform import");
                     let row = imported["offers"].as_array().expect("imported offers").iter()
                         .find(|row| row["offer_key"] == request["offer_key"]);
-                    let kind = row.filter(|row| {
+                    let unit = row.filter(|row| {
                         request["catalog_revision"] == sha256(bytes)
                             && request["currency"] == row["currency"]
                             && request["unit_price"] == row["unit_price"]
-                    }).and_then(|row| row["units"][0]["unit_kind"].as_str());
-                    let Some(kind) = kind else {
+                    }).and_then(|row| row["units"].as_array()?.first());
+                    let Some(unit) = unit else {
                         let mut answer = platform_answer(&request, None, ledger.balance, body);
                         answer["result"] = "STALE_QUOTE".into();
                         return Box::pin(async move { Ok(platform_bytes(&answer)) });
                     };
-                    Some(kind.to_owned())
+                    Some(unit.clone())
                 } else {
                     None
                 };
@@ -122,7 +128,13 @@ impl StoreTransport for FakePlatform {
                     let order = uuid(&id(120 + n));
                     let mut intent = platform_intent(&request, &operation, &order);
                     let mut answer = platform_answer(&request, Some((&order, &operation)), ledger.balance, body);
-                    if let Some(kind) = imported_kind.as_deref().or(ledger.unit_kind_override) {
+                    if let Some(unit) = &imported_unit {
+                        for field in ["product_id", "product_version", "grant_key", "grant_revision"] {
+                            intent[field] = unit[field].clone();
+                        }
+                    }
+                    let imported_kind = imported_unit.as_ref().and_then(|unit| unit["unit_kind"].as_str());
+                    if let Some(kind) = imported_kind.or(ledger.unit_kind_override) {
                         intent["unit_kind"] = kind.into();
                         answer["units"][0]["unit_kind"] = kind.into();
                     }
@@ -206,6 +218,9 @@ impl StoreTransport for FakePlatform {
                     ledger.receipt_ready.notify_one();
                 } else {
                     ledger.receipts += 1;
+                    if std::mem::take(&mut ledger.lose_next_delivery_receipt_ack) {
+                        return Box::pin(async { Err(TransportFailure::Unavailable) });
+                    }
                     if ledger.advertise_claims {
                         let mut claim = ledger.intents[request["operation_id"].as_str().expect("delivery")].clone();
                         let id = uuid(&id(112 + u8::try_from(ledger.receipts).expect("few receipts")));
@@ -252,12 +267,21 @@ pub(super) async fn serve(
     admitted: &mut AdmittedSession,
     commands: &[(u32, Vec<u8>)],
 ) -> TestResult<Vec<(CommandStatus, Vec<u8>)>> {
+    serve_connection(owner, admitted, commands, true).await
+}
+
+pub(super) async fn serve_connection(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    commands: &[(u32, Vec<u8>)],
+    close_input: bool,
+) -> TestResult<Vec<(CommandStatus, Vec<u8>)>> {
     let mut input = Vec::new();
     for (command_id, (command_type, payload)) in
         (admitted.continuity.next_command_id..).zip(commands)
     {
         let bytes = oteryn_protocol_oteryn::encode_client_command(
-            1,
+            admitted.continuity.connection_generation,
             &oteryn_protocol_oteryn::ClientCommandValue {
                 command_id,
                 command_type: *command_type,
@@ -270,7 +294,9 @@ pub(super) async fn serve(
     }
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     client.write_all(&input).await?;
-    client.shutdown().await?;
+    if close_input {
+        client.shutdown().await?;
+    }
     let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
     drop(server);
     let mut output = Vec::new();
@@ -294,6 +320,51 @@ pub(super) async fn serve(
         }
     }
     Ok(values)
+}
+
+/// Hold the database lane at the dispatched lookup until the serve loop handles EOF.
+pub(super) async fn disconnect_at_store_lookup(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command: (u32, Vec<u8>),
+) -> TestResult<Vec<(CommandStatus, Vec<u8>)>> {
+    use crate::durability::CheckoutOutcome;
+    use crate::gameplay_transport::store::{STORE_LOOKUP_PROBE, StoreLookupProbe};
+    use std::time::Duration;
+
+    let probe = Arc::new(StoreLookupProbe::default());
+    let commands = [command];
+    let mut serving = std::pin::pin!(STORE_LOOKUP_PROBE.scope(
+        probe.clone(),
+        serve(owner, admitted, &commands),
+    ));
+    tokio::select! {
+        result = &mut serving => return Err(format!("serve ended before lookup: {result:?}").into()),
+        () = probe.actor_ended.notified() => return Err("actor ended before Store lookup".into()),
+        result = tokio::time::timeout(Duration::from_secs(10), probe.at_lookup.notified()) => result?,
+    }
+    let held = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match owner.root.checkout_semantic_pass().checkout_outcome() {
+                CheckoutOutcome::Acquired(pass) => break Ok(pass),
+                CheckoutOutcome::Busy(_) => super::maintain_authority_ready(owner).await,
+                CheckoutOutcome::Failed(error) => break Err(error),
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await??;
+    probe.continue_lookup.notify_one();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::select! {
+            result = &mut serving => return Err(format!("serve skipped actor end: {result:?}").into()),
+            () = probe.actor_ended.notified() => {}
+        }
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        probe.continue_teardown.notify_one();
+        serving.await
+    })
+    .await?
 }
 
 /// Probe the buyer lock taken by the answer writer's history foreign key.
@@ -350,6 +421,7 @@ pub(super) fn purchase_request(seed: u8, offer: &str, price: u64) -> TestResult<
         catalog_revision: crate::gameplay_transport::store::active_catalogue_revision().into(),
         price,
         currency: "TIBIA_COIN".into(),
+        requested_name: None,
     };
     Ok((
         wire::COMMAND_TYPE_STORE_PURCHASE,
@@ -395,7 +467,13 @@ pub(super) fn platform_intent(request: &serde_json::Value, operation: &str, orde
     let revision = request["catalog_revision"].as_str().expect("catalogue revision");
     let key = request["offer_key"].as_str().expect("offer key");
     let unit_kind = crate::gameplay_transport::store::platform_unit_kind(revision, key).unwrap_or("ITEM");
-    serde_json::json!({"contract_version":1,"operation_kind":"DELIVER","issuer_authority":"OTERYN_PLATFORM_STORE_AUTHORITY","source_revision":"1","operation_id":operation,"order_id":order,"entitlement_id":operation,"account_id":request["account_id"],"product_id":"oteryn.store.item_grant","product_version":"1","unit_kind":unit_kind,"catalog_revision":request["catalog_revision"],"offer_key":request["offer_key"],"grant_key":"item:test","grant_revision":"1","quantity":1,"issued_at_source":"1","audience":"OTERYN_GAME_STORE"})
+    let (product, grant) = match key {
+        wire::CHARACTER_NAME_CHANGE_OFFER | crate::durability::store::CHARACTER_SEX_CHANGE_OFFER => {
+            ("oteryn.store.character_service", key)
+        }
+        _ => ("oteryn.store.item_grant", "item:test"),
+    };
+    serde_json::json!({"contract_version":1,"operation_kind":"DELIVER","issuer_authority":"OTERYN_PLATFORM_STORE_AUTHORITY","source_revision":"1","operation_id":operation,"order_id":order,"entitlement_id":operation,"account_id":request["account_id"],"product_id":product,"product_version":"1","unit_kind":unit_kind,"catalog_revision":request["catalog_revision"],"offer_key":request["offer_key"],"grant_key":grant,"grant_revision":"1","quantity":1,"issued_at_source":"1","audience":"OTERYN_GAME_STORE"})
 }
 
 pub(super) fn platform_bytes(v: &serde_json::Value) -> Vec<u8> {
@@ -428,4 +506,204 @@ pub(super) fn platform_bytes(v: &serde_json::Value) -> Vec<u8> {
         format!("\"{k}\":{encoded}")
     }).collect();
     format!("{{{}}}", parts.join(",")).into_bytes()
+}
+
+pub(super) async fn fresh_store_session(
+    harness: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    successor_seed: u8,
+) -> TestResult<(
+    AdmittedSession,
+    crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1,
+)> {
+    use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore};
+    use crate::gameplay_transport::connection::SessionContinuity;
+
+    let store = FreshAdmissionStore::from_root(harness.root.clone());
+    let controller = admitted.controller.as_mut().ok_or("controller")?;
+    let account = controller.account_id;
+    assert!(matches!(
+        store
+            .release_logout_session(
+                admitted.game_session_id,
+                &uuid(&account),
+                controller.transport,
+            )
+            .await?,
+        ExpiredLossReleaseV1::Released { .. }
+    ));
+    let successor = id(successor_seed);
+    let session = crate::foundation::GameSessionId::decode(&successor).map_err(debug)?;
+    let request = if successor_seed == 110 {
+        super::full_world_support::successor_request(
+            &harness.pool,
+            &harness.root,
+            id(41),
+            account,
+            successor,
+            None,
+        )
+        .await?
+    } else {
+        next_login(harness, session, account).await?
+    };
+    assert!(matches!(
+        store.commit(&request).await?,
+        crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1::Committed(_)
+    ));
+    let current = store.current_session(session).await?;
+    let previous_actor = admitted.runtime_actor.ok_or("previous actor")?;
+    let actor = {
+        let mut runtime = owner.runtime.lock().await;
+        runtime
+            .remove_terminal_session(admitted.game_session_id, previous_actor)
+            .map_err(debug)?;
+        let reserved = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let actor = runtime.commit_fresh_session(reserved).map_err(debug)?;
+        runtime
+            .initialize_first_entry_position(actor)
+            .map_err(debug)?;
+        runtime
+            .bind_attacker_lease(actor, session, current.current_character_lease())
+            .map_err(debug)?;
+        actor
+    };
+    controller.transport = current.current_transport().ok_or("successor transport")?;
+    admitted.game_session_id = session;
+    admitted.runtime_actor = Some(actor);
+    admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+    admitted.continuity = SessionContinuity {
+        selected_capabilities: admitted.continuity.selected_capabilities,
+        ..SessionContinuity::FRESH
+    };
+    Ok((admitted, request))
+}
+
+async fn next_login(
+    harness: &Harness,
+    session: crate::foundation::GameSessionId,
+    account: [u8; 16],
+) -> TestResult<crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1> {
+    use super::fresh_fixture::fresh::Source;
+    use crate::durability::admission_authority_guards::AdmissionGuardStore;
+    use crate::foundation::admission_authority_publication::AdmissionAuthorityGuardStateV1;
+
+    let now = super::chat_world_fixture::clock(harness).await?;
+    let mut current = Source::new(now)?.current;
+    current.account_id = uuid(&account);
+    let mut source = Source::with_current(now, current)?;
+    let keys: Vec<_> = source.rows.iter().map(|row| row.key.clone()).collect();
+    let guards = AdmissionGuardStore::from_root(harness.root.clone());
+    source.rows = guards
+        .load(&keys)
+        .await?
+        .into_iter()
+        .collect::<Option<_>>()
+        .ok_or("current admission guards")?;
+    super::full_world_support::refresh_login_security(&guards, &source, now).await?;
+    source.rows = guards
+        .load(&keys)
+        .await?
+        .into_iter()
+        .collect::<Option<_>>()
+        .ok_or("refreshed admission guards")?;
+    source.current.character_lease_generation = source
+        .rows
+        .iter()
+        .find_map(|row| match row.state {
+            AdmissionAuthorityGuardStateV1::Character {
+                lease_generation, ..
+            } => Some(lease_generation),
+            _ => None,
+        })
+        .ok_or("current lease generation")?;
+    // Logout leaves the previous transport reference reserved.
+    let transport = crate::foundation::AuthenticatedTransportRefV1::decode(session.as_bytes())
+        .map_err(debug)?;
+    let mut nonce = [10; 32];
+    nonce[..16].copy_from_slice(session.as_bytes());
+    source.published_runtime_request(session, transport, nonce)
+}
+
+/// Drive the production outbox once after losing a delivery acknowledgement.
+pub(super) async fn publish_pending_receipts(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+) -> TestResult {
+    let mut client = owner.store.as_ref().ok_or("Store client")?.lock().await;
+    crate::gameplay_transport::store::receipt_outbox::publish_pending(owner.root, &mut client).await;
+    Ok(())
+}
+
+/// An uncertain command publishes no result and retains its original purchase owner.
+pub(super) async fn serve_uncertain(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command: (u32, Vec<u8>),
+) -> TestResult {
+    let reference = crate::foundation::CommandRef::new(
+        admitted.game_session_id,
+        crate::foundation::CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
+    );
+    assert!(serve(owner, admitted, &[command]).await?.is_empty());
+    assert!(
+        owner
+            .states
+            .command_ingress
+            .pending_reconciliation(reference)
+    );
+    let pending = owner
+        .states
+        .command_ingress
+        .pending_use_receipt(admitted.game_session_id, admitted.item_fence)
+        .ok_or("pending receipt lookup")?
+        .ok_or("pending purchase owner")?;
+    assert_eq!(pending.0, reference);
+    assert!(matches!(
+        pending.2,
+        crate::gameplay_transport::session_ingress::UseReceipt::StorePurchase(..)
+    ));
+    Ok(())
+}
+
+pub(super) async fn recover_store_result(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    reference: crate::foundation::CommandRef,
+) -> TestResult<Vec<u8>> {
+    use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        if owner
+            .recover_pending_use_receipt_at_loss(admitted, None)
+            .await
+            == Some(())
+        {
+            break;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("Store command recovery deadline".into());
+        }
+        tokio::task::yield_now().await;
+    }
+    let ingress = &owner.states.command_ingress;
+    assert!(!ingress.pending_reconciliation(reference));
+    ingress
+        .recover_trade_continuity(admitted)
+        .ok_or("Store continuity")?;
+    let mut resumed = SessionCommandStream::open(Some(ingress), admitted).ok_or("Store stream")?;
+    let Ok(CommandAction::Replay(frame, _)) = resumed.begin(
+        reference.command_id().get(),
+        admitted.continuity.connection_generation,
+        admitted.continuity.server_sequence,
+        false,
+    ) else {
+        return Err("original Store command did not replay".into());
+    };
+    let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+    admitted.continuity.server_sequence = envelope.server_sequence();
+    let result =
+        oteryn_protocol_oteryn::decode_command_result(envelope.payload()).map_err(debug)?;
+    assert_eq!(result.status, CommandStatus::DuplicateReplay);
+    Ok(result.payload.to_vec())
 }

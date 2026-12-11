@@ -51,6 +51,7 @@ fn request(seed: u8, offer: &wire::StoreOffer, revision: &str, price: u64) -> wi
         catalog_revision: revision.into(),
         price,
         currency: offer.currency.clone(),
+        requested_name: None,
     }
 }
 

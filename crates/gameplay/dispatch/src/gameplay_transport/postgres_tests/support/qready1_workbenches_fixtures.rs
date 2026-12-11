@@ -8,12 +8,12 @@ use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Offering, Positio
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
 pub(super) fn matches(name: &str) -> bool {
-    matches!(name, "qready1-cradle-brew" | "qready1-scatter-blend")
+    matches!(name, "qready1-cradle-brew" | "qready1-cradle-brew-staging" | "qready1-scatter-blend")
 }
 
 pub(super) fn start(name: &str) -> TestResult<Position> {
     match name {
-        "qready1-cradle-brew" => Ok(Position {
+        "qready1-cradle-brew" | "qready1-cradle-brew-staging" => Ok(Position {
             x: 33786,
             y: 32571,
             floor: -12,
@@ -36,7 +36,7 @@ pub(super) fn world(
         // Qualify the transaction in a bounded scene: the unchanged source room's
         // 40231/40232 ground identities are not admitted by the current registry.
         // The source station and its ordinal are witnessed separately below.
-        "qready1-cradle-brew" => return cradle_scene(native),
+        "qready1-cradle-brew" | "qready1-cradle-brew-staging" => return cradle_scene(native),
         "qready1-scatter-blend" => NativeCrop {
             bytes: include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
@@ -178,6 +178,15 @@ pub(super) async fn exercise(
             (epoch, epoch, epoch, epoch * cost)
         );
         if epoch == 1 {
+            if name == "qready1-cradle-brew-staging" {
+                const STAGING_HASH: &str =
+                    "7dea2265d3cec0c66895d8990255fe38c1ff760c157ef844045dbaa96077c0de";
+                super::questpc7_eligibility_fixtures::restore_staging_pin(
+                    h, &callback.quest, STAGING_HASH,
+                )
+                .await?;
+                owner.reload_quest_copy(admitted.game_session_id).await;
+            }
             for (ordinal, (item, count)) in inputs.iter().enumerate() {
                 super::quest_world_callbacks_fixtures::input_item(
                     owner,

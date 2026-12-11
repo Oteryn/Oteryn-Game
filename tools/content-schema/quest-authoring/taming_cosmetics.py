@@ -11,6 +11,21 @@ ALIASES = {'giant_beaver_mount': 'giant_beaver', 'foxmouse_mount': 'foxmouse',
 REVISION = '00ce02a57ca5a12e48f32a3476e37471167e4c3f'
 
 
+def native_taming(root, item_packet):
+    rules = json.loads((root / 'content/cosmetics/taming.json').read_bytes())
+    recipes = {
+        f"oteryn:item.tibia.i{row['item_id']}": row
+        for row in item_packet['rules']
+        if row['mode'] == 'pieces'
+    }
+    for rule in rules:
+        if recipe := recipes.get(rule['item_key']):
+            rule['required_items'] = [
+                f'oteryn:item.tibia.i{item}' for item in recipe['required_items']
+            ]
+    return rules
+
+
 def append(root, document, looks):
     with tarfile.open(root / 'tools/content-schema/quest-authoring/samples/donor-source/corpus.tar.gz') as corpus:
         manifest = json.load(corpus.extractfile('corpus-manifest.json'))

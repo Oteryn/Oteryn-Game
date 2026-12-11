@@ -2,10 +2,132 @@
 use super::*;
 use sqlx::Row;
 
-pub(super) async fn apply(
+/// The v1 cursor is a canonical positive PostgreSQL BIGINT.
+pub fn security_revocation_cursor_position(cursor: &str) -> Option<i64> {
+    let digits = cursor.strip_prefix("v1:")?;
+    let position = digits.parse::<i64>().ok()?;
+    (position > 0 && position.to_string() == digits).then_some(position)
+}
+
+/// Last committed poll for this Game store. Times use the Game database clock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SecurityRevocationAck {
+    pub cursor: Option<String>,
+    pub page: i64,
+    pub read_at_ms: i64,
+    pub applied: i32,
+    pub replayed: i32,
+    pub oldest_effective_at_ms: Option<i64>,
+}
+
+impl SecurityRevocationAck {
+    pub fn caught_up(&self) -> bool {
+        self.applied == 0 && self.replayed == 0
+    }
+
+    pub fn lag_ms(&self) -> Option<i64> {
+        self.oldest_effective_at_ms
+            .map(|effective| self.read_at_ms.saturating_sub(effective).max(0))
+    }
+}
+
+pub(super) async fn apply_page(
+    root: &DurabilityRoot,
+    after: Option<String>,
+    items: Vec<SecurityRevocation>,
+    next: Option<String>,
+) -> Result<PageOutcome, DurabilityError> {
+    let after_position = match after.as_deref() {
+        Some(cursor) => match security_revocation_cursor_position(cursor) {
+            Some(position) => position,
+            None => return Ok(PageOutcome::InvalidSecurityRevocationPage),
+        },
+        None => 0,
+    };
+    if items.len() > 500
+        || match next.as_deref() {
+            None => !items.is_empty(),
+            Some(cursor) => {
+                items.is_empty()
+                    || security_revocation_cursor_position(cursor)
+                        .is_none_or(|position| position <= after_position)
+            }
+        }
+    {
+        return Ok(PageOutcome::InvalidSecurityRevocationPage);
+    }
+
+    let Ok(pass) = root.try_issue_semantic_pass() else {
+        return Ok(PageOutcome::SecurityRevocationNotIssued);
+    };
+    pass.run_before_pool_return(&mut (), move |holder, deadline, _| {
+            Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                super::super::db::lock_admission_relations(&mut tx).await?;
+                let stored: Option<String> = sqlx::query_scalar(CURSOR_SQL)
+                    .bind(PlatformStream::SecurityRevocations.key())
+                    .fetch_one(&mut *tx)
+                    .await?;
+                if stored != after {
+                    return Ok(PageOutcome::Superseded);
+                }
+
+                let mut applied = 0;
+                let mut replayed = 0;
+                let mut oldest = None;
+                for item in &items {
+                    match apply(&mut tx, item).await? {
+                        RecordOutcome::Applied => {
+                            applied += 1;
+                            let effective = item.effective_at_ms;
+                            oldest = Some(oldest.map_or(effective, |previous: i64| previous.min(effective)));
+                        }
+                        RecordOutcome::Replayed => replayed += 1,
+                        RecordOutcome::Conflict => return Ok(PageOutcome::SecurityRevocationConflict),
+                    }
+                }
+
+                let ack = sqlx::query_as::<_, (Option<String>, i64, i64)>(
+                    "UPDATE game_platform_stream_cursors
+                     SET stream_cursor=COALESCE($1,stream_cursor), pages=pages+1,
+                         advanced_at=clock_timestamp(), revocation_applied=$2,
+                         revocation_replayed=$3, revocation_oldest_effective_at_ms=$4
+                     WHERE stream=$5
+                     RETURNING stream_cursor, pages, floor(extract(epoch FROM advanced_at)*1000)::bigint",
+                )
+                .bind(next.as_deref())
+                .bind(applied)
+                .bind(replayed)
+                .bind(oldest)
+                .bind(PlatformStream::SecurityRevocations.key())
+                .fetch_one(&mut *tx)
+                .await?;
+                commit_semantic_transaction(tx, deadline).await?;
+                Ok(PageOutcome::SecurityRevocationsCommitted(SecurityRevocationAck {
+                    cursor: ack.0,
+                    page: ack.1,
+                    read_at_ms: ack.2,
+                    applied,
+                    replayed,
+                    oldest_effective_at_ms: oldest,
+                }))
+            })
+        })
+        .await
+        .finish_receipted_write()
+        .await
+}
+
+enum RecordOutcome {
+    Applied,
+    Replayed,
+    Conflict,
+}
+
+async fn apply(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     item: &SecurityRevocation,
-) -> Result<i16, DurabilityError> {
+) -> Result<RecordOutcome, DurabilityError> {
     if item.native_security_generation <= 0
         || !(1..=4).contains(&item.cause)
         || item.effective_at_ms <= 0
@@ -17,11 +139,11 @@ pub(super) async fn apply(
     if inserted.rows_affected() == 0 {
         let same: bool = sqlx::query_scalar("SELECT account_id=encode($2,'hex')::uuid AND native_security_generation=$3 AND cause=$4 AND effective_at_ms=$5 FROM game_security_revocations WHERE revocation_id=encode($1,'hex')::uuid")
             .bind(item.revocation_id.as_slice()).bind(item.account_id.as_slice()).bind(item.native_security_generation).bind(item.cause).bind(item.effective_at_ms).fetch_one(&mut **tx).await?;
-        return if same {
-            Ok(2)
+        return Ok(if same {
+            RecordOutcome::Replayed
         } else {
-            Err(DurabilityError::InvalidStoredState)
-        };
+            RecordOutcome::Conflict
+        });
     }
     let prior: Option<i64> = sqlx::query_scalar("SELECT native_security_generation FROM game_security_revocation_floors WHERE account_id=encode($1,'hex')::uuid FOR UPDATE")
         .bind(item.account_id.as_slice()).fetch_optional(&mut **tx).await?;
@@ -43,7 +165,7 @@ pub(super) async fn apply(
         sqlx::query("UPDATE game_durability_reconnect_sessions SET admission_security_generation=$2::text::numeric,security_revoked=security_revoked OR $3 WHERE game_session_id=$1::text::uuid")
             .bind(row.try_get::<String,_>("game_session_id")?).bind(generation.map(|g| g.to_string())).bind(revoked).execute(&mut **tx).await?;
     }
-    Ok(1)
+    Ok(RecordOutcome::Applied)
 }
 
 /// `None` when the session carries no admission-generation evidence (a session written before

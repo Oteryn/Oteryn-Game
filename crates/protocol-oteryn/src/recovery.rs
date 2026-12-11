@@ -1,7 +1,7 @@
-//! Client codecs for the existing FND-02 recovery handshake. No new wire fields.
+//! Bootstrap codecs for the FND-02 recovery and Game fast-reconnect handshakes.
 use super::*;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct ClientResumeValue<'a> {
     pub game_session_id: GameSessionId,
     pub reconnect_material: &'a [u8],
@@ -9,6 +9,20 @@ pub struct ClientResumeValue<'a> {
     pub schema_revision: u32,
     pub client_build_id: &'a str,
     pub supported_capabilities: &'a [u32],
+}
+
+impl std::fmt::Debug for ClientResumeValue<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ClientResumeValue")
+            .field("game_session_id", &self.game_session_id)
+            .field(
+                "last_applied_server_sequence",
+                &self.last_applied_server_sequence,
+            )
+            .field("reconnect_material", &"[REDACTED]")
+            .finish_non_exhaustive()
+    }
 }
 
 pub fn encode_client_resume(
@@ -47,6 +61,83 @@ pub fn encode_client_resume(
     Ok(output)
 }
 
+/// Inactive successor delivered only to the authenticated candidate transport.
+#[derive(Clone, Copy)]
+pub struct ServerResumePrepared<'a> {
+    pub game_session_id: GameSessionId,
+    pub reconnect_attempt_ref: u64,
+    pub candidate_generation: u64,
+    pub reconnect_material: &'a [u8],
+}
+
+pub fn encode_resume_prepared(
+    value: &ServerResumePrepared<'_>,
+) -> Result<Vec<u8>, FoundationProtocolError> {
+    if value.reconnect_attempt_ref == 0 || value.candidate_generation < 2 {
+        return Err(FoundationProtocolError::MalformedEnvelope);
+    }
+    let mut payload = Vec::new();
+    push_bytes(&mut payload, 1, value.game_session_id.as_bytes());
+    push_scalar(&mut payload, 2, value.reconnect_attempt_ref);
+    push_scalar(&mut payload, 3, value.candidate_generation);
+    encode_reconnect_material(&mut payload, 4, Some(value.reconnect_material))?;
+    let mut output = Vec::new();
+    push_scalar(
+        &mut output,
+        1,
+        u64::from(MessageType::ServerResumePrepared as u32),
+    );
+    push_bytes(&mut output, 4, &payload);
+    Ok(output)
+}
+
+pub fn decode_resume_prepared(
+    payload: &[u8],
+) -> Result<ServerResumePrepared<'_>, FoundationProtocolError> {
+    use FoundationProtocolError::MalformedEnvelope;
+    let mut cursor = 0;
+    let (mut session, mut attempt, mut generation, mut material) = (None, None, None, None);
+    while cursor < payload.len() {
+        let key = read_varint(payload, &mut cursor)?;
+        let field = decode_field_number(key)?;
+        let wire = (key & 7) as u8;
+        match field {
+            1 if wire == 2 && session.is_none() => {
+                session = Some(GameSessionId::decode(bounded_length_delimited(
+                    payload,
+                    &mut cursor,
+                    16,
+                    MalformedEnvelope,
+                )?)?);
+            }
+            2 => read_singular_varint(payload, &mut cursor, wire, &mut attempt)?,
+            3 => read_singular_varint(payload, &mut cursor, wire, &mut generation)?,
+            4 if wire == 2 && material.is_none() => {
+                material = Some(bounded_length_delimited(
+                    payload,
+                    &mut cursor,
+                    MAX_GAME_RECONNECT_MATERIAL_BYTES,
+                    MalformedEnvelope,
+                )?);
+            }
+            1 | 4 => return Err(MalformedEnvelope),
+            _ => skip_field(payload, &mut cursor, wire)?,
+        }
+    }
+    Ok(ServerResumePrepared {
+        game_session_id: session.ok_or(MalformedEnvelope)?,
+        reconnect_attempt_ref: attempt
+            .filter(|attempt| *attempt != 0)
+            .ok_or(MalformedEnvelope)?,
+        candidate_generation: generation
+            .filter(|generation| *generation >= 2)
+            .ok_or(MalformedEnvelope)?,
+        reconnect_material: material
+            .filter(|material| !material.is_empty())
+            .ok_or(MalformedEnvelope)?,
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerResumeAcceptedFields {
     pub game_session_id: GameSessionId,
@@ -62,6 +153,7 @@ pub fn decode_server_resume_accepted(
     payload: &[u8],
 ) -> Result<ServerResumeAcceptedFields, FoundationProtocolError> {
     validate_server_acceptance_ingress(MessageType::ServerResumeAccepted, payload)?;
+    read_acceptance_reconnect_material(MessageType::ServerResumeAccepted, payload)?;
     let mut cursor = 0;
     let mut session = None;
     let (mut generation, mut sequence, mut next, mut schema) = (0, 0, 0, 0);

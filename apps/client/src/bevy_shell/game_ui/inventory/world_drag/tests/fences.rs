@@ -371,12 +371,56 @@ fn blocked_carried_world_release_keeps_ordinary_inventory_moves_available() -> T
                     "world destination blocked lens={lens}"
                 );
             } else {
-                let PlayCommand::MoveItem(request) = rx.try_recv()? else {
+                let Some(request) = outbox.fixture_item_move(&rx.try_recv()?) else {
                     return Err("ordinary inventory unavailable".into());
                 };
                 assert_eq!(request.destination, ItemMoveDestination::MainBackpack);
             }
         }
     }
+    Ok(())
+}
+
+#[test]
+fn drag_destination_mutation_before_release_sends_move_and_keeps_stack_until_reply_once()
+-> TestResult {
+    // audit row L12-193
+    let ((owner, _ui, _gesture, _viewport, _point, mut commands), outbox) = blocked_fixture(false)?;
+    let play = owner.play.as_ref().ok_or("play")?;
+    let source = super::super::super::tests::entry(8, 9)?;
+    assert!(play.link.item_drag_begin(DragItem {
+        equipped: false,
+        handle: source.handle,
+        count: 9
+    }));
+    // The authoritative mutation removes the destination before the delayed release arrives.
+    crate::play::PlayLink::bevy_items_fixture(
+        &outbox,
+        Some(CharacterInventory {
+            main_backpack: None,
+            entries: vec![source],
+            equipment: vec![],
+        }),
+        Some(Default::default()),
+        false,
+        true,
+    );
+    play.link
+        .item_drag_drop(Some(ItemMoveDestination::MainBackpack));
+    assert!(commands.try_recv().is_ok());
+    let inventory = play
+        .link
+        .inventory_panel()
+        .inventory
+        .ok_or("refreshed inventory")?;
+    assert_eq!(
+        inventory
+            .entries
+            .iter()
+            .filter(|entry| entry.handle == source.handle)
+            .count(),
+        1
+    );
+    assert!(inventory.main_backpack.is_none());
     Ok(())
 }

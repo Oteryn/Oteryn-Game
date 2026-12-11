@@ -1,0 +1,49 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.authored.elvenbane_quest",
+  "quest_revision": "authored-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.authored.elvenbane_quest",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:73c88aa8a955e6299cb6ffbc87e70144d41c28cabcdeb4d07858fea833ba6e86",
+      "native": {
+        "path": "content/quests/shared-access-callbacks.json",
+        "entry": "oteryn:quest-callback/elvenbane-return-after-defenders"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/elvenbane-return-after-defenders"
+      },
+      "pg_case": "elvenbane_source_treasure_exit_and_journal_via_wire",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.authored.elvenbane_quest",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "authored_trigger_and_delivery_bindings_missing"
+      },
+      "recipe_digest": "sha256:73c88aa8a955e6299cb6ffbc87e70144d41c28cabcdeb4d07858fea833ba6e86",
+      "native": {
+        "path": "content/quests/shared-access-callbacks.json",
+        "entry": "oteryn:quest-callback/elvenbane-return-after-defenders"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/elvenbane-return-after-defenders"
+      },
+      "pg_case": "elvenbane_source_treasure_exit_and_journal_via_wire",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

@@ -1,13 +1,13 @@
 //! HOUSE-1b owner commands composed from the admitted actor and current Channel owner.
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
 use crate::durability::{house_disposition::HouseDispositionError, house_scope_handoff::HouseId};
-use crate::foundation::{CommandId, CommandRef};
+use crate::foundation::{CommandId, CommandRef, RuntimeScopeRefV1};
 use oteryn_gameplay_housing::house_move_out::HouseMoveOutCommand;
-use oteryn_protocol_oteryn::house_move_out as wire;
+use oteryn_protocol_oteryn::{house_move_out as wire, refusal_detail::RefusalDetail};
 
 #[derive(Debug)]
 pub enum HouseMoveOutReply {
-    Rejected,
+    Rejected(RefusalDetail),
     Payload(Vec<u8>),
     Unavailable,
 }
@@ -20,20 +20,48 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         kind: u32,
         payload: &[u8],
     ) -> HouseMoveOutReply {
+        use RefusalDetail as Reason;
         let Ok(request) = wire::decode_house_move_out_request(payload) else {
-            return HouseMoveOutReply::Rejected;
-        };
-        if wire::encode_house_move_out_request(&request).is_err() {
-            return HouseMoveOutReply::Rejected;
-        }
-        let Some(fence) = admitted.item_fence else {
-            return HouseMoveOutReply::Rejected;
+            return HouseMoveOutReply::Rejected(Reason::InvalidRequest);
         };
         let Ok(command) = CommandId::new(id) else {
-            return HouseMoveOutReply::Rejected;
+            return HouseMoveOutReply::Rejected(Reason::InvalidRequest);
+        };
+        let Some(house) = HouseId::new(admitted.world_id, &request.house) else {
+            return HouseMoveOutReply::Rejected(Reason::InvalidRequest);
+        };
+        let Some(fence) = admitted.item_fence else {
+            return HouseMoveOutReply::Rejected(Reason::AuthorityChanged);
         };
         let runtime = self.runtime.lock().await;
         let binding = runtime.binding();
+        let actor_current = admitted
+            .runtime_actor
+            .is_some_and(|actor| match fence.runtime_scope {
+                RuntimeScopeRefV1::Channel { .. } => {
+                    Some(admitted.channel_id) == binding.channel_id()
+                        && fence.runtime_scope == binding.runtime_scope()
+                        && fence.scope_ownership_generation == binding.scope_generation()
+                        && runtime.owner_fence().is_ok()
+                        && runtime
+                            .player_control_facts(actor, admitted.game_session_id)
+                            .is_ok_and(|facts| facts.control_loss.is_none())
+                }
+                RuntimeScopeRefV1::Instance { .. } => {
+                    runtime
+                        .house_actor_state(actor, admitted.game_session_id)
+                        .is_ok_and(|state| {
+                            state.scope == fence.runtime_scope
+                                && state.generation == fence.scope_ownership_generation
+                                && state.lease.character_id().as_bytes()
+                                    == fence.character_id.as_bytes()
+                                && state.lease.generation() == fence.character_lease_generation
+                        })
+                        && runtime
+                            .house_player_control_facts(actor, admitted.game_session_id)
+                            .is_ok_and(|facts| facts.control_loss.is_none())
+                }
+            });
         if !admitted
             .continuity
             .selected_capabilities
@@ -41,21 +69,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || fence.game_session_id != admitted.game_session_id
             || fence.connection_generation.get() != admitted.continuity.connection_generation
             || admitted.world_id != binding.world_id()
-            || Some(admitted.channel_id) != binding.channel_id()
-            || fence.runtime_scope != binding.runtime_scope()
-            || fence.scope_ownership_generation != binding.scope_generation()
-            || runtime.owner_fence().is_err()
-            || !admitted.runtime_actor.is_some_and(|actor| {
-                runtime
-                    .player_control_facts(actor, admitted.game_session_id)
-                    .is_ok_and(|facts| facts.control_loss.is_none())
-            })
+            || !actor_current
         {
-            return HouseMoveOutReply::Rejected;
+            return HouseMoveOutReply::Rejected(Reason::AuthorityChanged);
         }
-        let Some(house) = HouseId::new(admitted.world_id, &request.house) else {
-            return HouseMoveOutReply::Rejected;
-        };
         let command = CommandRef::new(admitted.game_session_id, command);
         let result = match (kind, request.action) {
             (wire::COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY, 0) => {
@@ -71,6 +88,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 } else {
                     HouseMoveOutCommand::Cancel
                 };
+                self.retain_house_guild_command(
+                    command, fence,
+                    super::use_receipt_recovery::HouseGuildCommandReceipt::MoveOut(house.clone(), action),
+                );
                 self.root
                     .apply_house_move_out_command(
                         self.character,
@@ -82,16 +103,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await
             }
-            _ => return HouseMoveOutReply::Rejected,
+            _ => return HouseMoveOutReply::Rejected(Reason::InvalidRequest),
         };
-        match result {
-            Ok(result) => wire::encode_house_move_out_reply(&result)
-                .map_or(HouseMoveOutReply::Unavailable, HouseMoveOutReply::Payload),
-            Err(HouseDispositionError::Rejected | HouseDispositionError::Conflict) => {
-                HouseMoveOutReply::Rejected
+        let reason = match result {
+            Ok(result) => {
+                return wire::encode_house_move_out_reply(&result)
+                    .map_or(HouseMoveOutReply::Unavailable, HouseMoveOutReply::Payload);
             }
-            Err(HouseDispositionError::Unavailable(_)) => HouseMoveOutReply::Unavailable,
-        }
+            Err(HouseDispositionError::InvalidRequest) => Reason::InvalidRequest,
+            Err(HouseDispositionError::Rejected | HouseDispositionError::AuthorityChanged) => {
+                Reason::AuthorityChanged
+            }
+            Err(HouseDispositionError::NotHouseOwner) => Reason::NotHouseOwner,
+            Err(HouseDispositionError::InvalidNoticeWindow) => Reason::InvalidNoticeWindow,
+            Err(HouseDispositionError::MoveOutAlreadyPending) => Reason::MoveOutAlreadyPending,
+            Err(HouseDispositionError::NoCancellableNotice) => Reason::NoCancellableNotice,
+            Err(HouseDispositionError::HouseSalePending) => Reason::HouseSalePending,
+            Err(HouseDispositionError::Conflict) => Reason::ReplayConflict,
+            Err(HouseDispositionError::Unavailable(
+                crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected,
+            )) => Reason::Unavailable,
+            Err(HouseDispositionError::Unavailable(_)) => return HouseMoveOutReply::Unavailable,
+        };
+        HouseMoveOutReply::Rejected(reason)
     }
 
     pub(super) async fn drain_source_house_dispositions(
@@ -114,7 +148,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     async fn drain_source_house_disposition_unit(&self) -> Result<(), HouseDispositionError> {
         let permit = self
-            .spell_lane_permit()
+            .optional_spell_lane_permit()
             .await
             .ok_or(HouseDispositionError::Rejected)?;
         let runtime = self.runtime.lock().await;
@@ -150,7 +184,11 @@ macro_rules! authority_methods {
         ) -> impl std::future::Future<
             Output = $crate::gameplay_transport::house_move_out::HouseMoveOutReply,
         > {
-            async { $crate::gameplay_transport::house_move_out::HouseMoveOutReply::Rejected }
+            async {
+                $crate::gameplay_transport::house_move_out::HouseMoveOutReply::Rejected(
+                    oteryn_protocol_oteryn::refusal_detail::RefusalDetail::Unavailable,
+                )
+            }
         }
     };
 }

@@ -48,7 +48,7 @@ class TrimCargoCacheTests(unittest.TestCase):
         return trim.prepare(self.workspace, self.target, self.cargo, max_bytes=budget,
                             reserve_bytes=reserve, check_only=check_only, packages={"app"})
 
-    def test_workspace_incremental_and_final_products_removed_dependency_units_untouched(self):
+    def test_incremental_and_final_products_removed_library_units_untouched(self):
         dependency, fingerprint = self.unit("third-party", "a" * 16, 80, build=True)
         workspace, workspace_fingerprint = self.unit("app", "b" * 16, 100)
         incremental = self.file(self.target, "debug/incremental/app/work.bin", 200)
@@ -58,15 +58,27 @@ class TrimCargoCacheTests(unittest.TestCase):
         snapshot = self.file(self.target, ".oteryn-cargo-source-snapshot-v1.json", 9)
         unchanged = dependency.stat(), fingerprint.stat(), self.source.read_bytes()
         report = self.prepare()
-        for removed in (workspace, workspace_fingerprint, incremental, executable):
+        for removed in (incremental, executable):
             self.assertFalse(removed.exists())
         self.assertFalse((self.target / "debug/incremental").exists())
-        for kept in (dependency, fingerprint, registry, outside_cache, snapshot):
+        for kept in (dependency, fingerprint, workspace, workspace_fingerprint, registry, outside_cache, snapshot):
             self.assertTrue(kept.is_file())
         self.assertEqual((dependency.stat(), fingerprint.stat(), self.source.read_bytes()), unchanged)
         self.assertEqual(report["after"]["registry_bytes"], 40)
-        self.assertEqual(report["removed_files"], 4)
+        self.assertEqual(report["removed_files"], 2)
         self.assertEqual(report["before"]["total_bytes"] - report["after"]["total_bytes"], report["removed_bytes"])
+
+    def test_workspace_library_kept_and_dispatch_package_evicted(self):
+        library, fingerprint = self.unit("app", "a" * 16, 80)
+        dispatch, dispatch_fingerprint = self.unit("oteryn-gameplay-dispatch", "b" * 16, 100, build=True)
+        report = trim.prepare(self.workspace, self.target, self.cargo, max_bytes=1024,
+                              reserve_bytes=0, packages={"app", "oteryn-gameplay-dispatch"})
+        self.assertEqual(report["evicted_packages"], ["oteryn-gameplay-dispatch"])
+        self.assertTrue(library.is_file())
+        self.assertTrue(fingerprint.is_file())
+        self.assertFalse(dispatch.exists())
+        self.assertFalse(dispatch_fingerprint.exists())
+        self.assertFalse((self.target / f"debug/build/oteryn-gameplay-dispatch-{'f' * 16}").exists())
 
     def test_largest_dependency_group_evicted_with_all_its_fingerprints_and_build_outputs(self):
         big, big_fingerprint = self.unit("large", "a" * 16, 80, build=True)
@@ -92,12 +104,35 @@ class TrimCargoCacheTests(unittest.TestCase):
         workspace_root = "debug/build/oteryn-cache-proof/2560faf127852f74"
         executable = self.file(self.target, workspace_root + "/out/oteryn_cache_proof-2560faf127852f74", 200)
         workspace_fingerprint = self.file(self.target, workspace_root + "/fingerprint/test-lib-oteryn_cache_proof", 3)
+        library_root = "debug/build/oteryn-cache-proof/9950faf127852f74"
+        library = self.file(self.target, library_root + "/out/liboteryn_cache_proof-9950faf127852f74.rlib", 100)
+        library_fingerprint = self.file(self.target, library_root + "/fingerprint/lib-oteryn_cache_proof", 3)
         trim.prepare(self.workspace, self.target, self.cargo, max_bytes=1024, reserve_bytes=0,
                      packages={"oteryn-cache-proof"})
-        for kept in (dependency, metadata, fingerprint, depinfo):
+        for kept in (dependency, metadata, fingerprint, depinfo, library, library_fingerprint):
             self.assertTrue(kept.is_file(), kept)
         self.assertFalse(executable.exists())
         self.assertFalse(workspace_fingerprint.exists())
+
+    def test_budget_evicts_other_variants_before_archive_units_of_the_same_package(self):
+        unit_root = "debug/build/app"
+        library = self.file(self.target, f"{unit_root}/{'a' * 16}/out/libapp.rlib", 80)
+        library_fingerprint = self.file(self.target, f"{unit_root}/{'a' * 16}/fingerprint/lib-app", 3)
+        script_output = self.file(self.target, f"{unit_root}/{'b' * 16}/out/generated.rs", 5)
+        old_library = self.file(self.target, f"{unit_root}/{'c' * 16}/out/libapp.rlib", 60)
+        old_fingerprint = self.file(self.target, f"{unit_root}/{'c' * 16}/fingerprint/lib-app", 3)
+        messages = self.root / "warm.jsonl"
+        messages.write_text(
+            json.dumps({"reason": "compiler-artifact", "filenames": [str(library)]}) + "\n"
+            + json.dumps({"reason": "build-script-executed", "out_dir": str(script_output.parent)}) + "\n"
+        )
+        report = trim.prepare(self.workspace, self.target, self.cargo, max_bytes=100,
+                              reserve_bytes=0, packages={"app"}, archive_messages=messages)
+        self.assertEqual(report["after"]["target_bytes"], 88)
+        for kept in (library, library_fingerprint, script_output):
+            self.assertTrue(kept.is_file(), kept)
+        for removed in (old_library, old_fingerprint):
+            self.assertFalse(removed.exists(), removed)
 
     def test_sparse_61_gib_output_counts_logical_bytes_and_is_not_read_into_memory(self):
         large = self.file(self.target, "debug/app", 61 << 30)

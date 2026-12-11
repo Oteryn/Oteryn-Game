@@ -160,8 +160,80 @@ pub async fn current_colocated_party_character_in_transaction(
         .map_err(|_| DurabilityError::InvalidStoredState)
 }
 
-/// Commandless periodic source reader. The genuine independently fenced scope authority
-/// owns this SQL transaction; canonical current actor/session evidence remains separately required.
+/// Physical presence sampled from the Channel owner before entering the World transaction.
+pub struct CurrentPartyPresence {
+    binding: oteryn_gameplay_entities::ScopeRuntimeAssignmentBinding,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    control: oteryn_gameplay_entities::runtime_actor_carrier::PlayerControlFacts,
+}
+
+impl CurrentPartyPresence {
+    pub fn qualify(runtime: &ChannelRuntimeV1, actor: ExactActorRef, session: GameSessionId) -> Option<Self> {
+        runtime.owner_fence().ok()?;
+        let control = runtime.player_control_facts(actor, session).ok()?;
+        control.control_loss.is_none().then_some(Self { binding: runtime.binding(), actor, session, control })
+    }
+
+    pub(in crate::durability) fn binding(&self) -> oteryn_gameplay_entities::ScopeRuntimeAssignmentBinding {
+        self.binding
+    }
+
+    pub fn matches_current(&self, runtime: &ChannelRuntimeV1) -> bool {
+        runtime.binding() == self.binding
+            && runtime.owner_fence().is_ok()
+            && runtime.player_control_facts(self.actor, self.session) == Ok(self.control)
+    }
+
+    pub(in crate::durability) async fn current_character_in_transaction(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        root: &DurabilityRoot,
+        authority: &SpellItemScopeAuthority,
+    ) -> Result<Option<[u8; 16]>, DurabilityError> {
+        check_scope_transaction(tx, authority)
+            .await
+            .map_err(|_| DurabilityError::Unavailable)?;
+        self.read_current_character_in_scope(
+            tx, root, authority.runtime_scope(), authority.generation(),
+        ).await
+    }
+
+    /// Read canonical presence for an already checked transaction and scope.
+    pub(in crate::durability) async fn read_current_character_in_scope(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        root: &DurabilityRoot,
+        scope: crate::foundation::RuntimeScopeRefV1,
+        generation: u64,
+    ) -> Result<Option<[u8; 16]>, DurabilityError> {
+        let Self { binding, session, .. } = *self;
+        if scope != binding.runtime_scope() || generation != binding.scope_generation().get()
+        {
+            return Ok(None);
+        }
+        let Some(row) = load_session_for_update(tx, session.as_bytes()).await? else {
+            return Ok(None);
+        };
+        if row.try_get::<i16, _>("session_state")? != ACTIVE
+            || row.try_get::<Vec<u8>, _>("world_id")? != binding.world_id().as_bytes()
+            || row.try_get::<Vec<u8>, _>("runtime_scope_world_id")? != binding.world_id().as_bytes()
+            || !row_matches_scope(&row, binding.runtime_scope())?
+            || row.try_get::<String, _>("scope_ownership_generation")?
+                != binding.scope_generation().get().to_string()
+            || !canonical_current_party_session(tx, root, session, &row, binding.runtime_scope())
+                .await?
+        {
+            return Ok(None);
+        }
+        row.try_get::<Vec<u8>, _>("character_id")?
+            .try_into()
+            .map(Some)
+            .map_err(|_| DurabilityError::InvalidStoredState)
+    }
+}
+
+/// Commandless periodic source reader with a current scope and canonical actor/session.
 pub async fn current_colocated_party_character_for_scope_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     root: &DurabilityRoot,
@@ -170,37 +242,10 @@ pub async fn current_colocated_party_character_for_scope_in_transaction(
     actor: ExactActorRef,
     session: GameSessionId,
 ) -> Result<Option<[u8; 16]>, DurabilityError> {
-    check_scope_transaction(tx, authority)
-        .await
-        .map_err(|_| DurabilityError::Unavailable)?;
-    let binding = runtime.binding();
-    if runtime.owner_fence().is_err()
-        || authority.runtime_scope() != binding.runtime_scope()
-        || authority.generation() != binding.scope_generation().get()
-        || !runtime
-            .player_control_facts(actor, session)
-            .is_ok_and(|p| p.control_loss.is_none())
-    {
-        return Ok(None);
-    }
-    let Some(row) = load_session_for_update(tx, session.as_bytes()).await? else {
+    let Some(presence) = CurrentPartyPresence::qualify(runtime, actor, session) else {
         return Ok(None);
     };
-    if row.try_get::<i16, _>("session_state")? != ACTIVE
-        || row.try_get::<Vec<u8>, _>("world_id")? != binding.world_id().as_bytes()
-        || row.try_get::<Vec<u8>, _>("runtime_scope_world_id")? != binding.world_id().as_bytes()
-        || !row_matches_scope(&row, binding.runtime_scope())?
-        || row.try_get::<String, _>("scope_ownership_generation")?
-            != binding.scope_generation().get().to_string()
-        || !canonical_current_party_session(tx, root, session, &row, binding.runtime_scope())
-            .await?
-    {
-        return Ok(None);
-    }
-    row.try_get::<Vec<u8>, _>("character_id")?
-        .try_into()
-        .map(Some)
-        .map_err(|_| DurabilityError::InvalidStoredState)
+    presence.current_character_in_transaction(tx, root, authority).await
 }
 
 /// Fresh entry has no committed reconnect attempt. Resolve its genuinely committed operation

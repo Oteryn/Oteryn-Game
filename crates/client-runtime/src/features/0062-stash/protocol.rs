@@ -48,8 +48,20 @@ pub async fn send<S: SessionStream>(
             &command.payload,
         )
         .await?;
-    let reply =
-        stash::decode_stash_reply(&result.payload).map_err(|_| SessionError::SessionUnusable)?;
+    let reply = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
+        stash::StashReply {
+            outcome: stash::StashOutcome::Rejected,
+            page: command.intent.page,
+            has_more: false,
+            rows: Vec::new(),
+            stowed_quantity: 0,
+            transaction: None,
+        }
+    } else {
+        session
+            .decode_stash_reply(&result.payload)
+            .map_err(|_| SessionError::SessionUnusable)?
+    };
     Ok(StashResponse {
         status: result.status,
         reply,

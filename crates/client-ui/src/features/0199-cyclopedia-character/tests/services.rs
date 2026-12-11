@@ -73,3 +73,64 @@ fn blessings_overview_distinguishes_empty_protection_from_unloaded_state()
     assert!(text.contains("Loss percentages are unavailable"));
     Ok(())
 }
+
+#[test]
+fn refused_blessing_holdings_refresh_displays_fresh_ownership() -> Result<(), &'static str> {
+    use oteryn_client_runtime::cyclopedia_character::{
+        StoreSummary,
+        blessings_dialog::{Holding, encode_holdings},
+    };
+    let mut panel = CyclopediaCharacterPanel {
+        selected: true,
+        ..Default::default()
+    };
+    panel.blessings.holdings_selected = true;
+    let result = |status, payload| GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status,
+        payload,
+    };
+    let key = "oteryn:blessing.the_spiritual_shielding";
+    let holdings = encode_holdings(&[Holding {
+        key: key.into(),
+        held: true,
+        store_copies: 2,
+    }])
+    .ok_or("holdings payload")?;
+    let ownership = |blessings| {
+        TabView::StoreSummary(StoreSummary {
+            blessings,
+            permanent_prey_slots: 0,
+            prey_wildcards: 0,
+            hirelings: 0,
+        })
+        .encode()
+        .map_err(|_| "ownership payload")
+    };
+    assert!(request_blessings(&mut panel).is_some());
+    apply_blessing_holdings(
+        &mut panel.blessings,
+        &result(CommandStatus::Accepted, holdings),
+    );
+    assert!(apply_result(
+        &mut panel,
+        &result(CommandStatus::Accepted, ownership(vec![key.into()])?),
+    ));
+    assert!(panel.blessings.text().contains("Store copies: 2"));
+
+    assert!(request_blessings(&mut panel).is_some());
+    apply_blessing_holdings(
+        &mut panel.blessings,
+        &result(CommandStatus::Rejected, Vec::new()),
+    );
+    assert!(apply_result(
+        &mut panel,
+        &result(CommandStatus::Accepted, ownership(Vec::new())?),
+    ));
+    let text = panel.blessings.text();
+    assert!(text.contains("No blessings owned"));
+    assert!(text.contains("The server refused the blessing holdings query"));
+    assert!(!text.contains("Store copies: 2"));
+    Ok(())
+}

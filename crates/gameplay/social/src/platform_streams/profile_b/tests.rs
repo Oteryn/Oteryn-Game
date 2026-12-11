@@ -450,6 +450,7 @@ fn profile_b_transport_failure_statuses_and_backoff() -> TestResult {
 }
 #[test]
 fn profile_b_config_default_off_strict_flags_and_products() -> TestResult {
+    use crate::platform_streams::tests::IdentityFiles;
     use crate::premium::client::ClientConfigError;
     use transport::*;
     assert!(Clients::from_lookup(|_| None)?.is_none());
@@ -482,24 +483,28 @@ fn profile_b_config_default_off_strict_flags_and_products() -> TestResult {
         .map(|i| format!("oteryn.test_{i}@1"))
         .collect::<Vec<_>>();
     assert!(products(&serde_json::to_string(&values)?).is_err());
-    let dir = std::env::temp_dir().join(format!("p4c-identities-{}", std::process::id()));
-    std::fs::create_dir_all(&dir)?;
-    let first = dir.join("first.pem");
-    let second = dir.join("second.pem");
-    std::fs::write(
-        &first,
+    let identities = IdentityFiles::new()?;
+    let first = identities.write(
+        "first.pem",
         "-----BEGIN CERTIFICATE-----\nYQ==\n-----END CERTIFICATE-----\n",
     )?;
-    std::fs::write(
-        &second,
+    let second = identities.write(
+        "second.pem",
         "-----BEGIN CERTIFICATE-----\nYg==\n-----END CERTIFICATE-----\n",
     )?;
-    for other in [
-        CHANGES_IDENTITY_VAR,
-        crate::platform_streams::enforcement::transport::RESULTS_IDENTITY_VAR,
-        crate::platform_streams::SECURITY_REVOCATION_IDENTITY_VAR,
+    use crate::platform_streams::enforcement::{ENABLED_VAR, transport::RESULTS_IDENTITY_VAR};
+    use crate::platform_streams::{
+        SECURITY_REVOCATION_IDENTITY_VAR, SECURITY_REVOCATIONS_ENABLED_VAR,
+    };
+    for (flag, other) in [
+        (CHANGES_ENABLED_VAR, CHANGES_IDENTITY_VAR),
+        (ENABLED_VAR, RESULTS_IDENTITY_VAR),
+        (
+            SECURITY_REVOCATIONS_ENABLED_VAR,
+            SECURITY_REVOCATION_IDENTITY_VAR,
+        ),
     ] {
-        let values = std::collections::HashMap::from([
+        let mut values = std::collections::HashMap::from([
             (AUTHORITY_ENABLED_VAR, std::ffi::OsString::from("true")),
             (CHANGES_ENABLED_VAR, std::ffi::OsString::from("true")),
             (AUTHORITY_IDENTITY_VAR, first.clone().into_os_string()),
@@ -514,6 +519,7 @@ fn profile_b_config_default_off_strict_flags_and_products() -> TestResult {
             ),
             (other, first.clone().into_os_string()),
         ]);
+        values.insert(flag, "true".into());
         let expected = if other == CHANGES_IDENTITY_VAR {
             CHANGES_IDENTITY_VAR
         } else {
@@ -532,10 +538,11 @@ fn profile_b_config_default_off_strict_flags_and_products() -> TestResult {
     assert!(
         matches!(
             Clients::from_lookup(|key| values.get(key).cloned()),
-            Err(ClientConfigError::Invalid(CHANGES_IDENTITY_VAR))
+            Err(ClientConfigError::Invalid(
+                crate::platform_streams::STREAMS_URL_VAR
+            ))
         ),
-        "disabled B1 identity still participates"
+        "disabled B1 identity should be skipped before origin validation"
     );
-    std::fs::remove_dir_all(dir)?;
     Ok(())
 }

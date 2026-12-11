@@ -19,6 +19,8 @@ fn named_catalogue_search_paging_and_activation_use_current_server_identity()
                 available: true,
                 cooldown_groups: vec![2],
                 rune_item: None,
+                needs_direction: None,
+                target_or_direction: None,
             },
         )
         .collect();
@@ -172,6 +174,8 @@ fn assigned_incantation_parameters_follow_the_slot_display_setting()
         available: true,
         cooldown_groups: vec![],
         rune_item: None,
+        needs_direction: None,
+        target_or_direction: None,
     };
     let plain = oteryn_session::spell_catalog::SpellCatalogEntry {
         cast_index: 72,
@@ -221,5 +225,326 @@ fn assigned_incantation_parameters_follow_the_slot_display_setting()
             .1;
         assert_eq!(label.lines().any(|s| s == "Alice"), show);
     }
+    Ok(())
+}
+
+#[test]
+fn gap_0608_native_parameter_control_sends_the_typed_cast_on_activation()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::actor_spell_v2 as wire;
+
+    let (mut app, _) = super::super::super::tests::fixture()?;
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    let entry = oteryn_session::spell_catalog::SpellCatalogEntry {
+        cast_index: 71,
+        name: "Find Person".into(),
+        words: "exiva".into(),
+        level: 8,
+        mana: 20,
+        mana_percent: false,
+        soul: 0,
+        learned: true,
+        available: true,
+        cooldown_groups: vec![],
+        rune_item: None,
+        needs_direction: None,
+        target_or_direction: None,
+    };
+    crate::play::feature_0287_actor_spell_catalog::protocol::bevy_catalog_fixture(
+        &outbox,
+        oteryn_session::spell_catalog::encode_catalog(&[entry]).map_err(|e| format!("{e:?}"))?,
+    )?;
+    outbox.push(vec![oteryn_session::SessionEvent::SpellParametersSelected]);
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("active play")?
+        .link = link;
+    let generation = app.world().non_send::<HostOwner>().generation();
+    app.world_mut()
+        .resource_mut::<EditorState>()
+        .open(0, generation);
+    app.update();
+    for (field, mut text) in app
+        .world_mut()
+        .query::<(&Field, &mut EditableText)>()
+        .iter_mut(app.world_mut())
+    {
+        if field.0 == PARAMETER_FIELD {
+            text.editor_mut().set_text("Alice Smith");
+        }
+    }
+    let choice = app
+        .world_mut()
+        .query_filtered::<Entity, With<Choice>>()
+        .iter(app.world())
+        .next()
+        .ok_or("catalogue choice")?;
+    app.world_mut().trigger(Activate { entity: choice });
+    assert_eq!(
+        app.world().resource::<EditorState>().message,
+        "Assigned Find Person"
+    );
+    assert!(commands.try_recv().is_err(), "assigning must not cast");
+    app.world_mut().resource_mut::<EditorState>().selected = None;
+    app.update();
+    let slot = super::super::super::tests::slot(&mut app, 0)?;
+    app.world_mut().trigger(Activate { entity: slot });
+    let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("expected parameter cast".into());
+    };
+    assert_eq!(
+        command.capability,
+        wire::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2
+    );
+    assert_eq!(
+        command.kind,
+        wire::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2
+    );
+    let intent =
+        wire::decode_parameter_spell_cast_intent(&command.payload).map_err(|e| format!("{e:?}"))?;
+    assert_eq!(intent.intent.spell.get(), 71);
+    assert_eq!(intent.parameter.as_deref(), Some("Alice Smith"));
+    let feedback = "Alice Smith is far to the north.";
+    outbox.push(vec![oteryn_session::SessionEvent::ParameterSpellCast {
+        result: wire::ParameterSpellCastResult {
+            disposition: oteryn_session::SpellCastDisposition::Cast,
+            feedback: Some(wire::PrivateSpellFeedback {
+                text: feedback.into(),
+                effect: wire::PrivateSpellEffect::MagicBlue,
+            }),
+            editor: None,
+        },
+        position: oteryn_session::ActorPosition {
+            x: 100,
+            y: 100,
+            floor: 7,
+        },
+    }]);
+    app.update();
+    assert!(
+        app.world_mut()
+            .query_filtered::<&Text, With<super::super::super::ActionHint>>()
+            .iter(app.world())
+            .any(|text| text.0 == feedback)
+    );
+    Ok(())
+}
+
+#[test]
+fn fresh_native_spell_assignment_uses_current_direction_classification()
+-> Result<(), Box<dyn std::error::Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| exercise_native_spell_assignment().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "native spell scenario panicked")?
+        .map_err(Into::into)
+}
+
+fn exercise_native_spell_assignment() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::{CombatCommand, PlayCommand, run_combat};
+    use crate::play::feature_local_spell_action_bar::view::spell_wire_test::open_spell_peer;
+    use oteryn_client_runtime::spell::SpellFeedback;
+    use oteryn_session::spell_catalog::{
+        STATE_DOMAIN_ACTOR_SPELL_CATALOG, SpellCatalogEntry, encode_catalog_for_session,
+    };
+    use oteryn_session::{SpellCastIntent, SpellTarget};
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+
+    let (mut app, _) = super::super::super::tests::fixture()?;
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("active play")?
+        .link = link;
+    let generation = app.world().non_send::<HostOwner>().generation();
+
+    for (index, name, words, direction, selected) in [
+        (1, "Energy Wave", "exevo vis hur", Some(true), true),
+        (
+            2,
+            "Great Energy Beam",
+            "exevo gran vis lux",
+            Some(true),
+            true,
+        ),
+        (3, "Ethereal Spear", "exori con", Some(false), true),
+        (4, "Energy Strike", "exori vis", Some(false), true),
+        (5, "Energy Wave", "exevo vis hur", Some(true), false),
+        (6, "Energy Wave", "exevo vis hur", None, true),
+    ] {
+        let entry = SpellCatalogEntry {
+            cast_index: index,
+            name: name.into(),
+            words: words.into(),
+            level: 1,
+            mana: 1,
+            mana_percent: false,
+            soul: 0,
+            learned: true,
+            available: true,
+            cooldown_groups: vec![],
+            rune_item: None,
+            needs_direction: direction,
+            target_or_direction: None,
+        };
+        let payload = encode_catalog_for_session(&[entry], selected, false)
+            .map_err(|error| format!("{error:?}"))?;
+        let spell = index.try_into()?;
+        let facing = selected && direction == Some(true);
+        let (mut session, peer) = runtime
+            .block_on(open_spell_peer(
+                true,
+                SpellCastIntent {
+                    spell,
+                    target: if facing {
+                        SpellTarget::None
+                    } else {
+                        SpellTarget::AttackTarget
+                    },
+                    aim_at_target: !facing,
+                },
+                Some((payload, selected)),
+            ))
+            .map_err(|error| error.to_string())?;
+        assert!(
+            session
+                .combat_state()
+                .is_some_and(|combat| combat.target.is_some())
+        );
+        let catalog = session
+            .gated_snapshot(STATE_DOMAIN_ACTOR_SPELL_CATALOG)
+            .ok_or("admitted catalog")?;
+        crate::play::feature_0287_actor_spell_catalog::protocol::bevy_catalog_fixture(
+            &outbox,
+            catalog.payload.clone(),
+        )?;
+        app.world_mut()
+            .resource_mut::<EditorState>()
+            .open(0, generation);
+        app.update();
+        let choice = app
+            .world_mut()
+            .query::<(Entity, &Choice)>()
+            .iter(app.world())
+            .find_map(|(entity, choice)| (choice.cast_index == index).then_some(entity))
+            .ok_or("current catalog choice")?;
+        app.world_mut().trigger(Activate { entity: choice });
+        assert!(commands.try_recv().is_err(), "assignment must not cast");
+        app.world_mut().resource_mut::<EditorState>().selected = None;
+        app.update();
+        let slot = super::super::super::tests::slot(&mut app, 0)?;
+        app.world_mut().trigger(Activate { entity: slot });
+        let expected = if facing {
+            CombatCommand::CastFacing {
+                spell,
+                direction: None,
+            }
+        } else {
+            CombatCommand::Cast(spell)
+        };
+        let PlayCommand::Combat(command) = commands.try_recv()? else {
+            return Err("native action did not queue a cast".into());
+        };
+        assert_eq!(command, expected, "{name}");
+        runtime
+            .block_on(async {
+                run_combat(&mut session, &mut SpellFeedback::default(), command).await?;
+                peer.await??;
+                Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+            })
+            .map_err(|error| error.to_string())?;
+
+        if facing {
+            assert_saved_aims_and_multiaction(&mut app, index, name, words, generation)?;
+        }
+    }
+
+    Ok(())
+}
+
+fn assert_saved_aims_and_multiaction(
+    app: &mut App,
+    index: u32,
+    name: &str,
+    words: &str,
+    generation: u64,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::{PreferenceStore, SpellAim};
+
+    let dir = tempfile::tempdir()?;
+    app.world_mut()
+        .resource_mut::<EditorState>()
+        .open(0, generation);
+    app.update();
+    for (edit, aim) in [
+        (Edit::AimTarget, SpellAim::Target),
+        (Edit::AimFacing, SpellAim::Facing),
+        (Edit::AimCursor, SpellAim::Cursor),
+    ] {
+        let control = app
+            .world_mut()
+            .query::<(Entity, &Edit)>()
+            .iter(app.world())
+            .find_map(|(entity, candidate)| (*candidate == edit).then_some(entity))
+            .ok_or("aim editor control")?;
+        app.world_mut().trigger(Activate { entity: control });
+        app.update();
+        let owner = &mut *app.world_mut().non_send_mut::<HostOwner>();
+        owner
+            .settings
+            .sync_bar_actions(&owner.play.as_ref().ok_or("play")?.link);
+        let path = dir.path().join(format!("{aim:?}.json"));
+        PreferenceStore::export_to(&owner.settings.preferences, &path)?;
+        let loaded = PreferenceStore::load(path)?;
+        assert_eq!(
+            loaded.preferences().bar_actions.0.get(&0),
+            Some(&BarAction::Spell {
+                name: name.into(),
+                words: words.into(),
+                aim,
+            })
+        );
+    }
+
+    let multi = super::super::tests::control(app, |edit| matches!(edit, Edit::Multi))?;
+    app.world_mut().trigger(Activate { entity: multi });
+    app.update();
+    let choice = app
+        .world_mut()
+        .query::<(Entity, &Choice)>()
+        .iter(app.world())
+        .find_map(|(entity, choice)| (choice.cast_index == index).then_some(entity))
+        .ok_or("multiaction spell choice")?;
+    app.world_mut().trigger(Activate { entity: choice });
+    assert!(matches!(
+        app.world().resource::<EditorState>().multi.as_deref(),
+        Some([BarAction::Spell {
+            aim: SpellAim::Facing,
+            ..
+        }])
+    ));
+    app.world_mut().trigger(Activate { entity: multi });
+    let owner = &mut *app.world_mut().non_send_mut::<HostOwner>();
+    owner
+        .settings
+        .sync_bar_actions(&owner.play.as_ref().ok_or("play")?.link);
+    assert_eq!(
+        owner.settings.preferences.bar_actions.0.get(&0),
+        Some(&BarAction::Multi {
+            actions: vec![BarAction::Spell {
+                name: name.into(),
+                words: words.into(),
+                aim: SpellAim::Facing,
+            }]
+        }),
+    );
     Ok(())
 }

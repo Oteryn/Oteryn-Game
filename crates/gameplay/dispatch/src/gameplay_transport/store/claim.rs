@@ -1,5 +1,5 @@
 //! Claim an exact native Inbox item using the Platform-issued CLAIM identity.
-use super::{ComposedFreshAdmission, gameplay_fence, receipt_outbox, uuid_text, wire};
+use super::{ComposedFreshAdmission, gameplay_fence, uuid_text, wire};
 use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::connection::AdmittedSession;
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
@@ -9,15 +9,21 @@ use tokio::time::{Instant, timeout_at};
 
 const FOREGROUND_PLATFORM_BUDGET: Duration = Duration::from_secs(2);
 
-pub(super) async fn execute(
+pub(in crate::gameplay_transport) async fn execute(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     command_id: u64,
     request: wire::StoreInboxClaimRequest,
-) -> Option<wire::StoreClaimReceipt> {
+    payload: &[u8],
+) -> Result<wire::StoreClaimReceipt, super::super::WriteState> {
+    use super::super::{ReceiptReadFailure, WriteState};
+    let not_issued = || WriteState::not_issued();
+    let read_failed = || WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable);
     let deadline = Instant::now() + FOREGROUND_PLATFORM_BUDGET;
-    let account = admitted.controller?.account_id;
-    let fence = gameplay_fence(owner, admitted).await?;
+    let account = admitted.controller.ok_or_else(not_issued)?.account_id;
+    let fence = gameplay_fence(owner, admitted)
+        .await
+        .ok_or_else(read_failed)?;
     let world = *admitted.world_id.as_bytes();
     let character = *fence.character_id.as_bytes();
     let read = || {
@@ -28,13 +34,38 @@ pub(super) async fn execute(
             request.fulfilment_unit_id.clone(),
         )
     };
-    let platform = owner.store.as_ref()?;
-    let (delivery, operation, item) = if let Some(binding) = read().await.ok()? {
-        binding
+    let platform = owner.store.as_ref().ok_or_else(not_issued)?;
+    #[cfg(test)]
+    if let Ok(probe) = CLAIM_LOOKUP_PROBE.try_with(std::sync::Arc::clone) {
+        if !probe
+            .entered
+            .swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            probe.lookup.notify_one();
+            probe.continue_lookup.notified().await;
+        } else {
+            probe.redispatched.notify_one();
+        }
+    }
+    let lookup = read().await;
+    #[cfg(test)]
+    if matches!(&lookup, Err(crate::durability::store::StoreDurabilityError::Unavailable(error))
+        if error.holder_busy().is_some())
+        && let Ok(probe) = CLAIM_LOOKUP_PROBE.try_with(std::sync::Arc::clone)
+    {
+        probe.refused.notify_one();
+        probe.continue_refused.notified().await;
+    }
+    let (delivery, operation, item, discovered) = if let Some(binding) = lookup
+        .inspect_err(super::flag_claim_checkout)
+        .map_err(|_| read_failed())?
+    {
+        let (delivery, operation, item) = binding;
+        (delivery, operation, item, false)
     } else {
         // The outbox worker discovers claims across all pages. A command can
         // find a newly issued claim on the first page within its remaining budget.
-        let account = uuid_text(&account);
+        let account_text = uuid_text(&account);
         let intent = timeout_at(deadline, async {
             let page = platform
                 .lock()
@@ -54,7 +85,7 @@ pub(super) async fn execute(
                 else {
                     continue;
                 };
-                if intent.account_id == account
+                if intent.account_id == account_text
                     && intent.entitlement_id == request.fulfilment_unit_id
                 {
                     return Some(intent);
@@ -63,47 +94,176 @@ pub(super) async fn execute(
             None
         })
         .await
-        .ok()??;
-        receipt_outbox::remember_claim(owner.root, &intent).await?;
-        read().await.ok()??
+        .map_err(|_| WriteState::ReceiptReadFailed(ReceiptReadFailure::Deadline))?
+        .ok_or_else(read_failed)?;
+        if intent.unit_kind != "ITEM" || intent.quantity != Some(1) {
+            return Err(not_issued());
+        }
+        let delivery = super::uuid_bytes(intent.delivery_operation_id.as_deref().ok_or_else(not_issued)?)
+            .ok_or_else(not_issued)?;
+        let operation = super::uuid_bytes(&intent.operation_id).ok_or_else(not_issued)?;
+        let item = owner.root
+            .read_store_claim_item(account, character, world, request.fulfilment_unit_id.clone(), delivery, operation)
+            .await.inspect_err(super::flag_claim_checkout).map_err(|_| read_failed())?
+            .ok_or_else(not_issued)?;
+        (delivery, operation, item, true)
     };
     if owner
         .root
         .has_store_restore_conflict(operation)
         .await
-        .ok()?
+        .inspect_err(super::flag_claim_checkout)
+        .map_err(|_| read_failed())?
     {
-        return None;
+        return Err(not_issued());
     }
 
-    let (receipt, unit) = if let Some(source) =
-        owner.root.read_store_claim_source(delivery).await.ok()?
-    {
+    let command = CommandRef::new(
+        admitted.game_session_id,
+        CommandId::new(command_id).map_err(|_| not_issued())?,
+    );
+    let source = owner
+        .root
+        .read_store_claim_source(delivery)
+        .await
+        .inspect_err(super::flag_claim_checkout)
+        .map_err(|_| read_failed())?;
+    let bind_existing = source.is_some() && discovered;
+    let (receipt, unit) = if let Some(source) = source {
+        owner
+            .states
+            .command_ingress
+            .remember_use_wire(command, payload)
+            .ok_or_else(not_issued)?;
+        owner.states.command_ingress.set_use_receipt(
+            command,
+            Some(
+                crate::gameplay_transport::session_ingress::UseReceipt::StoreClaim(
+                    fence.item_fence(),
+                    Recovery {
+                        item,
+                        delivery,
+                        operation,
+                        fulfilment: request.fulfilment_unit_id.clone(),
+                        source_only: true,
+                    },
+                ),
+            ),
+        );
         source
     } else {
-        let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
-        let native = owner.active_generation?.native_gameplay()?;
-        let permit = owner.spell_lane_permit().await?;
+        let native = owner
+            .active_generation
+            .and_then(|g| g.native_gameplay())
+            .ok_or_else(not_issued)?;
+        let permit = super::super::flag_lane_checkout(
+            owner.try_spell_lane_permit().await.checkout_outcome(),
+        )
+        .ok_or_else(read_failed)?;
         owner
-            .root
-            .commit_store_inbox_retrieval(
+            .states
+            .command_ingress
+            .remember_use_wire(command, payload)
+            .ok_or_else(not_issued)?;
+        owner.states.command_ingress.set_use_receipt(
+            command,
+            Some(
+                crate::gameplay_transport::session_ingress::UseReceipt::StoreClaim(
+                    fence.item_fence(),
+                    Recovery {
+                        item,
+                        delivery,
+                        operation,
+                        fulfilment: request.fulfilment_unit_id.clone(),
+                        source_only: false,
+                    },
+                ),
+            ),
+        );
+        #[cfg(test)]
+        if let Ok(probe) = CLAIM_RETRIEVAL_PROBE.try_with(std::sync::Arc::clone) {
+            probe.before_retrieval.notify_one();
+            probe.continue_retrieval.notified().await;
+        }
+        let weights = NativeItemWeights(native).for_admission(owner);
+        let outcome = crate::durability::observe_house_command_commit(
+            super::super::command_write::record_house_commit_issue,
+            owner.root.commit_store_inbox_retrieval(
                 &permit,
                 owner.character,
                 owner.holder,
                 fence.item_fence(),
                 command,
-                &NativeItemWeights(native).with_wheel(owner.premium_coordinator),
+                &weights,
                 item,
                 delivery,
-            )
-            .await
-            .ok()?
-            .ok()??
+                payload,
+                operation,
+            ),
+        );
+        #[cfg(test)]
+        let outcome = if LOSE_RETRIEVAL_ACK.try_with(|_| ()).is_ok() {
+            let (result, reached) = crate::durability::with_stalled_commit_response(outcome).await;
+            assert!(reached, "fault must reach the actual retrieval COMMIT");
+            result
+        } else {
+            outcome.await
+        };
+        #[cfg(not(test))]
+        let outcome = outcome.await;
+        #[cfg(test)]
+        let outcome = if matches!(&outcome, Ok(Ok(Some(_))))
+            && super::LOSE_INBOX_CLAIM_COMMIT_ACK.try_with(|()| ()).is_ok()
+        {
+            Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
+        } else {
+            outcome
+        };
+        match outcome {
+            Ok(Ok(Some(source))) => source,
+            Ok(_)
+            | Err(
+                crate::durability::DurabilityError::CommitRejected
+                | crate::durability::DurabilityError::CommitTransactionTimeout,
+            ) => {
+                return Err(not_issued());
+            }
+            Err(crate::durability::DurabilityError::CommitOutcomeUnknown) => {
+                super::super::command_write::record_unresolved();
+                let unresolved = || {
+                    super::super::command_write::unresolved_write().unwrap_or_else(read_failed)
+                };
+                #[cfg(test)]
+                if super::FAIL_INBOX_CLAIM_INLINE_RECEIPT_READ.try_with(|()| ()).is_ok()
+                    || LOSE_RETRIEVAL_ACK.try_with(|()| ()).is_ok()
+                {
+                    return Err(unresolved());
+                }
+                owner.root
+                    .recover_store_inbox_claim(owner.character, fence.item_fence(), command, delivery, operation, item)
+                    .await.inspect_err(super::super::flag_checkout_ref)
+                    .map_err(|_| unresolved())?
+                    .ok_or_else(unresolved)?
+            }
+            Err(error) => {
+                super::super::flag_checkout_ref(&error);
+                return Err(read_failed());
+            }
+        }
     };
 
+    super::super::record_committed();
     // The worker republishes from the durable move when this attempt runs out
     // of time or the original generation needs reconciliation.
     let _ = timeout_at(deadline, async {
+        if bind_existing {
+            owner.root.remember_store_claim_operation(
+                delivery, operation, receipt.account_id.clone(), request.fulfilment_unit_id.clone(),
+            ).await.ok()?;
+            if read().await.ok()?? != (delivery, operation, item) {
+                return None;
+            }
+        }
         let intent = platform
             .lock()
             .await
@@ -130,6 +290,17 @@ pub(super) async fn execute(
     })
     .await;
 
+    committed_receipt(operation, request, &receipt).ok_or_else(read_failed)
+}
+
+pub(in crate::gameplay_transport) fn committed_receipt(
+    operation: [u8; 16],
+    request: wire::StoreInboxClaimRequest,
+    receipt: &crate::durability::store::DeliveryReceipt,
+) -> Option<wire::StoreClaimReceipt> {
+    if request.fulfilment_unit_id != receipt.fulfilment_unit_id {
+        return None;
+    }
     Some(wire::StoreClaimReceipt {
         operation_id: operation,
         fulfilment_unit_id: request.fulfilment_unit_id,
@@ -137,4 +308,90 @@ pub(super) async fn execute(
         recovery_generation: receipt.recovery_generation.parse().ok()?,
         decided_at_unix_ms: receipt.decided_at.parse::<u64>().ok()?.checked_mul(1_000)?,
     })
+}
+
+/// The original command owns this exact retrieval, including after control loss.
+#[derive(Clone)]
+pub(in crate::gameplay_transport) struct Recovery {
+    item: [u8; 16],
+    delivery: [u8; 16],
+    operation: [u8; 16],
+    fulfilment: String,
+    source_only: bool,
+}
+
+pub(in crate::gameplay_transport) async fn recover(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    command: CommandRef,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    recovery: &Recovery,
+    wire: &[u8],
+) -> Option<()> {
+    use crate::durability::item_loop_move::DepotSearchRetrieval;
+    let result = if recovery.source_only {
+        Some(DepotSearchRetrieval::NotFound)
+    } else {
+        owner
+            .root
+            .read_store_inbox_retrieval_receipt(
+                owner.character,
+                fence,
+                command,
+                recovery.item,
+                wire,
+            )
+            .await
+            .inspect_err(super::super::flag_checkout_ref)
+            .ok()?
+    };
+    let ingress = &owner.states.command_ingress;
+    if matches!(result, None | Some(DepotSearchRetrieval::Retrieved(0))) {
+        return ingress.complete_reconciled(command, true, &[]);
+    }
+    let source = owner
+        .root
+        .read_store_claim_source(recovery.delivery)
+        .await
+        .inspect_err(super::flag_claim_checkout)
+        .ok()?;
+    let Some((receipt, _)) = source else {
+        return if !recovery.source_only && result == Some(DepotSearchRetrieval::NotFound) {
+            ingress.complete_reconciled(command, true, &[])
+        } else {
+            None
+        };
+    };
+    let request = wire::decode_inbox_claim_request(wire).ok()?;
+    if request.fulfilment_unit_id != recovery.fulfilment {
+        return None;
+    }
+    let reply = committed_receipt(recovery.operation, request, &receipt)?;
+    ingress.complete_reconciled(command, false, &wire::encode_claim_receipt(&reply).ok()?)
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub(in crate::gameplay_transport) struct ClaimLookupProbe {
+    pub lookup: tokio::sync::Notify,
+    pub continue_lookup: tokio::sync::Notify,
+    pub refused: tokio::sync::Notify,
+    pub continue_refused: tokio::sync::Notify,
+    pub redispatched: tokio::sync::Notify,
+    entered: std::sync::atomic::AtomicBool,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static CLAIM_LOOKUP_PROBE: std::sync::Arc<ClaimLookupProbe>;
+    pub(in crate::gameplay_transport) static LOSE_RETRIEVAL_ACK: ();
+}
+#[cfg(test)]
+#[derive(Default)]
+pub(in crate::gameplay_transport) struct ClaimRetrievalProbe {
+    pub before_retrieval: tokio::sync::Notify,
+    pub continue_retrieval: tokio::sync::Notify,
+}
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static CLAIM_RETRIEVAL_PROBE: std::sync::Arc<ClaimRetrievalProbe>;
 }

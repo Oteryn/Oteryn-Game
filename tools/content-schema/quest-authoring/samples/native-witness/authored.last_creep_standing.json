@@ -1,0 +1,175 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.authored.last_creep_standing",
+  "quest_revision": "authored-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "stage",
+        "key": "s2",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "authored_trigger_and_delivery_bindings_missing"
+      },
+      "recipe_digest": "sha256:d513e4a040a3c16deed3c4891dd58efae2bd4dd954570a59aaf3292bcf41975a",
+      "native": {
+        "path": "content/quests/last-creep-native.json",
+        "entry": "oteryn:quest-callback/last-creep-native-lost-soul"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/last-creep-native-lost-soul"
+      },
+      "pg_case": "m23_last_creep_eight_disguises_matching_portals_and_returns_postgres",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "stage",
+        "key": "s3",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "authored_trigger_and_delivery_bindings_missing"
+      },
+      "recipe_digest": "sha256:d513e4a040a3c16deed3c4891dd58efae2bd4dd954570a59aaf3292bcf41975a",
+      "native": {
+        "path": "content/quests/last-creep-native.json",
+        "entry": "oteryn:quest-callback/last-creep-native-pharaoh"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/last-creep-native-pharaoh"
+      },
+      "pg_case": "m23_last_creep_eight_disguises_matching_portals_and_returns_postgres",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "stage",
+        "key": "s4",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "authored_trigger_and_delivery_bindings_missing"
+      },
+      "recipe_digest": "sha256:d513e4a040a3c16deed3c4891dd58efae2bd4dd954570a59aaf3292bcf41975a",
+      "native": {
+        "path": "content/quests/last-creep-native.json",
+        "entry": "oteryn:quest-callback/last-creep-native-carniphila"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/last-creep-native-carniphila"
+      },
+      "pg_case": "m23_last_creep_eight_disguises_matching_portals_and_returns_postgres",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "stage",
+        "key": "s5",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "authored_trigger_and_delivery_bindings_missing"
+      },
+      "recipe_digest": "sha256:d513e4a040a3c16deed3c4891dd58efae2bd4dd954570a59aaf3292bcf41975a",
+      "native": {
+        "path": "content/quests/last-creep-native.json",
+        "entry": "oteryn:quest-callback/last-creep-native-quara-hydromancer"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/last-creep-native-quara-hydromancer"
+      },
+      "pg_case": "m23_last_creep_eight_disguises_matching_portals_and_returns_postgres",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "stage",
+        "key": "s6",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "authored_trigger_and_delivery_bindings_missing"
+      },
+      "recipe_digest": "sha256:d513e4a040a3c16deed3c4891dd58efae2bd4dd954570a59aaf3292bcf41975a",
+      "native": {
+        "path": "content/quests/last-creep-native.json",
+        "entry": "oteryn:quest-callback/last-creep-native-blightwalker"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/last-creep-native-blightwalker"
+      },
+      "pg_case": "m23_last_creep_eight_disguises_matching_portals_and_returns_postgres",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "stage",
+        "key": "s7",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "authored_trigger_and_delivery_bindings_missing"
+      },
+      "recipe_digest": "sha256:d513e4a040a3c16deed3c4891dd58efae2bd4dd954570a59aaf3292bcf41975a",
+      "native": {
+        "path": "content/quests/last-creep-native.json",
+        "entry": "oteryn:quest-callback/last-creep-native-mutated-rat"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/last-creep-native-mutated-rat"
+      },
+      "pg_case": "m23_last_creep_eight_disguises_matching_portals_and_returns_postgres",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "stage",
+        "key": "s8",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "authored_trigger_and_delivery_bindings_missing"
+      },
+      "recipe_digest": "sha256:d513e4a040a3c16deed3c4891dd58efae2bd4dd954570a59aaf3292bcf41975a",
+      "native": {
+        "path": "content/quests/last-creep-native.json",
+        "entry": "oteryn:quest-callback/last-creep-native-zombie"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/last-creep-native-zombie"
+      },
+      "pg_case": "m23_last_creep_eight_disguises_matching_portals_and_returns_postgres",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "stage",
+        "key": "s9",
+        "revision": "authored-r1"
+      },
+      "hold": {
+        "code": "authored_trigger_and_delivery_bindings_missing"
+      },
+      "recipe_digest": "sha256:d513e4a040a3c16deed3c4891dd58efae2bd4dd954570a59aaf3292bcf41975a",
+      "native": {
+        "path": "content/quests/last-creep-native.json",
+        "entry": "oteryn:quest-callback/last-creep-native-nightstalker"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/last-creep-native-nightstalker"
+      },
+      "pg_case": "m23_last_creep_eight_disguises_matching_portals_and_returns_postgres",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

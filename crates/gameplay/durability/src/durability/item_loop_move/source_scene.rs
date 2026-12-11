@@ -111,8 +111,8 @@ impl DurabilityRoot {
                             replay.map_err(LoopError::Refused)?;
                         } else {
                             apply_loop_move_with_source_policy(
-                                &mut tx, permit, &record, &node, &fence, command, *content,
-                                &request, &intent, None, None, None, None, true,
+                                &mut tx, Some(permit), &record, &node, &fence, command, *content,
+                                &request, &intent, None, None, None, None, true, &[],
                             ).await?;
                         }
                     }
@@ -154,7 +154,7 @@ impl DurabilityRoot {
         match LOST_SCENE_COMMIT_ACK.try_with(|state| state.get()) {
             Ok(SceneCommitFault::RefuseReceiptRead) => {
                 LOST_SCENE_COMMIT_ACK.with(|state| state.set(SceneCommitFault::PauseReceiptRead));
-                return Err(DurabilityError::RootUnavailable);
+                return Err(DurabilityError::RootNotReady);
             }
             Ok(SceneCommitFault::PauseReceiptRead) => {
                 LOST_SCENE_COMMIT_ACK.with(|state| state.set(SceneCommitFault::Completed));

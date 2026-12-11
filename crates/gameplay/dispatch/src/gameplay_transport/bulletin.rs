@@ -1,23 +1,53 @@
 //! Explicit local operator publication; no web identity, distribution or gameplay authority.
+use oteryn_gameplay_node_files::secure_file::{
+    FileClass, FileError, effective_uid, open_read_directory, read_in,
+};
 use serde_json::Value;
-use std::{io::Read, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    os::fd::OwnedFd,
+    path::PathBuf,
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
 use tokio::sync::Semaphore;
 
 pub struct BulletinSource {
-    path: PathBuf,
+    parent: PathBuf,
+    directory: Arc<OnceLock<OwnedFd>>,
+    name: String,
+    owner: u32,
     reads: Arc<Semaphore>,
 }
 impl BulletinSource {
-    pub fn new(path: PathBuf) -> Self {
-        Self {
-            path,
+    pub fn new(path: PathBuf) -> Result<Self, FileError> {
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or(FileError::InvalidPath)?
+            .to_owned();
+        let parent = path.parent().ok_or(FileError::InvalidPath)?;
+        let parent = if parent.is_absolute() {
+            parent.to_owned()
+        } else {
+            std::env::current_dir()
+                .map_err(|_| FileError::Unavailable)?
+                .join(parent)
+        };
+        Ok(Self {
+            parent,
+            directory: Arc::new(OnceLock::new()),
+            name,
+            owner: effective_uid(),
             reads: Arc::new(Semaphore::new(1)),
-        }
+        })
     }
     /// At most one blocking file read per source, even if the filesystem stalls.
     pub async fn load(&self) -> Option<String> {
         let permit = self.reads.clone().try_acquire_owned().ok()?;
-        let path = self.path.clone();
+        let directory = self.directory.clone();
+        let parent = self.parent.clone();
+        let name = self.name.clone();
+        let owner = self.owner;
         tokio::time::timeout(
             Duration::from_millis(200),
             oteryn_task_supervisor::spawn_blocking_lifecycle_supervised(
@@ -25,11 +55,22 @@ impl BulletinSource {
                 None,
                 move || {
                     let _permit = permit;
-                    let file = std::fs::File::open(path).ok()?;
-                    let mut document = String::new();
-                    file.take(oteryn_protocol_oteryn::bulletin::MAX_DOCUMENT_BYTES as u64 + 1)
-                        .read_to_string(&mut document)
-                        .ok()?;
+                    // The single permit covers directory acquisition too. Only a
+                    // successful open is pinned. A missing directory can appear later.
+                    if directory.get().is_none() {
+                        directory
+                            .set(open_read_directory(&parent, owner).ok()?)
+                            .ok()?;
+                    }
+                    let bytes = read_in(
+                        directory.get()?,
+                        &name,
+                        FileClass::Trusted,
+                        owner,
+                        oteryn_protocol_oteryn::bulletin::MAX_DOCUMENT_BYTES,
+                    )
+                    .ok()?;
+                    let document = String::from_utf8(bytes).ok()?;
                     valid(&document).then_some(document)
                 },
             ),
@@ -97,5 +138,5 @@ fn valid(document: &str) -> bool {
         (1..=9999).contains(&year) && day > 0 && day <= days
     })
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests;

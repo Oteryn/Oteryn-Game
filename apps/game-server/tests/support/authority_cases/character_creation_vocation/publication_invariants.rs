@@ -351,7 +351,7 @@ async fn closure_while_create_holder_is_busy(
     node: &NodeIncarnationProof,
 ) -> TestResult {
     let mut isolated = RetainedCreatePublisherStore::new(root, authority, node, SOURCE)?;
-    let held = root.try_issue_semantic_pass()?;
+    let held = (match root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy)), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })?;
     assert!(
         isolated
             .scan_retained_creates(0, None)

@@ -1,0 +1,476 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HostImpact",
+  "type": "object",
+  "properties": {
+    "action": {
+      "$ref": "#/$defs/HostAction"
+    },
+    "active_sessions": {
+      "$ref": "#/$defs/HostNumber"
+    },
+    "affected_world_id": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HostId"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "command_id": {
+      "$ref": "#/$defs/HostId"
+    },
+    "delegation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HostDelegation"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "digest": {
+      "$ref": "#/$defs/HostHash"
+    },
+    "environment": {
+      "$ref": "#/$defs/HostEnvironment"
+    },
+    "expected_revision": {
+      "$ref": "#/$defs/HostHash"
+    },
+    "expires_at": {
+      "$ref": "#/$defs/HostNumber"
+    },
+    "host_id": {
+      "$ref": "#/$defs/HostId"
+    },
+    "node_id": {
+      "$ref": "#/$defs/HostId"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "command_id",
+    "host_id",
+    "node_id",
+    "action",
+    "delegation",
+    "environment",
+    "expected_revision",
+    "affected_world_id",
+    "active_sessions",
+    "expires_at",
+    "digest"
+  ],
+  "$defs": {
+    "HostAction": {
+      "description": "Adjacent tagging keeps both the verb list and each argument object closed.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "arguments": {
+              "$ref": "#/$defs/HostEmpty"
+            },
+            "verb": {
+              "type": "string",
+              "const": "status"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "verb",
+            "arguments"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "arguments": {
+              "$ref": "#/$defs/HostEmpty"
+            },
+            "verb": {
+              "type": "string",
+              "const": "start"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "verb",
+            "arguments"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "arguments": {
+              "$ref": "#/$defs/HostTransition"
+            },
+            "verb": {
+              "type": "string",
+              "const": "stop"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "verb",
+            "arguments"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "arguments": {
+              "$ref": "#/$defs/HostTransition"
+            },
+            "verb": {
+              "type": "string",
+              "const": "restart"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "verb",
+            "arguments"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "arguments": {
+              "$ref": "#/$defs/HostDeploy"
+            },
+            "verb": {
+              "type": "string",
+              "const": "deploy"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "verb",
+            "arguments"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "arguments": {
+              "$ref": "#/$defs/HostNodeSpec"
+            },
+            "verb": {
+              "type": "string",
+              "const": "apply-nodespec"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "verb",
+            "arguments"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "arguments": {
+              "$ref": "#/$defs/HostProvision"
+            },
+            "verb": {
+              "type": "string",
+              "const": "provision-node"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "verb",
+            "arguments"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "arguments": {
+              "$ref": "#/$defs/HostCertificate"
+            },
+            "verb": {
+              "type": "string",
+              "const": "install-cert"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "verb",
+            "arguments"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "arguments": {
+              "$ref": "#/$defs/HostReconciliation"
+            },
+            "verb": {
+              "type": "string",
+              "const": "clear-reconciliation"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "verb",
+            "arguments"
+          ]
+        }
+      ]
+    },
+    "HostCertificate": {
+      "type": "object",
+      "properties": {
+        "certificate_digest": {
+          "$ref": "#/$defs/HostHash"
+        },
+        "spki_digest": {
+          "$ref": "#/$defs/HostHash"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "certificate_digest",
+        "spki_digest"
+      ]
+    },
+    "HostDelegatedOperation": {
+      "type": "string",
+      "enum": [
+        "world-restart",
+        "node-drain"
+      ]
+    },
+    "HostDelegatedVerb": {
+      "type": "string",
+      "enum": [
+        "start",
+        "stop",
+        "restart"
+      ]
+    },
+    "HostDelegation": {
+      "description": "Signed reference to authenticated, one-use ADM-01 approval evidence.",
+      "type": "object",
+      "properties": {
+        "admin_operation_id": {
+          "$ref": "#/$defs/HostId"
+        },
+        "approval_id": {
+          "$ref": "#/$defs/HostId"
+        },
+        "approved_verb": {
+          "$ref": "#/$defs/HostDelegatedVerb"
+        },
+        "delegation_id": {
+          "$ref": "#/$defs/HostId"
+        },
+        "node_id": {
+          "$ref": "#/$defs/HostId"
+        },
+        "operation": {
+          "$ref": "#/$defs/HostDelegatedOperation"
+        },
+        "request_digest": {
+          "$ref": "#/$defs/HostHash"
+        },
+        "world_id": {
+          "$ref": "#/$defs/HostId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "delegation_id",
+        "operation",
+        "approved_verb",
+        "admin_operation_id",
+        "request_digest",
+        "approval_id",
+        "world_id",
+        "node_id"
+      ]
+    },
+    "HostDeploy": {
+      "type": "object",
+      "properties": {
+        "drain_receipt": {
+          "$ref": "#/$defs/HostHash"
+        },
+        "mode": {
+          "$ref": "#/$defs/HostDeployMode"
+        },
+        "release": {
+          "$ref": "#/$defs/HostRelease"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "release",
+        "mode",
+        "drain_receipt"
+      ]
+    },
+    "HostDeployMode": {
+      "type": "string",
+      "enum": [
+        "forward",
+        "rollback"
+      ]
+    },
+    "HostEmpty": {
+      "type": "object",
+      "additionalProperties": false
+    },
+    "HostEnvironment": {
+      "type": "string",
+      "enum": [
+        "test",
+        "production"
+      ]
+    },
+    "HostGitSha": {
+      "type": "string",
+      "maxLength": 40,
+      "minLength": 1,
+      "pattern": "^[0-9a-f]{40}(?![\\s\\S])"
+    },
+    "HostHash": {
+      "type": "string",
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+    },
+    "HostId": {
+      "type": "string",
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])"
+    },
+    "HostMigrationScope": {
+      "type": "string",
+      "enum": [
+        "none",
+        "expand-only",
+        "maintenance"
+      ]
+    },
+    "HostNodeSpec": {
+      "type": "object",
+      "properties": {
+        "expected_revision": {
+          "$ref": "#/$defs/HostHash"
+        },
+        "nodespec_digest": {
+          "$ref": "#/$defs/HostHash"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "nodespec_digest",
+        "expected_revision"
+      ]
+    },
+    "HostNumber": {
+      "type": "integer",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0
+    },
+    "HostProvision": {
+      "type": "object",
+      "properties": {
+        "nodespec_digest": {
+          "$ref": "#/$defs/HostHash"
+        },
+        "profile_id": {
+          "$ref": "#/$defs/HostId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "profile_id",
+        "nodespec_digest"
+      ]
+    },
+    "HostReconciliation": {
+      "type": "object",
+      "properties": {
+        "evidence_digest": {
+          "$ref": "#/$defs/HostHash"
+        },
+        "reconciliation_id": {
+          "$ref": "#/$defs/HostId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "reconciliation_id",
+        "evidence_digest"
+      ]
+    },
+    "HostRelease": {
+      "type": "object",
+      "properties": {
+        "git_sha": {
+          "$ref": "#/$defs/HostGitSha"
+        },
+        "image_digest": {
+          "$ref": "#/$defs/HostHash"
+        },
+        "migration_scope": {
+          "$ref": "#/$defs/HostMigrationScope"
+        },
+        "package_digest": {
+          "$ref": "#/$defs/HostHash"
+        },
+        "rollback_safe": {
+          "type": "boolean"
+        },
+        "rules_abi": {
+          "$ref": "#/$defs/HostId"
+        },
+        "signature": {
+          "$ref": "#/$defs/HostSignature"
+        },
+        "signer_key_id": {
+          "$ref": "#/$defs/HostId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "image_digest",
+        "git_sha",
+        "package_digest",
+        "rules_abi",
+        "migration_scope",
+        "rollback_safe",
+        "signer_key_id",
+        "signature"
+      ]
+    },
+    "HostSignature": {
+      "type": "string",
+      "maxLength": 86,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]{86}(?![\\s\\S])"
+    },
+    "HostTransition": {
+      "type": "object",
+      "properties": {
+        "drain_receipt": {
+          "$ref": "#/$defs/HostHash"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "drain_receipt"
+      ]
+    }
+  }
+}

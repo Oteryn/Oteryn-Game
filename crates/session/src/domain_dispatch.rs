@@ -1,7 +1,30 @@
 //! Apply typed domain deltas to this connection after envelope validation.
 use super::*;
 
+/// Decode a stash reply with the stack metadata selected for its connection.
+pub fn decode_stash_reply_with_stack_maximum(
+    payload: &[u8],
+    stack_maximum: bool,
+) -> Result<stash::StashReply, SessionError> {
+    let mut reply = stash::decode_stash_reply(payload)
+        .map_err(|_| SessionError::Protocol(FoundationProtocolError::MalformedFrame))?;
+    if !stack_maximum {
+        for row in &mut reply.rows {
+            row.stack_maximum = None;
+        }
+    }
+    Ok(reply)
+}
+
 impl<S: SessionStream> Session<S> {
+    /// Decode a stash reply using the stack metadata negotiated on this connection.
+    pub fn decode_stash_reply(&self, payload: &[u8]) -> Result<stash::StashReply, SessionError> {
+        decode_stash_reply_with_stack_maximum(
+            payload,
+            self.is_selected(stash::CAPABILITY_STASH_STACK_MAXIMUM_V1),
+        )
+    }
+
     /// The domain store: applies one validated `StateDelta` by its own domain. It must be based
     /// on exactly the stored revision, carry the domain's registered `delta_type` and, where the
     /// domain has one, the loaded `content_generation`. Nothing is stored unless every check and
@@ -38,8 +61,12 @@ impl<S: SessionStream> Session<S> {
                 let malformed = || SessionError::Protocol(FoundationProtocolError::MalformedFrame);
                 let payload = match domain_id {
                     stash::DOMAIN_STASH => {
-                        stash::decode_stash_reply(delta.payload).map_err(|_| malformed())?;
-                        delta.payload.to_vec()
+                        let reply = self.decode_stash_reply(delta.payload)?;
+                        if self.is_selected(stash::CAPABILITY_STASH_STACK_MAXIMUM_V1) {
+                            delta.payload.to_vec()
+                        } else {
+                            stash::encode_stash_reply(&reply).map_err(|_| malformed())?
+                        }
                     }
                     market::STATE_DOMAIN_MARKET => {
                         market::decode_reply(delta.payload).map_err(|_| malformed())?;
@@ -113,7 +140,11 @@ impl<S: SessionStream> Session<S> {
                         value,
                     ))
                 } else {
-                    let value = npc_service::decode_npc_trade_window_for(delta.payload, self.is_selected(oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1))
+                    let value = npc_service::decode_npc_trade_window_selected(
+                        delta.payload,
+                        self.is_selected(oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1),
+                        self.is_selected(oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1),
+                    )
                         .map_err(|_| SessionError::SessionUnusable)?;
                     SessionEvent::NpcTradeWindow(applied(
                         server_sequence,
@@ -283,7 +314,10 @@ impl<S: SessionStream> Session<S> {
                     actor_spell::DELTA_TYPE_ACTOR_VITALS_V1,
                     self.vitals_revision,
                 )?;
-                let vitals = actor_spell::decode_actor_vitals(delta.payload)?;
+                let vitals = actor_spell::decode_actor_vitals_delta(
+                    delta.payload,
+                    self.is_selected(actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1),
+                )?;
                 self.actor_vitals = Some(vitals);
                 self.vitals_revision = new_revision;
                 Ok(SessionEvent::ActorVitals(applied(

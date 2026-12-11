@@ -21,6 +21,7 @@ REGISTERED_TALK_QUESTS = {
     "oteryn:quest.authored.annual_autumn_vintage",
     "oteryn:quest.authored.demon_wars_world_change",
     "oteryn:quest.barbarian_test",
+    "oteryn:quest.bored_mini_world_change",
 }
 
 REGISTERED_TALK_STAGES = {(key, "s1") for key in REGISTERED_TALK_QUESTS} | {

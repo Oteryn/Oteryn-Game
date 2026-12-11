@@ -7,8 +7,9 @@ use crate::durability::character_build::{BuildCommitOutcome, BuildFormula, Build
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence,
 };
+use crate::durability::character_revision_sequencer::RevisionSlot;
 use crate::durability::fresh_admission::FreshAdmissionStore;
-use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, GameSessionState};
 use crate::gameplay_transport::AdmissionRetryBudget;
 use crate::spell::mana_training::RetainedTrainingCheckpoint;
 #[cfg(test)]
@@ -25,27 +26,91 @@ pub(in crate::gameplay_transport) enum TrainingSave {
     Unknown,
 }
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn lock_training_turn(
+        &self,
+        character: crate::domain::CharacterId,
+    ) -> Result<
+        (
+            RevisionSlot,
+            tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
+            tokio::sync::MutexGuard<'_, super::ChannelSpellStates>,
+        ),
+        DurabilityError,
+    > {
+        let deadline = crate::gameplay_transport::operation_deadline(
+            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        );
+        crate::gameplay_transport::within_operation(deadline, async {
+            loop {
+                let slot = self
+                    .root
+                    .without_holder_reservation(self.revision_sequencer.acquire(character))
+                    .await;
+                let Ok(runtime) = self.runtime.try_lock() else {
+                    drop(slot);
+                    drop(
+                        self.root
+                            .without_holder_reservation(self.runtime.lock())
+                            .await,
+                    );
+                    continue;
+                };
+                let Ok(states) = self.states.spell_states.try_lock() else {
+                    drop((runtime, slot));
+                    drop(
+                        self.root
+                            .without_holder_reservation(self.states.spell_states.lock())
+                            .await,
+                    );
+                    continue;
+                };
+                return (slot, runtime, states);
+            }
+        })
+        .await
+        .map_err(|_| DurabilityError::RootPassDeadlineExceeded)
+    }
+
     pub(in crate::gameplay_transport) async fn save_spell_training(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
         force: bool,
     ) -> TrainingSave {
-        let Ok(_foreground) = self.root.foreground_demand() else {
-            return TrainingSave::Unknown;
-        };
-        // Let an already running profile finish under its existing locks before
-        // starting the unchanged command read deadline.
-        {
-            let _runtime = self.runtime.lock().await;
-            let _states = self.states.spell_states.lock().await;
-        }
         let budget = AdmissionRetryBudget::for_command(self.root);
         self.save_spell_training_with_budget(actor, session, force, &budget)
             .await
     }
 
+    pub(in crate::gameplay_transport) async fn save_periodic_spell_training(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> TrainingSave {
+        if !self.root.background_holder_ready() {
+            return TrainingSave::NotApplicable;
+        }
+        let budget = AdmissionRetryBudget::for_optional_read(self.root);
+        self.save_spell_training_with_budget(actor, session, false, &budget)
+            .await
+    }
+
     pub(in crate::gameplay_transport) async fn save_spell_training_with_budget(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        force: bool,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> TrainingSave {
+        crate::gameplay_transport::within_operation(
+            budget.deadline,
+            self.save_spell_training_until(actor, session, force, budget),
+        )
+        .await
+        .unwrap_or(TrainingSave::Unknown)
+    }
+
+    async fn save_spell_training_until(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
@@ -171,9 +236,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return TrainingSave::Unknown;
         };
-        // CHAR-REV-SEQ-1: this Character's revision writer, held across the save and its
-        // reconciliation and taken before the runtime lock.
-        let mut slot = self.revision_sequencer.acquire(character).await;
         let Ok(root) = budget
             .retry_durability("training_character", async || {
                 self.root
@@ -194,8 +256,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             scope_ownership_generation: current.current_scope_generation(),
             expected_character_revision: root.revision,
         };
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
+        // Keep the existing reservation order. The writer independently verifies
+        // the readback's generation and root revision when this slot is acquired.
+        let Ok((slot, runtime, mut states)) = self.lock_training_turn(character).await else {
+            return TrainingSave::Unknown;
+        };
         let binding = runtime.binding();
         if current_fence.runtime_scope != binding.runtime_scope()
             || current_fence.scope_ownership_generation != binding.scope_generation()
@@ -230,35 +295,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(None) => return TrainingSave::NotApplicable,
                 Err(_) => return TrainingSave::Unknown,
             };
-            let retained = RetainedTrainingCheckpoint {
-                fence: current_fence,
-                prepared,
-                formula_digest: formula.digest(),
-            };
+            let retained =
+                RetainedTrainingCheckpoint::new(current_fence, prepared, formula.digest());
             if state.retain_training_checkpoint(retained.clone()).is_err() {
                 return TrainingSave::Unknown;
             }
             retained
         };
-        // The Channel lock preserves this exact actor/training predecessor through
-        // one bounded semantic pass; all current DB fences are independently read.
-        // A retained checkpoint replays at the exact revision it was prepared for.
+        // The retained checkpoint reserves the exact live predecessor. SQL
+        // independently verifies its durable session and Character fence.
+        drop(states);
+        drop(runtime);
         let outcome = slot
-            .commit_build(
+            .commit_training_checkpoint(
                 self.root,
                 self.character,
                 self.holder,
                 retained.fence,
                 retained.prepared.request.clone(),
                 formula,
-                Some(retained.fence.expected_character_revision),
             )
             .await;
-        // The write is never part of the retry. Its readback may yield only
-        // after the runtime/state guards are gone; each read-only attempt
-        // revalidates the retained occurrence under newly acquired guards.
-        drop(states);
-        drop(runtime);
+        // The write consumed the revision slot. Readback revalidates the exact occurrence.
         if matches!(outcome, Err(CharacterProgressionError::RespawnPending)) {
             return TrainingSave::FencedOut;
         }
@@ -286,8 +344,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         expected: &RetainedTrainingCheckpoint,
         outcome: &Result<BuildCommitOutcome, CharacterProgressionError>,
     ) -> Result<TrainingSave, DurabilityError> {
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
+        let (receipt, refresh) = match outcome {
+            Ok(
+                BuildCommitOutcome::Committed(receipt)
+                | BuildCommitOutcome::AlreadyCommitted(receipt),
+            ) => (Some(receipt.clone()), None),
+            Err(CharacterProgressionError::RespawnPending) => return Ok(TrainingSave::FencedOut),
+            Err(error) => {
+                let receipt = self
+                    .root
+                    .reconcile_character_build(self.character, expected.prepared.request.occurrence)
+                    .await
+                    .map_err(progression_read_error)?;
+                let refresh = if receipt.is_none() {
+                    let refence = match error {
+                        CharacterProgressionError::CharacterRevisionMismatch => false,
+                        CharacterProgressionError::AuthorityRejected => true,
+                        _ => return Ok(TrainingSave::Unknown),
+                    };
+                    let current = self
+                        .uncommitted_checkpoint_fence(store, session, expected)
+                        .await;
+                    let fence = match current {
+                        Ok(Some(fence)) => fence,
+                        Ok(None) if refence => return Ok(TrainingSave::FencedOut),
+                        Ok(None) => return Ok(TrainingSave::Unknown),
+                        Err(error) if !refence || error.is_holder_unavailable() => {
+                            return Err(error);
+                        }
+                        Err(_) => return Ok(TrainingSave::FencedOut),
+                    };
+                    Some((fence, refence))
+                } else {
+                    None
+                };
+                (receipt, refresh)
+            }
+        };
+        let fresh = if receipt.is_some() {
+            Some(store.current_session_at(session).await?.0)
+        } else {
+            None
+        };
+        let (_slot, runtime, mut states) =
+            self.lock_training_turn(expected.fence.character_id).await?;
         if runtime.owner_fence().is_err() || runtime.player_control_facts(actor, session).is_err() {
             return Ok(TrainingSave::FencedOut);
         }
@@ -295,6 +395,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // A newly reserved spell is not proof of stale authority.
             return Ok(TrainingSave::Unknown);
         };
+        let binding = runtime.binding();
+        if let Some(fresh) = &fresh
+            && (fresh.session_state() == GameSessionState::Terminal
+                || fresh.current_connection_generation() != expected.fence.connection_generation
+                || fresh.current_character_lease().generation()
+                    != expected.fence.character_lease_generation
+                || fresh.current_runtime_scope() != expected.fence.runtime_scope
+                || fresh.current_scope_generation() != expected.fence.scope_ownership_generation
+                || fresh.current_runtime_scope() != binding.runtime_scope()
+                || fresh.current_scope_generation() != binding.scope_generation())
+        {
+            return Ok(TrainingSave::FencedOut);
+        }
+        if receipt.is_some() && expected.was_installed() {
+            return Ok(TrainingSave::Saved);
+        }
         let Some(retained) = state.pending_training_checkpoint() else {
             return Ok(TrainingSave::Unknown);
         };
@@ -307,95 +423,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Hits may bank while the readback waits. Keep their current retained
         // copy; the physical request, formula and authority above must not move.
         let retained = retained.clone();
-        let binding = runtime.binding();
-        let receipt = match outcome {
-            Ok(
-                BuildCommitOutcome::Committed(receipt)
-                | BuildCommitOutcome::AlreadyCommitted(receipt),
-            ) => receipt.clone(),
-            Err(CharacterProgressionError::CharacterRevisionMismatch) => {
-                match self
-                    .root
-                    .reconcile_character_build(self.character, retained.prepared.request.occurrence)
-                    .await
-                    .map_err(progression_read_error)?
-                {
-                    Some(receipt) => receipt,
-                    None => {
-                        let Some(refreshed) = self
-                            .uncommitted_checkpoint_fence(store, session, &retained)
-                            .await?
-                        else {
-                            return Ok(TrainingSave::Unknown);
-                        };
-                        if refreshed.runtime_scope != binding.runtime_scope()
-                            || refreshed.scope_ownership_generation != binding.scope_generation()
-                        {
-                            return Ok(TrainingSave::Unknown);
-                        }
-                        let _ = state.refresh_training_checkpoint_revision(&retained, refreshed);
-                        return Ok(TrainingSave::Unknown);
-                    }
-                }
-            }
-            Err(CharacterProgressionError::RespawnPending) => return Ok(TrainingSave::FencedOut),
-            Err(CharacterProgressionError::AuthorityRejected) => {
-                // A proven absent receipt permits the existing re-fence only.
-                // No readback retry issues this checkpoint's write again.
-                match self
-                    .root
-                    .reconcile_character_build(self.character, retained.prepared.request.occurrence)
-                    .await
-                    .map_err(progression_read_error)?
-                {
-                    Some(receipt) => receipt,
-                    None => {
-                        let current = match self
-                            .uncommitted_checkpoint_fence(store, session, &retained)
-                            .await
-                        {
-                            Ok(Some(current)) => current,
-                            Err(DurabilityError::RootUnavailable) => {
-                                return Err(DurabilityError::RootUnavailable);
-                            }
-                            Ok(None) | Err(_) => return Ok(TrainingSave::FencedOut),
-                        };
-                        if current.runtime_scope != binding.runtime_scope()
-                            || current.scope_ownership_generation != binding.scope_generation()
-                            || state
-                                .refence_uncommitted_training_checkpoint(&retained, current)
-                                .is_err()
-                        {
-                            return Ok(TrainingSave::FencedOut);
-                        }
-                        return Ok(TrainingSave::Unknown);
-                    }
-                }
-            }
-            Err(_) => match self
-                .root
-                .reconcile_character_build(self.character, retained.prepared.request.occurrence)
-                .await
-                .map_err(progression_read_error)?
+        if let Some((fence, refence)) = refresh {
+            if fence.runtime_scope != binding.runtime_scope()
+                || fence.scope_ownership_generation != binding.scope_generation()
             {
-                Some(receipt) => receipt,
-                None => return Ok(TrainingSave::Unknown),
-            },
-        };
-        // A receipt is history. Resolve current authority while the same locks
-        // still protect the actor and retained occurrence selected above.
-        let (fresh, _) = store.current_session_at(session).await?;
-        if fresh.session_state() == GameSessionState::Terminal
-            || fresh.current_connection_generation() != retained.fence.connection_generation
-            || fresh.current_character_lease().generation()
-                != retained.fence.character_lease_generation
-            || fresh.current_runtime_scope() != retained.fence.runtime_scope
-            || fresh.current_scope_generation() != retained.fence.scope_ownership_generation
-            || fresh.current_runtime_scope() != binding.runtime_scope()
-            || fresh.current_scope_generation() != binding.scope_generation()
-        {
-            return Ok(TrainingSave::FencedOut);
+                return Ok(if refence {
+                    TrainingSave::FencedOut
+                } else {
+                    TrainingSave::Unknown
+                });
+            }
+            if refence {
+                if state
+                    .refence_uncommitted_training_checkpoint(&retained, fence)
+                    .is_err()
+                {
+                    return Ok(TrainingSave::FencedOut);
+                }
+            } else {
+                let _ = state.refresh_training_checkpoint_revision(&retained, fence);
+            }
+            return Ok(TrainingSave::Unknown);
         }
+        let Some(receipt) = receipt else {
+            return Ok(TrainingSave::Unknown);
+        };
         if state
             .commit_training_checkpoint(retained.prepared, &receipt)
             .is_err()

@@ -1,0 +1,137 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.giant_smithhammer_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/giant_smithhammer/lever",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/0",
+              "/rules/0/branch/1/when/unresolved",
+              "/rules/0/branch/1/then/0"
+            ],
+            "semantics": {
+              "tile": [
+                32780,
+                32231,
+                8
+              ],
+              "target_item_id": 389,
+              "lever_uid": 30024,
+              "operation": "If lever item 2772 is used and the tile contains item 389, remove item 389 and transform to 2773. If lever item 2773 is used and the tile lacks item 389, create one item 389 and transform to 2772. Otherwise leave the tile and lever as-is."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/giant_smithhammer/lever.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/giant_smithhammer/lever.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/giant_smithhammer/lever.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/giant_smithhammer/lever.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/giant_smithhammer/lever.lua",
+                "line": 17
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/giant_smithhammer/lever.lua",
+        "line": 7
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/giant_smithhammer/lever",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/0",
+              "/rules/0/branch/1/when/unresolved",
+              "/rules/0/branch/1/then/0"
+            ],
+            "semantics": {
+              "tile": [
+                32780,
+                32231,
+                8
+              ],
+              "target_item_id": 389,
+              "lever_uid": 30024,
+              "operation": "If lever item 2772 is used and the tile contains item 389, remove item 389 and transform to 2773. If lever item 2773 is used and the tile lacks item 389, create one item 389 and transform to 2772. Otherwise leave the tile and lever as-is."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/giant_smithhammer/lever.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/giant_smithhammer/lever.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/giant_smithhammer/lever.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/giant_smithhammer/lever.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/giant_smithhammer/lever.lua",
+                "line": 17
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/giant_smithhammer/lever.lua",
+        "line": 7
+      }
+    }
+  ],
+  "unresolved": []
+}

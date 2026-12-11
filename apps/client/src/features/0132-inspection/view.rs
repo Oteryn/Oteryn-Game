@@ -14,9 +14,14 @@ impl PlayLink {
     ) -> T {
         read(&lock(&self.mailbox).discovery.inspection)
     }
-    /// Close/reopen only the existing presentation flag; preserve in-flight work and replies.
+    /// Preserve in-flight work and item replies across visibility changes.
     pub fn inspection_set_open(&self, open: bool) {
-        lock(&self.mailbox).discovery.inspection.open = open;
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.discovery.inspection;
+        if panel.open != open {
+            panel.open = open;
+            panel.permission_requests = None;
+        }
     }
     #[cfg(all(test, bevy_shell))]
     pub(crate) fn bevy_item_details_selected(&self, selected: bool) {
@@ -80,11 +85,21 @@ fn projected_text(mailbox: &Mailbox, panel: &oteryn_client_ui::inspection::Panel
     {
         text.push_str("\r\nRelated market offers:\r\n");
         text.push_str(&oteryn_client_ui::market::panel_text(&mailbox.market));
+        if let Some(feedback) = mailbox.market.details.feedback {
+            text.push_str("\r\n");
+            text.push_str(feedback);
+        }
     }
     text
 }
 
 impl crate::play::PlayView {
+    #[cfg(bevy_shell)]
+    pub(crate) fn inspection_requester_name(&self, requester: oteryn_session::EntityRef) -> Option<&str> {
+        self.entities.iter().find(|entity| entity.entity == requester)?
+            .display_name.as_ref()?.as_str().ok()
+    }
+
     #[cfg(bevy_shell)]
     pub(crate) fn inspection_preview(
         &self,

@@ -191,8 +191,13 @@ fn isle_item_and_travel_holds_never_return_success_text_or_storage_changes() -> 
     assert!(
         book.respond("oteryn:npc.rapanaio_boat", "yes", 9, &stored(&[]))
             .is_none(),
-        "source topic9 remains unreachable"
+        "repeat confirmation requires the durable voyage flag"
     );
+    let eligible = BTreeMap::from([(format!("{KV_PREFIX}rapanaio-travel"), 1)]);
+    let plan = book
+        .respond("oteryn:npc.rapanaio_boat", "yes", 9, &eligible)
+        .ok_or("repeat confirmation owned by the voyage")?;
+    assert!(plan.held && plan.transition.is_none() && plan.lines.is_empty());
     Ok(())
 }
 

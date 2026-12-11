@@ -393,7 +393,7 @@ impl RevisionSlot {
 
     /// One Wheel allocation change at the cursor (WHEEL-0 §4). Its binding excludes the
     /// CharacterRevision (the request carries the expected `wheel_revision`), so a mismatch
-    /// reloads the cursor and retries once; a refusal writes nothing.
+    /// reloads the cursor and retries once. Replace Vessel retains rule refusals.
     #[allow(
         clippy::too_many_arguments,
         dead_code,
@@ -421,6 +421,7 @@ impl RevisionSlot {
             facts,
             gate,
             &|| true,
+            None,
         )
         .await
     }
@@ -438,6 +439,7 @@ impl RevisionSlot {
         facts: WheelChangeFacts,
         gate: &G,
         admit: &(impl Fn() -> bool + Sync),
+        encode_refusal: Option<&super::character_wheel::EncodeVesselRefusal<'_>>,
     ) -> Result<WheelCommitOutcome, CharacterProgressionError> {
         self.sequenced(
             root_revision(root, authority),
@@ -453,6 +455,7 @@ impl RevisionSlot {
                     facts,
                     gate,
                     admit,
+                    encode_refusal,
                 )
             },
         )

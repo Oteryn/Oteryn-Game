@@ -161,7 +161,7 @@ pub fn review_pending_at(
     }
     let approved = consent(&preview);
     if approved {
-        save(&preview, destination, true)?;
+        crate::support_delivery::approved_file(|| save(&preview, destination, true))?;
     }
     std::fs::remove_file(pending)?;
     Ok(approved)

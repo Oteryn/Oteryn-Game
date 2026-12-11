@@ -27,6 +27,9 @@ impl EquipmentEffectInput<'_> {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EquipmentEffects {
     pub skills: BTreeMap<AbilitySkill, i64>,
+    /// Fist, club, sword, axe, distance, shielding, fishing and magic level.
+    pub imbuement_skills: [u32; 8],
+    pub imbuement_speed: i32,
     pub stat_flats: BTreeMap<AbilityStat, i64>,
     pub stat_percents: BTreeMap<AbilityStat, ReferenceRationalPercent>,
     pub speed: i64,

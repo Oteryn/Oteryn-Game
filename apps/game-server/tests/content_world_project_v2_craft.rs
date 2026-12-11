@@ -67,7 +67,8 @@ fn item_conversion_committed_family_round_trips_through_content_dispatch() {
         serde_json::from_str(include_str!("../../../content/craft/recipes.json"))
             .expect("catalogue");
     let rows = catalogue["records"].as_array().expect("recipes").clone();
-    assert_eq!(rows.len(), 130);
+    let recipe_count = rows.len();
+    assert_eq!(recipe_count, 131);
     let mechanical = rows
         .iter()
         .find(|r| r["identity"]["key"] == "oteryn:item-conversion.corpse-mechanical")
@@ -90,7 +91,7 @@ fn item_conversion_committed_family_round_trips_through_content_dispatch() {
         .expect("snapshot")
         .parse(wide)
         .expect("dispatch v2 parser");
-    assert_eq!(parsed.v2().expect("v2").declarations.len(), 130);
+    assert_eq!(parsed.v2().expect("v2").declarations.len(), recipe_count);
     assert_eq!(
         parsed
             .canonical_documents(wide)

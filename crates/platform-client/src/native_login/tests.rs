@@ -675,6 +675,19 @@ fn client_build_gate_update_requires_a_valid_pointer() {
         valid.replace("https://", "https:///"),
         valid.replace("https://", "https://user@"),
         valid.replace(
+            "oteryn.com/download",
+            "oteryn.com.attacker.example/download",
+        ),
+        valid.replace("oteryn.com/download", "oteryn.com/redirect"),
+        valid.replace(
+            "oteryn.com/download",
+            "oteryn.com/download?next=https://attacker.example",
+        ),
+        valid.replace(
+            "oteryn.com/download",
+            "oteryn.com/download#attacker.example",
+        ),
+        valid.replace(
             r#""update_channel":"stable""#,
             r#""update_channel":"stable","update_channel":"beta""#,
         ),

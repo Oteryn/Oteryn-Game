@@ -2,8 +2,8 @@
 //! Capability 576 adds type 2 Party join and leave notices on the same domain revision.
 use super::*;
 use oteryn_protocol_oteryn::zones_nologout::{
-    CAPABILITY_BOSS_DEFEATED_V1, CAPABILITY_ZONES_NOLOGOUT_V1, SERVER_MESSAGES_EMPTY_SNAPSHOT,
-    STATE_DOMAIN_SERVER_MESSAGES, decode_server_message,
+    CAPABILITY_ZONES_NOLOGOUT_V1, SERVER_MESSAGES_EMPTY_SNAPSHOT, STATE_DOMAIN_SERVER_MESSAGES,
+    decode_server_message,
 };
 
 pub(super) fn validate_join(
@@ -51,7 +51,7 @@ pub(super) fn apply<S: SessionStream>(
             domain_id: STATE_DOMAIN_SERVER_MESSAGES,
         });
     }
-    let boss_defeats = session.is_selected(CAPABILITY_BOSS_DEFEATED_V1);
+    let selected_capabilities = &session.selected_capabilities;
     let party_notices = session.is_selected(party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1);
     let delta = decode_state_delta(payload)?;
     let entry = session
@@ -83,10 +83,10 @@ pub(super) fn apply<S: SessionStream>(
     check_delta(&delta, 1, entry.1)?;
     let value = decode_server_message(delta.payload)
         .map_err(|_| SessionError::Protocol(FoundationProtocolError::MalformedFrame))?;
-    if matches!(value, ServerMessage::BossDefeated(_)) && !boss_defeats {
-        return Err(SessionError::CapabilityNotSelected {
-            capability: CAPABILITY_BOSS_DEFEATED_V1,
-        });
+    if let Some(capability) = value.required_capability()
+        && !selected_capabilities.contains(&capability)
+    {
+        return Err(SessionError::CapabilityNotSelected { capability });
     }
     entry.1 = delta.new_revision;
     Ok(SessionEvent::ServerMessage(AppliedDelta {

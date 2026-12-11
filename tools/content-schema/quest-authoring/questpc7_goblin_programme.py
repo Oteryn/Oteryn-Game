@@ -5,6 +5,8 @@ import hashlib
 import json
 import re
 
+from quest_native_witness import source_shard_digest
+
 QUEST = "oteryn:quest.goblin_merchant_quest"
 TRACK = "oteryn:quest-progress/questpc7/goblin/"
 NPC = "oteryn:npc.rafzan"
@@ -48,7 +50,7 @@ def append(root, callbacks, inputs, pin, offers):
         raise ValueError("GOBLIN_SOURCE_TOOL_PRICE_DRIFT")
     sources = [
         f"canonical:{path}:1#/records/{index}/definition:sha256:"
-        + hashlib.sha256(raw).hexdigest(),
+        + source_shard_digest(raw),
         f"crystal:{pin}:{npc_path}:73-90:sha256:" + hashlib.sha256(npc).hexdigest(),
     ]
 

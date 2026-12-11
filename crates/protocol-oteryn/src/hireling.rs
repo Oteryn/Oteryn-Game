@@ -73,6 +73,14 @@ mod tests {
     }
 
     #[test]
+    fn legacy_hireling_reply_bytes_are_unchanged() {
+        assert_eq!(encode_reply(false), [0]);
+        assert_eq!(encode_reply(true), [1]);
+        assert_eq!(decode_reply(&[0]), Some(false));
+        assert_eq!(decode_reply(&[1]), Some(true));
+    }
+
+    #[test]
     fn canonical_replies_round_trip() {
         for active in [false, true] {
             assert_eq!(decode_reply(&encode_reply(active)), Some(active));

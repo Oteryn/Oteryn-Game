@@ -153,7 +153,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             callback.clone()
         };
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
         let fence = self
@@ -168,7 +168,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .active_generation
             .and_then(|g| g.native_gameplay())
             .ok_or(())?;
-        let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let weights = NativeItemWeights(native).for_admission(self);
         let use_ = QuestCarriedUse {
             source,
             recipe_target: Some(target),

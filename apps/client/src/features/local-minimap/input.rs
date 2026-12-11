@@ -1,4 +1,5 @@
 use crate::play::PlayView;
+use oteryn_client_ui::minimap::{COLUMNS, ROWS, TILE_PX};
 
 impl PlayView {
     /// Intentionally captures every click in the overlay rectangle before world selection.
@@ -8,20 +9,16 @@ impl PlayView {
             return false;
         }
         // Even an unrepresentable goal at the world edge belongs to the overlay.
-        if !(0.0..f64::from(
-            oteryn_client_ui::minimap::COLUMNS * oteryn_client_ui::minimap::TILE_PX,
-        ))
-            .contains(&x)
-            || !(0.0..f64::from(
-                oteryn_client_ui::minimap::ROWS * oteryn_client_ui::minimap::TILE_PX,
-            ))
-                .contains(&y)
+        if !(0.0..f64::from(COLUMNS * TILE_PX)).contains(&x)
+            || !(0.0..f64::from(ROWS * TILE_PX)).contains(&y)
         {
             return false;
         }
         let goal = {
             let map = super::state::lock(&self.minimap);
-            map.position((x / 4.0) as i32, (y / 4.0) as i32)
+            map.marker_at_pixel(x as i32, y as i32).or_else(|| {
+                map.position((x / f64::from(TILE_PX)) as i32, (y / f64::from(TILE_PX)) as i32)
+            })
         };
         if let Some((x, y, floor)) = goal
             && floor == self.floor
@@ -107,26 +104,37 @@ impl PlayView {
     }
 }
 
+#[cfg(bevy_shell)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AtlasFlagIcon {
+    Local(u8),
+    Quest,
+    Personal,
+}
+
+#[cfg(bevy_shell)]
+pub(crate) type AtlasFlag = (u16, u16, AtlasFlagIcon, String);
+
 impl PlayView {
     #[cfg(bevy_shell)]
-    pub(crate) fn atlas_flags(&self, bounds: [u16; 4], floor: i8) -> Vec<(u16, u16, u8, String)> {
+    pub(crate) fn atlas_flags(&self, bounds: [u16; 4], floor: i8) -> Vec<AtlasFlag> {
         let map = super::state::lock(&self.minimap);
         let mut flags = Vec::new();
         let [left, top, right, bottom] = bounds.map(i32::from);
-        let mut add = |x: i32, y: i32, z: i16, icon: u8, label: &str| {
+        let mut add = |x: i32, y: i32, z: i16, icon: AtlasFlagIcon, label: &str| {
             if z == i16::from(floor) && (left..=right).contains(&x) && (top..=bottom).contains(&y) {
                 flags.push((x as u16, y as u16, icon, label.to_owned()));
             }
         };
         for m in &map.markers {
-            add(m.x, m.y, m.floor, m.color, &m.label);
+            add(m.x, m.y, m.floor, AtlasFlagIcon::Local(m.color), &m.label);
         }
         for m in &map.quest_marks.0 {
             add(
                 i32::from(m.x),
                 i32::from(m.y),
                 i16::from(m.floor),
-                5,
+                AtlasFlagIcon::Personal,
                 &m.text,
             );
         }
@@ -138,7 +146,7 @@ impl PlayView {
             .collect();
         for m in &map.quest_markers {
             if !personal.contains(&(m.x, m.y, m.floor)) {
-                add(m.x, m.y, m.floor, 4, &m.label);
+                add(m.x, m.y, m.floor, AtlasFlagIcon::Quest, &m.label);
             }
         }
         flags
@@ -198,6 +206,22 @@ impl PlayView {
 }
 
 impl PlayView {
+    #[cfg(bevy_shell)]
+    pub(crate) fn minimap_marker_edit_binding(&self, at: (i32, i32, i16)) -> Option<u64> {
+        let map = super::state::lock(&self.minimap);
+        (!map.has_quest_marker(at)).then_some(map.binding_generation)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn request_minimap_marker_edit(&self, at: (i32, i32, i16), binding: u64) -> bool {
+        let mut map = super::state::lock(&self.minimap);
+        if map.binding_generation != binding || map.has_quest_marker(at) {
+            return false;
+        }
+        map.pending_edit = Some(at);
+        true
+    }
+
     #[cfg(bevy_shell)]
     pub(crate) fn take_minimap_marker_edit(&self) -> Option<(i32, i32, i16)> {
         super::state::lock(&self.minimap).pending_edit.take()

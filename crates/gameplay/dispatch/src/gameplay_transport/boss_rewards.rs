@@ -9,7 +9,7 @@ use oteryn_protocol_oteryn::boss_rewards as wire;
 
 #[path = "boss_rewards/physical.rs"]
 mod physical;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "boss_rewards/tests.rs"]
 mod tests;
 
@@ -108,7 +108,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return GuildReply::Rejected;
         }
         let command = CommandRef::new(admitted.game_session_id, command_id);
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return refused(&request, wire::BossRewardStatus::Busy);
         };
         let Some(generation_native) = self
@@ -146,7 +146,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         self.holder,
                         fence,
                         candidate.clone(),
-                        &super::item_ref_admission::NativeItemWeights(generation_native),
+                        &super::item_ref_admission::NativeItemWeights(generation_native).with_suspended_imbuements(self, None),
                         true,
                     )
                     .await
@@ -217,7 +217,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     self.holder,
                     fence,
                     candidate.clone(),
-                    &super::item_ref_admission::NativeItemWeights(native),
+                    &super::item_ref_admission::NativeItemWeights(native).with_suspended_imbuements(self, None),
                     false,
                 )
                 .await

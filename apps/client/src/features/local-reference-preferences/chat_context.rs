@@ -126,6 +126,16 @@ impl SettingsState {
                 }
             }
             if guild
+                && self
+                    .guild_channel_session
+                    .as_ref()
+                    .is_none_or(|(mailbox, scope)| (mailbox.as_ptr() as usize, *scope) != session)
+            {
+                self.guild_channel_session =
+                    Some((std::sync::Arc::downgrade(&link.mailbox), session.1));
+                self.restore_guild_channel = true;
+            }
+            if guild
                 && std::mem::take(&mut self.restore_guild_channel)
                 && !console.channels.contains(&ChannelTab::Guild)
             {

@@ -8,6 +8,7 @@ use super::super::{
 use super::{GameModal, modal::ModalGuard};
 use bevy::{clipboard::Clipboard, input_focus::InputFocus, prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::inspection::{Panel, Request};
+use oteryn_session::EntityRef;
 pub(in crate::bevy_shell) fn player_context(
     owner: &HostOwner,
     tile: oteryn_renderer::TileCoord,
@@ -51,6 +52,9 @@ struct Key {
 enum Kind {
     Inspect,
     Refresh,
+    Ask,
+    Requests,
+    Grant(EntityRef),
     Copy,
     Cyclopedia,
     Proficiency,
@@ -95,8 +99,11 @@ fn project(
     mut focus: ResMut<InputFocus>,
     parents: Query<&ChildOf>,
 ) {
-    let model = owner.play.as_ref().map(|play| play.link.inspection_panel());
-    let Some(model) = model.filter(|model| model.open) else {
+    let model = owner
+        .play
+        .as_ref()
+        .map(|play| (play, play.link.inspection_panel()));
+    let Some((play, model)) = model.filter(|(_, model)| model.open) else {
         if let Some(widgets) = state.widgets.take() {
             if inside(focus.get(), widgets.overlay, &parents) {
                 focus.clear();
@@ -107,12 +114,11 @@ fn project(
         state.outfit = false;
         return;
     };
-    let selection = owner.play.as_ref().and_then(|play| {
-        play.link
-            .inventory_panel()
-            .selected_item()
-            .map(|item| item.handle)
-    });
+    let selection = play
+        .link
+        .inventory_panel()
+        .selected_item()
+        .map(|item| item.handle);
     if !state.selection_dirty
         && state
             .snapshot
@@ -166,7 +172,7 @@ fn project(
         &skin,
         widgets,
         key,
-        &model,
+        (&model, &play.view),
         selection.is_some(),
         (selected_index, outfit),
     );
@@ -202,8 +208,24 @@ fn current(owner: &HostOwner, state: &State, key: Key) -> bool {
                     })
             })
 }
-fn read_request(request: Request) -> bool {
-    !matches!(request, Request::Permission { .. })
+fn refresh_request(panel: &Panel) -> Option<Request> {
+    match panel.last_request? {
+        // Retry the read after requesting consent, never resend the permission mutation.
+        Request::Permission { action: 1, target } => target.map(Request::Player),
+        Request::Permission { .. } => None,
+        request => Some(request),
+    }
+}
+fn ask_target(panel: &Panel) -> Option<EntityRef> {
+    if panel.selected
+        && !panel.pending
+        && panel.reply.as_ref().is_some_and(|reply| reply.status == 6)
+        && let Some(Request::Player(target)) = panel.last_request
+    {
+        Some(target)
+    } else {
+        None
+    }
 }
 fn perform(owner: &HostOwner, state: &mut State, clipboard: &mut Clipboard, control: Control) {
     if !current(owner, state, control.key) {
@@ -226,9 +248,35 @@ fn perform(owner: &HostOwner, state: &mut State, clipboard: &mut Clipboard, cont
         Kind::Refresh => {
             if panel.selected
                 && !panel.pending
-                && let Some(request) = panel.last_request.filter(|request| read_request(*request))
+                && let Some(request) = refresh_request(&panel)
             {
                 play.link.inspect(request);
+            }
+        }
+        Kind::Ask => {
+            if let Some(target) = ask_target(&panel) {
+                play.link.inspect(Request::Permission {
+                    action: 1,
+                    target: Some(target),
+                });
+            }
+        }
+        Kind::Requests => {
+            play.link.inspect(Request::Permission {
+                action: 6,
+                target: None,
+            });
+        }
+        Kind::Grant(target) => {
+            if panel
+                .permission_requests
+                .as_ref()
+                .is_some_and(|requests| requests.contains(&target))
+            {
+                play.link.inspect(Request::Permission {
+                    action: 2,
+                    target: Some(target),
+                });
             }
         }
         Kind::Cyclopedia | Kind::Proficiency => {

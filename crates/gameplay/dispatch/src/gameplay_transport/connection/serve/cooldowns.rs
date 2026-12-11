@@ -4,7 +4,7 @@ use crate::gameplay_transport::spell_cooldowns as owner;
 use oteryn_protocol_oteryn::presentation as wire;
 pub(super) use owner::CooldownFeed;
 
-pub(super) fn snapshot<A: FreshAdmissionAuthority>(
+pub(super) async fn snapshot<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &AdmittedSession,
     feed: Option<&mut CooldownFeed>,
@@ -17,9 +17,15 @@ pub(super) fn snapshot<A: FreshAdmissionAuthority>(
     {
         return Ok(());
     }
-    let deadlines = feed
-        .and_then(CooldownFeed::take_snapshot)
-        .ok_or(ServeEnd::Disconnected)?;
+    // Decision A: the native-House recovery decision this waits on keeps its
+    // transport-decision bound (as in vitals) before the socket fence starts.
+    let deadlines = crate::gameplay_transport::connection::join_leaf_wait(
+        crate::durability::ROOT_RECOVERY_WINDOW,
+        feed.ok_or(ServeEnd::Disconnected)?.take_snapshot(),
+    )
+    .await
+    .flatten()
+    .ok_or(ServeEnd::Disconnected)?;
     let row = rows
         .iter_mut()
         .find(|row| row.domain_id == wire::STATE_DOMAIN_ACTOR_COOLDOWNS)
@@ -87,6 +93,8 @@ pub(super) fn frames<A: FreshAdmissionAuthority>(
             next.vitals_revision,
             revision,
             &value,
+            next.selected_capabilities
+                .contains(oteryn_protocol_oteryn::actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1),
         )
         .ok_or(ServeEnd::Disconnected)?;
         next.server_sequence = sequence;
@@ -120,11 +128,29 @@ pub(super) async fn write_batch<S: AsyncWrite + Unpin>(
     }
     tokio::time::timeout(IDLE_LIVENESS.interval, async {
         use tokio::io::AsyncWriteExt;
+        #[cfg(test)]
+        if crate::gameplay_transport::tcp_tls::FAIL_FRAME_WRITE
+            .try_with(|fail| frames.iter().any(|frame| fail(frame)))
+            .unwrap_or(false)
+        {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        #[cfg(test)]
+        if crate::gameplay_transport::tcp_tls::STALL_FRAME_WRITE
+            .try_with(|stall| frames.iter().any(|frame| stall(frame)))
+            .unwrap_or(false)
+        {
+            std::future::pending::<()>().await;
+        }
         stream.write_all(&bytes).await?;
         stream.flush().await
     })
     .await
-    .map_err(|_| ServeEnd::Disconnected)?
+    .map_err(|_| {
+        crate::gameplay_transport::tcp_tls::record_write_timeout();
+        ServeEnd::Disconnected
+    })?
+    .inspect_err(crate::gameplay_transport::tcp_tls::record_write_failure)
     .map_err(|_| ServeEnd::Disconnected)
 }
 

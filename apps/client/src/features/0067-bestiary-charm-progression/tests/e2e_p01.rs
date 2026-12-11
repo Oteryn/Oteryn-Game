@@ -129,9 +129,13 @@ fn e2e_p01_replays_query_refusal_and_kill_delta() -> Result<(), Box<dyn std::err
     let thresholds = entry.kill_thresholds;
     let line = |kills: u32| {
         let stage = thresholds.iter().filter(|t| kills >= **t).count();
-        let next = thresholds.iter().find(|t| kills < **t);
+        let [first, second, third] = thresholds;
+        let next = thresholds
+            .iter()
+            .find(|t| kills < **t)
+            .map_or_else(|| "complete".to_owned(), |threshold| threshold.to_string());
         format!(
-            "Race {}: {kills} kills, stage {stage}, thresholds {thresholds:?}, next {next:?}",
+            "Race {}: {kills} kills, stage {stage}, thresholds {first}/{second}/{third}, next {next}",
             replies.race
         )
     };
@@ -147,7 +151,7 @@ fn e2e_p01_replays_query_refusal_and_kill_delta() -> Result<(), Box<dyn std::err
     );
     apply(&mut loading, &query, &result(CommandStatus::Accepted, &replies.before));
     assert!(!loading.pending);
-    assert_eq!(loading.feedback, "Completed: Query; fee: 0 gold");
+    assert_eq!(loading.feedback, "Bestiary progress refreshed.");
     assert_eq!(race_line(&loading, replies.race)?, line(replies.kills_before));
     assert!(loading.summary.starts_with(&format!(
         "Charm points: {}; ",
@@ -158,10 +162,10 @@ fn e2e_p01_replays_query_refusal_and_kill_delta() -> Result<(), Box<dyn std::err
     // A refused ASSIGN reports the refusal and leaves the charm locked.
     panel.fields = [replies.charm.to_string(), replies.race.to_string()];
     let (mut refusing, assign) = pending(&panel, Intent::Assign)?;
-    apply(&mut refusing, &assign, &result(CommandStatus::Accepted, &replies.refused));
-    assert_eq!(
-        refusing.feedback,
-        "Server refused: Assign(CharmLocked); fee: 0 gold"
+    apply(
+        &mut refusing,
+        &assign,
+        &result(CommandStatus::Accepted, &replies.refused),
     );
     let reply = refusing.reply.as_ref().ok_or("refused reply not stored")?;
     let state = reply
@@ -176,7 +180,7 @@ fn e2e_p01_replays_query_refusal_and_kill_delta() -> Result<(), Box<dyn std::err
     // The QUERY after the credited kill shows exactly one more kill.
     let (mut hunted, query) = pending(&refusing, Intent::Query)?;
     apply(&mut hunted, &query, &result(CommandStatus::Accepted, &replies.after));
-    assert_eq!(hunted.feedback, "Completed: Query; fee: 0 gold");
+    assert_eq!(hunted.feedback, "Bestiary progress refreshed.");
     assert_eq!(race_line(&hunted, replies.race)?, line(replies.kills_after));
     assert_eq!(replies.kills_after, replies.kills_before + 1);
 

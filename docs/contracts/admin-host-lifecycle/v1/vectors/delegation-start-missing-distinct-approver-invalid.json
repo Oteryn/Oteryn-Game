@@ -1,0 +1,61 @@
+{
+  "assigned_world_id": "world-test",
+  "delegation_authorization": {
+    "binding": {
+      "admin_operation_id": "adm01-operation-test",
+      "approval_id": "adm01-approval-test",
+      "approved_verb": "start",
+      "delegation_id": "delegation-test",
+      "node_id": "node-test",
+      "operation": "world-restart",
+      "request_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "world_id": "world-test"
+    },
+    "consumed": false,
+    "expires_at": 1700000060
+  },
+  "envelope": {
+    "action": {
+      "arguments": {},
+      "verb": "start"
+    },
+    "command_id": "test-restart",
+    "contract": "oteryn.admin-host-lifecycle.v1",
+    "controls": {
+      "approvals": [
+        {
+          "admin_id": "admin-a",
+          "approval_id": "approval-test",
+          "approved_at": 1699999999
+        }
+      ],
+      "preview_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "reason": "test-only fixture",
+      "requester": "admin-a",
+      "step_up_at": 1699999999,
+      "target_confirmation": "node-test"
+    },
+    "delegation": {
+      "admin_operation_id": "adm01-operation-test",
+      "approval_id": "adm01-approval-test",
+      "approved_verb": "start",
+      "delegation_id": "delegation-test",
+      "node_id": "node-test",
+      "operation": "world-restart",
+      "request_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "world_id": "world-test"
+    },
+    "dry_run": false,
+    "environment": "production",
+    "expires_at": 1700000120,
+    "host_id": "host-test",
+    "node_id": "node-test",
+    "not_before": 1700000000,
+    "seq": 8,
+    "signature": "m_gGLj7Hr3a6rg7iNxAj4rRE_59kucaiEHDFwfQwcZRG96ieJt14W_5llN7wdJ-FRuavlIAlbprW6z9Sygz1DA",
+    "signer_key_id": "test-ops"
+  },
+  "expected": "control-missing",
+  "last_seq": 7,
+  "now": 1700000000
+}

@@ -31,3 +31,12 @@ fn srx3_cruelty_completed_handoff_retry_preserves_source_effect_once_postgres() 
         Some(super::srx3_soul_war_source_use_fixtures::RecoveryPoint::Handoff),
     )
 }
+
+
+#[test]
+fn srx3_mortal_essence_issued_source_remains_pending_when_holder_expires_postgres() -> TestResult {
+    run_source_entry_case(
+        false,
+        Some(super::srx3_soul_war_source_use_fixtures::RecoveryPoint::BusyUntilExpiry),
+    )
+}

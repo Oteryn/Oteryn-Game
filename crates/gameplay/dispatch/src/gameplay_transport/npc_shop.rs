@@ -108,7 +108,7 @@ pub(super) async fn npc_shop(
                     gold: sold.gold,
                 },
                 Err(NpcTradeStep::Refused(refusal)) => NpcShopStep::Refused(refusal),
-                Err(NpcTradeStep::Unknown) => NpcShopStep::Unknown,
+                Err(NpcTradeStep::Unknown | NpcTradeStep::Retryable) => NpcShopStep::Unknown,
                 Err(NpcTradeStep::Traded) => NpcShopStep::rejected(),
             }
         }
@@ -178,7 +178,9 @@ pub(super) fn quote_window(
     window: &oteryn_protocol_oteryn::npc_service::NpcTradeWindow,
 ) -> Option<oteryn_protocol_oteryn::npc_service::NpcTradeWindow> {
     use crate::content::ReferenceItemField::Known;
-    use oteryn_protocol_oteryn::trade_details::NpcQuoteDetails;
+    use oteryn_protocol_oteryn::trade_details::{
+        NPC_SHOPPING_BAG_PRICE, NpcPackedQuote, NpcQuoteDetails,
+    };
     let mut enriched = window.clone();
     enriched.details.clear();
     if window.offers.is_empty() {
@@ -191,6 +193,9 @@ pub(super) fn quote_window(
             .states
             .npc_conversations
             .hireling_quote(session, npc)
+    });
+    let npc_key = window.open.and_then(|(npc, _)| {
+        admission.states.npc_conversations.window_npc_key(session, npc)
     });
     for offer in &window.offers {
         let identity = std::num::NonZeroU32::new(offer.item_definition_ref)
@@ -221,7 +226,9 @@ pub(super) fn quote_window(
                 .unwrap_or((0, false));
         let total_maximum = match offer.side {
             NpcTradeSide::Buy => oteryn_gameplay_economy::npc_trade::NPC_TRADE_BUY_GOLD_UNITS_MAX,
-            NpcTradeSide::Sell if hireling => 5_400_000, // Native hireling physical payout ceiling.
+            NpcTradeSide::Sell if hireling => {
+                oteryn_protocol_oteryn::npc_shop::MAX_SELL_ALL_GOLD_UNITS
+            }
             NpcTradeSide::Sell => oteryn_gameplay_economy::npc_trade::NPC_TRADE_SELL_GOLD_UNITS_MAX,
         };
         let price_maximum = if offer.unit_price == 0 {
@@ -229,8 +236,37 @@ pub(super) fn quote_window(
         } else {
             u32::try_from(total_maximum / u64::from(offer.unit_price)).unwrap_or(u32::MAX)
         };
+        let packed = if offer.side == NpcTradeSide::Buy && !hireling {
+            std::num::NonZeroU32::new(stack_maximum).map(|stack_maximum| {
+                use oteryn_gameplay_economy::npc_trade::{NPC_PACKED_STACKS_MAX, annual_single_purchase};
+                let max_stacks = u32::try_from(NPC_PACKED_STACKS_MAX).unwrap_or_default();
+                let single_purchase = npc_key.as_deref().is_some_and(|npc| annual_single_purchase(npc, key));
+                let mut quote = NpcPackedQuote {
+                    maximum_quantity: if stackable || offer.count == 1 {
+                        (stack_maximum.get() * max_stacks / offer.count).min(price_maximum)
+                    } else {
+                        0
+                    },
+                    stack_maximum,
+                };
+                if single_purchase {
+                    quote.maximum_quantity = quote.maximum_quantity.min(1);
+                }
+                let price = u64::from(offer.unit_price) * u64::from(quote.maximum_quantity);
+                let fee = quote.bags(u64::from(quote.maximum_quantity) * u64::from(offer.count))
+                    * NPC_SHOPPING_BAG_PRICE;
+                // At the gold ceiling the per-offer price exceeds the maximum fee.
+                if price + fee > total_maximum {
+                    quote.maximum_quantity -= 1;
+                }
+                quote
+            })
+        } else {
+            None
+        };
         enriched.details.push(NpcQuoteDetails {
             name,
+            packed,
             maximum_quantity: ((if stack_maximum == 0 {
                 0
             } else if stackable {
@@ -245,8 +281,65 @@ pub(super) fn quote_window(
     Some(enriched)
 }
 
+pub(super) fn offer_receipt(
+    offered: Vec<super::capabilities::OfferedCapability>,
+) -> Vec<super::capabilities::OfferedCapability> {
+    use oteryn_protocol_oteryn::npc_shop::{CAPABILITY_NPC_SHOP_RECEIPT_V1, CAPABILITY_NPC_SHOP_V1};
+
+    super::capabilities::retain_receipt_offer(
+        offered, CAPABILITY_NPC_SHOP_RECEIPT_V1, CAPABILITY_NPC_SHOP_V1,
+    )
+}
+
+pub(super) fn receipt_query_selected(
+    selected: super::capabilities::SelectedCapabilities,
+    payload: &[u8],
+) -> bool {
+    use oteryn_protocol_oteryn::npc_shop as wire;
+    selected.contains(wire::CAPABILITY_NPC_SHOP_RECEIPT_V1)
+        && payload.first() == Some(&wire::SHOP_RECEIPT_QUERY_TAG)
+}
+
+pub(super) async fn read_receipt(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: super::AdmittedSession,
+    key: oteryn_protocol_oteryn::command_receipt::ReceiptKey,
+) -> Option<oteryn_protocol_oteryn::npc_shop::ReceiptReply> {
+    use super::weapon_proficiency_receipt::{house_origin, receipt_controller_current};
+    use crate::foundation::{CommandId, CommandRef, GameSessionId};
+    use oteryn_protocol_oteryn::npc_shop::ReceiptReply;
+
+    let fence = admitted.item_fence?;
+    let transport = admitted.controller?.transport;
+    if !receipt_controller_current(owner, admitted).await {
+        return None;
+    }
+    let original = CommandRef::new(
+        GameSessionId::decode(key.original_session.as_bytes()).ok()?,
+        CommandId::new(key.original_command_id.get()).ok()?,
+    );
+    let result = owner.root.read_npc_sell_all_receipt(
+        owner.character, owner.holder, fence, house_origin(admitted, &fence), transport, original,
+    ).await.ok()?;
+    if !receipt_controller_current(owner, admitted).await {
+        return None;
+    }
+    Some(match result {
+        Some((units, gold)) => ReceiptReply::Sold { units, gold },
+        None => ReceiptReply::NotFound,
+    })
+}
+
 macro_rules! authority_methods {
     () => {
+        fn npc_shop_receipt(
+            &self,
+            _admitted: $crate::gameplay_transport::AdmittedSession,
+            _key: oteryn_protocol_oteryn::command_receipt::ReceiptKey,
+        ) -> impl std::future::Future<Output = Option<oteryn_protocol_oteryn::npc_shop::ReceiptReply>> {
+            async { None }
+        }
+
         fn npc_quote_window(
             &self,
             session: crate::foundation::GameSessionId,
@@ -280,6 +373,14 @@ macro_rules! authority_methods {
 pub(super) use authority_methods;
 macro_rules! composed_methods {
     () => {
+        async fn npc_shop_receipt(
+            &self,
+            admitted: $crate::gameplay_transport::AdmittedSession,
+            key: oteryn_protocol_oteryn::command_receipt::ReceiptKey,
+        ) -> Option<oteryn_protocol_oteryn::npc_shop::ReceiptReply> {
+            $crate::gameplay_transport::npc_shop::read_receipt(self, admitted, key).await
+        }
+
         fn npc_quote_window(
             &self,
             session: crate::foundation::GameSessionId,
@@ -301,7 +402,7 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used, reason = "test fixtures")]
 #[path = "npc_shop_tests.rs"]
 mod tests;

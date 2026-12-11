@@ -18,7 +18,7 @@ fn srx3_hatred_real_source_pad_resets_torment_before_native_handoff_postgres() -
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
-    run_hatred_entry(false)
+    run_hatred_entry(false, false)
 }
 
 #[test]
@@ -26,10 +26,18 @@ fn srx3_hatred_instance_sorrow_survives_later_source_channel_activation_postgres
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
-    run_hatred_entry(true)
+    run_hatred_entry(true, false)
 }
 
-fn run_hatred_entry(advance_source_activation: bool) -> TestResult {
+#[test]
+fn srx3_sorrow_issued_source_remains_pending_when_holder_expires_postgres() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    run_hatred_entry(false, true)
+}
+
+fn run_hatred_entry(advance_source_activation: bool, source_holder_expiry: bool) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("srx3-hatred-entry", move || {
         run(async move |admin| {
             super::reset();
@@ -140,14 +148,41 @@ fn run_hatred_entry(advance_source_activation: bool) -> TestResult {
                 .register_template(&template)
                 .map_err(|_| "source template")?;
             let destination = super::activity_runtime_fixtures::allocate_ready_instance(&h, 232).await?;
-            let (_, reply, barrier) = super::boss_activity_fixtures::exchange_capture(
-                &owner,
-                &mut admitted,
-                template.boss_key(),
-                true,
-                &mut Vec::new(),
-            )
-            .await?;
+            use crate::gameplay_transport::boss_activity::PRE_BOSS_PAD_QUALIFICATION;
+            let before = crate::gameplay_transport::logout::RetryBarrier::default();
+            let contention = super::boss_activity_fixtures::SqlContention::new("boss_pad_qualification");
+            let mut frames = Vec::new();
+            let (_, reply, barrier) = {
+                let enter = PRE_BOSS_PAD_QUALIFICATION.scope(
+                    before.clone(),
+                    contention.observe(super::boss_activity_fixtures::exchange_capture(
+                        &owner, &mut admitted, template.boss_key(), true, &mut frames,
+                    )),
+                );
+                tokio::pin!(enter);
+                tokio::select! {
+                    result = &mut enter => return Err(format!(
+                        "Hatred lever finished before pad qualification: {result:?}"
+                    ).into()),
+                    () = before.0.notified() => {}
+                }
+
+                // Earlier catalogue reads also take the admission locks.
+                // Start contention at the pad qualification being tested.
+                let mut blocker = h.pool.begin().await?;
+                sqlx::query("LOCK TABLE game_durability_admission_account_guards IN EXCLUSIVE MODE")
+                    .execute(&mut *blocker).await?;
+                before.1.notify_one();
+                tokio::select! {
+                    result = &mut enter => return Err(format!(
+                        "Hatred lever finished during admission lock contention: {result:?}"
+                    ).into()),
+                    result = tokio::time::timeout(std::time::Duration::from_secs(3), contention.retry()) => result?,
+                }
+                blocker.rollback().await?;
+                contention.resume();
+                enter.await?
+            };
             assert!(
                 matches!(reply, wire::BossActivityReply::Accepted { .. }),
                 "{reply:?}"
@@ -313,10 +348,12 @@ fn run_hatred_entry(advance_source_activation: bool) -> TestResult {
                 }),
                 ..intent.clone()
             };
+            let session = admitted.game_session_id;
+            let item_fence = admitted.item_fence;
             let command = |command_id| crate::gameplay_transport::connection::UseCommand {
-                game_session_id: admitted.game_session_id,
+                game_session_id: session,
                 command_id,
-                item_fence: admitted.item_fence,
+                item_fence,
             };
             let rejected = view
                 .dispatch_soul_war_source_use(actor, command(1), &wrong, None, None)
@@ -331,17 +368,32 @@ fn run_hatred_entry(advance_source_activation: bool) -> TestResult {
                 sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts")
                     .fetch_one(&h.pool)
                     .await?;
-            let accepted = view
-                .dispatch_soul_war_source_use(actor, command(2), &intent, None, None)
-                .await
-                .map_err(|_| "actual Sorrow Item owner")?
-                .ok_or("actual accepted Sorrow")?;
+            let original = admitted.continuity.next_command_id;
+            let accepted = if source_holder_expiry {
+                use super::srx3_soul_war_source_use_fixtures::{RecoveryPoint, recover_source_use};
+                use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
+                let result = recover_source_use(
+                    &view, &mut admitted, original, &intent,
+                    RecoveryPoint::BusyUntilExpiry, UseDisposition::Committed,
+                )
+                .await?;
+                decode_use_result(&result).map_err(debug)?
+            } else {
+                view.dispatch_soul_war_source_use(actor, command(2), &intent, None, None)
+                    .await
+                    .map_err(|_| "actual Sorrow Item owner")?
+                    .ok_or("actual accepted Sorrow")?
+                    .disposition
+            };
             assert_eq!(
-                accepted.disposition,
+                accepted,
                 oteryn_protocol_oteryn::world_object::UseDisposition::Committed
             );
             let replay = view
-                .dispatch_soul_war_source_use(actor, command(2), &intent, None, None)
+                .dispatch_soul_war_source_use(
+                    actor, command(if source_holder_expiry { original } else { 2 }),
+                    &intent, None, None,
+                )
                 .await
                 .map_err(|_| "original Sorrow replay")?
                 .ok_or("retained Sorrow replay")?;
@@ -373,6 +425,7 @@ fn run_hatred_entry(advance_source_activation: bool) -> TestResult {
                 .fetch_one(&h.pool).await?,1);
             assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_use_records WHERE cause_kind=5 AND source_definition_production_key='oteryn:item.tibia.i33793' AND source_quantity_before=1 AND source_quantity_after=0 AND channel_id IS NULL AND activity_instance_id IS NOT NULL")
                 .fetch_one(&h.pool).await?,1);
+            assert_burning_native_think(&view, burning, before + 10).await?;
             drop(view);
             drop(registered);
             drop(owner);
@@ -381,4 +434,65 @@ fn run_hatred_entry(advance_source_activation: bool) -> TestResult {
             h.cleanup().await
         })
     })
+}
+
+async fn assert_burning_native_think(
+    view: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    burning: crate::foundation::ExactActorRef,
+    remaining: u64,
+) -> TestResult {
+    use super::srx3_native_source_cast_fixtures::{
+        next_native_melee_deadline, settle_monster_melee_at, settle_monster_melee_at_until,
+    };
+    use oteryn_gameplay_encounters::bosses::goshnars_hatred::BurningForm;
+
+    let clock = async || {
+        view.states
+            .spell_states
+            .lock()
+            .await
+            .soul_war_callbacks
+            .hatred_entry_for_test()
+    };
+    let mut now = view.owner_now().get();
+    let mut thought = false;
+    for _ in 0..8 {
+        now = next_native_melee_deadline(view).await?.max(now);
+        // The source scheduler reserves the native Think. The test only supplies
+        // its semantic time; it never manufactures a Burning occurrence.
+        if settle_monster_melee_at_until(view, now, async || {
+            clock().await != Some((remaining, true))
+        })
+        .await?
+        {
+            thought = true;
+            break;
+        }
+    }
+    assert!(
+        thought,
+        "the admitted Burning actor must receive a native Think"
+    );
+    assert_eq!(
+        clock().await,
+        Some((remaining - 1, true)),
+        "a native Think consumes one tick of the Sorrow-extended clock"
+    );
+    settle_monster_melee_at(view, now).await?;
+    assert_eq!(
+        clock().await,
+        Some((remaining - 1, true)),
+        "revisiting the same semantic instant cannot consume another tick"
+    );
+    assert!(
+        view.runtime
+            .lock()
+            .await
+            .matches_live_creature_identity(burning, BurningForm::Ashes.key().as_bytes()),
+        "the first tick keeps its original Burning incarnation and form"
+    );
+    eprintln!(
+        "SRX3_HATRED_NATIVE_THINK actual_entry=true sorrow=true first_tick=true same_instant=true"
+    );
+    Ok(())
 }

@@ -794,33 +794,38 @@ async fn large_resync(database: &Database) -> TestResult {
     );
     let _recovery = root.boot_pass_deadline(RESYNC_DEADLINE);
     let started = std::time::Instant::now();
-    let raised = root
-        .try_issue_semantic_pass()
-        .map_err(|e| format!("{e:?}"))?
-        .run(|holder, deadline| {
-            Box::pin(async move {
-                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-                let mut tx = sqlx::Connection::begin(&mut **holder).await?;
-                sqlx::query(
-                    "SELECT set_config('transaction_timeout', $1, true), \
+    let raised = (match root.checkout_semantic_pass().checkout_outcome() {
+        oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
+        oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
+            Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
+        }
+        oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
+    })
+    .map_err(|e| format!("{e:?}"))?
+    .run(|holder, deadline| {
+        Box::pin(async move {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            let mut tx = sqlx::Connection::begin(&mut **holder).await?;
+            sqlx::query(
+                "SELECT set_config('transaction_timeout', $1, true), \
                        set_config('statement_timeout', $1, true), \
                        set_config('lock_timeout', $1, true)",
-                )
-                .bind(format!("{}ms", remaining.as_millis().max(1)))
-                .execute(&mut *tx)
-                .await?;
-                let epoch: i64 =
-                    sqlx::query_scalar("SELECT game_public_projection_resync('all', true)")
-                        .fetch_one(&mut *tx)
-                        .await?;
-                tx.commit()
-                    .await
-                    .map_err(super::durability::DurabilityError::from_commit_error)?;
-                Ok(epoch)
-            })
+            )
+            .bind(format!("{}ms", remaining.as_millis().max(1)))
+            .execute(&mut *tx)
+            .await?;
+            let epoch: i64 =
+                sqlx::query_scalar("SELECT game_public_projection_resync('all', true)")
+                    .fetch_one(&mut *tx)
+                    .await?;
+            tx.commit()
+                .await
+                .map_err(super::durability::DurabilityError::from_commit_error)?;
+            Ok(epoch)
         })
-        .await
-        .map_err(|e| format!("{e:?}"))?;
+    })
+    .await
+    .map_err(|e| format!("{e:?}"))?;
     let took = started.elapsed();
     eprintln!("full resync of {CHARACTERS} Characters and {PAIRS} pairs took {took:?}");
     assert!(took < RESYNC_DEADLINE, "{took:?}");

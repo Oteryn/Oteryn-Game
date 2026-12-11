@@ -72,21 +72,40 @@ impl PlayView {
         &self.scene
     }
 
+    #[cfg(bevy_shell)]
+    pub(crate) fn viewport_tile_position(&self, tile: TileCoord) -> oteryn_session::ActorPosition {
+        self.local.world().visible_tile_position(tile).unwrap_or(
+            oteryn_session::ActorPosition {
+                x: tile.x,
+                y: tile.y,
+                floor: self.floor,
+            },
+        )
+    }
+
     /// The floor the camera shows.
     #[must_use]
     pub const fn floor(&self) -> i16 {
         self.floor
     }
 
-    #[cfg(bevy_shell)]
+    #[cfg(all(test, bevy_shell))]
     pub(crate) fn prepare_item_icons<'a>(
         &mut self,
         items: impl Iterator<Item = &'a oteryn_session::ItemEntry>,
     ) -> Result<(), BatchError> {
-        if self.scene.prepare_item_icons(items)? {
+        self.prepare_item_artwork(items.filter_map(oteryn_client_ui::item_appearance::atlas_key))
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn prepare_item_artwork(
+        &mut self,
+        items: impl Iterator<Item = (u16, u32, u32)>,
+    ) -> Result<(), BatchError> {
+        if self.scene.prepare_item_artwork(items)? {
             self.weather_scene();
             self.light_scene()?;
-            self.project_presentation(std::time::Instant::now())?;
+            self.project_presentation(tokio::time::Instant::now().into_std())?;
         }
         Ok(())
     }
@@ -192,7 +211,7 @@ impl PlayView {
             self.minimap.clone(),
             self.floor,
         )?;
-        self.project_presentation_at(std::time::Instant::now())
+        self.project_presentation_at(tokio::time::Instant::now().into_std())
     }
 
     /// Applies the latest live map window, own position, visible entities and overlay entries.
@@ -211,10 +230,11 @@ impl PlayView {
             self.prewalk = None;
             self.party_icons.clear();
             self.party_icons_refresh = None;
-            self.minimap
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .quest_marks = Default::default();
+            {
+                let mut map = super::super::feature_local_minimap::state::lock(&self.minimap);
+                map.quest_marks = Default::default();
+                map.quest_marks_status = None;
+            }
             self.guild_emblems.clear();
             self.inputs.clear();
             self.cursor_spell = None;
@@ -227,7 +247,7 @@ impl PlayView {
             self.visuals.clear();
             self.sounds.clear();
             self.combat_line = None;
-            self.target_walk_feedback = None;
+            self.movement = Default::default();
         }
         if let Some(scope) = &pushed.activity_scope {
             self.apply_activity_scope(scope)?;
@@ -238,14 +258,22 @@ impl PlayView {
         if let Some(channel) = pushed.served_channel {
             oteryn_client_ui::channel_list::protocol::apply(&mut self.served_channel, channel);
         }
-        if let Some(marks) = &pushed.personal_map_marks
-            && !self
-                .minimap
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .replace_quest_marks(marks.clone())
-        {
-            return Err(BatchError::InvalidView);
+        if let Some(update) = &pushed.personal_map_marks {
+            let mut map = super::super::feature_local_minimap::state::lock(&self.minimap);
+            match update {
+                Ok(marks) => {
+                    if !map.replace_quest_marks(marks.clone()) {
+                        return Err(BatchError::InvalidView);
+                    }
+                }
+                Err(status) => {
+                    map.quest_marks = Default::default();
+                    map.quest_marks_status = Some(match status {
+                        oteryn_session::CommandStatus::DuplicateOutcomeExpired => "Marks read expired",
+                        _ => "Marks unavailable",
+                    });
+                }
+            }
         }
         if let Some(emblems) = &pushed.guild_emblems {
             self.guild_emblems.clone_from(emblems);
@@ -312,9 +340,10 @@ impl PlayView {
         for entry in &pushed.markers {
             self.set_marker(entry);
         }
-        self.receive_presentation(&pushed.visuals, std::time::Instant::now());
+        let presentation_now = tokio::time::Instant::now().into_std();
+        self.receive_presentation(&pushed.visuals, presentation_now);
         if pushed.own_hit_flash {
-            self.hit_flash = Some(std::time::Instant::now());
+            self.hit_flash = Some(presentation_now);
         }
         self.rebuild()
     }

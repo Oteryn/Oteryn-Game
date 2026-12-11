@@ -118,6 +118,34 @@ fn trade_real_accept_click_reaches_canonical_queue_once_without_optimistic_accep
     assert_eq!(current.state.ok_or("state")?.accepted, [false, false]);
     Ok(())
 }
+
+#[test]
+fn trade_reconnect_closes_committed_transfer_and_replayed_accept_is_idempotent() -> TestResult {
+    // audit row L12-201
+    let (mut app, mut commands, _) = app()?;
+    let accept = control(&mut app, Kind::Accept)?;
+    app.world_mut().trigger(Activate { entity: accept });
+    app.world_mut().trigger(Activate { entity: accept });
+    let PlayCommand::PlayerTrade(command) = commands.try_recv()? else {
+        return Err("trade command absent".into());
+    };
+    assert_eq!(
+        command.intent,
+        player_trade::Intent::Accept { trade_id: [3; 16] }
+    );
+    assert!(commands.try_recv().is_err());
+    let current = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .player_trade_panel();
+    assert!(current.pending);
+    assert_eq!(current.state.ok_or("state")?.accepted, [false, false]);
+    Ok(())
+}
 #[test]
 fn stale_offer_and_previous_generation_controls_cannot_accept_a_replacement() -> TestResult {
     let (mut app, mut commands, outbox) = app()?;
@@ -192,7 +220,7 @@ fn refusal_reenables_accept_and_source_grid_never_displays_internal_identifiers(
     outbox.bevy_trade_response(&PlayerTradeResponse {
         status: CommandStatus::Rejected,
         result: player_trade::ResultCode::PartnerBusy,
-        state: panel().state.ok_or("state")?,
+        state: Some(panel().state.ok_or("state")?),
     });
     app.update();
     let accept = control(&mut app, Kind::Accept)?;
@@ -419,7 +447,7 @@ fn source_offer_clicks_and_reject_use_existing_look_and_cancel_commands() -> Tes
     outbox.bevy_trade_response(&PlayerTradeResponse {
         status: CommandStatus::Accepted,
         result: player_trade::ResultCode::Offered,
-        state: response,
+        state: Some(response),
     });
     app.update();
     assert!(
@@ -486,7 +514,7 @@ fn labelled_offer_inspection_routes_each_side_and_displays_server_description() 
         outbox.bevy_trade_response(&PlayerTradeResponse {
             status: CommandStatus::Accepted,
             result: player_trade::ResultCode::Offered,
-            state: reply,
+            state: Some(reply),
         });
         app.update();
         assert!(
@@ -634,5 +662,35 @@ fn partner_caption_tracks_the_named_spatial_generation() -> TestResult {
         );
         actor.entity.generation += 1;
     }
+    Ok(())
+}
+
+#[path = "artwork_tests.rs"]
+mod artwork_tests;
+
+#[test]
+fn terminal_trade_message_stays_visible_until_closed() -> TestResult {
+    let (mut app, mut commands, outbox) = app()?;
+    let mut terminal = panel();
+    let state = terminal.state.as_mut().ok_or("state")?;
+    state.phase = 4;
+    state.reason = 2;
+    let message = player_trade::ResultCode::Cancelled.message();
+    state.message = message.into();
+    update(&outbox, terminal);
+    app.update();
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.contains(message))
+    );
+    assert!(control(&mut app, Kind::Accept).is_err());
+    assert!(control(&mut app, Kind::Offer).is_err());
+    let close = control(&mut app, Kind::Close)?;
+    app.world_mut().trigger(Activate { entity: close });
+    app.update();
+    assert!(control(&mut app, Kind::Close).is_err());
+    assert!(commands.try_recv().is_err());
     Ok(())
 }

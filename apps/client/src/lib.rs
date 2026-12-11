@@ -25,6 +25,8 @@ pub mod desktop_startup;
 pub mod device_login;
 pub mod hud_error;
 pub mod input;
+#[cfg(all(target_os = "linux", feature = "bevy-shell"))]
+pub mod linux_instance;
 pub mod map;
 #[path = "features/local-native-login/mod.rs"]
 pub mod native_login;
@@ -49,6 +51,8 @@ pub mod world;
 
 mod build_info;
 mod native_entry;
+#[cfg(test)]
+mod registration_tests;
 #[cfg(test)]
 mod tests;
 
@@ -157,11 +161,14 @@ impl ClientBootstrap {
     ) -> Result<(play::PlayView, play::PlayLink), GameplayEntryError> {
         let unavailable = || GameplayEntryError::Rejected(PublicClass::SessionUnavailable);
         let mut view = admitted.play_view().map_err(|_error| unavailable())?;
-        let (link, commands, events) = play::play_channel();
+        let (link, commands, events) =
+            play::PlayLink::admitted_play_channel(admitted.world_id(), admitted.character_id());
+        events.begin_exchange_admission();
         if self.shared_frontend {
             view.use_shared_frontend();
             link.use_shared_frontend();
         }
+        link.configure_store_receipt(self.native_login.as_ref(), admitted.character_id());
         link.configure_coin_shop(self.native_login.clone(), admitted.character_id());
         link.party_own_character(admitted.character_name());
         link.world_channels(

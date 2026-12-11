@@ -16,12 +16,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         loot: Option<&Result<Option<CommittedCorpseLoot>, CombatDeathRewardLootError>>,
         revision: &mut RevisionSlot,
         fence: CurrentCharacterGameplayFence,
-    ) -> bool {
+    ) -> Result<(), Error> {
         let Some(mut checkpoint) = entry.prey_checkpoint.clone() else {
-            return true;
+            return Ok(());
         };
         let Some(catalogue) = self.prey_catalogue() else {
-            return false;
+            return Err(Error::Unavailable(DurabilityError::Unavailable));
         };
         let corpse = match loot {
             Some(Ok(Some(committed))) => Some(&committed.corpse),
@@ -29,26 +29,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(Ok(None)) | Some(Err(_)) | None => None,
         };
         checkpoint.loot_gold = if let Some(corpse) = corpse {
-            match self
-                .root
+            self.root
                 .read_prey_committed_loot_value(
                     self.character,
                     fence.character_id,
                     corpse,
                     &catalogue.rules().npc_sell_prices,
                 )
-                .await
-            {
-                Ok(value) => value,
-                Err(_) => return false,
-            }
+                .await?
         } else {
             0
         };
-        let Ok(expected_character_revision) = revision.cursor(self.root, self.character).await
-        else {
-            return false;
-        };
+        let expected_character_revision = revision.cursor(self.root, self.character)
+            .await
+            .map_err(|error| match error {
+                crate::durability::character_authority::CharacterAuthorityError::Unavailable(error) => Error::Unavailable(error),
+                _ => Error::AuthorityRejected,
+            })?;
         let fence = CurrentCharacterGameplayFence {
             expected_character_revision,
             ..fence
@@ -67,7 +64,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await;
         revision.observe_loop_training();
-        outcome.is_ok_and(|(reply, _)| reply.status == 0)
+        if outcome.map_err(Error::from)?.0.status == 0 {
+            Ok(())
+        } else {
+            Err(Error::AuthorityRejected)
+        }
     }
 }
 
@@ -82,7 +83,7 @@ fn kill_occurrence(death: [u8; 16]) -> [u8; 16] {
     occurrence
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #[test]
     fn prey_kill_measurement_has_stable_separate_receipt_identity() {

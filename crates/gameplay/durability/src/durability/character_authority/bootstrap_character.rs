@@ -109,7 +109,7 @@ impl DurabilityRoot {
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-name:' || $1, 0))")
                 .bind(&name_key).execute(&mut *tx).await?;
             sqlx::query("SELECT game_character_service_release_name($1)").bind(&name_key).execute(&mut *tx).await?;
-    if sqlx::query("SELECT 1 FROM game_character_name_reservations WHERE name_key = $1")
+    if sqlx::query("SELECT 1 FROM game_character_name_reservations WHERE name_key = $1 UNION ALL SELECT 1 FROM game_store_character_service_reservations WHERE name_key = $1 AND state=1")
                 .bind(&name_key).fetch_optional(&mut *tx).await?.is_some() {
                 return Ok(Err(CharacterAuthorityError::NameUnavailable));
             }

@@ -1,0 +1,9 @@
+{
+  "operation": "world.save_now",
+  "operation_version": 1,
+  "params": {},
+  "result": {
+    "save_receipt_id": "save-42",
+    "saved_at": "2026-11-05T12:00:00Z"
+  }
+}

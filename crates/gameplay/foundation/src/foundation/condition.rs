@@ -445,10 +445,16 @@ impl<S> ConditionProvenance<S> {
     /// A restored condition has no attacker or retained attack authority. Its
     /// target still requires the current actor/session fence at every damage write.
     pub fn is_unattributed(&self) -> bool {
-        self.source_kind == ConditionSourceKind::Restored
-            && self.source.is_none()
-            && self.lineage.is_none()
-            && self.historical_source.is_none()
+        self.source_kind == ConditionSourceKind::Restored && self.has_no_attacker()
+    }
+
+    /// Source-free damage an actor inflicted on itself through its own item or spell.
+    pub fn is_self_inflicted(&self) -> bool {
+        self.source_kind == ConditionSourceKind::SelfUse && self.has_no_attacker()
+    }
+
+    fn has_no_attacker(&self) -> bool {
+        self.source.is_none() && self.lineage.is_none() && self.historical_source.is_none()
     }
 }
 
@@ -986,6 +992,44 @@ impl<S: Clone> ConditionStore<S> {
         facts: &ApplicationFacts<'_>,
         external_damage_delta: i32,
     ) -> Result<Applied, ConditionRefusal> {
+        self.apply_condition(
+            definition,
+            source,
+            source_kind,
+            immunities,
+            facts,
+            (external_damage_delta, false),
+        )
+    }
+
+    /// Crystal fluid poison replaces the existing schedule while preserving its next tick.
+    pub fn apply_forced_self_damage_schedule(
+        &mut self,
+        definition: &ConditionDefinition,
+        facts: &ApplicationFacts<'_>,
+    ) -> Result<Applied, ConditionRefusal> {
+        if !matches!(definition.values, ConditionValues::DamageSchedule { .. }) {
+            return Err(ConditionRefusal::ArithmeticBounds);
+        }
+        self.apply_condition(
+            definition,
+            None,
+            ConditionSourceKind::SelfUse,
+            &[],
+            facts,
+            (0, true),
+        )
+    }
+
+    fn apply_condition(
+        &mut self,
+        definition: &ConditionDefinition,
+        source: Option<S>,
+        source_kind: ConditionSourceKind,
+        immunities: &[ConditionType],
+        facts: &ApplicationFacts<'_>,
+        (external_damage_delta, force_schedule_update): (i32, bool),
+    ) -> Result<Applied, ConditionRefusal> {
         let now = facts.now;
         if matches!(definition.values, ConditionValues::ItemOutfit { .. })
             && definition.item_appearance.is_none()
@@ -1131,6 +1175,7 @@ impl<S: Clone> ConditionStore<S> {
                     .ok_or(ConditionRefusal::DrawFailed)?;
                 let cursor = spec.compile(facts)?;
                 if let Some(existing) = existing
+                    && !force_schedule_update
                     && instance.provenance.source_kind != ConditionSourceKind::Field
                     && spec.comparison_total(&cursor) <= existing.remaining_total
                 {

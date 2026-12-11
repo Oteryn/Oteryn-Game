@@ -269,3 +269,9 @@ fn srx3_native_missile_crosses_real_session_into_play_scene()
         .join()
         .map_err(|_| "native missile play thread panicked")?
 }
+
+#[test]
+fn cgap_0023_presentation() -> Result<(), Box<dyn std::error::Error>> {
+    srx3_native_missile_crosses_real_session_into_play_scene().map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0023-presentation", "supported", &[])
+}

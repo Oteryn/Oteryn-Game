@@ -17,6 +17,25 @@ pub(super) fn activate(
     if disabled || state.request != Some(target.request) {
         return;
     }
+    match target.choice {
+        Choice::Topology(world, channel) => {
+            owner
+                .selection
+                .respond_topology(target.request, world, channel);
+            return;
+        }
+        Choice::TopologyCancel => {
+            if owner
+                .selection
+                .topology_pending()
+                .is_some_and(|r| r.id == target.request)
+            {
+                owner.cancel_login();
+            }
+            return;
+        }
+        _ => {}
+    }
     let Some(request) = owner
         .selection
         .pending()
@@ -74,6 +93,7 @@ pub(super) fn activate(
         Choice::Create => Some(SelectionAction::Create),
         Choice::Refresh => Some(SelectionAction::Refresh),
         Choice::Cancel => Some(SelectionAction::Cancel),
+        Choice::Topology(..) | Choice::TopologyCancel => None,
     };
     if let Some(action) = action {
         if matches!(action, SelectionAction::Cancel) {
@@ -101,6 +121,16 @@ pub(in crate::bevy_shell) fn keyboard(
         .read()
         .filter(|key| key.state == bevy::input::ButtonState::Pressed && !key.repeat)
     {
+        if owner
+            .selection
+            .topology_pending()
+            .is_some_and(|r| state.request == Some(r.id))
+        {
+            if key.key_code == KeyCode::Escape {
+                owner.cancel_login();
+            }
+            continue;
+        }
         let Some(request) = owner
             .selection
             .pending()
@@ -187,7 +217,7 @@ pub(super) fn row_click(
         request == target.request && previous == index && now.duration_since(at) <= interval
     });
     state.last_click = Some((target.request, index, now));
-    if double || event.count >= 2 {
+    if !request.training_only() && (double || event.count >= 2) {
         let action = SelectionAction::Play {
             character_id: row.character.character_id.clone(),
             channel_id: state

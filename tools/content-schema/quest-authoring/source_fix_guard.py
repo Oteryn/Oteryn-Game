@@ -12,6 +12,12 @@ DIRECTORY = 'tools/content-schema/quest-authoring/samples/completion242/'
 RECEIPT = DIRECTORY + 'source-fix-receipt.json'
 APPROVAL = DIRECTORY + 'source-fix-approval.json'
 COUNTERS = {'interactions_with_gaps', 'unresolved_items'}
+COMPILER_BASELINE = DIRECTORY + 'compiler-baseline/'
+COMPILER_SNAPSHOTS = {
+    'tools/content-schema/quest-authoring/' + name: COMPILER_BASELINE + name + '.txt'
+    for name in ('quest_tree_authoring.py', 'source_fix_guard.py', 'test_source_fix_guard.py',
+                 'authored_quest_authoring.py')
+}
 
 
 def canonical(value):
@@ -27,7 +33,7 @@ def fields(value, required):
         raise ValueError('unexpected receipt/approval fields')
 
 
-def read_json(path):
+def decode_json(raw):
     def pairs(items):
         result = {}
         for key, value in items:
@@ -35,14 +41,26 @@ def read_json(path):
                 raise ValueError('duplicate JSON field: ' + key)
             result[key] = value
         return result
-    return json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=pairs)
+    return json.loads(raw, object_pairs_hook=pairs)
 
 
-def verify_file(root, descriptor):
+def read_json(path):
+    return decode_json(path.read_text(encoding='utf-8'))
+
+
+def frozen_compiler_path(root, relative):
+    """Locate historical compiler bytes for the files shared with canonical reconciliation."""
+    snapshot = COMPILER_SNAPSHOTS.get(relative)
+    return snapshot if snapshot and (root / snapshot).is_file() else relative
+
+
+def verify_file(root, descriptor, *, compiler_input=False):
     fields(descriptor, ('path', 'sha256'))
     relative = Path(descriptor['path'])
     if relative.is_absolute() or '..' in relative.parts:
         raise ValueError('input path must stay in repository')
+    if compiler_input:
+        relative = Path(frozen_compiler_path(root, relative.as_posix()))
     path = (root / relative).resolve()
     if not path.is_relative_to(root.resolve()):
         raise ValueError('input path escapes repository')
@@ -81,7 +99,7 @@ def verified_receipt(root):
         if receipt[category] != approval[category] or not receipt[category]:
             raise ValueError('approved input/proof/compiler substitution')
         for descriptor in receipt[category]:
-            verify_file(root, descriptor)
+            verify_file(root, descriptor, compiler_input=category == 'compiler_inputs')
     expected = {DIRECTORY + name for name in ('baseline-core-digests.json', 'selection.json', 'recipes.json')}
     if {r['path'] for r in receipt['immutable_inputs']} != expected or len(receipt['immutable_inputs']) != 3:
         raise ValueError('immutable R9 witnesses missing or duplicated')

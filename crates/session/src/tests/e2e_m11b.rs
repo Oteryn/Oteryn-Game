@@ -34,6 +34,7 @@ fn e2e_m11b_magic_rope_replay() -> Result<(), Box<dyn std::error::Error + Send +
                     soul: 100,
                     harmony: 0,
                     serene: false,
+                    death_occurrence_id: None,
                 })
                 .map_err(|error| format!("vitals fixture: {error:?}"))
             };

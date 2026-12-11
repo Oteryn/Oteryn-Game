@@ -13,7 +13,7 @@ pub(super) async fn exercise(
         .active_generation
         .and_then(|g| g.native_gameplay())
         .ok_or("native")?;
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let mut runtime = deps.runtime.lock().await;
     let mut states = owner.states.spell_states.lock().await;
     let mut attack = owner.states.attack.lock().await;
@@ -87,7 +87,8 @@ pub(super) async fn exercise(
             false,
             &mut reader.map,
         )
-        .await;
+        .await
+        .map_err(debug)?;
     assert_eq!(next, Some(50_000));
     assert_eq!(table.step_due_for_test(rat), None);
     assert_eq!(
@@ -108,7 +109,8 @@ pub(super) async fn exercise(
             false,
             &mut reader.map,
         )
-        .await;
+        .await
+        .map_err(debug)?;
     let due = table
         .step_due_for_test(rat)
         .ok_or("retained search scheduled its step")?;
@@ -125,7 +127,8 @@ pub(super) async fn exercise(
             false,
             &mut reader.map,
         )
-        .await;
+        .await
+        .map_err(debug)?;
     assert_eq!(
         runtime.read_actor_position(rat).map_err(debug)?.position(),
         cell(3)
@@ -150,7 +153,8 @@ pub(super) async fn exercise(
             false,
             &mut reader.map,
         )
-        .await;
+        .await
+        .map_err(debug)?;
     assert_eq!(
         runtime.read_actor_position(rat).map_err(debug)?.position(),
         cell(4)

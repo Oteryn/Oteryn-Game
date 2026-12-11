@@ -1,15 +1,22 @@
 {
   "mechanic": "0091-field-runes",
   "kind": "handlers",
-  "id": "0091-field-runes-unsupported",
-  "status": "unsupported",
-  "reason": "CLIENT-STRUCT-1 installs guards only; feature migration is pending.",
+  "id": "0091-field-runes-handler",
+  "status": "supported",
   "commands": [],
+  "direction": "client_to_server",
+  "capability": 91,
+  "entry_owner": "native",
+  "entry": "features/0015-item-use/input.rs::PlayView::use_with_click",
+  "test": "features/0015-item-use/tests/play.rs::cgap_0091_field_runes",
+  "shared_commands": [
+    2
+  ],
   "not_applicable": {
-    "state": "Unsupported until the owning mechanic migration.",
-    "protocol": "Unsupported until the owning mechanic migration.",
-    "view": "Unsupported until the owning mechanic migration.",
-    "input": "Unsupported until the owning mechanic migration.",
-    "settings": "Unsupported until the owning mechanic migration."
+    "state": "Inventory targeting retains the rune handle and the selected tile.",
+    "protocol": "Field runes share core USE and the negotiated spatial stream.",
+    "view": "The live scene renders the spatial updates.",
+    "input": "The inventory rune gesture targets a world tile.",
+    "settings": "This capability adds no client settings."
   }
 }

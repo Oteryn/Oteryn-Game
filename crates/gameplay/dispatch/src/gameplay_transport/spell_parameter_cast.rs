@@ -93,7 +93,7 @@ pub async fn plan_find_person_parameter_in_transaction(
     .await
     .map_err(Error::FindPerson)
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;

@@ -6,6 +6,9 @@ use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, MovementLocalPositi
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use oteryn_protocol_oteryn::presentation::PresentationEventKind;
 
+#[path = "client_e2e/w24.rs"]
+mod client_e2e;
+
 #[test]
 fn reaudit_ambient_sounds_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
@@ -14,13 +17,13 @@ fn reaudit_ambient_sounds_postgres() -> TestResult {
     let began = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario().map_err(|e| e.to_string()))?
+        .spawn(|| scenario(false).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "ambient scenario panicked")??;
     eprintln!("B24 PostgreSQL duration: {:?}", began.elapsed());
     Ok(())
 }
-fn scenario() -> TestResult {
+fn scenario(client: bool) -> TestResult {
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "ambient_b24", true, false).await?;
@@ -38,7 +41,7 @@ fn scenario() -> TestResult {
                 "content-1",
             )?;
         let generation = controller.active().ok_or("active generation")?;
-        let world = super::subarea_fixtures::world(&deps, generation)?;
+        let world = super::subarea_fixtures::world_with_city(&deps, generation, client)?;
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
@@ -86,6 +89,17 @@ fn scenario() -> TestResult {
                 &[6, 288],
             )
             .ok_or("ambient selection")?;
+        if client {
+            let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                .current_session_at(admitted.game_session_id).await?;
+            admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+            let result = client_e2e::exercise(&h, &owner, admitted).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return result;
+        }
         let (_, output) =
             super::weather_wire_fixtures::fixture_access::serve_input(&owner, admitted, &[]).await?;
         let mut snapshot_seen = false;

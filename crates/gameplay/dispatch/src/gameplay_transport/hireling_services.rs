@@ -12,6 +12,8 @@ use sha2::{Digest, Sha256};
 
 #[path = "hireling_services/purchase.rs"]
 mod purchase;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use purchase::PURCHASE_ACK_LOST;
 #[path = "hireling_services/trade.rs"]
 mod trade;
 pub(in crate::gameplay_transport) use trade::{authorize_trade, resolve_trade};
@@ -121,26 +123,23 @@ pub(super) async fn talk(
             return Some(rejected());
         };
         state.snapshot = snapshot.clone();
-        let bound = if intent.text.trim().eq_ignore_ascii_case("surprise") {
-            6
-        } else {
-            5
-        };
         let Some(content) = admission
             .active_generation
             .and_then(|active| active.native_gameplay())
         else {
             return Some(rejected());
         };
-        let Some(roll) = purchase::draw(content.source_digest(), command, id, bound) else {
-            return Some(rejected());
-        };
-        let action = state.dialogue.step(
+        let Some(action) = purchase::dialogue_action(
+            &mut state.dialogue,
             &intent.text,
             snapshot.skills,
             snapshot.owner == *fence.character_id.as_bytes(),
-            roll,
-        );
+            content.source_digest(),
+            command,
+            id,
+        ) else {
+            return Some(rejected());
+        };
         if action == Action::OpenStash {
             state.stash = true;
         }
@@ -166,11 +165,20 @@ pub(super) async fn talk(
         Action::Trade { category, page } => Some(trade::open(admission, actor, command, intent, context, category, page).await),
         Action::Cook(plan) => Some(purchase::cook(admission, actor, command, intent, context, snapshot, plan).await),
         Action::Package(index) => Some(purchase::package(admission, actor, command, intent, context, snapshot, index).await),
-        Action::ReturnLamp => match super::super::hireling::return_to_lamp(admission, actor, command, snapshot.id).await {
+        Action::ReturnLamp => {
+            if let Ok(id) = crate::foundation::CommandId::new(command.command_id) {
+                admission.mark_house_command(
+                    crate::foundation::CommandRef::new(command.game_session_id, id),
+                    fence,
+                    crate::gameplay_transport::use_receipt_recovery::HouseCommandReceipt::HirelingReturnLamp(snapshot.id),
+                );
+            }
+            match super::super::hireling::return_to_lamp(admission, actor, command, snapshot.id).await {
             Some(oteryn_protocol_oteryn::hireling::management::Reply::Committed)=>{
                 let mut outcome=NpcConversations::bank_reply(intent,"As you wish!".into());outcome.inventory_changed=true;Some(outcome)
             }
             Some(_)=>Some(rejected()),None=>Some(unknown()),
+            }
         },
         Action::Outfit => reply("Choose one of your unlocked appearances in Hireling management.".into()),
         Action::Close => Some(NpcTalkOutcome { unknown: false, inventory_changed: false,
@@ -186,21 +194,30 @@ pub(in crate::gameplay_transport) async fn stash_access(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     command: UseCommand,
-) -> Option<[u8; 16]> {
-    let fence = command.item_fence?;
-    let (id, npc, context) = admission
-        .states
-        .npc_conversations
-        .sessions
-        .lock()
-        .ok()
-        .and_then(|states| {
-            let state = states.get(&command.game_session_id)?.hireling.as_ref()?;
+) -> Result<Option<[u8; 16]>, crate::durability::DurabilityError> {
+    let Some(fence) = command.item_fence else {
+        return Ok(None);
+    };
+    let remembered = {
+        let states = admission
+            .states
+            .npc_conversations
+            .sessions
+            .lock()
+            .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+        states.get(&command.game_session_id).and_then(|state| {
+            let state = state.hireling.as_ref()?;
             state
                 .stash
                 .then(|| (state.snapshot.id, state.npc, state.context.clone()))
-        })?;
-    let Ok(Some(snapshot)) = admission
+        })
+    };
+    let Some((id, npc, context)) = remembered else {
+        return Ok(None);
+    };
+    use crate::durability::DurabilityError;
+    use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
+    let snapshot = match admission
         .root
         .load_house_hireling_service(
             admission.character,
@@ -210,14 +227,19 @@ pub(in crate::gameplay_transport) async fn stash_access(
             id,
         )
         .await
-    else {
-        return None;
+    {
+        Ok(Some(snapshot)) => snapshot,
+        Ok(None)
+        | Err(DurabilityError::SessionUseAuthorization(
+            GameSessionUseAuthorizationErrorV1::StaleAuthority,
+        )) => return Ok(None),
+        Err(_) => return Err(DurabilityError::Unavailable),
     };
     if !snapshot.has_skill(Skill::Steward as u16) {
-        return None;
+        return Ok(None);
     }
     let runtime = admission.runtime.lock().await;
-    (admission.states.npc_conversations.current_npc(
+    Ok((admission.states.npc_conversations.current_npc(
         &admission.states.chat,
         &runtime,
         actor,
@@ -227,7 +249,7 @@ pub(in crate::gameplay_transport) async fn stash_access(
             text: String::new(),
         },
     ) == Some(context))
-    .then_some(id)
+    .then_some(id))
 }
 
 pub(in crate::gameplay_transport) async fn resume(

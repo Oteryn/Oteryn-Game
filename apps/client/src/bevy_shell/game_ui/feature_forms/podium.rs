@@ -32,7 +32,7 @@ pub(super) fn project(
 ) {
     let wanted = owner.play.as_ref().and_then(|play| {
         let shown = state.shown.as_ref()?;
-        let form = FeatureForm::all().get(shown.layout.form)?;
+        let form = shown.layout.host.window_form()?;
         if form.title(&play.link) != TITLE {
             return None;
         }

@@ -3,6 +3,21 @@
 use super::spell_item_transaction::{SpellItemAuthority, SpellItemError, check_transaction};
 use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, Row, Transaction};
+/// Match the immutable acknowledgement for this Character's settings command.
+pub async fn read_exiva_settings_receipt(
+    tx: &mut Transaction<'_, Postgres>,
+    character: crate::domain::CharacterId,
+    command: crate::foundation::CommandRef,
+) -> Result<Option<bool>, super::DurabilityError> {
+    Ok(super::db::read_command_receipt(
+        tx,
+        "SELECT uuid_send(character_id) AS character FROM game_character_spell_privacy_receipts
+         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+        command,
+        character,
+    ).await?.map(|(matches_character, _)| matches_character))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExivaPreferences {

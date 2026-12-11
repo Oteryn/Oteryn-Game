@@ -29,7 +29,7 @@ mod bed_sleep_production;
 mod boss_activity;
 pub mod bulletin;
 mod bundle_chest;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod bundle_gates_tests;
 mod bundle_ladder;
 mod bundle_map_position;
@@ -41,13 +41,15 @@ mod channel_states;
 mod character_gameplay_fence;
 mod character_home_town;
 mod character_progression_binding;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod character_progression_binding_tests;
 pub mod charm;
 mod chat_intent;
 mod chat_relay;
 mod coin_use;
 mod combat_lock_fact;
+mod command_write;
+mod committed_reply;
 mod composed_admission;
 #[cfg(any(test, feature = "test-support"))]
 pub mod composed_test_owner;
@@ -61,7 +63,7 @@ mod control_loss_reconciliation;
 mod corpse_decay;
 mod cosmetic_item_use;
 mod creature_field;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod crystal_map_traversal_tests;
 mod dawnport_departure;
 mod dawnport_trial;
@@ -85,6 +87,7 @@ mod field_removal;
 mod first_vocation_vitals;
 pub mod fresh_evidence;
 mod furniture_catalog;
+mod game_reconnect_key;
 pub mod gameplay_drain;
 mod gameplay_idle_presence;
 mod grizzly_boss;
@@ -96,6 +99,8 @@ mod guild_emblem;
 mod guild_war;
 mod highscores;
 mod hive_shared_kills;
+#[cfg(test)]
+mod holder_fifo_contract_tests;
 mod house_base_decorations;
 mod house_destroy;
 mod house_furnishing;
@@ -120,7 +125,7 @@ mod last_position;
 mod level_up_live;
 mod listener;
 mod logout;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod logout_tests;
 mod loop_move;
 mod loop_training;
@@ -144,6 +149,7 @@ mod native_claim_reward;
 mod native_cue_offer;
 mod newhaven_arrival;
 mod newhaven_travel;
+pub mod node_metrics;
 mod novelty_item_use;
 mod npc_actor;
 mod npc_command;
@@ -237,7 +243,7 @@ mod spite_global;
 mod spite_step;
 mod stash;
 mod tcp_tls;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod tests;
 mod tibiadrome;
@@ -250,6 +256,9 @@ mod tutorial_corruptor;
 mod tutorial_movement;
 mod tutorial_session;
 mod use_receipt_recovery;
+#[cfg(test)]
+#[path = "../../tests/support/value_command_guard.rs"]
+mod value_command_inventory;
 mod viola_book;
 mod vip_presence;
 mod vocation_choice;
@@ -270,12 +279,16 @@ use bundle_map_position::bundle_map_position;
 #[cfg(test)]
 use bundle_map_position::bundle_world_map;
 pub use coin_market::reconcile_coin_market;
+#[doc(hidden)]
+pub use connection::join_recovery::UnpublishedJoin;
 pub use connection::{GameplayIdlePolicy, IDLE_LIVENESS, quest_log};
+pub use item_move::CorpsePickupError;
 pub use last_position::LastPositionFlush;
 pub use npc_command::validate_quest_reward_offers;
 pub use npc_talk::NpcTalkBook;
 pub use paced_movement::{AutoWalkRoute, AutoWalkTarget};
 pub use promotion_login::PremiumSessions;
+pub use raid_notices::ChannelBroadcastRefusal;
 pub use seam_rooms::SeamRooms;
 #[allow(
     unused_imports,
@@ -284,8 +297,8 @@ pub use seam_rooms::SeamRooms;
 pub use spell_presentations::PreparedPresentation as PreparedSpellPresentation;
 pub use staff::StaffReply;
 pub use store::{
-    StorePurchaseMode, run_retained_store_reconciliation, run_store_receipt_outbox,
-    with_store_offer,
+    StorePurchaseMode, run_retained_store_reconciliation, run_store_delivery_status_reconciliation,
+    run_store_receipt_outbox, with_store_offer,
 };
 
 use crate::achievement_catalogue::AccountAchievementsRequest;
@@ -323,11 +336,15 @@ use crate::foundation::{
     ControlLossOutcomeV1, ControlLossSourceV1, ReconnectDurabilityErrorV1,
     RecoveryProtectionContinuityV1, RecoveryProtectionRearmV1, RecoveryProtectionUseV1,
 };
+pub use command_write::{PendingCommand, ReceiptOutcome, ReceiptReadFailure};
+pub(crate) use command_write::{
+    WriteState, current_write, record_committed, record_unresolved, unresolved_write,
+    with_command_identity, with_command_write, with_wire_identity,
+};
 use connection::{
     AccountAchievementsReply, AdmissionRefusal, AdmittedSession, ConnectionIdentifiers,
     ControlLossResult, ControllerBinding, FirstEntryOutcome, FreshAdmissionAttempt,
     FreshAdmissionAuthority, GraceExpiryResult, SessionContinuity, StepOutcome, UseOutcome,
-    admit_frame, serve_admitted,
 };
 pub use fresh_evidence::{EvidenceUnavailable, FreshEvidenceSource};
 use kill_reward::{KillRelease, KillReleaseMark, ReleaseEnd};
@@ -420,6 +437,8 @@ async fn first<T>(primary: impl Future<Output = T>, stop: impl Future<Output = (
 pub struct GameplaySeamOwners<'a, 'f, 's> {
     /// Validated once by the composition root before serving.
     pub platform_enforcement_enabled: bool,
+    /// Optional Platform client already prepared by the composition root.
+    pub premium_client: Option<crate::premium::client::PremiumSnapshotClient>,
     pub cast: Option<cast::CastRuntimeConfig>,
     /// Sealed bounded templates issued by the same existing Content activation owner.
     pub activity_templates:
@@ -499,6 +518,7 @@ pub enum GameplayServeError {
     InvalidLimits,
     /// The TLS material cannot form a TLS 1.3 server configuration.
     InvalidTls(rustls::Error),
+    InvalidReconnectSigningKey,
     /// Boss activation or an owner timer failed closed; this generation cannot serve.
     OwnerUnavailable,
 }
@@ -508,6 +528,9 @@ impl std::fmt::Display for GameplayServeError {
         match self {
             Self::OwnerUnavailable => formatter.write_str("gameplay owner unavailable"),
             Self::InvalidLimits => formatter.write_str("invalid gameplay listener limits"),
+            Self::InvalidReconnectSigningKey => {
+                formatter.write_str("invalid Game reconnect signing key")
+            }
             Self::InvalidTls(error) => write!(formatter, "invalid gameplay TLS material: {error}"),
         }
     }
@@ -555,37 +578,12 @@ fn held_step(
 }
 
 pub use serving::serve_gameplay;
-/// PREM-1b: the node's Premium pulls. Without configuration, or with an invalid one, there is no
-/// client and every account reads Free; admission is never affected.
-fn premium_refresher(
+/// Run the Platform clients prepared before readiness until the returned owner drops.
+pub fn spawn_platform_streams(
     root: &DurabilityRoot,
-    consumer: std::sync::Arc<crate::premium::PremiumConsumer>,
-) -> crate::premium::refresh::PremiumRefresher {
-    use crate::premium::client::{PremiumClientConfig, PremiumSnapshotClient};
-    let client = match PremiumClientConfig::from_env()
-        .and_then(|config| config.map(|c| PremiumSnapshotClient::new(&c)).transpose())
-    {
-        Ok(client) => client,
-        Err(error) => {
-            operator_event(&format!("premium_snapshot_client_disabled reason={error}"));
-            None
-        }
-    };
-    crate::premium::refresh::PremiumRefresher::new(consumer, root.clone(), client)
-}
-
-/// N009/N014: the node's Platform sanction and loyalty stream pullers
-/// (`PLATFORM_SANCTION_LOYALTY_EXPORT_V1`). Off unless enabled; an invalid configuration starts
-/// none, and gameplay is never affected.
-fn platform_stream_pullers(root: &DurabilityRoot) -> crate::platform_streams::PlatformStreams {
-    use crate::platform_streams::{PlatformStreams, StreamPuller};
-    match StreamPuller::from_env() {
-        Ok(pullers) => PlatformStreams::spawn(root, pullers, operator_event),
-        Err(error) => {
-            operator_event(&format!("platform_streams_disabled reason={error}"));
-            PlatformStreams::default()
-        }
-    }
+    pullers: Vec<crate::platform_streams::StreamPuller>,
+) -> crate::platform_streams::PlatformStreams {
+    crate::platform_streams::PlatformStreams::spawn(root, pullers, operator_event)
 }
 
 /// Fresh, unpredictable identifiers from the TLS provider's secure random
@@ -1090,10 +1088,13 @@ pub struct FenceHolders(
 
 /// One release's hold on its fence token, taken at its first fence and given back when it
 /// settles or stops. A release that ends unknown keeps its hold, so the fence stays.
+#[derive(Clone)]
 struct FenceHold {
     session: GameSessionId,
     token: TransitionFence,
     held: bool,
+    finish_logout: bool,
+    channel_switch: bool,
 }
 
 impl FenceHold {
@@ -1102,6 +1103,8 @@ impl FenceHold {
             session,
             token,
             held: false,
+            finish_logout: false,
+            channel_switch: false,
         }
     }
 }
@@ -1193,7 +1196,15 @@ impl FenceHolders {
     /// session kept stays beside it, each counted once.
     fn keep(&self, hold: FenceHold) {
         if hold.held {
-            self.kept().entry(hold.session).or_default().push(hold);
+            let mut kept = self.kept();
+            let holds = kept.entry(hold.session).or_default();
+            if hold.finish_logout
+                && let Some(old) = holds.iter_mut().find(|old| old.token == hold.token)
+            {
+                *old = hold;
+            } else {
+                holds.push(hold);
+            }
         }
     }
 
@@ -1205,9 +1216,9 @@ impl FenceHolders {
         let Some(holds) = kept.get_mut(&session) else {
             return Vec::new();
         };
-        let (taken, rest): (Vec<_>, Vec<_>) = std::mem::take(holds)
-            .into_iter()
-            .partition(|hold| matches!(hold.token, TransitionFence::Transition(_)));
+        let (taken, rest): (Vec<_>, Vec<_>) = std::mem::take(holds).into_iter().partition(|hold| {
+            !hold.finish_logout && matches!(hold.token, TransitionFence::Transition(_))
+        });
         if rest.is_empty() {
             kept.remove(&session);
         } else {
@@ -1216,15 +1227,29 @@ impl FenceHolders {
         taken
     }
 
+    fn finishing_logout(&self, session: GameSessionId) -> Option<FenceHold> {
+        let kept = self.kept();
+        let hold = kept.get(&session)?.iter().find(|hold| hold.finish_logout)?;
+        // The original entry keeps ownership across cancellation and retry.
+        Some(FenceHold {
+            session,
+            token: hold.token,
+            held: true,
+            finish_logout: true,
+            channel_switch: hold.channel_switch,
+        })
+    }
+
     /// One hold an unknown grace expiry of `session` kept, if any.
     fn resume(&self, session: GameSessionId) -> Option<FenceHold> {
         let mut kept = self.kept();
         let holds = kept.get_mut(&session)?;
-        let hold = holds.pop();
+        let index = holds.iter().rposition(|hold| !hold.finish_logout)?;
+        let hold = holds.remove(index);
         if holds.is_empty() {
             kept.remove(&session);
         }
-        hold
+        Some(hold)
     }
 }
 
@@ -1506,6 +1531,7 @@ const RECONCILE_BACKOFF: Duration = Duration::from_millis(200);
 struct AdmissionRetryBudget<'r> {
     deadline: tokio::time::Instant,
     backoff: Duration,
+    retry_holder: bool,
     stale_rounds: u32,
     /// The root whose holder a retry waits for (NODEBOOT-1); without one a retry sleeps the
     /// whole backoff.
@@ -1523,15 +1549,251 @@ struct AdmissionRetryBudget<'r> {
 /// repeated while background passes keep returning the holder.
 const HOLDER_RETRY_FLOOR: Duration = Duration::from_millis(50);
 
-/// The longest a command's gating reads wait for a busy holder (NODEBOOT-1). The command holds
-/// its lane meanwhile, so the window stays short of the root recovery window.
+/// The longest an ordinary command's gating reads wait for a busy holder (NODEBOOT-1).
 const COMMAND_HOLDER_WINDOW: Duration = Duration::from_secs(1);
+
+fn operation_deadline(window: Duration) -> tokio::time::Instant {
+    crate::durability::holder_deadline().unwrap_or_else(|| tokio::time::Instant::now() + window)
+}
+
+async fn with_fresh_command_window<F: std::future::Future>(operation: F) -> F::Output {
+    let deadline = tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW;
+    crate::durability::outside_holder_deadline(crate::durability::with_holder_deadline(
+        deadline,
+        crate::durability::fresh_pass_issuance_deadline(deadline, operation),
+    ))
+    .await
+}
+
+async fn within_operation<F: std::future::Future>(
+    deadline: tokio::time::Instant,
+    operation: F,
+) -> Result<F::Output, tokio::time::error::Elapsed> {
+    crate::durability::with_holder_deadline(deadline, tokio::time::timeout_at(deadline, operation))
+        .await
+}
+
+struct HolderAttempt {
+    guarded: bool,
+    busy: std::cell::Cell<Option<HolderBusy>>,
+}
+
+tokio::task_local! {
+    static PARK_COMMAND: HolderAttempt;
+}
+
+pub(super) use crate::durability::{CheckoutOutcome, CheckoutResult, HolderBusy};
+
+fn park_command(busy: HolderBusy) {
+    let _ = PARK_COMMAND.try_with(|attempt| attempt.busy.set(Some(busy)));
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    static ROPE_HOLDER_REGISTRATIONS: tokio::sync::mpsc::UnboundedSender<RopeHolderRegistration>;
+}
+
+#[cfg(test)]
+#[derive(Debug, PartialEq, Eq)]
+enum RopeHolderRegistration {
+    Inner,
+    Command,
+}
+
+fn holder_wait_guarded() -> bool {
+    PARK_COMMAND
+        .try_with(|attempt| attempt.guarded)
+        .unwrap_or(false)
+}
+
+fn pending_holder_busy() -> bool {
+    PARK_COMMAND
+        .try_with(|attempt| attempt.busy.get().is_some())
+        .unwrap_or(false)
+}
+
+fn park_step(busy: HolderBusy) -> (StepOutcome, Option<Duration>) {
+    park_command(busy);
+    (StepOutcome::rejected(), None)
+}
+
+/// Follow-up work owns its own busy verdict once the command's result is known.
+async fn without_command_parking<F: std::future::Future>(follow_up: F) -> F::Output {
+    PARK_COMMAND
+        .scope(
+            HolderAttempt {
+                guarded: holder_wait_guarded(),
+                busy: std::cell::Cell::new(None),
+            },
+            follow_up,
+        )
+        .await
+}
+
+async fn detect_parked_command<T>(
+    attempt: impl std::future::Future<Output = T>,
+) -> Result<T, HolderBusy> {
+    holder_attempt(false, attempt).await
+}
+
+async fn holder_attempt<T>(
+    guarded: bool,
+    attempt: impl std::future::Future<Output = T>,
+) -> Result<T, HolderBusy> {
+    PARK_COMMAND
+        .scope(
+            HolderAttempt {
+                guarded,
+                busy: std::cell::Cell::new(None),
+            },
+            async {
+                let result = attempt.await;
+                match PARK_COMMAND.with(|attempt| attempt.busy.get()) {
+                    Some(busy) => Err(busy),
+                    None => Ok(result),
+                }
+            },
+        )
+        .await
+}
+
+/// The one mapping of a holder checkout error. A refused checkout
+/// (`RootNotReady`) issued nothing, so at every exit that has committed
+/// nothing it is [`HolderBusy`], never a retry, refusal or unknown outcome.
+/// `holder_fifo_checkout_errors_map_only_through_checkout_outcome` (in
+/// `holder_fifo_contract_tests`) keeps every other site on the busy-holder
+/// paths routed through here.
+pub(super) fn checkout_outcome(error: &crate::durability::DurabilityError) -> Option<HolderBusy> {
+    crate::durability::classify_checkout_error(error)
+}
+
+#[derive(Debug)]
+enum LaneStepError {
+    Busy(HolderBusy),
+    Unavailable,
+}
+
+impl From<()> for LaneStepError {
+    fn from((): ()) -> Self {
+        Self::Unavailable
+    }
+}
+
+impl LaneStepError {
+    fn classify(error: &crate::durability::DurabilityError) -> Self {
+        checkout_outcome(error).map_or(Self::Unavailable, Self::Busy)
+    }
+
+    fn classify_spell_item(
+        error: crate::durability::spell_item_transaction::SpellItemError,
+    ) -> Self {
+        use crate::durability::spell_item_transaction::SpellItemError;
+        match error {
+            SpellItemError::Durability(error) => {
+                checkout_outcome(&error).map_or(Self::Unavailable, Self::Busy)
+            }
+            _ => Self::Unavailable,
+        }
+    }
+}
+
+fn spell_item_durability_error(
+    error: crate::durability::spell_item_transaction::SpellItemError,
+) -> crate::durability::DurabilityError {
+    use crate::durability::{
+        DurabilityError, character_progression::CharacterProgressionError,
+        spell_item_transaction::SpellItemError,
+    };
+    match error {
+        SpellItemError::Durability(error)
+        | SpellItemError::Training(CharacterProgressionError::Unavailable(error)) => error,
+        SpellItemError::Database(error) => error.into(),
+        SpellItemError::Rejected(_)
+        | SpellItemError::FieldCapabilityRefused
+        | SpellItemError::Training(_) => DurabilityError::Unavailable,
+    }
+}
+
+fn flag_lane_checkout<T>(outcome: CheckoutOutcome<T>) -> Option<T> {
+    match outcome {
+        CheckoutOutcome::Acquired(value) => Some(value),
+        CheckoutOutcome::Busy(busy) => {
+            flag_busy(busy);
+            None
+        }
+        CheckoutOutcome::Failed(error) => {
+            report_checkout_failure(&error);
+            None
+        }
+    }
+}
+
+/// [`checkout_outcome`] for a lane-held read whose caller sees no error: a busy
+/// holder flags the enclosing attempt, which then retries
+/// outside the lane through the holder FIFO instead of reading it as absent.
+pub(super) fn flag_checkout(error: crate::durability::DurabilityError) {
+    flag_checkout_ref(&error);
+}
+
+fn flag_checkout_ref(error: &crate::durability::DurabilityError) {
+    if let Some(busy) = checkout_outcome(error) {
+        flag_busy(busy);
+    }
+}
+
+/// Reports a busy holder met by a lane-held read to [`without_holder_wait`].
+pub(super) fn flag_busy(busy: HolderBusy) {
+    park_command(busy);
+}
+
+#[track_caller]
+fn report_checkout_failure(error: &crate::durability::DurabilityError) {
+    let caller = std::panic::Location::caller();
+    operator_event(&format!(
+        "event=holder_checkout_failed site={caller} error={error}"
+    ));
+}
+
+#[cfg(test)]
+fn fixture_checkout<T>(
+    checkout: CheckoutResult<T>,
+) -> Result<T, crate::durability::DurabilityError> {
+    match checkout.checkout_outcome() {
+        CheckoutOutcome::Acquired(value) => Ok(value),
+        CheckoutOutcome::Busy(_) => Err(crate::durability::DurabilityError::RootNotReady),
+        CheckoutOutcome::Failed(error) => Err(error),
+    }
+}
+
+/// Runs one lane-held attempt and reports whether any read in it met a busy
+/// holder, including reads that signal through [`flag_busy`].
+async fn without_holder_wait<T>(
+    attempt: impl std::future::Future<Output = Result<T, HolderBusy>>,
+) -> Result<T, HolderBusy> {
+    holder_attempt(true, attempt).await?
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    static HOLDER_TICKET_REGISTERED: std::sync::Arc<tokio::sync::Notify>;
+}
+
+tokio::task_local! {
+    static SQL_RETRY_UNTIL: tokio::time::Instant;
+}
+
+fn item_command_retry_deadline() -> tokio::time::Instant {
+    SQL_RETRY_UNTIL
+        .try_with(|deadline| *deadline)
+        .unwrap_or_else(|_| operation_deadline(COMMAND_HOLDER_WINDOW))
+}
 
 impl<'r> AdmissionRetryBudget<'r> {
     fn new(game_session_id: &GameSessionId) -> Self {
         Self {
             deadline: tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
             backoff: fresh_admission_backoff(game_session_id),
+            retry_holder: true,
             stale_rounds: 1,
             root: None,
             _foreground: None,
@@ -1543,12 +1805,48 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// lock refresh (NODEBOOT-1): a busy holder is retried, waiting for its return, for at most
     /// [`COMMAND_HOLDER_WINDOW`], then the command fails closed as before.
     fn for_command(root: &'r DurabilityRoot) -> Self {
+        Self::for_command_with_optional_root(Some(root))
+    }
+
+    fn for_command_with_optional_root(root: Option<&'r DurabilityRoot>) -> Self {
         Self {
-            deadline: tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW,
+            deadline: operation_deadline(COMMAND_HOLDER_WINDOW),
             backoff: RECONCILE_BACKOFF,
+            retry_holder: true,
             stale_rounds: FRESH_ADMISSION_ROUNDS,
+            root,
+            _foreground: root.and_then(|root| root.foreground_demand().ok()),
+            waiter: std::sync::OnceLock::new(),
+        }
+    }
+
+    fn for_item_command(root: &'r DurabilityRoot) -> Self {
+        Self {
+            deadline: item_command_retry_deadline(),
+            ..Self::for_command(root)
+        }
+    }
+
+    /// An initial read of a session (its admission or resume snapshot) that has no earlier
+    /// state to fall back on: the command budget, within the session's recovery window.
+    fn for_initial_read(root: &'r DurabilityRoot) -> Self {
+        Self {
+            deadline: crate::durability::holder_deadline().unwrap_or_else(|| {
+                tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW
+            }),
+            ..Self::for_command(root)
+        }
+    }
+
+    /// Optional cadence work can leave a retained checkpoint for its next turn.
+    fn for_optional_read(root: &'r DurabilityRoot) -> Self {
+        Self {
+            deadline: operation_deadline(COMMAND_HOLDER_WINDOW),
+            backoff: RECONCILE_BACKOFF,
+            retry_holder: false,
+            stale_rounds: 1,
             root: Some(root),
-            _foreground: root.foreground_demand().ok(),
+            _foreground: None,
             waiter: std::sync::OnceLock::new(),
         }
     }
@@ -1556,9 +1854,12 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// [`Self::new`] whose retries wait for `root`'s holder instead of sleeping blind
     /// (NODEBOOT-1).
     fn for_root(game_session_id: &GameSessionId, root: &'r DurabilityRoot) -> Self {
+        let budget = Self::new(game_session_id);
         Self {
             root: Some(root),
-            ..Self::new(game_session_id)
+            deadline: crate::durability::holder_deadline()
+                .map_or(budget.deadline, |deadline| deadline.min(budget.deadline)),
+            ..budget
         }
     }
 
@@ -1590,7 +1891,9 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// which may itself have waited for a Familiar restore.
     fn for_post_entry(mut self) -> Self {
         drop(self.waiter.take());
-        self.deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+        self.deadline = crate::durability::holder_deadline().unwrap_or_else(|| {
+            tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW
+        });
         self
     }
 
@@ -1611,8 +1914,21 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// (NODEBOOT-1). Any other retry after a return starts no earlier than
     /// [`HOLDER_RETRY_FLOOR`].
     async fn retries_unavailable(&self, refusal: AdmissionRefusal) -> bool {
+        if refusal == AdmissionRefusal::Unavailable {
+            if holder_wait_guarded() {
+                return false;
+            }
+            if crate::durability::holder_wait_forbidden() {
+                return false;
+            }
+        }
         let now = tokio::time::Instant::now();
-        if refusal != AdmissionRefusal::Unavailable || now + self.backoff >= self.deadline {
+        let join_budget = crate::durability::holder_deadline().is_some();
+        if !self.retry_holder
+            || refusal != AdmissionRefusal::Unavailable
+            || now >= self.deadline
+            || (!join_budget && now + self.backoff >= self.deadline)
+        {
             // A given-up owner holds no later owner back.
             if let Some(Some(waiter)) = self.waiter.get() {
                 waiter.stop_waiting();
@@ -1621,9 +1937,23 @@ impl<'r> AdmissionRetryBudget<'r> {
         }
         match self.root {
             Some(root) => {
-                let _ = self.waiter.get_or_init(|| root.holder_waiter());
+                let waiter = self.waiter.get_or_init(|| {
+                    let ticket = root.holder_waiter_by(self.deadline);
+                    #[cfg(test)]
+                    if ticket.is_some() {
+                        let _ = ROPE_HOLDER_REGISTRATIONS.try_with(|registrations| {
+                            let _ = registrations.send(RopeHolderRegistration::Inner);
+                        });
+                    }
+                    ticket
+                });
+                if waiter.is_none() && !root.has_holder_waiter() {
+                    return false;
+                }
+                #[cfg(test)]
+                let _ = HOLDER_TICKET_REGISTERED.try_with(|registered| registered.notify_one());
                 let earliest = now + HOLDER_RETRY_FLOOR;
-                let latest = now + self.backoff;
+                let latest = (now + self.backoff).min(self.deadline);
                 if !root.wait_holder_turn(earliest, latest).await {
                     // A retired holder cannot emit a return notification. Service
                     // real readiness within this same retry window, then retry on
@@ -1637,9 +1967,30 @@ impl<'r> AdmissionRetryBudget<'r> {
                     tokio::time::sleep_until(retry_at).await;
                 }
             }
-            None => tokio::time::sleep(self.backoff).await,
+            None => tokio::time::sleep_until((now + self.backoff).min(self.deadline)).await,
         }
-        true
+        tokio::time::Instant::now() < self.deadline
+    }
+
+    /// A changed snapshot or database row lock conflict needs a fresh read.
+    /// Release any checkout reservation while backing off.
+    async fn retries_changed_snapshot(&self) -> bool {
+        if crate::durability::holder_wait_forbidden() {
+            return false;
+        }
+        self.retries_observation().await
+    }
+
+    async fn retries_observation(&self) -> bool {
+        if let Some(Some(waiter)) = self.waiter.get() {
+            waiter.stop_waiting();
+        }
+        let wake = tokio::time::Instant::now() + self.backoff;
+        if wake >= self.deadline {
+            return false;
+        }
+        tokio::time::sleep_until(wake).await;
+        tokio::time::Instant::now() < self.deadline
     }
 
     /// Runs one durable `step` of the attempt, retrying an unavailable outcome (such as a
@@ -1666,21 +2017,63 @@ impl<'r> AdmissionRetryBudget<'r> {
         &self,
         mut step: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
     ) -> Result<T, crate::durability::DurabilityError> {
+        let mut first_error = None;
+        let mut attempts = 0;
         loop {
+            attempts += 1;
             match step().await {
-                Err(
-                    error @ (crate::durability::DurabilityError::RootUnavailable
-                    | crate::durability::DurabilityError::RootPassDeadlineExceeded),
-                ) => {
-                    if !self
-                        .retries_unavailable(AdmissionRefusal::Unavailable)
-                        .await
-                    {
+                Err(error)
+                    if error.is_holder_unavailable()
+                        || matches!(
+                            error,
+                            crate::durability::DurabilityError::RootPassDeadlineExceeded
+                        ) =>
+                {
+                    let retry = if error.is_holder_unavailable() {
+                        self.retries_unavailable(AdmissionRefusal::Unavailable)
+                            .await
+                    } else {
+                        self.retries_changed_snapshot().await
+                    };
+                    if !retry {
                         return Err(error);
                     }
+                    first_error.get_or_insert(error);
                 }
-                result => return result,
+                result => {
+                    if result.is_ok()
+                        && let Some(error) = first_error
+                    {
+                        charm_progression::guard_recovered(&error, attempts);
+                    }
+                    return result;
+                }
             }
+        }
+    }
+
+    /// House and activity input guards journal idempotent ingress markers.
+    /// A successful retry proves the guard; an exhausted retry must preserve
+    /// any earlier ambiguous COMMIT so serving can leave the ordinal pending.
+    async fn retry_input_guard<T>(
+        &self,
+        mut step: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
+    ) -> Result<T, crate::durability::DurabilityError> {
+        use crate::durability::DurabilityError;
+
+        let mut outcome_unknown = false;
+        let result = self
+            .retry_command_guard(async || match step().await {
+                Err(DurabilityError::CommitOutcomeUnknown) => {
+                    outcome_unknown = true;
+                    Err(DurabilityError::RootNotReady)
+                }
+                result => result,
+            })
+            .await;
+        match result {
+            Err(_) if outcome_unknown => Err(DurabilityError::CommitOutcomeUnknown),
+            result => result,
         }
     }
 
@@ -1705,15 +2098,27 @@ impl<'r> AdmissionRetryBudget<'r> {
         if self.stale_rounds >= FRESH_ADMISSION_ROUNDS {
             return false;
         }
+        if crate::durability::holder_deadline()
+            .is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
+        {
+            return false;
+        }
+        if connection::join_leaf_wait(std::time::Duration::ZERO, tokio::time::sleep(self.backoff))
+            .await
+            .is_none()
+            || crate::durability::holder_deadline()
+                .is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
+        {
+            return false;
+        }
         self.stale_rounds += 1;
-        tokio::time::sleep(self.backoff).await;
         true
     }
 }
 
 fn post_entry_checkout_refusal(error: crate::durability::DurabilityError) -> AdmissionRefusal {
     match error {
-        crate::durability::DurabilityError::RootUnavailable => AdmissionRefusal::Unavailable,
+        error if error.is_holder_unavailable() => AdmissionRefusal::Unavailable,
         _ => AdmissionRefusal::Rejected,
     }
 }

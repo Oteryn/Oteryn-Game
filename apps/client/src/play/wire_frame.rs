@@ -62,20 +62,29 @@ impl WireFrame {
 pub(super) struct WireTracker {
     frame: WireFrame,
     wire: Option<ActorPosition>,
+    revision: u64,
     origin: Option<ActorPosition>,
 }
 
 impl WireTracker {
-    /// Records the latest raw domain-1 actor position.
-    pub(super) fn observe_wire(&mut self, position: ActorPosition) {
-        self.wire = Some(position);
+    /// Records the latest raw domain-1 actor position and reports a change.
+    pub(super) fn observe_wire(&mut self, position: ActorPosition) -> bool {
+        let changed = self.wire.replace(position) != Some(position);
+        if changed {
+            self.revision = self.revision.wrapping_add(1);
+        }
         self.refresh();
+        changed
     }
 
     /// Records the latest domain-17 map origin.
     pub(super) fn observe_origin(&mut self, origin: ActorPosition) {
         self.origin = Some(origin);
         self.refresh();
+    }
+
+    pub(super) fn revision(&self) -> u64 {
+        self.revision
     }
 
     pub(super) fn own_native(&self) -> Option<ActorPosition> {
@@ -100,10 +109,19 @@ impl Mailbox {
         origin: Option<ActorPosition>,
     ) {
         if let Some(wire) = wire {
-            self.wire.observe_wire(wire);
+            self.observe_actor_position(wire);
         }
         if let Some(origin) = origin {
             self.wire.observe_origin(origin);
+        }
+    }
+
+    pub(super) fn observe_actor_position(&mut self, position: ActorPosition) {
+        if self.wire.observe_wire(position) {
+            self.subarea.position_changed();
+            let panel = &mut self.properties.cyclopedia_map;
+            panel.speed_bonus = None;
+            panel.speed_unavailable = false;
         }
     }
 
@@ -150,10 +168,10 @@ impl Mailbox {
                 self.reset_wire_frame();
             }
             if let SessionEvent::WorldSpatial(delta) = event {
-                self.wire.observe_wire(delta.value.actor_position);
+                self.observe_actor_position(delta.value.actor_position);
             }
             if let SessionEvent::WorldSpatialEntities(delta) = event {
-                self.wire.observe_wire(delta.value.actor_position);
+                self.observe_actor_position(delta.value.actor_position);
             }
             if let SessionEvent::WorldMap(delta) = event {
                 self.wire.observe_origin(delta.value.header.origin);

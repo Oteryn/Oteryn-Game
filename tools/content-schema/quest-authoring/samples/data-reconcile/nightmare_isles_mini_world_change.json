@@ -1,0 +1,141 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.nightmare_isles_mini_world_change",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "startup": {
+          "reset_all_location_storages": -1,
+          "select": "One of the three maps uniformly",
+          "maps_and_exit_destinations": {
+            "ankrahmun-north": [
+              33255,
+              32678,
+              7
+            ],
+            "darashia-north": [
+              33215,
+              32273,
+              7
+            ],
+            "darashia-west": [
+              33032,
+              32400,
+              7
+            ]
+          },
+          "load_map_from": "world/world_changes/nightmare_isle",
+          "set_selected_location_storage": 1,
+          "announcement_delay_seconds": 60
+        },
+        "exit": {
+          "unique_id": 35020,
+          "choose": "Destination for the first location storage equal to 1"
+        },
+        "entrance": {
+          "unique_ids": [
+            64001,
+            64002,
+            64003
+          ],
+          "destination": [
+            33497,
+            32616,
+            8
+          ]
+        },
+        "internal_teleport_by_action_id": {
+          "64103": [
+            33475,
+            32641,
+            10
+          ],
+          "64104": [
+            33473,
+            32647,
+            9
+          ],
+          "64105": [
+            33463,
+            32585,
+            8
+          ],
+          "64106": [
+            33457,
+            32580,
+            8
+          ],
+          "64107": [
+            33422,
+            32582,
+            8
+          ],
+          "64108": [
+            33430,
+            32600,
+            10
+          ],
+          "64109": [
+            33420,
+            32604,
+            10
+          ],
+          "64120": [
+            33446,
+            32616,
+            11
+          ],
+          "64121": [
+            33460,
+            32632,
+            10
+          ],
+          "64122": [
+            33429,
+            32626,
+            10
+          ],
+          "64123": [
+            33425,
+            32633,
+            8
+          ],
+          "64124": [
+            33435,
+            32631,
+            8
+          ],
+          "64125": [
+            33478,
+            32621,
+            10
+          ],
+          "64126": [
+            33484,
+            32629,
+            8
+          ],
+          "64127": [
+            33452,
+            32617,
+            11
+          ],
+          "64128": [
+            33419,
+            32589,
+            10
+          ]
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/world_changes/nightmare_isles.lua",
+        "line": 13
+      }
+    }
+  ],
+  "unresolved": []
+}

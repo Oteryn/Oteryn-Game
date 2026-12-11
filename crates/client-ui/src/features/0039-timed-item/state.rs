@@ -10,7 +10,7 @@ pub struct Panel {
     pub open: bool,
     pub pending: bool,
     pub pending_kind: u32,
-    pub fields: [String; 4],
+    pub fields: [String; 2],
     pub feedback: String,
     pub summary: String,
 }

@@ -16,6 +16,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     buffered: &mut Option<BufferedStep>,
     npc_relocation: &mut Option<WorldSpatialObservation>,
 ) -> Option<Dispatch> {
+    if let Some(ledger) = authority.session_commands() {
+        let reference = crate::foundation::CommandRef::new(
+            admitted.game_session_id,
+            crate::foundation::CommandId::new(command.command_id).ok()?,
+        );
+        ledger.remember_use_wire(reference, command.payload)?;
+    }
     Some({
         // NPC-CMD-1a: a malformed intent is REJECTED, but it still spends the session's
         // NPC0-RL-04 allowance: it reaches the limiter as an intent with no text.

@@ -2,15 +2,19 @@
   "mechanic": "0593-potion-utterance",
   "kind": "handlers",
   "id": "0593-potion-utterance-wire",
-  "status": "unsupported",
+  "status": "supported",
   "commands": [],
-  "direction": "server_to_client",
-  "reason": "The negotiated use-receipt field awaits the client decoder.",
+  "shared_commands": [
+    2
+  ],
+  "direction": "client_to_server",
+  "capability": 593,
+  "entry": "protocol.rs::apply_utterance",
+  "test": "tests.rs::gap_0593_potion_utterance_replaces_pending_use_feedback",
   "not_applicable": {
-    "state": "The server owns the command outcome and any durable consequences.",
-    "protocol": "The negotiated use-receipt field awaits the client decoder.",
-    "view": "The client lane owns presentation of this capability.",
-    "input": "The client lane owns input handling for this capability.",
-    "settings": "This capability introduces no client setting."
+    "state": "The USE feedback reducer retains the server utterance in the current world interaction state.",
+    "view": "The existing game window presents the utterance.",
+    "input": "The existing USE action requests the result.",
+    "settings": "Potion utterances have no separate client setting."
   }
 }

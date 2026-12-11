@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/lantern-standard/stage",
+      "quest": "oteryn:quest.authored.lantern_standard",
+      "initial": 0,
+      "min": 0,
+      "max": 3,
+      "writable": true,
+      "sources": [
+        "oteryn:content/quests/authored-recipes/lantern-standard.json"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/lantern-standard/assign",
+      "quest": "oteryn:quest.authored.lantern_standard",
+      "npc": "oteryn:npc.zella_fenwick",
+      "keywords": [
+        "lantern"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/lantern-standard/stage",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Follow the yard west. Check the inspection spot four paces west and one south of me, then come back and say {report}."
+      ],
+      "sources": [
+        "oteryn:content/quests/authored-recipes/lantern-standard.json"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/lantern-standard/report",
+      "quest": "oteryn:quest.authored.lantern_standard",
+      "npc": "oteryn:npc.zella_fenwick",
+      "keywords": [
+        "report"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/lantern-standard/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I'll sign the signal book. The next watch can raise the lantern standard safely."
+      ],
+      "sources": [
+        "oteryn:content/quests/authored-recipes/lantern-standard.json"
+      ],
+      "completes": true
+    }
+  ]
+}

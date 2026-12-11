@@ -1,4 +1,44 @@
 use serde_json::Value;
+pub(super) fn refusal(code: &str) -> &'static str {
+    match code {
+        "depot_required" => "Open the Coin Market while standing at a depot.",
+        "junior" => "Junior characters cannot trade coins. Use a character that has graduated.",
+        "insufficient_gold" => "You do not have enough gold for this trade and its fee.",
+        "insufficient_transferable" => "You do not have enough transferable coins for this trade.",
+        "offer_limit" => {
+            "You have reached your open offer limit. Cancel an open offer or wait for one to close."
+        }
+        "invalid_amount" => {
+            "That coin amount is unavailable for this offer. Refresh the book and review the remaining amount."
+        }
+        "offer_busy_or_closed" => {
+            "This offer is busy or closed. Refresh the book before trying again."
+        }
+        "not_found" => {
+            "The offer or transaction could not be found. Refresh the list and try again."
+        }
+        "idempotency_conflict" => {
+            "This confirmation is already linked to different trade details. Check your recent operations before confirming again."
+        }
+        "account_inactive" => "An account involved in the trade is inactive.",
+        "unknown_account" => "An account involved in the trade could not be found.",
+        "transfer_blocked" => "Coin transfers are blocked for an account involved in the trade.",
+        "unavailable" => "The Coin Market is currently unavailable. Try again later.",
+        "invalid" => {
+            "The Coin Market request was invalid. Check the amount, price and selected row."
+        }
+        "rejected" => "The server refused the Coin Market request.",
+        _ => "The server could not confirm the Coin Market request.",
+    }
+}
+
+fn last_error(value: &Value) -> Option<&'static str> {
+    value["error"]
+        .as_str()
+        .filter(|code| !code.is_empty())
+        .map(refusal)
+}
+
 fn kind(v: &str) -> &str {
     match v {
         "reserve" => "Coin reservation",
@@ -83,7 +123,7 @@ pub(super) fn render(v: &Value) -> String {
                 } else {
                     "complete"
                 },
-                row["error"].as_str().unwrap_or("")
+                last_error(row).unwrap_or("")
             ));
         }
     }
@@ -123,6 +163,9 @@ pub(super) fn render(v: &Value) -> String {
                 "complete"
             }
         ));
+        if let Some(error) = last_error(v) {
+            text.push_str(&format!("Last error: {error}\r\n"));
+        }
     }
     let receipt = if v["receipt"]["receipt"].is_object() {
         &v["receipt"]["receipt"]

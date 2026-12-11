@@ -83,9 +83,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .read_battle_guild_allies(self.character, self.holder, fence, &ids)
                         .await
                         .map_err(|error| match error {
-                            crate::durability::guild::GuildError::Unavailable(
-                                crate::durability::DurabilityError::RootUnavailable,
-                            ) => AdmissionRefusal::Unavailable,
+                            crate::durability::guild::GuildError::Unavailable(error) if error.is_holder_unavailable() => AdmissionRefusal::Unavailable,
                             _ => AdmissionRefusal::Rejected,
                         })
                 })
@@ -140,7 +138,7 @@ macro_rules! composed_methods {
     };
 }
 pub(super) use composed_methods;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     #[test]

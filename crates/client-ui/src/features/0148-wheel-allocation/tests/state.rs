@@ -95,7 +95,8 @@ fn response(
         status,
         payload,
         wheel: Some(wire(wheel::encode_wheel_reply(wheel))?),
-        atelier: Some(wire(atelier::encode_reply(atelier))?),
+        atelier: Some(Ok(wire(atelier::encode_reply(atelier))?)),
+        gift_activation: None,
         resources: None,
     })
 }
@@ -297,11 +298,18 @@ fn unavailable_live_views_preserve_confirmed_state_and_explain_eligibility() -> 
         );
         assert!(!panel.ready());
         assert!(!panel.synchronized);
-        assert!(
-            panel
-                .feedback
-                .is_some_and(|message| message.contains("level, promotion and Premium"))
-        );
+        let (feedback, expected) = if refused_wheel {
+            (
+                panel.feedback,
+                "Wheel or Atelier is unavailable for this character; check level, promotion and Premium",
+            )
+        } else {
+            (
+                panel.atelier_feedback,
+                "Atelier is unavailable for this character. Check level, promotion and Premium.",
+            )
+        };
+        assert_eq!(feedback, Some(expected));
         assert!(request(&mut panel, Intent::Reveal, occurrence(1)).is_none());
         assert!(request(&mut panel, Intent::Refresh, [0; 16]).is_some());
     }
@@ -310,3 +318,48 @@ fn unavailable_live_views_preserve_confirmed_state_and_explain_eligibility() -> 
 
 #[path = "state_additional.rs"]
 mod additional;
+
+#[test]
+fn gift_of_life_status_reads_the_server_cooldown_in_milliseconds() -> Result<(), Error> {
+    let mut panel = panel();
+    let command = gift_status_query(&mut panel).ok_or("gift status")?;
+    let mut payload = vec![2_u8];
+    payload.extend_from_slice(&90_500_u64.to_le_bytes());
+    let response = WheelResponse {
+        kind: command.kind,
+        status: CommandStatus::Accepted,
+        payload,
+        wheel: None,
+        atelier: None,
+        gift_activation: None,
+        resources: None,
+    };
+    // Presentation replies settle the view without a synchronizing refresh.
+    assert!(!apply_result(&mut panel, &response));
+    assert_eq!(panel.gift_status, Some((2, 91)));
+    Ok(())
+}
+
+#[test]
+fn rejected_atelier_request_reports_rejection_even_without_live_views() -> Result<(), Error> {
+    for live_views in [true, false] {
+        let mut panel = panel();
+        let command = request(&mut panel, Intent::Reveal, occurrence(2)).ok_or("reveal")?;
+        let (wheel, atelier) = current(4);
+        let mut reply = response(
+            command.kind,
+            CommandStatus::Rejected,
+            vec![],
+            &wheel,
+            &atelier,
+        )?;
+        if !live_views {
+            reply.wheel = None;
+            reply.atelier = None;
+        }
+        assert_eq!(apply_result(&mut panel, &reply), live_views);
+        assert_eq!(panel.feedback, Some("The server refused the request"));
+        assert!(panel.retry.is_none());
+    }
+    Ok(())
+}

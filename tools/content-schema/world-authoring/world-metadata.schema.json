@@ -63,11 +63,71 @@
         "target": { "$ref": "#/$defs/reference" }
       }
     },
+    "warrens_portal_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["disposition", "external_id", "identity_namespace", "source_key", "source_revision", "target"],
+      "properties": {
+        "disposition": { "const": "EXACT" },
+        "external_id": { "type": "string", "pattern": "^[0-9]{1,5},[0-9]{1,5},[78]:1949$" },
+        "identity_namespace": { "const": "oteryn/drift-watch-warrens-portal" },
+        "source_key": { "const": "oteryn:source.oteryn_authored" },
+        "source_revision": { "$ref": "#/$defs/sha256" },
+        "target": { "$ref": "#/$defs/reference" }
+      }
+    },
+    "quarry_portal_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["disposition", "external_id", "identity_namespace", "source_key", "source_revision", "target"],
+      "properties": {
+        "disposition": { "const": "EXACT" },
+        "external_id": { "const": "32516,31030,10:1949" },
+        "identity_namespace": { "const": "oteryn/drift-watch-quarry-portal" },
+        "source_key": { "const": "oteryn:source.oteryn_authored" },
+        "source_revision": { "$ref": "#/$defs/sha256" },
+        "target": { "$ref": "#/$defs/reference" }
+      }
+    },
+    "authored_teleport_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["disposition", "external_id", "identity_namespace", "source_key", "source_revision", "target"],
+      "properties": {
+        "disposition": { "const": "EXACT" },
+        "external_id": { "type": "string", "pattern": "^[0-9]+,[0-9]+,[0-9]+:[0-9]+$" },
+        "identity_namespace": { "const": "oteryn-authored/teleport-position" },
+        "source_key": { "const": "oteryn:source.oteryn_authored" },
+        "source_revision": { "type": "string", "pattern": "^[a-z0-9-]+-r[1-9][0-9]*$" },
+        "target": { "$ref": "#/$defs/reference" }
+      }
+    },
+    "cistern_portal_binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["disposition", "external_id", "identity_namespace", "source_key", "source_revision", "target"],
+      "properties": {
+        "disposition": { "const": "EXACT" },
+        "external_id": { "enum": ["32513,31025,10:1949", "32513,31034,11:1949"] },
+        "identity_namespace": { "const": "oteryn/authored-map-item-position" },
+        "source_key": { "const": "oteryn:source.siltglass_cistern" },
+        "source_revision": { "$ref": "#/$defs/sha256" },
+        "target": { "$ref": "#/$defs/reference" }
+      }
+    },
     "source_bindings": {
       "type": "array",
       "minItems": 1,
       "maxItems": 1,
-      "items": { "$ref": "#/$defs/source_binding" }
+      "items": {
+        "oneOf": [
+          { "$ref": "#/$defs/source_binding" },
+          { "$ref": "#/$defs/warrens_portal_binding" },
+          { "$ref": "#/$defs/quarry_portal_binding" },
+          { "$ref": "#/$defs/authored_teleport_binding" },
+          { "$ref": "#/$defs/cistern_portal_binding" }
+        ]
+      }
     },
     "wiki_source_binding": {
       "type": "object",

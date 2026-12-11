@@ -1,0 +1,557 @@
+{
+  "sources": [
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Hoodinion",
+      "page_id": 94631,
+      "revision_id": 926507,
+      "content_sha256": "e578559b42ad2cb68cfb18c8064ee6f04d9d5c4c5711e25a5d63cf7451e80bbc"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Tibiadrome",
+      "page_id": 94629,
+      "revision_id": 1142538,
+      "content_sha256": "d9d25cd05b079d62864ae16ef747c0e88538a1c0f67008c4b44210f2923ddcef"
+    },
+    {
+      "repository": "https://github.com/Oteryn/Oteryn-Game",
+      "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"
+    }
+  ],
+  "entries": [
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 2,
+      "source_field": "name",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Archive infobox label: Hoodinion."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 43,
+      "source_field": "location",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "See the classification place and event in the lane evidence."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 4,
+      "source_field": "actualname",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact available Wiki in-game name or, where absent, the infobox name.",
+      "destination": "/monster/creature/display_name"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 16,
+      "source_field": "isboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Boss flag no. The authoring schema has no generic boss flag and this value implies no reward-boss eligibility."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 6,
+      "source_field": "implemented",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "12.70.10953"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 3,
+      "source_field": "article",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Stated name form.",
+      "destination": "/monster/creature/name_forms/article"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 5,
+      "source_field": "plural",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Stated name form.",
+      "destination": "/monster/creature/name_forms/plural"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 7,
+      "source_field": "hp",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit numeric observation.",
+      "destination": "/monster/creature/stats/max_health"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 8,
+      "source_field": "exp",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit numeric observation.",
+      "destination": "/monster/creature/stats/experience"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 25,
+      "source_field": "paraimmune",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit condition immunity or invisibility detection.",
+      "destination": "/monster/creature/immunities/conditions/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 24,
+      "source_field": "senseinvis",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit condition immunity or invisibility detection.",
+      "destination": "/monster/creature/immunities/conditions/1"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 24,
+      "source_field": "senseinvis",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit invisibility detection flag.",
+      "destination": "/monster/behavior/targeting/sense_invisible"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 12,
+      "source_field": "illusionable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit yes/no observation.",
+      "destination": "/monster/creature/flags/illusionable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 10,
+      "source_field": "summon",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The source marks player summoning/convincing unavailable.",
+      "destination": "/monster/creature/summoning/summonable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 11,
+      "source_field": "convince",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The source marks player summoning/convincing unavailable.",
+      "destination": "/monster/creature/summoning/convinceable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 22,
+      "source_field": "walksthrough",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "energy field traversal is stated.",
+      "destination": "/monster/behavior/movement/field_permissions/energy"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 22,
+      "source_field": "walksthrough",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "fire field traversal is stated.",
+      "destination": "/monster/behavior/movement/field_permissions/fire"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 22,
+      "source_field": "walksthrough",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "poison field traversal is stated.",
+      "destination": "/monster/behavior/movement/field_permissions/poison"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 37,
+      "source_field": "notes",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Ranged area attacks in fire and ice. The page gives neither damage ranges nor geometry."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 18,
+      "source_field": "maxdmg",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "{{Max Damage|fire=?|ice=?}} (overall source observation, kept independently of attack magnitudes)."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 45,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Empty Wiki loot table, no item entries are stated. Omits the optional loot reference."
+    },
+    {
+      "source_index": 1,
+      "source_file": "Tibiadrome",
+      "source_line": 194,
+      "source_field": "event",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Tibiadrome arena. Rotations generally start at server save every other Wednesday."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 921,
+      "source_field": "speed",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/stats/speed"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "armor",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/stats/armor"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "defense",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/stats/defense"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 923,
+      "source_field": "critical_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/stats/critical_chance_percent"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 920,
+      "source_field": "initial_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Full-HP initialization as used in the donor converter and wiki-authored Dark Merudri. If Wiki HP is unknown, both values take the registrar default 100.",
+      "destination": "/monster/creature/stats/initial_health"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 916,
+      "source_field": "description",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Name-derived inspection, using the archive article where stated and the selected in-game name.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 3,
+      "source_field": "article",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Article used to construct the inspection description.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "resistances",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/resistances"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "resistances",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Only confirmed modifiers are authored. Elements with no confirmed override retain the neutral registration behavior.",
+      "destination": "/monster/creature/resistances"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "damage_types",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/immunities/damage_types"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 925,
+      "source_field": "attackable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/flags/attackable"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 926,
+      "source_field": "health_hidden",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/flags/health_hidden"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 928,
+      "source_field": "is_familiar",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/summoning/is_familiar"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "damage_reflection",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/damage_reflection"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "healing_from_damage",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/healing_from_damage"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "can_walk",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/movement/can_walk"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 184,
+      "source_field": "pass_through",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/movement/pass_through"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "pushable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/movement/pushable"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_items",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/movement/push_items"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_creatures",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/movement/push_creatures"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Hoodinion",
+      "source_line": 37,
+      "source_field": "notes",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Ranged caster. Retains the source description until a distance in tiles can be verified."
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "hostile",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/hostile"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "can_target",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/can_target"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1053,
+      "source_field": "target_distance_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/target_distance_tiles"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1054,
+      "source_field": "static_attack_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/static_attack_chance_percent"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1055,
+      "source_field": "flee_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/flee_health"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "attacks",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/attacks"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "defenses",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/defenses"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/event_bindings"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1132,
+      "source_field": "appearance",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D24 missing-look fallback (invisible with no asset). The Global outfit remains unverified.",
+      "destination": "/monster/presentation/appearance"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "light",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/presentation/light"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "audio",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/presentation/audio"
+    }
+  ]
+}

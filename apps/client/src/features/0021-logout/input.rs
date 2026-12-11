@@ -1,8 +1,10 @@
-use crate::play::{Input, PlayView};
+use crate::play::{PlayLink, PlayView};
 
 impl PlayView {
-    /// The logout chord: at most one logout waits for the next tick.
-    pub fn logout(&mut self) {
-        self.queue(Input::Logout);
+    /// Cancel buffered world input and enter the shared logout gate at activation.
+    pub fn logout(&mut self, link: &PlayLink) {
+        self.inputs.clear();
+        self.cancel_touch_controls();
+        link.request_logout();
     }
 }

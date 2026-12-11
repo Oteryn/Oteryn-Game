@@ -137,7 +137,7 @@ async fn settle(
     death[40..44].copy_from_slice(&7_u32.to_be_bytes());
     death[44..52].copy_from_slice(&serial.to_be_bytes());
     let binding = owner.progression_binding(admitted.game_session_id).ok_or("progression binding")?;
-    let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL ROLE oteryn_game_runtime").execute(&mut *tx).await?;
     let scope = item_tx::assert_spell_item_scope_in_transaction(&mut tx, &permit, owner.root,

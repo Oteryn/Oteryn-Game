@@ -5,17 +5,20 @@ use crate::bevy_shell::{
     owner::{HostOwner, Phase},
     ui::Skins,
 };
+use crate::play::feature_local_minimap::input::{AtlasFlag, AtlasFlagIcon};
 use bevy::{
     prelude::*,
     text::{EditableText, TextCursorStyle},
     ui_widgets::{Activate, TextInput},
 };
-use oteryn_client_ui::cyclopedia_map::{Intent, Panel, atlas_view, region_atlas_text};
+use oteryn_client_ui::cyclopedia_map::{
+    Intent, Panel, atlas_view, discovery_speed_tooltip, region_atlas_text,
+};
 use oteryn_client_ui_bevy as source;
 
 #[derive(Resource, Default)]
 struct State {
-    flags: Vec<(u16, u16, u8, String)>,
+    flags: Vec<AtlasFlag>,
     hidden_flags: u8,
     surface: bool,
     chosen_surface: Option<bool>,
@@ -41,6 +44,7 @@ struct Donation;
 enum Kind {
     Flag(u8),
     ShowFlags,
+    RaidWarnings,
     Surface,
     Opacity,
     Atlas(usize),
@@ -78,8 +82,24 @@ fn activate(
     if action.generation != owner.generation()
         || action.serial != state.serial
         || !panel.geometry.open
-        || state.snapshot.as_ref() != Some(&panel)
     {
+        return;
+    }
+    let Some(displayed) = &state.snapshot else {
+        return;
+    };
+    match action.kind {
+        Kind::Atlas(page @ (12 | 13)) => {
+            play.link.cyclopedia_atlas_page(displayed, page == 12);
+            return;
+        }
+        Kind::Explore(Intent::AtlasNext) => {
+            play.link.cyclopedia_map_atlas_next(displayed);
+            return;
+        }
+        _ => {}
+    }
+    if displayed != &panel {
         return;
     }
     match action.kind {
@@ -110,6 +130,7 @@ fn activate(
             state.faded = (state.faded + 25) % 125;
             state.snapshot = None;
         }
+        Kind::RaidWarnings => play.link.cyclopedia_raid_warnings_refresh(true),
         Kind::Close => play.link.cyclopedia_atlas_close(),
         Kind::Atlas(index) => play.link.cyclopedia_atlas_action(index),
         Kind::Floor { previous } => play.link.cyclopedia_map_floor(previous),
@@ -208,6 +229,7 @@ fn project(
         .filter(|_| owner.phase == Phase::Playing)
         .and_then(|play| {
             play.link.cyclopedia_atlas_pump();
+            play.link.cyclopedia_raid_warnings_refresh(false);
             play.link.cyclopedia_atlas_panel()
         });
     if state.generation != owner.generation() || panel.is_none() {
@@ -349,8 +371,12 @@ fn project(
         ("Donate", Kind::Explore(Intent::Donate)),
         ("Region atlas", Kind::Explore(Intent::RegionAtlas)),
         ("Next atlas page", Kind::Explore(Intent::AtlasNext)),
+        ("Raid warnings", Kind::RaidWarnings),
         ("Close", Kind::Close),
     ] {
+        if kind == Kind::RaidWarnings && !panel.raid_warnings.selected {
+            continue;
+        }
         let button = commands
             .spawn((
                 source::button(skins.buttons.clone(), 130.),
@@ -363,6 +389,7 @@ fn project(
             .observe(activate)
             .id();
         if kind != Kind::Close && (!panel.selected || panel.pending || panel.speed_pending)
+            || kind == Kind::RaidWarnings && panel.raid_warnings.pending
             || kind == Kind::Surface && (panel.geometry.floor > 7 || missing)
             || kind == Kind::Opacity && (!state.surface || panel.geometry.floor >= 7)
         {
@@ -412,6 +439,19 @@ fn project(
             )
         },
     );
+    if panel.selected && (panel.map.is_some() || panel.speed_unavailable) && !panel.speed_pending {
+        label(&mut commands, &skins, root, discovery_speed_tooltip(&panel));
+    }
+    if let Some(message) = panel.raid_warnings.feedback {
+        label(&mut commands, &skins, root, message);
+    } else if let Some(warnings) = &panel.raid_warnings.confirmed {
+        let caption = if warnings.is_empty() {
+            "No active raid warnings"
+        } else {
+            "Raid warnings: orange for areas, red for subareas"
+        };
+        label(&mut commands, &skins, root, caption);
+    }
     let drawing = atlas_view::project(&panel);
     label(&mut commands, &skins, root, drawing.caption);
     let canvas = commands
@@ -453,7 +493,20 @@ fn project(
         Color::srgb(0.5, 0.3, 0.5),
     ];
     for rect in drawing.rects {
+        use atlas_view::RaidWarningLayer;
         let [x, y, w, h] = rect.bounds;
+        let (name, color) = match rect.warning {
+            Some(RaidWarningLayer::Area) => {
+                ("Area raid warning", Color::srgba(1., 0.5, 0.05, 0.60))
+            }
+            Some(RaidWarningLayer::Subarea) => {
+                ("Subarea raid warning", Color::srgba(0.95, 0.12, 0.08, 0.75))
+            }
+            None => (
+                "Cyclopedia footprint",
+                colors[usize::from(rect.color)].with_alpha(0.32),
+            ),
+        };
         let cell = commands
             .spawn((
                 Node {
@@ -464,7 +517,8 @@ fn project(
                     height: px(h as f32),
                     ..default()
                 },
-                BackgroundColor(colors[usize::from(rect.color)].with_alpha(0.32)),
+                Name::new(name),
+                BackgroundColor(color),
             ))
             .id();
         commands.entity(canvas).add_child(cell);
@@ -481,37 +535,13 @@ fn project(
             66 + (400 - h * num / den) / 2,
         );
         for (x, y, icon, name) in &state.flags {
-            if state.hidden_flags & (1 << icon) != 0 {
+            let filter = flag_filter(*icon);
+            if state.hidden_flags & (1 << filter) != 0 {
                 continue;
             }
-            let symbol = match icon {
-                4 => "✚",
-                5 => "×",
-                _ => "■",
-            };
-            let color = [
-                Color::srgb(1., 0., 0.),
-                Color::srgb(0., 0., 1.),
-                Color::srgb(0., 1., 0.),
-                Color::srgb(1., 1., 0.),
-                Color::srgb(1., 0., 0.),
-                Color::srgb(1., 0., 0.),
-            ][usize::from(*icon)];
-            commands
-                .spawn((
-                    ChildOf(canvas),
-                    source::text(
-                        format!("{symbol} {name}"),
-                        source::font(skins.font.clone(), false),
-                    ),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px((ox + u32::from(x - left) * num / den) as f32),
-                        top: px((oy + u32::from(y - top) * num / den) as f32),
-                        ..default()
-                    },
-                ))
-                .insert(TextColor(color));
+            let left = (ox + u32::from(x - left) * num / den) as f32;
+            let top = (oy + u32::from(y - top) * num / den) as f32;
+            spawn_flag(&mut commands, canvas, &skins, [left, top], *icon, name);
         }
     }
     for [x, y] in drawing.points {
@@ -540,5 +570,55 @@ fn project(
     state.root = Some(root);
     state.snapshot = Some(panel);
 }
+fn spawn_flag(
+    commands: &mut Commands,
+    canvas: Entity,
+    skins: &Skins,
+    [left, top]: [f32; 2],
+    icon: AtlasFlagIcon,
+    name: &str,
+) {
+    let symbol = match icon {
+        AtlasFlagIcon::Local(id) => {
+            super::satellite_map::spawn_local_marker(
+                commands,
+                canvas,
+                skins,
+                [left, top],
+                id,
+                name,
+            );
+            return;
+        }
+        AtlasFlagIcon::Quest => "✚",
+        AtlasFlagIcon::Personal => "×",
+    };
+    commands
+        .spawn((
+            ChildOf(canvas),
+            source::text(
+                format!("{symbol} {name}"),
+                source::font(skins.font.clone(), false),
+            ),
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(left),
+                top: px(top),
+                ..default()
+            },
+        ))
+        .insert(TextColor(Color::srgb(1., 0., 0.)));
+}
+
+fn flag_filter(icon: AtlasFlagIcon) -> u8 {
+    match icon {
+        AtlasFlagIcon::Quest => 4,
+        AtlasFlagIcon::Personal => 5,
+        AtlasFlagIcon::Local(id @ 0..=3) => id,
+        // The four legacy filters still group additional local icons under Tick.
+        AtlasFlagIcon::Local(_) => 0,
+    }
+}
+
 #[cfg(test)]
 mod tests;

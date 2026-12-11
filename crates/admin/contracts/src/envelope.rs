@@ -88,30 +88,79 @@ pub enum Status {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ErrorCode {
-    AdmUnknownOperation,
-    AdmSignerUntrusted,
-    AdmBadSignature,
-    AdmExpired,
-    AdmReplay,
-    AdmInvalidParams,
-    AdmForbidden,
-    AdmRiskClassMismatch,
-    AdmControlMissing,
-    AdmPreviewStale,
-    AdmIdempotencyConflict,
-    AdmTargetNotFound,
-    AdmPreconditionFailed,
-    AdmTargetUnavailable,
-    AdmBusy,
     AdmAgentSuperseded,
-    AdmLimitExceeded,
+    AdmBadSignature,
+    AdmBusy,
+    AdmControlMissing,
+    AdmExpired,
+    AdmForbidden,
+    AdmIdempotencyConflict,
     AdmInternal,
+    AdmInvalidParams,
+    AdmLimitExceeded,
+    AdmPreconditionFailed,
+    AdmPreviewStale,
+    AdmReplay,
+    AdmRiskClassMismatch,
+    AdmSignerUntrusted,
+    AdmTargetNotFound,
+    AdmTargetUnavailable,
+    AdmUnknownOperation,
+    AudienceNotAllowed,
+    BroadcastExpired,
+    BroadcastRateLimited,
+    CaseScopeRequired,
+    CharCmdCharacterInSession,
+    CharCmdNameInvalid,
+    CharCmdNameUnavailable,
+    CharCmdOwnerMismatch,
+    CharCmdStalePrecondition,
+    CorrectionAlreadyApplied,
+    CursorStale,
+    DeletionScheduleSuperseded,
+    DeletionStatusUnavailable,
+    EventFamilyDenied,
+    EvidenceCutIncomplete,
+    InvalidItemDefinition,
+    InventoryCapacity,
+    ItemCustodyMismatch,
+    ItemHeldInEscrow,
+    LossAllowanceExceeded,
+    MessageInvalid,
+    ProvenanceUnverified,
+    QuantityLimit,
+    ScopeDenied,
+    SessionGenerationMismatch,
+    SessionNotActive,
+    SessionOwnerSuperseded,
+    SessionTerminationUnconfirmed,
+    TemplateStale,
+    WindowOutsideRetention,
 }
 impl ErrorCode {
+    pub fn legacy_result_code(self) -> Self {
+        match self {
+            Self::CorrectionAlreadyApplied => Self::AdmIdempotencyConflict,
+            Self::InvalidItemDefinition | Self::ItemCustodyMismatch | Self::ItemHeldInEscrow => {
+                Self::AdmPreconditionFailed
+            }
+            Self::ProvenanceUnverified => Self::AdmTargetNotFound,
+            Self::InventoryCapacity | Self::LossAllowanceExceeded | Self::QuantityLimit => {
+                Self::AdmLimitExceeded
+            }
+            code => code,
+        }
+    }
+
     pub fn retryable(self) -> bool {
         matches!(
             self,
-            Self::AdmTargetUnavailable | Self::AdmBusy | Self::AdmInternal
+            Self::AdmTargetUnavailable
+                | Self::AdmBusy
+                | Self::AdmInternal
+                | Self::BroadcastRateLimited
+                | Self::SessionTerminationUnconfirmed
+                | Self::DeletionStatusUnavailable
         )
     }
 }
@@ -160,4 +209,17 @@ pub struct Response {
     pub agent_id: String,
     pub agent_build: String,
     pub signature: String,
+}
+
+impl Response {
+    /// Finish a successful preview with the observed aggregate revision before signing.
+    pub fn finish_preview(&mut self, revision: String, preview: Preview) -> Result<(), ErrorCode> {
+        if revision.is_empty() || preview.digest.is_empty() {
+            return Err(ErrorCode::AdmInternal);
+        }
+        self.result = None;
+        self.effective_revision = Some(revision);
+        self.dry_run_preview = Some(preview);
+        Ok(())
+    }
 }

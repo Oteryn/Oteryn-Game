@@ -1,0 +1,23 @@
+//! Exercise the public Drome command and its ordinary owner tick.
+use super::{
+    TestResult,
+    reaudit_arena_lifecycle_fixtures::{Physical, physical_context},
+};
+
+#[test]
+fn w17_drome_postgres_public_entry_starts_a_native_wave() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| {
+            physical_context(10, false, false, Physical::PublicNativeWave)
+                .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "Public Drome entry scenario panicked")??;
+    eprintln!("W17_DROME_PUBLIC_ENTRY_POSTGRES_CASE_COMPLETED");
+    Ok(())
+}

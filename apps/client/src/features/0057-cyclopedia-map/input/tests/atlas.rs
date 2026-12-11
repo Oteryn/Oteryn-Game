@@ -11,24 +11,8 @@ use oteryn_client_runtime::{
 fn next_command(
     receiver: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
     outbox: &crate::play::mailbox::Outbox,
-) -> Result<PlayCommand, Box<dyn std::error::Error>> {
-    let command = receiver.try_recv()?;
-    if let Ok(PlayCommand::Feature(speed)) = receiver.try_recv() {
-        assert_eq!(
-            (speed.capability, speed.kind),
-            (57, cyclopedia_map::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY)
-        );
-        outbox.properties_result(
-            &speed,
-            &GatedCommandResult {
-                command_id: 100,
-                server_sequence: 100,
-                status: CommandStatus::Accepted,
-                payload: 0u16.to_le_bytes().to_vec(),
-            },
-        );
-    }
-    Ok(command)
+) -> Result<oteryn_client_runtime::raw_feature::FeatureCommand, Box<dyn std::error::Error>> {
+    Ok(outbox.fixture_feature_command(receiver.try_recv()?).ok_or("atlas marker")?)
 }
 
 #[test]
@@ -58,9 +42,7 @@ fn atlas_geometry_pages_layers_and_floor_filters_use_real_queue()
             repeat: false,
         }])
     );
-    let PlayCommand::Feature(command) = next_command(&mut receiver, &outbox)? else {
-        return Err("missing region query".into());
-    };
+    let command = next_command(&mut receiver, &outbox)?;
     assert_eq!((command.capability, command.kind), (57, 72));
     let request = wire::decode_request(&command.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!((request.area, request.floor, request.after), (0, wire::AREA_LIST, 0));
@@ -84,9 +66,7 @@ fn atlas_geometry_pages_layers_and_floor_filters_use_real_queue()
         },
     );
     link.cyclopedia_atlas_action(5);
-    let PlayCommand::Feature(command) = next_command(&mut receiver, &outbox)? else {
-        return Err("missing geometry query".into());
-    };
+    let command = next_command(&mut receiver, &outbox)?;
     let request = wire::decode_request(&command.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!((request.area, request.floor, request.after), (1, 7, 0));
     let geometry = wire::GeometryPage {
@@ -117,9 +97,7 @@ fn atlas_geometry_pages_layers_and_floor_filters_use_real_queue()
     );
     assert_eq!(link.cyclopedia_map_panel().geometry.runs.len(), 1024);
     link.cyclopedia_atlas_pump();
-    let PlayCommand::Feature(command) = next_command(&mut receiver, &outbox)? else {
-        return Err("missing geometry continuation".into());
-    };
+    let command = next_command(&mut receiver, &outbox)?;
     assert_eq!(
         wire::decode_request(&command.payload)
             .map_err(|e| format!("{e:?}"))?
@@ -151,9 +129,7 @@ fn atlas_geometry_pages_layers_and_floor_filters_use_real_queue()
         },
     );
     link.cyclopedia_map_request(oteryn_client_ui::cyclopedia_map::Intent::Query);
-    let PlayCommand::Feature(command) = next_command(&mut receiver, &outbox)? else {
-        return Err("missing live discovery query".into());
-    };
+    let command = next_command(&mut receiver, &outbox)?;
     let points = cyclopedia_map::MapResult {
         code: 0,
         revision: 1,
@@ -174,6 +150,19 @@ fn atlas_geometry_pages_layers_and_floor_filters_use_real_queue()
             payload: cyclopedia_map::encode_wire_result(&points).map_err(|e| format!("{e:?}"))?,
         },
     );
+
+    if let Some(speed) = outbox.fixture_next_feature() {
+        assert_eq!(speed.kind, cyclopedia_map::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY);
+        outbox.properties_result(
+            &speed,
+            &GatedCommandResult {
+                command_id: 100,
+                server_sequence: 100,
+                status: CommandStatus::Accepted,
+                payload: 0u16.to_le_bytes().to_vec(),
+            },
+        );
+    }
     let drawing =
         oteryn_client_ui::cyclopedia_map::atlas_view::project(&link.cyclopedia_map_panel());
     assert!(!drawing.rects.is_empty());
@@ -191,9 +180,7 @@ fn atlas_geometry_pages_layers_and_floor_filters_use_real_queue()
             .is_empty()
     );
     link.cyclopedia_atlas_action(6);
-    let PlayCommand::Feature(command) = next_command(&mut receiver, &outbox)? else {
-        return Err("missing floor-filter query".into());
-    };
+    let command = next_command(&mut receiver, &outbox)?;
     assert_eq!(
         wire::decode_request(&command.payload)
             .map_err(|e| format!("{e:?}"))?

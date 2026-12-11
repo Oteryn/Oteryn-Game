@@ -56,6 +56,7 @@ impl CallbackStates {
                 MovementDecay {
                     revision,
                     restore,
+                    period: None,
                     overlay: None,
                 },
             );
@@ -67,6 +68,7 @@ impl CallbackStates {
                 MovementDecay {
                     revision,
                     restore: Some(entry.before),
+                    period: None,
                     overlay: Some((false, self.passable.get(&entry.key).copied())),
                 },
             );

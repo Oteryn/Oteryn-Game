@@ -1,0 +1,28 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.serpentine_tower_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.serpentine_tower_quest",
+        "revision": "quest-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:bd4f995f9de9279530a7ac3395deaef1aed9cdc69f665acd231ce7cb2db88a2a",
+      "native": {
+        "path": "content/quests/authored-bindings/serpentine_tower_journey.json",
+        "entry": "pearl"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/authored-serpentine-tower-pearl"
+      },
+      "pg_case": "serpentine_tower_full_journey",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

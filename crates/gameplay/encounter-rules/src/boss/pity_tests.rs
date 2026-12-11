@@ -24,6 +24,11 @@ fn bonus_starts_at_base_doubles_after_ten_misses_and_caps_at_three_times() {
         boosted_probability_ppm(3_000, missed(10).bonus_permille()),
         6_000
     );
+    assert_eq!(missed(19).bonus_permille(), 1_900);
+    assert_eq!(
+        boosted_probability_ppm(3_000, missed(19).bonus_permille()),
+        8_700
+    );
     for kills in [20, 21, 500, PITY_KILLS_MAX, u16::MAX] {
         assert_eq!(missed(kills).bonus_permille(), 2_000, "kills {kills}");
         assert_eq!(

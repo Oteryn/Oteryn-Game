@@ -15,9 +15,10 @@ use oteryn_gameplay_quests::quest::{
 
 use super::{
     ComposedFreshAdmission,
-    kill_reward::{KillSettlementQueue, PendingKillSettlement, SettleReport, SettleVerdict},
+    kill_reward::{KillSettlementQueue, PendingKillSettlement, SettleReport, progression_failure},
 };
 use crate::durability::{
+    DurabilityError,
     character_progression::{CharacterProgressionError, ExperienceRewardOccurrence},
     quest_state::{QuestCause, QuestTransitionOutcome},
 };
@@ -287,14 +288,14 @@ fn freeze_at(
                         };
                     }
                 }
-                if spike.is_some() {
+                if spike.is_some() || counter.death_area.is_some() {
                     let Some(at) = corpse.and_then(super::quest_callbacks::native) else {
                         continue;
                     };
                     death_source = NativeDeathSource::PositionedParty {
                         source: Arc::clone(&native_source),
                         position: (at.x, at.y, at.floor),
-                        hunt_at,
+                        hunt_at: hunt_at.filter(|_| spike.is_some()),
                     };
                 }
                 native.push(super::quest_kills::Recipient {
@@ -713,15 +714,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         true
     }
 
-    async fn credit_grizzly_death(&self, entry: &PendingKillSettlement) -> bool {
+    async fn credit_grizzly_death(
+        &self,
+        entry: &PendingKillSettlement,
+    ) -> Result<(), DurabilityError> {
         let Some(frozen) = &entry.grizzly else {
-            return true;
+            return Ok(());
         };
         let (Some(source), Some(catalogue)) = (&frozen.source, &self.quest_catalogue) else {
-            return true;
+            return Ok(());
         };
         let Ok(occurrence) = ExperienceRewardOccurrence::from_bytes(entry.facts.occurrence) else {
-            return true;
+            return Ok(());
         };
         let cause = QuestCause::CreatureDeath(occurrence);
         let principal = entry.facts.principal.character;
@@ -729,15 +733,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .recipients
             .iter()
             .any(|r| &r.character != principal.as_bytes() && !r.objective_actions.is_empty())
-            && !super::quest_kills::resolve_source_party(self, entry, frozen).await
         {
-            return false;
+            super::quest_kills::resolve_source_party(self, entry, frozen).await?;
         }
         for recipient in &frozen.recipients {
-            let fence = match self.current_quest_fence(recipient.session).await {
-                Ok(Some(fence)) => fence,
-                Ok(None) => continue,
-                Err(()) => return false,
+            let Some(fence) = self.current_quest_fence_durable(recipient.session).await? else {
+                continue;
             };
             if fence.character_id.as_bytes() != &recipient.character
                 || fence.game_session_id != recipient.session
@@ -787,11 +788,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         | QuestTransitionOutcome::ObligationClosed,
                     ) => {}
                     Err(
-                        CharacterProgressionError::Unavailable(_)
-                        | CharacterProgressionError::CharacterRevisionMismatch,
+                        error @ (CharacterProgressionError::Unavailable(_)
+                        | CharacterProgressionError::CharacterRevisionMismatch),
                     ) => {
                         self.schedule_quest_refresh(recipient.session);
-                        return false;
+                        return Err(progression_failure(error));
                     }
                     Err(error) => {
                         super::operator_event(&format!("grizzly_kill_refused reason={error:?}"))
@@ -823,11 +824,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     ) => changed = true,
                     Ok(_) => {}
                     Err(
-                        CharacterProgressionError::Unavailable(_)
-                        | CharacterProgressionError::CharacterRevisionMismatch,
+                        error @ (CharacterProgressionError::Unavailable(_)
+                        | CharacterProgressionError::CharacterRevisionMismatch),
                     ) => {
                         self.schedule_quest_refresh(recipient.session);
-                        return false;
+                        return Err(progression_failure(error));
                     }
                     Err(error) => {
                         super::operator_event(&format!("quest_death_refused reason={error:?}"))
@@ -839,7 +840,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.refresh_quest_session(recipient.session, false).await;
             }
         }
-        true
+        Ok(())
     }
 }
 
@@ -847,20 +848,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 pub(super) async fn settle(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     entry: &PendingKillSettlement,
-    ordinary: impl std::future::Future<Output = SettleReport>,
-) -> SettleReport {
-    if !super::quest_kills::settle(admission, entry).await
-        || !admission.credit_grizzly_death(entry).await
-    {
-        return SettleReport {
-            verdict: SettleVerdict::Retry,
-            no_progression: false,
-        };
-    }
+    ordinary: impl std::future::Future<Output = Result<SettleReport, DurabilityError>>,
+) -> Result<SettleReport, DurabilityError> {
+    super::quest_kills::settle(admission, entry).await?;
+    admission.credit_grizzly_death(entry).await?;
     ordinary.await
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "grizzly_kills/tests.rs"]
 mod tests;
 
@@ -1041,7 +1036,7 @@ pub(super) fn replace_encounter_native_credit(
     Arc::make_mut(frozen).native = recipients;
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod encounter_credit_tests {
     use super::*;
     use crate::foundation::*;

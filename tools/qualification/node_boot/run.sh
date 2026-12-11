@@ -280,7 +280,7 @@ if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
   done
 fi
 NODE_BOOT_LIBTEST=""
-WORLD_COMPILER=(cargo +1.100.0 run --locked --release -p oteryn-world-bundle-compiler --)
+WORLD_COMPILER=(cargo +1.100.1 run --locked --release -p oteryn-world-bundle-compiler --)
 if [[ "$NODE_BOOT_REUSE_STACK" == 0 ]]; then
   # The qualification clock is available only in disposable World runs.
   NODE_CLOCK_FEATURES=()
@@ -334,6 +334,9 @@ fi
 readonly BASE PVP_BASE="$BASE/pvp"
 if [[ "$NODE_BOOT_SPELLS" == 1 || "$NODE_BOOT_WORLD" == 1 ]]; then
   NODE_GAMEPLAY_ENV=("OTERYN_NATIVE_GAMEPLAY_MANIFEST=$BASE/gameplay/$NODE_BOOT_SPELL_MANIFEST_REL")
+fi
+if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 ]]; then
+  NODE_GAMEPLAY_ENV+=("OTERYN_QUALIFICATION_ARMOR_BLOCKS=1")
 fi
 node_log="$WORK/node.log"
 failed_node_log="$WORK/failed-node.log"
@@ -676,8 +679,8 @@ fi
 
 # Shipped binaries and the SEAM client harness.
 if [[ -z "$NODE_BOOT_LIBTEST" ]]; then
-  cargo +1.100.0 build --locked -p oteryn-game-server --bins "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
-  cargo +1.100.0 test --locked -p oteryn-game-server --lib --no-run "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
+  cargo +1.100.1 build --locked -p oteryn-game-server --bins "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
+  cargo +1.100.1 test --locked -p oteryn-game-server --lib --no-run "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
 fi
 
 # Deployment administration: service user, directories, roles, migration.
@@ -1024,6 +1027,7 @@ signal.signal(signal.SIGTERM, stop)
 events = {'serve_end', 'serve_command_end', 'command_guard_failed',
           'join_prepare_failed', 'listener_poll_slow', 'listener_connection_poll_slow',
           'pass_dropped', 'step_rejected_dawnport', 'step_rejected_source_map',
+          'step_rejected_source_boss_publication',
           'step_rejected_dead', 'step_rejected_lane', 'step_rejected_pvp_locks',
           'step_rejected_stale_position', 'step_rejected_pending_spell',
           'step_rejected_drome', 'step_rejected_movement', 'step_rejected_holder_busy',
@@ -1570,7 +1574,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
       spawn_command=("$NODE_BOOT_LIBTEST" "$spawn_test" --exact)
     else
-      spawn_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib
+      spawn_command=(cargo +1.100.1 test --locked -p oteryn-game-server --lib
         "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}" "$spawn_test" -- --exact)
     fi
     spawn_proof="$(OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL" "${spawn_command[@]}")" || {
@@ -1624,7 +1628,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
   staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
   local test_dir="$PWD"
-  local test_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
+  local test_command=(cargo +1.100.1 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
     "$qualification" -- "${test_filter[@]}")
   if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
     # Cargo runs each test with its package directory as the working directory.

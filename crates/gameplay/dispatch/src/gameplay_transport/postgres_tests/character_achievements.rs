@@ -10,7 +10,7 @@ use crate::durability::{
     fresh_admission::FreshAdmissionStore,
 };
 use crate::gameplay_transport::{
-    capabilities::{OfferedCapability, SelectedCapabilities},
+    capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, OfferedCapability, SelectedCapabilities},
     connection::{FirstEntryOutcome, FreshAdmissionAuthority},
 };
 use oteryn_protocol_oteryn::{
@@ -27,12 +27,22 @@ fn character_achievement_metadata_postgres_real_dispatch_and_privacy() -> TestRe
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario().map_err(|error| error.to_string()))?
+        .spawn(|| scenario(ReviewCase::Original).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "Character achievements scenario panicked")??;
     Ok(())
 }
-fn scenario() -> TestResult {
+#[derive(Clone, Copy)]
+enum ReviewCase {
+    Original,
+    Replay,
+    Credit,
+}
+
+#[path = "character_achievements/character_achievement_review.rs"]
+mod review;
+
+fn scenario(case: ReviewCase) -> TestResult {
     use super::cyclopedia_fixtures::support::exchange;
     run(async |admin| {
         super::reset();
@@ -200,6 +210,28 @@ fn scenario() -> TestResult {
                 .await
                 .is_err()
         );
+        const FILTER: u32 = 6478;
+        const FILTER_CAP: u32 = 738;
+        assert_eq!(
+            exchange(&owner, &mut admitted, 5, FILTER, &[1, 0]).await?,
+            (CommandStatus::Rejected, Vec::new())
+        );
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[CAP, FILTER_CAP])
+                .ok_or("character achievement filter capability")?;
+        let peer_request = |mode, page| {
+            let mut request = vec![mode, page];
+            request.extend_from_slice(&id(60));
+            request
+        };
+        assert_eq!(
+            exchange(&owner, &mut admitted, 6, FILTER, &peer_request(2, 0)).await?,
+            (CommandStatus::Rejected, Vec::new())
+        );
+        assert_eq!(
+            exchange(&owner, &mut admitted, 7, FILTER, &[3, 0]).await?,
+            (CommandStatus::Rejected, Vec::new())
+        );
         sqlx::query("INSERT INTO game_vip_lists(account_id,world_id) SELECT account_id,world_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_vip_entries(account_id,world_id,character_id,entry_no) SELECT account_id,world_id,encode($2,'hex')::uuid,1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).bind(id(60).as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_vip_consents(account_id,world_id,inviter_character_id,character_id,consent,invite_expires_at) SELECT account_id,world_id,character_id,encode($2,'hex')::uuid,2,now()+interval '1 day' FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
@@ -238,6 +270,10 @@ fn scenario() -> TestResult {
                 .await
                 .is_err()
         );
+        assert_eq!(
+            exchange(&owner, &mut admitted, 8, FILTER, &peer_request(2, 0)).await?,
+            (CommandStatus::Rejected, Vec::new())
+        );
         let own = h
             .root
             .read_cyclopedia_achievement_facts(
@@ -245,6 +281,7 @@ fn scenario() -> TestResult {
                 &h.node,
                 fence,
                 CharacterId::from_bytes(id(41)).map_err(debug)?,
+                false,
             )
             .await
             .map_err(debug)?;
@@ -254,9 +291,121 @@ fn scenario() -> TestResult {
                 .fetch_one(&h.pool)
                 .await?;
         assert_eq!(count, 2, "read-only pages must never create grant requests");
+        sqlx::query(
+            "UPDATE game_vip_consents SET consent=2 WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(id(60).as_slice())
+        .execute(&h.pool)
+        .await?;
+        // The peer and sibling share an account but each earned a different secret.
+        sqlx::query("INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,profile_revision,ruleset_revision,content_revision,starter_template_revision,name) SELECT encode($2,'hex')::uuid,account_id,world_id,lifecycle,1,profile_revision,ruleset_revision,content_revision,starter_template_revision,'Sibling Hero' FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
+            .bind(id(60).as_slice()).bind(id(62).as_slice()).execute(&h.pool).await?;
+        let peer_fact = facts.first().ok_or("own achievement fact")?;
+        let seeded = sqlx::query(
+            "WITH grants AS (
+                INSERT INTO game_account_achievement_grant_requests
+                    (source_kind,source_event_id,achievement_key,achievement_revision,account_id,character_id,earned_at)
+                SELECT source_kind,source_event_id || decode('01','hex'),achievement_key,achievement_revision,
+                    encode($1,'hex')::uuid,
+                    CASE WHEN achievement_key=$4 THEN encode($2,'hex')::uuid ELSE encode($3,'hex')::uuid END,
+                    earned_at
+                FROM game_account_achievement_grant_requests WHERE source_kind='oteryn:character-achievement-test'
+                RETURNING account_id,achievement_key,source_kind,source_event_id
+            )
+            INSERT INTO game_account_achievements(account_id,achievement_key,source_kind,source_event_id)
+                SELECT account_id,achievement_key,source_kind,source_event_id FROM grants",
+        )
+        .bind(id(61).as_slice())
+        .bind(id(60).as_slice())
+        .bind(id(62).as_slice())
+        .bind(&peer_fact.achievement_key)
+        .execute(&h.pool)
+        .await?;
+        assert_eq!(seeded.rows_affected(), 2);
+        let peer = AchievementPage {
+            page: deps
+                .achievements
+                .account_achievements_page(std::slice::from_ref(peer_fact), 0)
+                .map_err(debug)?,
+            ..permitted
+        };
+        let sibling_secret = result
+            .page
+            .rows
+            .iter()
+            .find(|row| row.key != peer_fact.achievement_key && row.secret)
+            .ok_or("fixture needs a different secret earned by the sibling")?;
+        let mut command_id = 9;
+        for (target, expected) in [(id(41), &result), (id(60), &peer)] {
+            let mut filtered = Vec::new();
+            for mode in 0..=2 {
+                let mut rows = Vec::new();
+                for page in 0..=u8::MAX {
+                    let request = if target == id(41) {
+                        vec![mode, page]
+                    } else {
+                        peer_request(mode, page)
+                    };
+                    let (status, payload) =
+                        exchange(&owner, &mut admitted, command_id, FILTER, &request).await?;
+                    command_id += 1;
+                    assert_eq!(
+                        status,
+                        CommandStatus::Accepted,
+                        "target {target:?}, mode {mode}"
+                    );
+                    let reply = AchievementPage::decode(&payload).map_err(debug)?;
+                    assert_eq!(reply.character, target);
+                    assert_eq!(reply.name, expected.name);
+                    assert_eq!(reply.page.page, u32::from(page));
+                    assert_eq!(reply.page.fact_count, expected.page.fact_count);
+                    assert_eq!(reply.page.total_points, expected.page.total_points);
+                    rows.extend(reply.page.rows);
+                    if !reply.page.has_more {
+                        break;
+                    }
+                    assert_ne!(page, u8::MAX, "catalogue must fit in the page range");
+                }
+                filtered.push(rows);
+            }
+            let [completed, incomplete, all]: [_; 3] = filtered
+                .try_into()
+                .map_err(|_| "three completion filters")?;
+            assert_eq!(completed, expected.page.rows);
+            assert!(!incomplete.is_empty());
+            assert!(
+                incomplete
+                    .iter()
+                    .all(|row| row.earned_at == 0 && !row.secret)
+            );
+            assert!(
+                completed
+                    .iter()
+                    .all(|row| incomplete.iter().all(|other| row.key != other.key))
+            );
+            let mut combined = completed;
+            combined.extend(incomplete);
+            combined.sort_unstable_by(|left, right| {
+                (left.grade, &left.name, &left.key).cmp(&(right.grade, &right.name, &right.key))
+            });
+            assert_eq!(all, combined);
+            if target == peer.character {
+                assert!(all.iter().all(|row| row.key != sibling_secret.key));
+            }
+        }
+        let after_filters: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM game_account_achievement_grant_requests")
+                .fetch_one(&h.pool)
+                .await?;
+        assert_eq!(after_filters, count + 2, "filtered pages are read-only");
         eprintln!(
             "POSTGRES_EXECUTED character_achievement_metadata_postgres_real_dispatch_and_privacy"
         );
+        match case {
+            ReviewCase::Original => {}
+            ReviewCase::Replay => review::replay(&h, &owner, &mut admitted, command_id).await?,
+            ReviewCase::Credit => review::credit(&h, &owner, &mut admitted, command_id).await?,
+        }
         h.pool.close().await;
         Ok(())
     })

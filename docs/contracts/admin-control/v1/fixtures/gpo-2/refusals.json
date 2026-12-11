@@ -1,0 +1,322 @@
+[
+  {
+    "admin_operation_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "agent_build": "staging-20261207",
+    "agent_id": "west-staging-agent",
+    "audit_event_ids": [],
+    "completed_at": "2026-12-07T14:00:01Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_BUSY",
+      "message": "AdmBusy",
+      "retryable": true
+    },
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "result": null,
+    "signature": "JyfdPWl3QF6MiMAS1gVxRMhxmq9f1lMO9O2J_CdLrQcR2WXFEuryybsUcpvDyF2Fjq5EIBxRdlWxKb3PktAsDw",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "agent_build": "staging-20261207",
+    "agent_id": "west-staging-agent",
+    "audit_event_ids": [],
+    "completed_at": "2026-12-07T14:00:01Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_CONTROL_MISSING",
+      "message": "AdmControlMissing",
+      "retryable": false
+    },
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "result": null,
+    "signature": "1YQloKQKwLQ3VGokhj_rHHipiXD3zDWpJIrizKBF7be7V4IFYPHegnYwcs0NxkRQDGIfjYLYpB2SCYLWXhmpCg",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "agent_build": "staging-20261207",
+    "agent_id": "west-staging-agent",
+    "audit_event_ids": [],
+    "completed_at": "2026-12-07T14:00:01Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_EXPIRED",
+      "message": "AdmExpired",
+      "retryable": false
+    },
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "result": null,
+    "signature": "kH8tUdx8yADIisnUxCxrgBqzPMC00-QrWBZl6CfLLAMp82gg8zAL6kpW6qYrOnRxvgllRVlAAb_9VzjuCd6sAA",
+    "status": "expired"
+  },
+  {
+    "admin_operation_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "agent_build": "staging-20261207",
+    "agent_id": "west-staging-agent",
+    "audit_event_ids": [],
+    "completed_at": "2026-12-07T14:00:01Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_FORBIDDEN",
+      "message": "AdmForbidden",
+      "retryable": false
+    },
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "result": null,
+    "signature": "K_wFQ67xRyi1oL2Ts0I0ERT_tczQhHAx2ElJhvSuwhPnZd0A97tPJ5G7vvAVcVZAvAGF5uVYClI6gWnYps9sBw",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "agent_build": "staging-20261207",
+    "agent_id": "west-staging-agent",
+    "audit_event_ids": [],
+    "completed_at": "2026-12-07T14:00:01Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_IDEMPOTENCY_CONFLICT",
+      "message": "AdmIdempotencyConflict",
+      "retryable": false
+    },
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "result": null,
+    "signature": "P4AlmcjeKX3Yrp0Kp6aOCoBFQeV-Om8oL6FxirlFtv80yLc864XddQhiF_-6B1JXG744fwVK5X__qomojxT_Aw",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "agent_build": "staging-20261207",
+    "agent_id": "west-staging-agent",
+    "audit_event_ids": [],
+    "completed_at": "2026-12-07T14:00:01Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_INTERNAL",
+      "message": "AdmInternal",
+      "retryable": true
+    },
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "result": null,
+    "signature": "zDzMNHVeGK2wID5iK4Qn_cQZLndLbM_wHd361PrGWOgZAnGfzSjL0aL19ISv_Vy7jgTYN7FIgrjN-4DDPKAABA",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "agent_build": "staging-20261207",
+    "agent_id": "west-staging-agent",
+    "audit_event_ids": [],
+    "completed_at": "2026-12-07T14:00:01Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_INVALID_PARAMS",
+      "message": "AdmInvalidParams",
+      "retryable": false
+    },
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "result": null,
+    "signature": "EXO0JUV0TrauVyvUcqPWM5e_TUD3C6gYwr2kEm5hwZKVD7VQm1XryvM725bUJfe31je-91UgpIxOICt0rtFLDQ",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "agent_build": "staging-20261207",
+    "agent_id": "west-staging-agent",
+    "audit_event_ids": [],
+    "completed_at": "2026-12-07T14:00:01Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_PREVIEW_STALE",
+      "message": "AdmPreviewStale",
+      "retryable": false
+    },
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "result": null,
+    "signature": "BVwPSrrtpQzNwQbG8hcYZL6bbuLI-Qhh_-uQkhfWlCqIIRk0YyjFC8yd72AblaOnwr01FRpygpvEM9k8WN65Bw",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "agent_build": "staging-20261207",
+    "agent_id": "west-staging-agent",
+    "audit_event_ids": [],
+    "completed_at": "2026-12-07T14:00:01Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_RISK_CLASS_MISMATCH",
+      "message": "AdmRiskClassMismatch",
+      "retryable": false
+    },
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "result": null,
+    "signature": "A0qq8Hab-_ZchwasBnrjKb1XKRRny6Ma2L2sQhcmKCIQpoUUf6JWjwXOPTuW1z6aU-UPrtDBRjP6mpEnVfbxBQ",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "agent_build": "staging-20261207",
+    "agent_id": "west-staging-agent",
+    "audit_event_ids": [],
+    "completed_at": "2026-12-07T14:00:01Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_TARGET_UNAVAILABLE",
+      "message": "AdmTargetUnavailable",
+      "retryable": true
+    },
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "result": null,
+    "signature": "Ok-cZb-vx5RuU3xP9lZotFk3Qb3YX1yVRqF96Lxnn-LUUarHtcQE7hPMFExJ3WOppzJYTtqJ2tAwOebwiCohAg",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "agent_build": "staging-20261207",
+    "agent_id": "west-staging-agent",
+    "audit_event_ids": [],
+    "completed_at": "2026-12-07T14:00:01Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_UNKNOWN_OPERATION",
+      "message": "AdmUnknownOperation",
+      "retryable": false
+    },
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "result": null,
+    "signature": "-xLoR9_vncKC9OH611bNIO2IGggSCYVTWQmZyKDr11NYZVUz3qazahqN0gPuVlKcNT3g3m2OKg87v8ovGY27Dg",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "agent_build": "staging-20261207",
+    "agent_id": "west-staging-agent",
+    "audit_event_ids": [],
+    "completed_at": "2026-12-07T14:00:01Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "AUDIENCE_NOT_ALLOWED",
+      "message": "AudienceNotAllowed",
+      "retryable": false
+    },
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "result": null,
+    "signature": "13h_jSbQeXgaauOT4Q7n6QEa8doW2kLl622yPoMvtBKXx4mZhif7JZ4pXftTk-OxQ_oG5KHCjnzaPsQsXCITAA",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "agent_build": "staging-20261207",
+    "agent_id": "west-staging-agent",
+    "audit_event_ids": [],
+    "completed_at": "2026-12-07T14:00:01Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "BROADCAST_EXPIRED",
+      "message": "BroadcastExpired",
+      "retryable": false
+    },
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "result": null,
+    "signature": "E9F8B_3xMkxZrsLeBPe_Wf9jjBNyourB-aPIuLPoTkuf66iP2aqVdFTCZVv9UDELB1KbT56oUmDIaAsXVuRvCg",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "agent_build": "staging-20261207",
+    "agent_id": "west-staging-agent",
+    "audit_event_ids": [],
+    "completed_at": "2026-12-07T14:00:01Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "BROADCAST_RATE_LIMITED",
+      "message": "BroadcastRateLimited",
+      "retryable": true
+    },
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "result": null,
+    "signature": "mpTbltRc5QK7Nz_srsUbabLtpDruTDxzOCKRsj5_Bc_J8z9zlnc7MZAg90imBR2_TB7n8RwHmxeQT2ZgXQEbAg",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "agent_build": "staging-20261207",
+    "agent_id": "west-staging-agent",
+    "audit_event_ids": [],
+    "completed_at": "2026-12-07T14:00:01Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "MESSAGE_INVALID",
+      "message": "MessageInvalid",
+      "retryable": false
+    },
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "result": null,
+    "signature": "TWR4_Clze4irB3bKZB2Mp04KtAru6HzgbaNXt9cssmuvBPHvGTrUelCO-fVulvif2fI82WAB1w84t_q2vjWMCw",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "agent_build": "staging-20261207",
+    "agent_id": "west-staging-agent",
+    "audit_event_ids": [],
+    "completed_at": "2026-12-07T14:00:01Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "TEMPLATE_STALE",
+      "message": "TemplateStale",
+      "retryable": false
+    },
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "019b20b0-5ff0-7000-8000-000000000004",
+    "result": null,
+    "signature": "_1xy7fYF-COCmCu4DjYB6Ahz0OkGhnYsR8Jq9E_3u2ymFlb1HfrY5zzEAfsVivKswBoFZ1qul_S66Jpuw7BeDQ",
+    "status": "rejected"
+  }
+]

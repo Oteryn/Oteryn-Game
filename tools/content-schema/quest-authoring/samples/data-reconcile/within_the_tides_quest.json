@@ -1,0 +1,22 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.within_the_tides_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "Timira chest eligibility is stored per floor and per player. The Crystal boss-lever variant does not establish the legacy phased encounter’s per-floor reward/eligibility mapping, and the full retained branch mapping remains unverified."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Timira chest eligibility is stored per floor and per player. The Crystal boss-lever variant does not establish the legacy phased encounter’s per-floor reward/eligibility mapping, and the full retained branch mapping remains unverified. The Timira callbacks cover encounter pieces. They do not supply the rest of the NPC missions and access chain."
+    },
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "Crystal requires level 250 at Timira’s boss lever. That gate is for the encounter, and the early mission chain has no verified quest-wide level requirement."
+    }
+  ]
+}

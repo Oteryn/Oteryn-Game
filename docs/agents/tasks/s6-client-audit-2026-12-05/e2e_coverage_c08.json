@@ -1,0 +1,74 @@
+[
+ {
+  "id": "L12-201",
+  "test": "apps/client/src/bevy_shell/game_ui/trade/tests.rs::trade_reconnect_closes_committed_transfer_and_replayed_accept_is_idempotent",
+  "result": "blocked",
+  "note": "The test is implemented, but local execution is blocked because the container lacks the ALSA development package required by alsa-sys."
+ },
+ {
+  "id": "L12-205",
+  "test": "apps/client/src/bevy_shell/game_ui/reward_wall/tests.rs::daily_reward_reconnect_after_reset_shows_one_claim_in_local_and_remote_wall",
+  "result": "blocked",
+  "note": "The test is implemented, but local execution is blocked because the container lacks the ALSA development package required by alsa-sys."
+ },
+ {
+  "id": "L12-208",
+  "test": "apps/client/src/bevy_shell/game_ui/journal/tests/audit_filters.rs::spellbook_delayed_page_a_never_paints_over_filtered_page_b",
+  "result": "blocked",
+  "note": "The test is implemented, but local execution is blocked because the container lacks the ALSA development package required by alsa-sys."
+ },
+ {
+  "id": "L12-210",
+  "test": "apps/client/src/bevy_shell/game_ui/store/tests.rs::store_character_switch_attributes_self_gift_and_cosmetic_purchase_once",
+  "result": "blocked",
+  "note": "The test is implemented, but local execution is blocked because the container lacks the ALSA development package required by alsa-sys."
+ },
+ {
+  "id": "L12-211",
+  "test": "apps/client/src/bevy_shell/game_ui/task_board/tests.rs::task_shop_reconnect_clears_committed_reward_confirmation",
+  "result": "blocked",
+  "note": "The test is implemented, but local execution is blocked because the container lacks the ALSA development package required by alsa-sys."
+ },
+ {
+  "id": "L12-219",
+  "test": "apps/client/src/bevy_shell/game_ui/bestiary/tests.rs::bestiary_reconnect_recovers_each_reveal_threshold_without_another_kill",
+  "result": "blocked",
+  "note": "The test is implemented, but local execution is blocked because the container lacks the ALSA development package required by alsa-sys."
+ },
+ {
+  "id": "L12-221",
+  "test": "oteryn_client::bevy_shell::game_ui::bosstiary::tests::audit_cases::bosstiary_reconnect_recovers_committed_slot_swap_and_exact_next_fee",
+  "result": "blocked",
+  "note": "The test is implemented, but local execution is blocked because the container lacks the ALSA development package required by alsa-sys."
+ },
+ {
+  "id": "L12-225",
+  "test": "apps/client/src/features/0049-house/tests/e2e_n01.rs::house_bid_reconnect_preserves_one_handoff_order_and_debit",
+  "result": "blocked",
+  "note": "The test is implemented, but local execution is blocked because the container lacks the ALSA development package required by alsa-sys."
+ },
+ {
+  "id": "L04-009",
+  "test": null,
+  "result": "blocked",
+  "note": "The owner obtains the switch destination from the reply. A lost reply leaves no target for the client switch path; passing CHANNEL_B directly bypasses the audited recovery."
+ },
+ {
+  "id": "L05-010",
+  "test": "apps/client/src/bevy_shell/game_ui/npc_shop/conversation_dismissal_tests.rs::npc_service_reconnect_applies_one_debit_and_clears_old_focus",
+  "result": "blocked",
+  "note": "The test is implemented, but local execution is blocked because the container lacks the ALSA development package required by alsa-sys."
+ },
+ {
+  "id": "L05-012",
+  "test": "apps/client/src/features/0063-market/input/coins/tests.rs::coin_market_reconnect_replays_operation_key_without_second_transfer",
+  "result": "blocked",
+  "note": "The test is implemented, but local execution is blocked because the container lacks the ALSA development package required by alsa-sys."
+ },
+ {
+  "id": "L10-019",
+  "test": "apps/client/src/bevy_shell/game_ui/store/store_session_cases.rs::hireling_modal_scope_replacement_clears_lock_and_rejects_old_answer",
+  "result": "blocked",
+  "note": "The test is implemented, but local execution is blocked because the container lacks the ALSA development package required by alsa-sys."
+ }
+]

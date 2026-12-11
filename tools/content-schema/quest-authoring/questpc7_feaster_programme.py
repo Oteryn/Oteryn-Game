@@ -1,6 +1,11 @@
 """First six selected Feaster milestones; bounded source-native collection and purification."""
 import hashlib
 import json
+
+from quest_native_witness import source_shard_digest
+
+from quest_data_reconcile import prepare, restore
+
 QUEST='oteryn:quest.feaster_of_souls_quest'
 TRACK='oteryn:quest-progress/questpc7/feaster/programme'
 NORBERT = 'oteryn:npc.para_norbert'
@@ -9,8 +14,8 @@ PHASE_ROUTE_KEYS = frozenset({
     'oteryn:quest-callback/questpc7-feaster-entry',
     'oteryn:quest-callback/questpc7-feaster-purification-entry',
 })
-# The complete definition at 2caf6670 is unchanged; the moving shard also holds
-# unrelated quests. Only these two closed routes retain that historical witness.
+# The pre-reconciliation definition at 2caf6670 is the historical witness for
+# the two closed routes. Other callbacks cite the current shard.
 PHASE_DEFINITION_SHA256 = 'e2b60e02a8e07240b63cf05d88567ff18f0b3b7cb595228d3747f48bf9cd9bbe'
 PHASE_SOURCE = 'canonical:content/quests/definitions/quests-00100-00199.json:1#/records/41/definition:sha256:57af470e521006a832fbc046639ee4a5a5a455b2c6552335afff0a0131783f2c'
 def track(name):return 'oteryn:quest-progress/questpc7/feaster/'+name
@@ -33,12 +38,21 @@ def build(root):
     props={r['name']:r for r in questpc7_props.SITES}
     path='content/quests/definitions/quests-00100-00199.json';raw=(root/path).read_bytes()
     index,d=next((i,r['definition']) for i,r in enumerate(json.loads(raw)['records']) if r['definition']['identity']['key']==QUEST)
-    definition_bytes = json.dumps(d, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
+    historical = d.copy()
+    restore(historical)
+    if 'data_reconciliation' in d:
+        resolutions = d['data_reconciliation']['resolutions']
+        requirements, holds = prepare(historical, {'resolutions': resolutions, 'unresolved': []})
+        observed = json.dumps((d['requirements'], d['missing_data'], d['readiness']), sort_keys=True)
+        expected = json.dumps((requirements, holds, 'waiting_data' if holds else 'definition_ready'), sort_keys=True)
+        if not resolutions or observed != expected:
+            raise ValueError('QUESTPC7_FEASTER_DEFINITION_DRIFT')
+    definition_bytes = json.dumps(historical, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
     if hashlib.sha256(definition_bytes).hexdigest() != PHASE_DEFINITION_SHA256:
         raise ValueError('QUESTPC7_FEASTER_DEFINITION_DRIFT')
     stages=d['oteryn_recipe']['payload']['recipe']['stages']
     if [(s['kind'],s['count']) for s in stages[:6]]!=[('talk',1),('use',3),('use',1),('use',1),('use',20),('use',20)]:raise ValueError('QUESTPC7_FEASTER_PREFIX_RECIPE_DRIFT')
-    canonical=f'canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}'
+    canonical=f'canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}'
     sources=[canonical,'https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868','https://www.tibiawiki.com.br/index.php?title=Para_Norbert&oldid=419674']
     requirements=dict(min_level=250,premium=True,completed_quests=[])
     def cb(name,trigger,site,storage,reply,target=None):

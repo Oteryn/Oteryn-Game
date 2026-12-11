@@ -1,0 +1,29 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.what_a_foolish_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.u8_1.what_afoolish_quest.bag_book_knife",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/u8_1/what_afoolish_quest/bag_book_knife"
+      },
+      "recipe_digest": "sha256:ad754e70576a002ff247c01a088e5cf19a65e4bbb8982a933d6888a4117ccae2",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.quest.u8_1.what_afoolish_quest.bag_book_knife"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.u8_1.what_afoolish_quest.bag_book_knife"
+      },
+      "pg_case": "quest_catalogue_chests_qchk7_what_a_foolish_use_replay_and_refusal",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

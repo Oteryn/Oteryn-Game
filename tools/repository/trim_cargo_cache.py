@@ -3,13 +3,14 @@
 
 The budget counts apparent file bytes (including sparse files), not allocated
 disk blocks or a prediction of zstd size. Registry roots are measured only.
-Workspace outputs and final executables are disposable; retained dependency
-libraries, build-script outputs and fingerprints are kept as package groups.
+Dispatch units and final executables are disposable. Retain reusable libraries,
+build-script outputs and fingerprints, prioritizing the Dispatch archive graph.
 """
 from __future__ import annotations
 
 import argparse
 from collections import defaultdict
+from collections.abc import Set
 from dataclasses import dataclass
 import errno
 import json
@@ -24,10 +25,12 @@ DEFAULT_BUDGET = 4 << 30
 # normalize_cargo_mtimes --record runs after trimming. Its tracked-path snapshot
 # needs a little room; the subsequent --check-only measures its actual size.
 SNAPSHOT_RESERVE = 16 << 20
+EVICT_PACKAGES = {"oteryn-gameplay-dispatch"}
 MARKERS = {".oteryn-cargo-source-snapshot-v1.json", ".rustc_info.json", "CACHEDIR.TAG"}
 LIBRARY_SUFFIXES = {".rlib", ".rmeta", ".so", ".dylib", ".dll", ".a", ".lib", ".d"}
 HASHED = re.compile(r"(.+)-([0-9a-f]{16})")
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+UnitLocation = tuple[tuple[str, ...], str, str]
 
 
 @dataclass(frozen=True)
@@ -89,7 +92,7 @@ def scan(root: Path) -> list[Entry]:
 
 
 def workspace_packages(workspace: Path, target: Path) -> set[str]:
-    command = ["cargo", "+1.100.0", "metadata", "--offline", "--locked", "--no-deps", "--format-version", "1"]
+    command = ["cargo", "+1.100.1", "metadata", "--offline", "--locked", "--no-deps", "--format-version", "1"]
     result = subprocess.run(command, cwd=workspace, capture_output=True, text=True, timeout=60)
     if result.returncode:
         raise ValueError("cannot read locked offline Cargo workspace metadata")
@@ -103,7 +106,7 @@ def workspace_packages(workspace: Path, target: Path) -> set[str]:
     return packages
 
 
-def package_location(parts: tuple[str, ...]):
+def package_location(parts: tuple[str, ...]) -> UnitLocation | None:
     for index, part in enumerate(parts[:-1]):
         # Cargo 1.100 also places both outputs and fingerprints under
         # build/PACKAGE/HASH/{out,fingerprint}/ instead of PACKAGE-HASH.
@@ -118,11 +121,42 @@ def package_location(parts: tuple[str, ...]):
     return None
 
 
-def deletion_plan(entries: list[Entry], packages: set[str], available: int):
+def archive_units(messages: Path, target: Path) -> set[UnitLocation]:
+    """Read the Cargo 1.100 unit locations emitted by the archive warm build."""
+    preferred = set()
+    with messages.open(encoding="utf-8") as stream:
+        for line in stream:
+            message = json.loads(line)
+            if message["reason"] == "compiler-artifact":
+                filenames = message["filenames"]
+            elif message["reason"] == "build-script-executed":
+                filenames = [message["out_dir"]]
+            else:
+                continue
+            for filename in filenames:
+                location = package_location(Path(filename).relative_to(target).parts)
+                if location:
+                    preferred.add(location)
+    if not preferred:
+        raise ValueError("archive warm build reported no Cargo units")
+    return preferred
+
+
+def final_unit(parts: tuple[str, ...], profile: tuple[str, ...]) -> bool:
+    # In Cargo 1.100 a final executable lives beside its own fingerprint.
+    # Use that fingerprint to drop the unit while keeping the package's library
+    # and custom-build units. Proc macros and build-script binaries are inputs.
+    return (parts[len(profile) + 3:-1] == ("fingerprint",)
+            and parts[-1].startswith(("bin-", "test-", "example-", "bench-")))
+
+
+def deletion_plan(entries: list[Entry], packages: set[str], available: int,
+                  preferred: Set[UnitLocation] = frozenset()):
     # The unit hash associates deps/libNAME-HASH.* with its fingerprint, even
     # when [lib].name differs from the Cargo package name. Build-script hashes
-    # differ, so all units of one package are evicted together.
+    # differ, so evict package groups under budget pressure within each tier.
     units = {}
+    final_units = set()
     for entry in entries:
         location = package_location(entry.parts)
         if location:
@@ -131,8 +165,10 @@ def deletion_plan(entries: list[Entry], packages: set[str], available: int):
             if key in units and units[key] != package:
                 raise ValueError("ambiguous Cargo dependency unit")
             units[key] = package
+            if final_unit(entry.parts, profile):
+                final_units.add(location)
     groups, mandatory, protected = defaultdict(list), [], []
-    evict = set(packages)
+    evict = EVICT_PACKAGES & packages
     for entry in entries:
         parts = entry.parts
         if len(parts) == 1 and parts[0] in MARKERS and stat.S_ISREG(entry.mode):
@@ -149,30 +185,33 @@ def deletion_plan(entries: list[Entry], packages: set[str], available: int):
         disposable = ("incremental" in parts[:-1] or "examples" in parts[:-1]
                       or stat.S_ISLNK(entry.mode)
                       or ("deps" in parts[:-1] and Path(parts[-1]).suffix not in LIBRARY_SUFFIXES))
-        if package is not None:
-            groups[package].append(entry)
+        if location in final_units:
+            mandatory.append(entry)
+        elif package is not None:
+            groups[location in preferred, package].append(entry)
             if disposable:
                 evict.add(package)
         else:
             mandatory.append(entry)
     removed = list(mandatory)
     kept = {}
-    for package, files in groups.items():
-        if package in evict:
+    for group, files in groups.items():
+        if group[1] in evict:
             removed.extend(files)
         else:
-            kept[package] = files
+            kept[group] = files
     remaining = sum(entry.size for entry in protected) + sum(entry.size for files in kept.values() for entry in files)
-    for package in sorted(kept, key=lambda name: (-sum(entry.size for entry in kept[name]), name)):
+    # Drop other variants before touching units the shard build can reuse.
+    for group in sorted(kept, key=lambda key: (key[0], -sum(entry.size for entry in kept[key]), key[1])):
         if remaining <= available:
             break
-        files = kept[package]
+        files = kept[group]
         remaining -= sum(entry.size for entry in files)
         removed.extend(files)
-        evict.add(package)
+        evict.add(group[1])
     if remaining > available:
         raise ValueError("Cargo cache budget cannot retain its source snapshot")
-    return sorted(removed, key=lambda entry: entry.parts), sorted(evict & groups.keys())
+    return sorted(removed, key=lambda entry: entry.parts), sorted(evict & {package for _, package in groups})
 
 
 def unlink_entry(target: Path, entry: Entry) -> None:
@@ -217,7 +256,7 @@ def remove_empty_directories(target: Path) -> None:
 
 def prepare(workspace: Path, target: Path, cargo_home: Path, *, max_bytes: int = DEFAULT_BUDGET,
             reserve_bytes: int = SNAPSHOT_RESERVE, check_only: bool = False,
-            packages: set[str] | None = None) -> dict:
+            packages: set[str] | None = None, archive_messages: Path | None = None) -> dict:
     workspace, target, cargo_home = map(absolute, (workspace, target, cargo_home))
     if target != workspace / "target":
         raise ValueError("only the workspace target directory is managed")
@@ -238,7 +277,8 @@ def prepare(workspace: Path, target: Path, cargo_home: Path, *, max_bytes: int =
     removed, evicted = [], []
     if not check_only:
         packages = workspace_packages(workspace, target) if packages is None else packages
-        removed, evicted = deletion_plan(entries, packages, max_bytes - reserve - registry_bytes)
+        preferred = archive_units(archive_messages, target) if archive_messages else frozenset()
+        removed, evicted = deletion_plan(entries, packages, max_bytes - reserve - registry_bytes, preferred)
         for entry in removed:
             unlink_entry(target, entry)
         remove_empty_directories(target)
@@ -265,6 +305,7 @@ def main() -> int:
     parser.add_argument("--cargo-home", type=Path, required=True)
     parser.add_argument("--max-bytes", type=int, default=DEFAULT_BUDGET)
     parser.add_argument("--snapshot-reserve-bytes", type=int, default=SNAPSHOT_RESERVE)
+    parser.add_argument("--archive-messages", type=Path, help="Cargo JSON output from the archive warm build")
     parser.add_argument("--check-only", action="store_true")
     parser.add_argument("--metrics", type=Path, required=True)
     args = parser.parse_args()
@@ -284,7 +325,8 @@ def main() -> int:
             os.close(descriptor)
         with os.fdopen(output, "w", encoding="utf-8") as stream:
             report = prepare(workspace, target, args.cargo_home, max_bytes=args.max_bytes,
-                             reserve_bytes=args.snapshot_reserve_bytes, check_only=args.check_only)
+                             reserve_bytes=args.snapshot_reserve_bytes, check_only=args.check_only,
+                             archive_messages=args.archive_messages)
             stream.write(json.dumps(report, indent=2, sort_keys=True) + "\n")
         print(json.dumps(report, sort_keys=True))
         return 0

@@ -7,21 +7,21 @@
 )]
 
 mod movement_read;
-pub use movement_read::read_player_step_tile_in_transaction;
+pub use movement_read::PlayerStepRead;
 
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::spell_items_abi::*;
-use super::spell_owner_commit::SpellLanePermit;
+use super::spell_owner_commit::{DetachedSpellReceipt, SpellLanePermit, SpellLaneReadFence};
 use super::{DurabilityError, DurabilityRoot};
 use crate::durability::item_mint::{GroundPlacement, TypedDefinitionRef};
 use crate::foundation::CommandRef;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row, Transaction};
 
-pub mod corpse_target;
 mod corpse_projection;
+pub mod corpse_target;
 
 #[derive(Debug)]
 pub enum SpellItemError {
@@ -181,6 +181,7 @@ impl DurabilityRoot {
         content_digest: [u8; 32],
         target: SpellGroundTarget,
     ) -> Result<StandingTileRead> {
+        permit.check_scope(fence.runtime_scope)?;
         let record = recovery
             .record_for(self)
             .map_err(|_| SpellItemError::Rejected("standing read recovery authority"))?;
@@ -190,7 +191,6 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?
             .run_with_context(&mut context, move |holder, deadline, permit| {
                 Box::pin(async move {
-                    let permit: &SpellLanePermit = permit;
                     let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
                     let result = match read_standing_player_tile_with_recovery(
                         &mut tx,
@@ -889,6 +889,8 @@ pub async fn check_scope_transaction(
 /// compares all bindings and retains its owner borrow through consumption.
 pub struct StandingTileRead {
     authority: SpellItemScopeAuthority,
+    lane: SpellLaneReadFence,
+    allow_forced_grace: bool,
     fence: CurrentCharacterItemFence,
     content_digest: [u8; 32],
     items: DurableTileItems,
@@ -898,6 +900,22 @@ impl StandingTileRead {
     /// A detached/historical read cannot be replayed as a new owner pass.
     pub async fn check_transaction(&self, tx: &mut Transaction<'_, Postgres>) -> Result<()> {
         check_scope_transaction(tx, &self.authority).await
+    }
+    /// Bind the read to the live lane and recheck the Character fence before
+    /// handing the transaction's field writers a capability.
+    pub async fn authorize_write<'a>(
+        &'a self,
+        tx: &mut Transaction<'_, Postgres>,
+        permit: &'a SpellLanePermit,
+        root: &DurabilityRoot,
+    ) -> Result<StandingTileWrite<'a>> {
+        permit.check_scope(self.fence.runtime_scope)?;
+        if !permit.continues_read(&self.lane) {
+            return Err(SpellItemError::Rejected("standing write lane changed"));
+        }
+        self.check_transaction(tx).await?;
+        check_standing_player_fence(tx, root, &self.fence, self.allow_forced_grace).await?;
+        Ok(StandingTileWrite { read: self, permit })
     }
     pub fn observed_at_unix_ms(&self) -> i64 {
         self.observed_at_unix_ms
@@ -913,6 +931,18 @@ impl StandingTileRead {
     }
     pub fn items(&self) -> &[DurableTileItem] {
         &self.items.items
+    }
+}
+
+/// A transaction-bound standing read with a borrow of its current lane permit.
+pub struct StandingTileWrite<'a> {
+    read: &'a StandingTileRead,
+    permit: &'a SpellLanePermit,
+}
+
+impl StandingTileWrite<'_> {
+    pub fn read(&self) -> &StandingTileRead {
+        self.read
     }
 }
 
@@ -944,6 +974,27 @@ pub async fn read_standing_player_tile_in_transaction(
     .await
 }
 
+impl<T: Send + 'static> DetachedSpellReceipt<T> {
+    /// Reconcile the standing tile under the exact lane marker that owns this
+    /// attempt. The lane guard is released after the read.
+    #[allow(clippy::too_many_arguments, reason = "the standing read keeps its full fence")]
+    pub async fn read_standing_player_tile(
+        &mut self,
+        tx: &mut Transaction<'_, Postgres>,
+        root: &DurabilityRoot,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: &CurrentCharacterItemFence,
+        content_digest: [u8; 32],
+        target: &SpellGroundTarget,
+    ) -> Result<StandingTileRead> {
+        let permit = self.try_permit().ok_or(DurabilityError::Unavailable)?;
+        read_standing_player_tile_in_transaction(
+            tx, &permit, root, recovery, node, fence, content_digest, target,
+        ).await
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn read_standing_player_tile_with_recovery(
     tx: &mut Transaction<'_, Postgres>,
@@ -970,6 +1021,30 @@ async fn read_standing_player_tile_with_recovery(
         fence.scope_ownership_generation.get(),
     )
     .await?;
+    check_standing_player_fence(tx, root, fence, allow_forced_grace).await?;
+    let rows = locked_tile_rows_for_scope(tx, &authority, target).await?;
+    let items = decode_tile_rows(rows, authority.ownership_generation, target)?;
+    let observed_at_unix_ms: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint")
+            .fetch_one(&mut **tx)
+            .await?;
+    Ok(StandingTileRead {
+        authority,
+        lane: permit.read_fence(),
+        allow_forced_grace,
+        fence: *fence,
+        content_digest,
+        items,
+        observed_at_unix_ms,
+    })
+}
+
+async fn check_standing_player_fence(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    fence: &CurrentCharacterItemFence,
+    allow_forced_grace: bool,
+) -> Result<()> {
     let session = super::fresh_admission::FreshAdmissionStore::from_root(root.clone())
         .current_session_in_transaction(tx, fence.game_session_id)
         .await?;
@@ -993,20 +1068,9 @@ async fn read_standing_player_tile_with_recovery(
             "standing player root/lease is not current",
         ));
     }
-    let rows = locked_tile_rows_for_scope(tx, &authority, target).await?;
-    let items = decode_tile_rows(rows, authority.ownership_generation, target)?;
-    let observed_at_unix_ms: i64 =
-        sqlx::query_scalar("SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint")
-            .fetch_one(&mut **tx)
-            .await?;
-    Ok(StandingTileRead {
-        authority,
-        fence: *fence,
-        content_digest,
-        items,
-        observed_at_unix_ms,
-    })
+    Ok(())
 }
+
 
 pub async fn assert_spell_item_scope_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
@@ -1055,7 +1119,7 @@ pub(super) async fn assert_creature_event_scope_in_transaction(
             "current timer scope/node authority",
         ));
     }
-    lock_runtime_items(tx, permit, scope).await?;
+    lock_ground_scope(tx, scope).await?;
     let physical_transaction = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
         .fetch_one(&mut **tx)
         .await?;
@@ -1068,18 +1132,102 @@ pub(super) async fn assert_creature_event_scope_in_transaction(
     })
 }
 
-/// Same physical-owner lock for all callers. Channel keys retain their original encoding;
-/// activity keys include their separate assignment namespace and exact Instance identity.
-async fn lock_runtime_items(
-    tx: &mut Transaction<'_, Postgres>,
-    permit: &SpellLanePermit,
+/// Ground DATA from a scoped read. The transaction stays inside this
+/// reader so the observation cannot be used as a physical Item authority.
+pub struct SpellItemScopeObservation<'a, 'connection> {
+    tx: &'a mut Transaction<'connection, Postgres>,
     scope: crate::foundation::RuntimeScopeRefV1,
-) -> Result<()> {
-    permit.check_scope(scope)?;
-    lock_ground_scope(tx, scope).await?;
-    Ok(())
+    generation: u64,
 }
 
+/// Use the root's bounded secondary holder so STEP can keep using the ordinary
+/// holder. Ground reads take no custody locks; the gameplay owner
+/// rechecks the exact live runtime and excludes intervening spell-lane owners.
+pub async fn run_detached_spell_map_read<C, F>(
+    root: &DurabilityRoot,
+    recovery: &ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+    context: &mut C,
+    read: F,
+) -> std::result::Result<(), DurabilityError>
+where
+    C: Send,
+    F: for<'a> FnOnce(
+            &'a mut SpellItemScopeObservation<'_, '_>,
+            &'a mut C,
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<Output = std::result::Result<(), DurabilityError>>
+                    + Send
+                    + 'a,
+            >,
+        > + Send,
+{
+    use super::db::{DB_PASS_DEADLINE, begin_semantic_transaction};
+    let record = recovery
+        .record_for(root)
+        .map_err(|_| DurabilityError::Unavailable)?;
+    let deadline = tokio::time::Instant::now() + DB_PASS_DEADLINE;
+    let pool = root.retained_receipt_publisher_pool()?;
+    let mut holder = tokio::time::timeout_at(deadline, pool.acquire())
+        .await
+        .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
+    let result = tokio::time::timeout_at(deadline, async {
+        let mut tx = begin_semantic_transaction(&mut holder, deadline).await?;
+        assert_recovery_fence(&mut tx, &record).await?;
+        let ownership = crate::foundation::ScopeOwnershipGeneration::new(generation)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        if !super::character_progression::assert_detached_runtime_scope_fence(
+            &mut tx, scope, ownership, node,
+        )
+        .await?
+        {
+            return Err(DurabilityError::Unavailable);
+        }
+        let mut observation = SpellItemScopeObservation {
+            tx: &mut tx,
+            scope,
+            generation,
+        };
+        read(&mut observation, context).await?;
+        tx.rollback().await?;
+        Ok(())
+    })
+    .await;
+    match result {
+        Ok(result) => result,
+        Err(_) => {
+            holder.close_on_drop();
+            Err(DurabilityError::RootPassDeadlineExceeded)
+        }
+    }
+}
+
+impl SpellItemScopeObservation<'_, '_> {
+    pub(super) fn matches(
+        &self,
+        scope: crate::foundation::RuntimeScopeRefV1,
+        generation: u64,
+    ) -> bool {
+        self.scope == scope && self.generation == generation
+    }
+
+    pub(super) async fn read_tile(
+        &mut self,
+        target: &SpellGroundTarget,
+    ) -> Result<DurableTileItems> {
+        decode_tile_rows(
+            scoped_tile_rows(self.tx, self.scope, self.generation, target, false).await?,
+            self.generation,
+            target,
+        )
+    }
+}
+
+/// Same physical-owner lock for all callers. Channel keys retain their original encoding;
+/// activity keys include their separate assignment namespace and exact Instance identity.
 /// Custody readers may synchronize with a writer using this same lock.
 /// Callers that write Ground must independently hold their checked lane permit.
 pub(super) async fn lock_ground_scope(
@@ -1216,6 +1364,31 @@ impl SpellItemAuthority {
     }
 }
 
+/// Observe the current identity for a terminal command result, without producing
+/// a capability that can be passed to a spell or item mutation.
+pub async fn observe_spell_item_replay(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    recovery: &ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    command: CommandRef,
+) -> Result<()> {
+    let record = recovery
+        .record_for(root)
+        .map_err(|_| SpellItemError::Rejected("recovery authority"))?;
+    assert_recovery_fence(tx, &record).await?;
+    super::db::lock_admission_relations(tx).await?;
+    if command.game_session_id() != fence.game_session_id
+        || super::character_progression::observe_item_only_fence(tx, fence, node)
+            .await?
+            .is_err()
+    {
+        return Err(SpellItemError::Rejected("current Character item fence"));
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn assert_spell_item_authority_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
@@ -1243,7 +1416,71 @@ pub async fn assert_spell_item_authority_in_transaction(
     .await
 }
 
-#[allow(clippy::too_many_arguments)]
+/// A field source may record harm in the transaction of a sealed standing
+/// read. The read already owns Ground serialization; the source still has to
+/// qualify independently against the canonical current Character and node.
+#[allow(clippy::too_many_arguments, reason = "scope and Character authority are proved independently")]
+pub async fn assert_standing_field_source(
+    tx: &mut Transaction<'_, Postgres>,
+    write: &StandingTileWrite<'_>,
+    root: &DurabilityRoot,
+    recovery: &ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    command: CommandRef,
+) -> Result<SpellItemAuthority> {
+    let standing = write.read();
+    if !standing.items().iter().any(|item| {
+        item.field_origin.as_ref().is_some_and(|origin| {
+            origin.character_id == *fence.character_id.as_bytes()
+                && origin.game_session_id == *fence.game_session_id.as_bytes()
+                && origin.character_lease_generation == fence.character_lease_generation
+                && origin.creation_command_id == command.command_id().get()
+        })
+    }) {
+        return Err(SpellItemError::Rejected("current standing field source"));
+    }
+    assert_delayed_condition_source(tx, write, root, recovery, node, fence, command).await
+}
+
+/// Delayed condition lineage already has a fenced victim standing read. The
+/// source still needs its independent current SQL authority in that scope.
+pub async fn assert_delayed_condition_source(
+    tx: &mut Transaction<'_, Postgres>,
+    write: &StandingTileWrite<'_>,
+    root: &DurabilityRoot,
+    recovery: &ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    command: CommandRef,
+) -> Result<SpellItemAuthority> {
+    let standing = write.read();
+    standing.check_transaction(tx).await?;
+    if fence.runtime_scope != standing.fence.runtime_scope
+        || fence.scope_ownership_generation != standing.fence.scope_ownership_generation
+    {
+        return Err(SpellItemError::Rejected("standing source scope mismatch"));
+    }
+    let record = recovery
+        .record_for(root)
+        .map_err(|_| SpellItemError::Rejected("recovery authority"))?;
+    assert_spell_item_authority_with_recovery(
+        tx,
+        write.permit,
+        root,
+        &record,
+        node,
+        fence,
+        command,
+        standing.content_digest(),
+    )
+    .await
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the shared transaction ingress checks the complete item fence"
+)]
 pub(super) async fn assert_spell_item_authority_with_recovery(
     tx: &mut Transaction<'_, Postgres>,
     permit: &SpellLanePermit,
@@ -1254,11 +1491,9 @@ pub(super) async fn assert_spell_item_authority_with_recovery(
     command: CommandRef,
     compatible_content_digest: [u8; 32],
 ) -> Result<SpellItemAuthority> {
-    if compatible_content_digest == [0; 32] {
-        return Err(SpellItemError::Rejected(
-            "missing compatible Content binding",
-        ));
-    }
+    permit.check_scope(fence.runtime_scope)?;
+    assert_current_spell_item_fence(tx, record, node, fence, command, compatible_content_digest)
+        .await?;
     let world = fence.runtime_scope.world_id();
     let channel = match fence.runtime_scope {
         crate::foundation::RuntimeScopeRefV1::Channel { channel_id, .. } => {
@@ -1266,22 +1501,9 @@ pub(super) async fn assert_spell_item_authority_with_recovery(
         }
         crate::foundation::RuntimeScopeRefV1::Instance { .. } => None,
     };
-    permit.check_scope(fence.runtime_scope)?;
-    assert_recovery_fence(tx, record).await?;
-    super::db::lock_admission_relations(tx).await?;
-    if command.game_session_id() != fence.game_session_id
-        || super::character_progression::assert_item_only_fence(tx, fence, node)
-            .await?
-            .is_err()
-    {
-        return Err(SpellItemError::Rejected("current Character item fence"));
-    }
     let physical_transaction: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
         .fetch_one(&mut **tx)
         .await?;
-    // Channel ground triggers keep their original lock. Instance locks retain the tagged
-    // assignment key and cannot collide with a Channel having the same UUID bytes.
-    lock_runtime_items(tx, permit, fence.runtime_scope).await?;
     Ok(SpellItemAuthority {
         root: root.clone(),
         due_read_only: false,
@@ -1296,6 +1518,34 @@ pub(super) async fn assert_spell_item_authority_with_recovery(
         character_lease_generation: fence.character_lease_generation,
         connection_generation: fence.connection_generation,
     })
+}
+
+pub(super) async fn assert_current_spell_item_fence(
+    tx: &mut Transaction<'_, Postgres>,
+    record: &crate::character_recovery_fence::CharacterRecoveryFenceV1,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    command: CommandRef,
+    compatible_content_digest: [u8; 32],
+) -> Result<()> {
+    if compatible_content_digest == [0; 32] {
+        return Err(SpellItemError::Rejected(
+            "missing compatible Content binding",
+        ));
+    }
+    assert_recovery_fence(tx, record).await?;
+    super::db::lock_admission_relations(tx).await?;
+    if command.game_session_id() != fence.game_session_id
+        || super::character_progression::assert_item_only_fence(tx, fence, node)
+            .await?
+            .is_err()
+    {
+        return Err(SpellItemError::Rejected("current Character item fence"));
+    }
+    // Channel ground triggers keep their original lock. Instance locks retain the tagged
+    // assignment key and cannot collide with a Channel having the same UUID bytes.
+    lock_ground_scope(tx, fence.runtime_scope).await?;
+    Ok(())
 }
 
 pub async fn check_transaction(
@@ -1370,9 +1620,9 @@ SELECT ARRAY[r.world_id::text,r.channel_id::text,r.creature_actor_generation::te
                        OR ($9 IS NOT NULL AND game_ordinary_corpse_drag_source(g.item_instance_id))
                    ELSE false END] AS ground_admission,
        g.spatial_position,g.corpse_ref,g.map_revision,g.content_revision,g.native_room_placement_context,
-       ARRAY[COALESCE(fc.blocks_movement,l.blocks_movement,nm.blocks_movement,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
-             COALESCE(fc.blocks_projectile,l.blocks_projectile,nm.blocks_projectile,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
-             COALESCE(fc.immovable_block_solid,l.immovable_block_solid,nm.immovable_block_solid,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
+       ARRAY[COALESCE(fc.blocks_movement,l.blocks_movement,nm.blocks_movement,mp.blocks_movement,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
+             COALESCE(fc.blocks_projectile,l.blocks_projectile,nm.blocks_projectile,mp.blocks_projectile,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
+             COALESCE(fc.immovable_block_solid,l.immovable_block_solid,nm.immovable_block_solid,mp.immovable_block_solid,CASE WHEN ef.transaction_id IS NOT NULL THEN false END),
              nm.transaction_id IS NOT NULL,ef.transaction_id IS NOT NULL,
              COALESCE(game_item_loop_drop_ref(g.corpse_ref),false),
              lm.transaction_id IS NOT NULL, map.in_place_mint] AS collision_flags,
@@ -1460,6 +1710,9 @@ LEFT JOIN game_spell_field_temporal_schedules fc ON fc.item_instance_id=i.item_i
   AND fc.content_digest=l.content_generation_digest
 LEFT JOIN game_elemental_energy_field_receipts ef ON ef.item_instance_id=i.item_instance_id
   AND game_elemental_energy_field_source(i.item_instance_id)
+LEFT JOIN game_monster_item_push_receipts mp ON mp.transaction_id=i.last_transaction_id
+    AND i.item_instance_id IN(mp.item_instance_id,mp.receiver_id)
+    AND game_monster_item_push_ground_current(i.item_instance_id)
 LEFT JOIN game_native_map_item_receipts nm ON nm.item_instance_id=i.item_instance_id
   AND nm.transaction_id=i.minted_transaction_id
   AND nm.reset_epoch=coalesce((SELECT reset_epoch FROM game_world_reset_active WHERE world_id=g.world_id),0)
@@ -1493,14 +1746,9 @@ async fn locked_tile_rows(
     target: &SpellGroundTarget,
 ) -> Result<Vec<sqlx::postgres::PgRow>> {
     check_transaction(tx, authority).await?;
-    let scope = SpellItemScopeAuthority {
-        physical_transaction: authority.physical_transaction.clone(),
-        runtime_scope: authority.runtime_scope,
-        world: authority.world,
-        channel: authority.channel,
-        ownership_generation: authority.ownership_generation,
-    };
-    locked_tile_rows_for_scope(tx, &scope, target).await
+    scoped_tile_rows(
+        tx, authority.runtime_scope(), authority.scope_generation(), target, true,
+    ).await
 }
 
 fn opposite_ground_floor(position: &[u8]) -> Option<Vec<u8>> {
@@ -1511,7 +1759,7 @@ fn opposite_ground_floor(position: &[u8]) -> Option<Vec<u8>> {
     Some(opposite)
 }
 
-fn alternate_ground_cell(target: &SpellGroundTarget) -> Option<(Vec<u8>, String)> {
+pub(super) fn alternate_ground_cell(target: &SpellGroundTarget) -> Option<(Vec<u8>, String)> {
     let position = opposite_ground_floor(&target.spatial_position)?;
     // Native writers hash the bundle revision string and invert the floor.
     // The shared census also tests the reverse revision relation in SQL.
@@ -1528,11 +1776,6 @@ pub async fn locked_tile_rows_for_scope(
     authority: &SpellItemScopeAuthority,
     target: &SpellGroundTarget,
 ) -> Result<Vec<sqlx::postgres::PgRow>> {
-    let alternate = alternate_ground_cell(target);
-    let (other_cell, other_map) = alternate
-        .as_ref()
-        .map(|(cell, map)| (cell.as_slice(), map.as_str()))
-        .unzip();
     let current: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
         .fetch_one(&mut **tx)
         .await?;
@@ -1541,10 +1784,36 @@ pub async fn locked_tile_rows_for_scope(
             "tile read requires same physical owner transaction",
         ));
     }
-    let (scope_kind, channel, instance) =
-        super::item_mint::ground_scope_columns(authority.runtime_scope());
-    let rows = sqlx::query(TILE_ROWS)
-        .bind(authority.world.as_slice())
+    scoped_tile_rows(
+        tx,
+        authority.runtime_scope(),
+        authority.generation(),
+        target,
+        true,
+    )
+    .await
+}
+
+pub(super) async fn scoped_tile_rows(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+    target: &SpellGroundTarget,
+    lock: bool,
+) -> Result<Vec<sqlx::postgres::PgRow>> {
+    let (scope_kind, channel, instance) = super::item_mint::ground_scope_columns(scope);
+    let alternate = alternate_ground_cell(target);
+    let (other_cell, other_map) = alternate
+        .as_ref()
+        .map(|(cell, map)| (cell.as_slice(), map.as_str()))
+        .unzip();
+    let query = if lock {
+        TILE_ROWS
+    } else {
+        TILE_ROWS.trim_end_matches(" FOR UPDATE OF i")
+    };
+    let rows = sqlx::query(query)
+        .bind(scope.world_id().as_bytes().as_slice())
         .bind(channel.map(|id| id.to_vec()))
         .bind(&target.spatial_position)
         .bind(&target.map_revision)
@@ -1554,7 +1823,7 @@ pub async fn locked_tile_rows_for_scope(
         .bind(instance.map(|id| id.to_vec()))
         .bind(other_cell)
         .bind(other_map)
-        .bind(authority.ownership_generation.to_string())
+        .bind(generation.to_string())
         .fetch_all(&mut **tx)
         .await?;
     if rows.len() > 500 {
@@ -1740,6 +2009,26 @@ pub async fn read_spell_tile_in_transaction(
     )
 }
 
+/// Read a utility-rune tile and retain which item origins prove an audited
+/// corpse mint. Those items have no authored map action or unique tag.
+pub async fn read_utility_rune_tile_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    target: &SpellGroundTarget,
+) -> Result<(DurableTileItems, std::collections::BTreeSet<[u8; 16]>)> {
+    let rows = locked_tile_rows(tx, authority, target).await?;
+    // Decoding checks the full mint, placement and definition chain before
+    // a row with a corpse envelope can contribute a tag decision.
+    let tile = decode_locked_tile_rows(&rows, authority.ownership_generation, target)?;
+    let mut corpse_origins = std::collections::BTreeSet::new();
+    for (row, item) in rows.iter().zip(&tile.items) {
+        if row.try_get::<Option<&[u8]>, _>("corpse_mint_envelope")?.is_some() {
+            corpse_origins.insert(item.item_instance_id);
+        }
+    }
+    Ok((tile, corpse_origins))
+}
+
 /// Read one exact field operand without requiring unrelated ordinary items on
 /// its tile to have spell collision metadata. The same bounded tile locks and
 /// independently current authority checks apply before selecting its UUID.
@@ -1779,6 +2068,14 @@ pub fn decode_tile_rows(
     ownership_generation: u64,
     target: &SpellGroundTarget,
 ) -> Result<DurableTileItems> {
+    decode_locked_tile_rows(&rows, ownership_generation, target)
+}
+
+fn decode_locked_tile_rows(
+    rows: &[sqlx::postgres::PgRow],
+    ownership_generation: u64,
+    target: &SpellGroundTarget,
+) -> Result<DurableTileItems> {
     let mut items = Vec::new();
     for row in rows {
         let origin: [Option<String>; 12] = row
@@ -1792,7 +2089,7 @@ pub fn decode_tile_rows(
             .map_err(|_| SpellItemError::Rejected("tile collision flags width"))?;
         let loop_receipt = flags[6] == Some(true);
         corpse_projection::project_current_corpse_flags(
-            &row,
+            row,
             ownership_generation,
             target,
             loop_receipt,
@@ -1803,7 +2100,7 @@ pub fn decode_tile_rows(
             && flags[..3].contains(&None)
         {
             corpse_projection::project_loop_drop_flags(
-                &row,
+                row,
                 target,
                 loop_receipt,
                 &mut flags[..3],
@@ -1817,7 +2114,7 @@ pub fn decode_tile_rows(
         ))?;
         items.push(DurableTileItem {
             item_instance_id: uuid(&row.try_get::<String, _>("item_instance_id")?)?,
-            definition: decoded_definition(&row)?,
+            definition: decoded_definition(row)?,
             state_revision: integer(row.try_get("state_revision")?)?,
             top_down_ordinal: integer(row.try_get("stack_ordinal")?)?,
             blocks_movement,
@@ -1825,7 +2122,7 @@ pub fn decode_tile_rows(
             immovable_block_solid: flags[2]
                 .ok_or(SpellItemError::Rejected("unknown immovable blocking fact"))?,
             expires_at_unix_ms: row.try_get("expires_at_unix_ms")?,
-            creature_field_origin: decode_creature_field_origin(&row, &origin)?,
+            creature_field_origin: decode_creature_field_origin(row, &origin)?,
             native_map_origin: flags[3]
                 .ok_or(SpellItemError::Rejected("unknown native map provenance"))?,
             environment_field_origin: flags[4].ok_or(SpellItemError::Rejected(

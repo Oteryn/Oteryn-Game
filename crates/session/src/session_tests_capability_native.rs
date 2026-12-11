@@ -696,7 +696,8 @@ fn npc_quote_boundary(count: u32, maximum_quantity: u32, boundary: [u8; 2]) -> R
             details: vec![
                 NpcQuoteDetails {
                     name: "a".repeat(128),
-                    maximum_quantity
+                    maximum_quantity,
+                    packed: None,
                 };
                 200
             ],
@@ -720,4 +721,132 @@ fn npc_quote_boundary(count: u32, maximum_quantity: u32, boundary: [u8; 2]) -> R
         assert!(session.gated_revisions.contains(&(8, 2)));
         Ok(())
     })?
+}
+
+#[test]
+fn lethal_vitals_delta_exposes_the_occurrence_only_after_negotiation() -> Result<(), BoxError> {
+    use actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1;
+    block_on(async {
+        let supported = &[CAPABILITY_DEATH_OCCURRENCE_V1];
+        let lethal = ActorVitals {
+            max_health: 150,
+            death_occurrence_id: Some(uuid_v7(12)),
+            ..ActorVitals::default()
+        };
+        let payload = actor_spell::encode_actor_vitals_delta(&lethal, true)
+            .map_err(|error| format!("{error:?}"))?;
+        let frame = encode_state_delta(1, 41, 3, 1, 2, 1, &payload)?;
+        for selected in [false, true] {
+            let (client, mut server) = tokio::io::duplex(64 * 1024);
+            let initial = actor_spell::encode_actor_vitals(&ActorVitals {
+                health: 150,
+                ..lethal
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            let peer = tokio::spawn(async move {
+                join_peer_with(
+                    &mut server,
+                    supported,
+                    if selected { supported } else { &[] },
+                    &[],
+                    (1, spatial(0)),
+                    &[(3, 1, 1, initial)],
+                )
+                .await
+            });
+            let mut session = Session::admit(client, admission_with(supported)?).await?;
+            peer.await??;
+            let event = session.apply_state_delta(41, decode_wire_envelope(&frame)?.payload());
+            if selected {
+                assert!(
+                    matches!(event?, SessionEvent::ActorVitals(delta) if delta.value == lethal)
+                );
+                let anonymous = ActorVitals {
+                    death_occurrence_id: None,
+                    ..lethal
+                };
+                let payload = actor_spell::encode_actor_vitals(&anonymous)
+                    .map_err(|error| format!("{error:?}"))?;
+                let frame = encode_state_delta(1, 42, 3, 2, 3, 1, &payload)?;
+                assert!(matches!(
+                    session.apply_state_delta(42, decode_wire_envelope(&frame)?.payload())?,
+                    SessionEvent::ActorVitals(delta) if delta.value == anonymous
+                ));
+                assert_eq!(session.actor_vitals(), Some(&anonymous));
+            } else {
+                assert!(event.is_err());
+                assert_eq!(
+                    session.actor_vitals().map(|current| current.health),
+                    Some(150)
+                );
+            }
+        }
+        Ok(())
+    })?
+}
+
+include!("../../client-ui/src/features/0745-npc-shop-receipt/tests.rs");
+include!("../../client-ui/src/features/0746-bed-receipt/tests.rs");
+
+fn receipt_variant_uses_parent_command(kind: u32) -> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::{npc_shop as shop, server_modal as bed};
+    const LEGACY: &[u32] = &[3, shop::CAPABILITY_NPC_SHOP_V1, 92, bed::CAPABILITY_SERVER_MODAL_V1];
+    const SUPPORTED: &[u32] = &[
+        3, shop::CAPABILITY_NPC_SHOP_V1, 92, bed::CAPABILITY_SERVER_MODAL_V1,
+        shop::CAPABILITY_NPC_SHOP_RECEIPT_V1, bed::CAPABILITY_BED_RECEIPT_V1,
+    ];
+    let shop = kind == shop::COMMAND_TYPE_NPC_SHOP;
+    let sale = shop::ReceiptReply::Sold { units: 8, gold: 32 };
+    let sleep = bed::BedReceiptReply::Committed { slept_at_ms: 123 };
+    let extension = if shop { shop::CAPABILITY_NPC_SHOP_RECEIPT_V1 } else { bed::CAPABILITY_BED_RECEIPT_V1 };
+    std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
+        block_on(async {
+            for selected in [LEGACY, SUPPORTED] {
+                let (client, mut server) = tokio::io::duplex(65536);
+                let peer = tokio::spawn(async move {
+                    join_peer_with(
+                        &mut server,
+                        SUPPORTED,
+                        selected,
+                        &[],
+                        (1, spatial(0)),
+                        &[
+                            (7, 0, 1, npc_service::encode_npc_conversation(&Default::default())
+                                .map_err(|error| format!("{error:?}"))?),
+                            (8, 0, 1, Vec::new()),
+                            (57, 0, 1, vec![8, 1]),
+                        ],
+                    ).await?;
+                    if selected == SUPPORTED {
+                        let frame = read_frame(&mut server).await?;
+                        let command = decode_wire_envelope(&frame)?.client_command(1)?;
+                        assert_eq!((command.command_type, command.command_id), (kind, 7));
+                        assert_eq!(command.payload[0], if shop { 0 } else { 2 });
+                        assert_eq!(&command.payload[1..17], uuid_v7(1).as_slice());
+                        assert_eq!(&command.payload[17..], &7_u64.to_be_bytes());
+                        let reply = if shop { sale.encode() } else { sleep.encode() };
+                        write_frame(&mut server, &encode_command_result(1, 41, 7, CommandStatus::Accepted, &reply)?).await?;
+                    }
+                    Ok::<(), BoxError>(())
+                });
+                let mut session = Session::admit(client, admission_with(SUPPORTED)?).await?;
+                let key = session.next_command_receipt_key()?;
+                let result = if shop {
+                    session.npc_shop_receipt(key).await.map(|reply| reply == Some(sale))
+                } else {
+                    session.bed_sleep_receipt(key).await.map(|reply| reply == Some(sleep))
+                };
+                if selected == SUPPORTED {
+                    assert!(result?);
+                } else {
+                    assert!(matches!(result,
+                        Err(SessionError::CapabilityNotSelected { capability }) if capability == extension
+                    ));
+                    assert_eq!(session.next_command_receipt_key()?, key);
+                }
+                peer.await??;
+            }
+            Ok(())
+        })?
+    })?.join().map_err(|_| "receipt session test panicked")?
 }

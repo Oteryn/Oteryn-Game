@@ -1,10 +1,9 @@
 //! P12a reads the Charm owner's earned and spent balance; it never stores a second balance.
 use crate::content::charm_source::CanonicalCharmCatalogue;
-use crate::content::{ProjectEvidenceLimits, canonical_bestiary_rows};
 use crate::domain::CharacterId;
 use crate::domain::charm::{CharmKey, CharmStage, derive_balance};
 use crate::durability::DurabilityError;
-use crate::durability::charm_state::{BestiaryCharmEntry, BestiaryCharmFacts, CharmFacts};
+use crate::durability::charm_state::{BestiaryCharmFacts, CharmFacts};
 use sqlx::Row;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
@@ -18,28 +17,8 @@ pub(super) struct Source {
 /// An unavailable source contributes no title qualification.
 pub(super) fn source() -> Option<&'static Source> {
     static SOURCE: LazyLock<Option<Source>> = LazyLock::new(|| {
-        let entries = canonical_bestiary_rows(ProjectEvidenceLimits {
-            max_documents: 5,
-            max_document_bytes: 2_500_000,
-            max_total_bytes: 8_000_000,
-            max_json_depth: 10,
-            max_decoded_fields: 65_000,
-            max_string_bytes: 1_000_000,
-            max_locator_bytes: 128,
-            max_locator_segments: 5,
-            max_reference_records: 4096,
-            max_import_records: 1,
-            max_reimport_states: 1,
-        })
-        .ok()?;
-        let facts = BestiaryCharmFacts::new(
-            entries
-                .into_iter()
-                .map(|(race, charm_points)| BestiaryCharmEntry { race, charm_points }),
-        )
-        .ok()?;
         Some(Source {
-            facts,
+            facts: BestiaryCharmFacts::canonical()?.clone(),
             catalogue: CanonicalCharmCatalogue::embedded().ok()?,
         })
     });

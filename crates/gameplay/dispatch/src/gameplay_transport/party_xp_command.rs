@@ -60,15 +60,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             disposition,
             wait_seconds: 0,
         };
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return Ok(result(ChatDisposition::ChatUnavailable));
         };
         let fence = match self.current_quest_fence_durable(session).await {
             Ok(Some(fence)) => fence,
-            Err(
-                error @ (DurabilityError::RootUnavailable
-                | DurabilityError::RootPassDeadlineExceeded),
-            ) => return Err(error),
+            Err(error)
+                if error.is_holder_unavailable()
+                    || matches!(error, DurabilityError::RootPassDeadlineExceeded) =>
+            {
+                return Err(error);
+            }
             _ => return Ok(result(ChatDisposition::Rejected)),
         };
         let Ok(command) = CommandId::new(command_id) else {
@@ -114,7 +116,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         bytes.push(u8::from(enabled));
         let binding: [u8; 32] = Sha256::digest(bytes).into();
         let mut ctx = (self, &permit, &item_fence);
-        let pass = self.root.try_issue_semantic_pass()?;
+        let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                Err(crate::durability::DurabilityError::RootNotReady)
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => Err(error),
+        })?;
         let applied = pass
             .run_with_context(&mut ctx, move |holder, deadline, ctx| {
                 Box::pin(async move {
@@ -177,7 +186,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::shared_xp_refused_in_fight;
 

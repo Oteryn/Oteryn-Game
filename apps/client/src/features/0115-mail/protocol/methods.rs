@@ -5,10 +5,11 @@ impl Outbox {
         shared.imbue.success_selected = session.feature_selected(
             oteryn_session::imbuement::CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1,
         );
-        shared
-            .properties
-            .house
-            .initialize(session.feature_selected(49));
+        use crate::play::activity_scope::PanelRead;
+        let ownership_open = shared.panel_read_pending(PanelRead::HouseOwnership)
+            && shared.properties.house.ownership.open;
+        shared.properties.house.initialize(session.feature_selected(49));
+        shared.properties.house.ownership.open = ownership_open;
         shared.properties.staff = super::super::feature_0051_staff::state::Panel {
             selected: session.feature_selected(51),
             tools: session.feature_selected(330),
@@ -18,22 +19,24 @@ impl Outbox {
             selected: session.feature_selected(134),
             ..Default::default()
         };
+        let atlas_open = shared.panel_read_pending(PanelRead::Atlas)
+            && shared.properties.cyclopedia_map.geometry.open;
         shared.properties.cyclopedia_map = oteryn_client_ui::cyclopedia_map::Panel {
             selected: session.feature_selected(57),
             ..Default::default()
         };
+        shared.properties.cyclopedia_map.geometry.open = atlas_open;
         shared.properties.timed_item = oteryn_client_ui::timed_item::Panel {
             selected: session.feature_selected(39),
             ..Default::default()
         };
         shared.properties.character_info = oteryn_client_ui::character_info::Panel {
+            titles_open: shared.panel_open_during_init(PanelRead::CharacterTitles),
             selected: session.feature_selected(97),
             ..Default::default()
         };
-        shared.properties.raid_schedule = oteryn_client_ui::raid_schedule::Panel {
-            selected: session.feature_selected(149),
-            ..Default::default()
-        };
+        shared.properties.raid_schedule =
+            crate::play::feature_0149_raid_schedule::protocol::initialize(session, shared.properties.raid_schedule.announcements);
         shared.properties.container_sort = oteryn_client_ui::container_sort::Panel {
             selected: session.feature_selected(146),
             ..Default::default()
@@ -51,6 +54,7 @@ impl Outbox {
             ..Default::default()
         };
         shared.properties.guildhall = oteryn_client_ui::guildhall::Panel {
+            open: shared.panel_open_during_init(PanelRead::Guildhall),
             selected: session.feature_selected(99),
             ..Default::default()
         };
@@ -78,10 +82,12 @@ impl Outbox {
         shared.properties.mail.selected = session.feature_selected(115);
         shared.properties.house_furniture_rotation =
             oteryn_client_ui::house_furniture_rotation::Panel {
+            open: shared.panel_open_during_init(PanelRead::HouseRotation),
                 selected: session.feature_selected(445),
                 ..Default::default()
             };
         shared.properties.house_furniture_wrap = oteryn_client_ui::house_furniture_wrap::Panel {
+            open: shared.panel_open_during_init(PanelRead::HouseFurniture),
             selected: session.feature_selected(207),
             ..Default::default()
         };

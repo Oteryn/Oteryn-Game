@@ -24,6 +24,8 @@ use oteryn_protocol_oteryn::account_achievements::{
     AchievementCompletion,
 };
 
+use oteryn_protocol_oteryn::cyclopedia_character::achievements::Completion;
+
 use crate::content::{CanonicalReferencePlayableContent, ReferenceDefinitionKind};
 use crate::durability::account_achievement::{AchievementCatalogueLookup, EarnedAchievement};
 
@@ -165,14 +167,16 @@ impl AchievementCatalogue {
         facts: &[EarnedAchievement],
         page: u32,
     ) -> Result<AccountAchievementsResult, AccountAchievementsPageError> {
-        self.account_achievements_filtered_page(facts, page, AchievementCompletion::Completed)
+        self.achievement_page(facts, page, Completion::Completed)
     }
 
-    fn account_achievements_filtered_page(
+    /// Page the supplied earned facts and the visible catalogue for the requested completion mode.
+    /// The caller authorizes and supplies the earned facts for the selected subject.
+    pub fn achievement_page(
         &self,
         facts: &[EarnedAchievement],
         page: u32,
-        completion: AchievementCompletion,
+        completion: Completion,
     ) -> Result<AccountAchievementsResult, AccountAchievementsPageError> {
         let mut rows = Vec::with_capacity(facts.len());
         let mut total_points = 0_u32;
@@ -196,17 +200,19 @@ impl AchievementCatalogue {
         }
         let fact_count =
             u32::try_from(rows.len()).map_err(|_| AccountAchievementsPageError::Overflow)?;
-        if completion == AchievementCompletion::Incomplete {
+        if completion != Completion::Completed {
             let earned: BTreeSet<_> = facts
                 .iter()
                 .map(|fact| fact.achievement_key.as_str())
                 .collect();
-            rows.clear();
+            if completion == Completion::Incomplete {
+                rows.clear();
+            }
             rows.extend(
                 self.entries
                     .iter()
                     .filter(|(key, entry)| {
-                        !entry.secret && !entry.retired && !earned.contains(key.as_str())
+                        entry.is_public_active() && !earned.contains(key.as_str())
                     })
                     .map(|(key, entry)| AccountAchievementRow {
                         key: key.clone(),
@@ -251,8 +257,11 @@ impl AchievementCatalogue {
         request: &AccountAchievementsRequest,
         log: &mut dyn FnMut(&str),
     ) -> Result<AccountAchievementsResult, AccountAchievementsPageError> {
-        let answer =
-            self.account_achievements_filtered_page(facts, request.page, request.completion);
+        let completion = match request.completion {
+            AchievementCompletion::Completed => Completion::Completed,
+            AchievementCompletion::Incomplete => Completion::Incomplete,
+        };
+        let answer = self.achievement_page(facts, request.page, completion);
         if let Err(AccountAchievementsPageError::UnknownKey(key)) = &answer {
             log(&integrity_fault_event(request, key));
         }

@@ -4,6 +4,8 @@ use super::quest_dialogue::{self, Choice, Step, Topic};
 use super::*;
 use oteryn_gameplay_quests::quest::isle_of_evil as quest;
 
+pub(super) const BOAT: &str = "oteryn:npc.rapanaio_boat";
+
 pub(super) fn prepare(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,

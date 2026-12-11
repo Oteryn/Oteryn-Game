@@ -8,23 +8,23 @@ async fn move_item(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     command: u64,
-    handle: u64,
+    handle: ItemHandle,
     destination: ItemMoveDestination,
-) -> TestResult {
+) -> TestResult<AdmittedSession> {
     let intent = encode_item_move_intent_for(
         &ItemMoveIntent {
-            source: ItemHandle::new(handle).ok_or("boots handle")?,
+            source: handle,
             destination,
         },
         ItemMoveSelection {
             equip_drop: true,
-            container_tree: false,
+            container_tree: true,
             world_interaction: false,
             manual_sort: false,
         },
     )
     .map_err(debug)?;
-    let result = exchange_kind(
+    let (result, admitted) = exchange_kind(
         owner,
         admitted,
         COMMAND_TYPE_ITEM_MOVE_INTENT,
@@ -36,7 +36,7 @@ async fn move_item(
         oteryn_protocol_oteryn::item_view::decode_item_move_result(&result[0]).map_err(debug)?,
         oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved
     );
-    Ok(())
+    Ok(admitted)
 }
 async fn stored(h: &Harness) -> TestResult<(String, Option<i64>, String)> {
     Ok(sqlx::query_as("SELECT i.definition_production_key,t.remaining_ms,t.state_revision::text FROM game_item_instances i JOIN game_item_timed_states t USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid").bind(id(90).as_slice()).fetch_one(&h.pool).await?)
@@ -47,20 +47,19 @@ async fn writes(h: &Harness) -> TestResult<i64> {
 pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,
-    _deps: &Dependencies,
     mut admitted: AdmittedSession,
-) -> TestResult {
+) -> TestResult<AdmittedSession> {
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
             &[4, 6, 12, CAPABILITY_TIMED_ITEM_V1],
         )
         .ok_or("equip selection")?;
-    move_item(
+    admitted = move_item(
         owner,
         admitted,
-        20,
-        3,
+        admitted.continuity.next_command_id,
+        live_item_handle(owner, &admitted, id(90)).await?,
         ItemMoveDestination::Equipment(EquipmentSlot::Feet),
     )
     .await?;
@@ -92,7 +91,14 @@ pub(super) async fn exercise(
     );
     assert_eq!(checkpoint.2, "1");
     // Unequip drains accrued time; time in the backpack never consumes the budget.
-    move_item(owner, admitted, 21, 4, ItemMoveDestination::MainBackpack).await?;
+    admitted = move_item(
+        owner,
+        admitted,
+        admitted.continuity.next_command_id,
+        live_item_handle(owner, &admitted, id(90)).await?,
+        ItemMoveDestination::MainBackpack,
+    )
+    .await?;
     let paused = stored(h).await?;
     owner.clock_origin -= std::time::Duration::from_secs(100);
     owner.tick_timed_items().await;
@@ -100,7 +106,7 @@ pub(super) async fn exercise(
     // The same frozen budget follows custody through the real depot owner.
     let frozen:serde_json::Value=sqlx::query_scalar("SELECT to_jsonb(t) FROM game_item_timed_states t WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(90).as_slice()).fetch_one(&h.pool).await?;
     let fence=owner.current_quest_fence(admitted.game_session_id).await.map_err(|_|"depot fence")?.ok_or("current depot fence")?.item_fence();
-    let permit=owner.spell_lane_permit().await.ok_or("depot lane")?;
+    let permit=owner.optional_spell_lane_permit().await.ok_or("depot lane")?;
     let weights=crate::gameplay_transport::item_ref_admission::NativeItemWeights(native);
     for (number,deposit) in [(920,true),(921,false)] {
         let moved=owner.root.commit_depot_move(&permit,owner.character,owner.holder,&fence,
@@ -110,11 +116,11 @@ pub(super) async fn exercise(
         assert_eq!(sqlx::query_scalar::<_,serde_json::Value>("SELECT to_jsonb(t) FROM game_item_timed_states t WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(90).as_slice()).fetch_one(&h.pool).await?,frozen);
     }
     drop(permit);
-    move_item(
+    admitted = move_item(
         owner,
         admitted,
-        22,
-        2,
+        admitted.continuity.next_command_id,
+        live_item_handle(owner, &admitted, id(90)).await?,
         ItemMoveDestination::Equipment(EquipmentSlot::Feet),
     )
     .await?;
@@ -153,5 +159,131 @@ pub(super) async fn exercise(
         before_writes + 1,
         "expiry is exactly once"
     );
+    Ok(admitted)
+}
+
+pub(super) async fn expired_boots_refusals(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    mut admitted: AdmittedSession,
+    aldo: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("admitted actor")?;
+    let inventory = owner
+        .observe_character_inventory(actor, admitted.game_session_id)
+        .await
+        .ok_or("expired boots inventory")?;
+    if !inventory
+        .main_backpack
+        .iter()
+        .chain(&inventory.entries)
+        .any(|entry| entry.key == ItemKey::Instance(id(90)))
+    {
+        let command = admitted.continuity.next_command_id;
+        let handle = live_item_handle(owner, &admitted, id(90)).await?;
+        admitted = move_item(owner, admitted, command, handle, ItemMoveDestination::MainBackpack).await?;
+    }
+    let target = live_item_handle(owner, &admitted, id(90)).await?;
+
+    let revision: u64 = stored(h).await?.2.parse()?;
+    assert!(revision > 1, "expiry must leave an older nonzero revision");
+    owner.clock_origin -= std::time::Duration::from_secs(1);
+    let inspect = TimedItemIntent {
+        action: TimedAction::Inspect,
+        target,
+        expected_revision: 0,
+        npc: None,
+    };
+    let repair = TimedItemIntent {
+        action: TimedAction::Repair,
+        npc: Some(aldo),
+        ..inspect
+    };
+    let before = writes(h).await?;
+    let legacy_start = admitted.continuity.next_command_id;
+    let (legacy, mut admitted) = exchange(
+        owner,
+        admitted,
+        &[
+            (legacy_start, intent_bytes(inspect)?),
+            (legacy_start + 1, intent_bytes(repair)?),
+        ],
+    )
+    .await?;
+    assert_eq!(
+        legacy,
+        [
+            vec![8, 2, 16, 0, 40, 0, 48, 0],
+            vec![8, 3, 16, 0, 40, 0, 48, 0],
+        ],
+        "capability-39 sessions must receive the original refusal bytes"
+    );
+    assert_eq!(
+        decode_timed_item_result(&legacy[1]).map_err(debug)?,
+        TimedItemResult::refused(TimedDisposition::Stale)
+    );
+    assert_eq!(writes(h).await?, before);
+
+    // The second connection's commands need their own timed-item rate window.
+    owner.clock_origin -= std::time::Duration::from_secs(1);
+    let mut supported = admitted.continuity.selected_capabilities.as_slice().to_vec();
+    supported.push(CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1);
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &supported,
+        )
+        .ok_or("timed refusal revision selection")?;
+    assert!(
+        admitted
+            .continuity
+            .selected_capabilities
+            .contains(CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1)
+    );
+
+    let target = live_item_handle(owner, &admitted, id(90)).await?;
+    let inspect = TimedItemIntent { target, ..inspect };
+    let repair = TimedItemIntent { target, ..repair };
+    let matrix_start = admitted.continuity.next_command_id;
+    let mut commands = vec![(matrix_start, intent_bytes(inspect)?)];
+    for (number, expected_revision) in [
+        (matrix_start + 1, 0),
+        (matrix_start + 2, revision + 1),
+        (matrix_start + 3, revision - 1),
+    ] {
+        commands.push((number, intent_bytes(TimedItemIntent {
+            expected_revision,
+            ..repair
+        })?));
+    }
+    let (results, admitted) = exchange(owner, admitted, &commands).await?;
+    assert_eq!(results.len(), commands.len());
+    for ((number, _), bytes) in commands.iter().zip(results) {
+        let result =
+            decode_timed_item_result_with_refusal_revision(&bytes).map_err(debug)?;
+        let expected = if *number == matrix_start {
+            TimedDisposition::Rejected
+        } else {
+            TimedDisposition::Stale
+        };
+        assert_eq!(result.disposition, expected, "command {number}");
+        assert_eq!(result.revision, revision, "command {number} must disclose the current timed revision");
+    }
+    assert_eq!(writes(h).await?, before, "wrong revisions must never repair the boots");
+
+    let corrected = intent_bytes(TimedItemIntent {
+        target: live_item_handle(owner, &admitted, id(90)).await?,
+        expected_revision: revision,
+        ..repair
+    })?;
+    let corrected_command = admitted.continuity.next_command_id;
+    let (results, _) = exchange(owner, admitted, &[(corrected_command, corrected)]).await?;
+    assert_eq!(results.len(), 1);
+    let repaired = result_value(&results[0])?;
+    assert_eq!(repaired.disposition, TimedDisposition::Ok);
+    assert_eq!(repaired.revision, revision + 1);
+    assert_eq!(repaired.fee_gold, 10_000);
+    assert_eq!(writes(h).await?, before + 1);
+    eprintln!("POSTGRES_CASE_COMPLETED expired_boots_refusals");
     Ok(())
 }

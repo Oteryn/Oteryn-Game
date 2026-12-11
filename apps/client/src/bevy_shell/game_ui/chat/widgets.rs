@@ -28,6 +28,7 @@ pub(super) fn chat_font(size: f32) -> ScaledFont {
 }
 use bevy::input_focus::tab_navigation::{TabGroup, TabIndex};
 use bevy::text::TextCursorStyle;
+use bevy::ui::UiGlobalTransform;
 use bevy::ui_widgets::{ScrollArea, TextInput};
 
 #[derive(Event)]
@@ -148,6 +149,7 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
             text: String::new(),
             line: None,
             recipient: None,
+            npc: None,
             font_px: oteryn_client_ui::chat::ConsoleDisplay::default().font_px,
         },
     );
@@ -229,9 +231,20 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
         Action::ComposerMode,
     );
     commands.entity(chat_mode).insert(ChatModeButton);
+    let typing = commands
+        .spawn((
+            ComposerTypingStatus,
+            source::text("", source::font(skins.font.clone(), false)),
+            chat_font(11.),
+            Node {
+                display: Display::None,
+                ..default()
+            },
+        ))
+        .id();
     commands
         .entity(compose)
-        .add_children(&[mode, frame, chat_mode]);
+        .add_children(&[mode, frame, typing, chat_mode]);
     // The read-only mirror takes the right third of the console, as the drop target did; the
     // transcript shrinks to the rest while it is open.
     let mirror = commands
@@ -274,8 +287,76 @@ pub(super) const PLACEHOLDER: &str = "Type here to chat";
 pub(super) const AUTO_PLACEHOLDER: &str = "Click here to chat";
 pub(super) const ACTIVE_TAB: Color = Color::WHITE;
 pub(super) const INACTIVE_TAB: Color = Color::srgb(0.56, 0.56, 0.56);
+const UNREAD_ARROW: Color = Color::srgb_u8(255, 70, 70);
+
+pub(super) fn overflow_colors(
+    strips: Query<(&ComputedNode, &UiGlobalTransform, &Children), With<Tabs>>,
+    unread_tabs: Query<(&ComputedNode, &UiGlobalTransform), With<UnreadTab>>,
+    controls: Query<(&Control, &Children)>,
+    mut captions: Query<&mut TextColor, With<source::ButtonCaption>>,
+) {
+    let mut previous = false;
+    let mut next = false;
+    if let Ok((size, transform, tabs)) = strips.single()
+        && size.size().x > 0.
+    {
+        let left = transform.translation.x - size.size().x / 2.;
+        let right = transform.translation.x + size.size().x / 2.;
+        for tab in tabs {
+            if let Ok((size, transform)) = unread_tabs.get(*tab) {
+                let center = transform.translation.x;
+                let half_width = size.size().x / 2.;
+                previous |= center - half_width < left;
+                next |= center + half_width > right;
+            }
+        }
+    }
+    for (control, children) in &controls {
+        let unread = match control.action {
+            Action::PreviousTab => previous,
+            Action::NextTab => next,
+            _ => continue,
+        };
+        let color = if unread {
+            UNREAD_ARROW
+        } else {
+            source::TEXT_COLOR
+        };
+        for child in children {
+            if let Ok(mut caption) = captions.get_mut(*child)
+                && caption.0 != color
+            {
+                caption.0 = color;
+            }
+        }
+    }
+}
 #[derive(Component)]
 pub(super) struct Placeholder;
+
+#[derive(Component)]
+pub(super) struct ComposerTypingStatus;
+
+pub(super) fn typing_status(
+    owner: NonSend<HostOwner>,
+    mut widgets: Query<(&mut Text, &mut Node), With<ComposerTypingStatus>>,
+) {
+    let feedback = owner
+        .play
+        .as_ref()
+        .and_then(|play| play.link.composer_typing_feedback());
+    let value = feedback.unwrap_or_default();
+    for (mut text, mut node) in &mut widgets {
+        if text.0 != value {
+            value.clone_into(&mut text.0);
+            node.display = if value.is_empty() {
+                Display::None
+            } else {
+                Display::Flex
+            };
+        }
+    }
+}
 
 mod input_hint;
 pub(super) use input_hint::{auto_release, placeholder, tab_colors, tab_cycle};
@@ -467,10 +548,27 @@ pub(super) struct RenderedRow {
     text: String,
     line: Option<oteryn_session::ChatLine>,
     recipient: Option<String>,
+    npc: Option<NpcKeywords>,
     /// The console font size in pixels; a change re-renders the transcript.
     font_px: u16,
 }
-mod messages;
+#[derive(Clone, PartialEq)]
+struct NpcKeywords {
+    source: String,
+    spans: Vec<std::ops::Range<usize>>,
+}
+
+pub(super) mod messages;
 mod transcript;
 pub(super) use messages::message_row;
 pub(super) use transcript::transcript_rows;
+
+#[cfg(test)]
+pub(in crate::bevy_shell) fn fixture_transcript_text(
+    panel: &oteryn_client_ui::chat::ChatPanel,
+) -> String {
+    transcript_rows(panel)
+        .into_iter()
+        .map(|row| row.text)
+        .collect()
+}

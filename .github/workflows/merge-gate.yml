@@ -26,10 +26,11 @@ jobs:
     name: Merge gate / scope
     if: github.event.pull_request.base.ref == 'main' || github.event.pull_request.base.ref == 'staging' || !github.event.pull_request.base.ref
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 20
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     outputs:
       pr_number: ${{ steps.detect.outputs.pr_number }}
       target_sha: ${{ steps.detect.outputs.target_sha }}
@@ -38,6 +39,18 @@ jobs:
       file_records: ${{ steps.detect.outputs.file_records }}
       file_count: ${{ steps.detect.outputs.file_count }}
       complete: ${{ steps.detect.outputs.complete }}
+      rust_receipt: ${{ steps.prior.outputs.stamp }}
+      rust_source: ${{ steps.prior.outputs.source }}
+      reuse_rust: ${{ steps.prior.outputs.reuse }}
+      rust: ${{ steps.classify.outputs.rust }}
+      windows: ${{ steps.classify.outputs.windows }}
+      atlas_fullworld: ${{ steps.classify.outputs.atlas_fullworld }}
+      server_qualification: ${{ steps.classify.outputs.server_qualification }}
+      world_bundle: ${{ steps.classify.outputs.world_bundle }}
+      surface: ${{ steps.classify.outputs.surface }}
+      reason: ${{ steps.classify.outputs.reason }}
+      routing_health: ${{ steps.classify.outputs.routing_health }}
+      doc_packages: ${{ steps.classify.outputs.doc_packages }}
     steps:
       - name: Resolve and validate exact pull request head
         id: detect
@@ -189,69 +202,47 @@ jobs:
               output.write(f"complete={'true' if complete else 'false'}\n")
           PY
 
-  lanes:
-    name: Merge gate / trusted-base risk lanes
-    needs: scope
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      rust_receipt: ${{ steps.prior.outputs.stamp }}
-      rust_source: ${{ steps.prior.outputs.source }}
-      reuse_rust: ${{ steps.prior.outputs.reuse }}
-      rust: ${{ steps.classify.outputs.rust }}
-      windows: ${{ steps.classify.outputs.windows }}
-      atlas_fullworld: ${{ steps.classify.outputs.atlas_fullworld }}
-      server_qualification: ${{ steps.classify.outputs.server_qualification }}
-      world_bundle: ${{ steps.classify.outputs.world_bundle }}
-      surface: ${{ steps.classify.outputs.surface }}
-      reason: ${{ steps.classify.outputs.reason }}
-      routing_health: ${{ steps.classify.outputs.routing_health }}
-      doc_packages: ${{ steps.classify.outputs.doc_packages }}
-    steps:
       - name: Check out protected-base classifier and inputs
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.scope.outputs.base_sha }}
+          ref: ${{ steps.detect.outputs.base_sha }}
           persist-credentials: false
 
       - name: Verify protected-base SHA
         env:
-          EXPECTED_SHA: ${{ needs.scope.outputs.base_sha }}
+          EXPECTED_SHA: ${{ steps.detect.outputs.base_sha }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
       - name: Classify with trusted exact-consumer routing
         id: classify
         shell: bash
         env:
-          CHANGED_FILE_RECORDS: ${{ needs.scope.outputs.file_records }}
-          CHANGED_FILE_COUNT: ${{ needs.scope.outputs.file_count }}
-          ENUMERATION_COMPLETE: ${{ needs.scope.outputs.complete }}
-          EXPECTED_HEAD: ${{ needs.scope.outputs.target_sha }}
+          CHANGED_FILE_RECORDS: ${{ steps.detect.outputs.file_records }}
+          CHANGED_FILE_COUNT: ${{ steps.detect.outputs.file_count }}
+          ENUMERATION_COMPLETE: ${{ steps.detect.outputs.complete }}
+          EXPECTED_HEAD: ${{ steps.detect.outputs.target_sha }}
         run: |
           set -euo pipefail
-          if ! git fetch --no-tags --depth=1 origin "$EXPECTED_HEAD" || ! rustup toolchain install 1.100.0 --profile minimal || ! cargo +1.100.0 metadata --locked --no-deps --all-features --format-version 1 > "$RUNNER_TEMP/risk-metadata.json"; then
+          if ! git fetch --no-tags --depth=1 origin "$EXPECTED_HEAD" || ! rustup toolchain install 1.100.1 --profile minimal || ! cargo +1.100.1 metadata --locked --no-deps --all-features --format-version 1 > "$RUNNER_TEMP/risk-metadata.json"; then
             printf '{}' > "$RUNNER_TEMP/risk-metadata.json"
           fi
           python -I tools/repository/classify_pr_test_lanes.py "$RUNNER_TEMP/risk-metadata.json"
 
       - name: Verify protected-base routing contract health
         env:
-          EXPECTED_HEAD: ${{ needs.scope.outputs.base_sha }}
+          EXPECTED_HEAD: ${{ steps.detect.outputs.base_sha }}
         run: python -I tools/repository/validate_pr_routing_contract.py --protected-main "$RUNNER_TEMP/risk-metadata.json"
 
       - name: Check previously qualified hosted Rust inputs
         id: prior
-        if: steps.classify.outputs.rust == 'true' && needs.scope.outputs.complete == 'true'
+        if: steps.classify.outputs.rust == 'true' && steps.detect.outputs.complete == 'true'
         env:
           ROUTING: ${{ toJSON(steps.classify.outputs) }}
-          FILE_RECORDS: ${{ needs.scope.outputs.file_records }}
+          FILE_RECORDS: ${{ steps.detect.outputs.file_records }}
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ needs.scope.outputs.pr_number }}
-          HEAD_SHA: ${{ needs.scope.outputs.target_sha }}
-          BASE_SHA: ${{ needs.scope.outputs.base_sha }}
+          PR_NUMBER: ${{ steps.detect.outputs.pr_number }}
+          HEAD_SHA: ${{ steps.detect.outputs.target_sha }}
+          BASE_SHA: ${{ steps.detect.outputs.base_sha }}
           MOLEHILL_MODE: ${{ vars.OTERYN_SELF_HOSTED_RUST }}
         run: |
           if [[ -f tools/repository/qualified_rust_edit.py ]]; then
@@ -493,10 +484,10 @@ jobs:
           git diff --check "$EXPECTED_BASE" "$EXPECTED_HEAD"
 
       - name: Install Rust toolchain
-        run: rustup toolchain install 1.100.0 --profile minimal
+        run: rustup toolchain install 1.100.1 --profile minimal
 
       - name: Build exact candidate Cargo metadata
-        run: cargo +1.100.0 metadata --locked --no-deps --all-features --format-version 1 > "$RUNNER_TEMP/routing-contract-metadata.json"
+        run: cargo +1.100.1 metadata --locked --no-deps --all-features --format-version 1 > "$RUNNER_TEMP/routing-contract-metadata.json"
 
       - name: Verify exact candidate routing contract
         env:
@@ -509,10 +500,10 @@ jobs:
 
   world_bundle:
     name: Merge gate / World bundle
-    needs: [scope, lanes]
+    needs: scope
     # Fast: runs on every PR that changes a compiler input (an older protected-base
     # classifier without the lane output counts as required).
-    if: needs.lanes.outputs.world_bundle != 'false'
+    if: needs.scope.outputs.world_bundle != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -530,10 +521,10 @@ jobs:
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
       - name: Install Rust toolchain
-        run: rustup toolchain install 1.100.0 --profile minimal
+        run: rustup toolchain install 1.100.1 --profile minimal
 
       - name: Check the World pins and build the bundle twice
-        run: cargo +1.100.0 run --locked --release -p oteryn-world-bundle-compiler -- pin-check . "$RUNNER_TEMP/world-bundle"
+        run: cargo +1.100.1 run --locked --release -p oteryn-world-bundle-compiler -- pin-check . "$RUNNER_TEMP/world-bundle"
 
       - name: Name the bundle artifact by its digest
         id: artifact
@@ -549,8 +540,8 @@ jobs:
 
   rust_policy:
     name: Merge gate / Rust policy and metadata
-    needs: [scope, lanes]
-    if: needs.lanes.outputs.rust == 'true'
+    needs: scope
+    if: needs.scope.outputs.rust == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -588,25 +579,25 @@ jobs:
 
       - name: Install Rust toolchain
         if: steps.jr_hit.outputs.hit != 'true'
-        run: rustup toolchain install 1.100.0 --profile minimal --component clippy,rustfmt
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
 
       - name: Verify locked metadata
         if: steps.jr_hit.outputs.hit != 'true'
-        run: cargo +1.100.0 metadata --locked --format-version 1 >/dev/null
+        run: cargo +1.100.1 metadata --locked --format-version 1 >/dev/null
 
       - name: Verify formatting
         if: steps.jr_hit.outputs.hit != 'true'
         run: |
-          cargo +1.100.0 fmt --all --check
+          cargo +1.100.1 fmt --all --check
           # Cargo fmt does not follow include! from the Dispatch crate roots.
           dispatch_source=crates/gameplay/dispatch/src/dispatch.rs
           if [[ -f "$dispatch_source" ]]; then
-            rustup run 1.100.0 rustfmt --edition 2024 --check "$dispatch_source"
+            rustup run 1.100.1 rustfmt --edition 2024 --check "$dispatch_source"
           fi
 
       - name: Verify machine workspace boundaries
         if: steps.jr_hit.outputs.hit != 'true'
-        run: cargo +1.100.0 run --locked -p oteryn-architecture-check -- workspace .
+        run: cargo +1.100.1 run --locked -p oteryn-architecture-check -- workspace .
 
       - name: Verify migration JSON
         if: steps.jr_hit.outputs.hit != 'true'
@@ -627,7 +618,7 @@ jobs:
         if: steps.jr_hit.outputs.hit != 'true'
         run: |
           for package in oteryn-client oteryn-game-server; do
-            cargo +1.100.0 tree --locked -p "$package" --edges normal,build > "${package}-production-tree.txt"
+            cargo +1.100.1 tree --locked -p "$package" --edges normal,build > "${package}-production-tree.txt"
           done
           python - <<'PY'
           import re
@@ -695,8 +686,8 @@ jobs:
   # Resolve the runner and changed-crate selection once for both Rust test jobs.
   runner_route:
     name: Merge gate / Molehill runner routing
-    needs: [scope, lanes]
-    if: needs.lanes.outputs.rust == 'true' && needs.lanes.outputs.reuse_rust != 'true'
+    needs: scope
+    if: needs.scope.outputs.rust == 'true' && needs.scope.outputs.reuse_rust != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -746,13 +737,13 @@ jobs:
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
       - name: Install Rust toolchain
-        run: rustup toolchain install 1.100.0 --profile minimal
+        run: rustup toolchain install 1.100.1 --profile minimal
 
       - name: Select changed workspace crates
         id: rust_selection
         env:
-          RUST_REQUIRED: ${{ needs.lanes.outputs.rust }}
-          TRUSTED_DOC_PACKAGES: ${{ needs.lanes.outputs.doc_packages }}
+          RUST_REQUIRED: ${{ needs.scope.outputs.rust }}
+          TRUSTED_DOC_PACKAGES: ${{ needs.scope.outputs.doc_packages }}
           CHANGED_FILE_RECORDS: ${{ needs.scope.outputs.file_records }}
           CHANGED_FILE_COUNT: ${{ needs.scope.outputs.file_count }}
           ENUMERATION_COMPLETE: ${{ needs.scope.outputs.complete }}
@@ -760,7 +751,7 @@ jobs:
           EXPECTED_HEAD: ${{ needs.scope.outputs.target_sha }}
         run: |
           set -euo pipefail
-          cargo +1.100.0 metadata --locked --no-deps --format-version 1 > "$RUNNER_TEMP/rust-fast-metadata.json"
+          cargo +1.100.1 metadata --locked --no-deps --format-version 1 > "$RUNNER_TEMP/rust-fast-metadata.json"
           if [[ "$ENUMERATION_COMPLETE" != 'true' ]]; then
             git fetch --no-tags --depth=1 origin "$EXPECTED_BASE" || true
           fi
@@ -807,14 +798,18 @@ jobs:
                   and pathlib.Path(target['src_path']).resolve() == target_path.resolve()
                   for target in packages[dispatch]['targets']
               )
+              checker = pathlib.Path('tools/repository/check_dispatch_pg_shards.py').read_text()
+              family_shards = next((count for count in (6, 4)
+                                    if f'DEFAULT_FAMILY_SHARDS = {count}' in checker.splitlines()), 3)
               if dedicated:
-                  archive_roles = ['dispatch-1', 'dispatch-2', 'dispatch-3']
+                  archive_roles = [f'dispatch-{shard}' for shard in range(1, family_shards + 1)]
                   if any(lib_kinds.intersection(target['kind'])
                          for name in selected if name != dispatch
                          for target in packages[name]['targets']):
                       archive_roles.insert(0, 'lib')
               else:
-                  archive_roles = ['lib-1', 'lib-2', 'lib-3']
+                  lib_shards = family_shards + int('--units-separate' in checker)
+                  archive_roles = [f'lib-{shard}' for shard in range(1, lib_shards + 1)]
               if any('bin' in target['kind'] for name in selected for target in packages[name]['targets']):
                   archive_roles.append('bins')
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
@@ -837,9 +832,17 @@ jobs:
         if: >-
           contains(fromJSON(steps.rust_selection.outputs.archives), 'lib-1')
           || contains(fromJSON(steps.rust_selection.outputs.archives), 'dispatch-1')
-        run: python3 tools/repository/check_dispatch_pg_shards.py 3
+        env:
+          ARCHIVES: ${{ steps.rust_selection.outputs.archives }}
+        run: |
+          shards=$(jq '[.[] | select(test("^(lib|dispatch)-"))] | length' <<< "$ARCHIVES")
+          args=("$shards")
+          if (( shards >= 4 )) && jq -e 'index("lib-1") != null' <<< "$ARCHIVES" >/dev/null; then
+            args+=(--units-separate)
+          fi
+          python3 tools/repository/check_dispatch_pg_shards.py "${args[@]}"
 
-      # Plan all five ledger keys before scheduling the build, so a complete hit
+      # Plan all unit-test ledger keys before scheduling the build, so a complete hit
       # can still skip the archive. Only shards on this runner identity can reuse the hits.
       # Lookup requires binaries built and tested on this identity.
       # Cache versions depend on the original restore path. Move each ledger aside
@@ -986,8 +989,8 @@ jobs:
   # cannot hold ready archives behind a global build-matrix barrier.
   rust_fast_build:
     name: Merge gate / Changed-crate archive (${{ matrix.archive }})
-    needs: [scope, lanes, runner_route]
-    if: needs.lanes.outputs.rust == 'true' && needs.runner_route.outputs.rust_test_build_required == 'true'
+    needs: [scope, runner_route]
+    if: needs.scope.outputs.rust == 'true' && needs.runner_route.outputs.rust_test_build_required == 'true'
     permissions:
       contents: read
     strategy:
@@ -1018,10 +1021,10 @@ jobs:
   # The matrix also runs when the archive build is skipped on a complete ledger hit.
   rust_fast:
     name: Merge gate / Rust changed-crate Clippy and unit tests (${{ matrix.leg }})
-    needs: [scope, lanes, runner_route, rust_fast_build]
+    needs: [scope, runner_route, rust_fast_build]
     if: >-
-      !cancelled() && needs.scope.result == 'success' && needs.lanes.result == 'success'
-      && needs.runner_route.result == 'success' && needs.lanes.outputs.rust == 'true'
+      !cancelled() && needs.scope.result == 'success'
+      && needs.runner_route.result == 'success' && needs.scope.outputs.rust == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -1069,7 +1072,7 @@ jobs:
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
       - name: Install Rust toolchain
-        run: rustup toolchain install 1.100.0 --profile minimal --component clippy,rustfmt
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
 
       - name: Select persistent self-hosted Cargo target directory
         if: runner.environment == 'self-hosted'
@@ -1095,7 +1098,7 @@ jobs:
           RUST_SELECTION: ${{ needs.runner_route.outputs.rust_selection }}
         run: |
           set -euo pipefail
-          cargo +1.100.0 metadata --locked --no-deps --format-version 1 > "$RUNNER_TEMP/rust-fast-metadata.json"
+          cargo +1.100.1 metadata --locked --no-deps --format-version 1 > "$RUNNER_TEMP/rust-fast-metadata.json"
           python - "$RUNNER_TEMP/rust-fast-metadata.json" "$RUNNER_TEMP/rust-fast-packages.tsv" <<'PY'
           import json
           import os
@@ -1220,10 +1223,10 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             target/
-          key: rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-
-            rust-linux-v2-1.100.0-
+            rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-
+            rust-linux-v2-1.100.1-
 
       # Restore only: the protected-main producer in rust.yml is the only cache writer.
       # The self-hosted runner keeps a warm target dir instead.
@@ -1242,7 +1245,7 @@ jobs:
             exit 0
           fi
           mapfile -t package_args < "$RUNNER_TEMP/rust-fast-package-args.txt"
-          cargo +1.100.0 clippy --locked "${package_args[@]}" --all-targets -- -D warnings
+          cargo +1.100.1 clippy --locked "${package_args[@]}" --all-targets -- -D warnings
           echo 'completed=true' >> "$GITHUB_OUTPUT"
 
       - name: Read the collector from this exact workflow revision for older heads
@@ -1359,8 +1362,8 @@ jobs:
   # Lint consumes the checked-out source and its own ledger. Start it with the archive producers.
   rust_clippy:
     name: Merge gate / Rust changed-crate Clippy and unit tests (${{ matrix.leg }})
-    needs: [scope, lanes, runner_route]
-    if: needs.lanes.outputs.rust == 'true'
+    needs: [scope, runner_route]
+    if: needs.scope.outputs.rust == 'true'
     runs-on: ${{ (needs.runner_route.outputs.rust_runner_mode == 'on' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') && fromJSON('["self-hosted","linux","x64","oteryn-molehill"]') || 'ubuntu-24.04' }}
     timeout-minutes: 45
     permissions:
@@ -1376,8 +1379,8 @@ jobs:
 
   rust_supply_chain:
     name: Merge gate / Rust supply chain
-    needs: [scope, lanes]
-    if: needs.lanes.outputs.rust == 'true'
+    needs: scope
+    if: needs.scope.outputs.rust == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -1417,7 +1420,7 @@ jobs:
         if: steps.jr_hit.outputs.hit != 'true'
         run: |
           set -euo pipefail
-          rustup toolchain install 1.100.0 --profile minimal --no-self-update
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
           archive="$RUNNER_TEMP/cargo-deny.tar.gz"
           deny_root="$RUNNER_TEMP/deny-root"
           mkdir -p "$deny_root/bin"
@@ -1428,7 +1431,7 @@ jobs:
             tar -xzf "$archive" --strip-components=1 -C "$deny_root/bin" \
               cargo-deny-0.20.2-x86_64-unknown-linux-musl/cargo-deny
           else
-            cargo +1.100.0 install --locked --quiet cargo-deny --version "=0.20.2" --root "$deny_root"
+            cargo +1.100.1 install --locked --quiet cargo-deny --version "=0.20.2" --root "$deny_root"
           fi
           "$deny_root/bin/cargo-deny" --all-features check
 
@@ -1447,8 +1450,8 @@ jobs:
 
   rust_client_ui:
     name: Merge gate / Rust native client game UI
-    needs: [scope, lanes, runner_route]
-    if: needs.lanes.outputs.rust == 'true' && needs.runner_route.outputs.rust_client_ui_required == 'true'
+    needs: [scope, runner_route]
+    if: needs.scope.outputs.rust == 'true' && needs.runner_route.outputs.rust_client_ui_required == 'true'
     runs-on: ${{ (needs.runner_route.outputs.rust_runner_mode == 'on' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') && fromJSON('["self-hosted","linux","x64","oteryn-molehill"]') || 'ubuntu-24.04' }}
     timeout-minutes: 45
     permissions:
@@ -1466,7 +1469,7 @@ jobs:
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
       - name: Install Rust toolchain
-        run: rustup toolchain install 1.100.0 --profile minimal --component clippy,rustfmt
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt
 
       - name: Select persistent self-hosted Cargo target directory
         if: runner.environment == 'self-hosted'
@@ -1500,10 +1503,10 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             target/
-          key: rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-
-            rust-linux-v2-1.100.0-
+            rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-
+            rust-linux-v2-1.100.1-
 
       # Restore only: the protected-main producer in rust.yml is the only cache writer.
       # The self-hosted runner keeps a warm target dir instead.
@@ -1529,8 +1532,8 @@ jobs:
             # Hosted runners can lose GitHub release downloads for an hour at a time. Build the
             # same pinned version from crates.io with its locked dependency set instead.
             echo "::warning::cargo-nextest ${NEXTEST_VERSION} release download failed; building it from crates.io"
-            rustup toolchain install 1.100.0 --profile minimal --no-self-update
-            cargo +1.100.0 install --locked --quiet cargo-nextest --version "=${NEXTEST_VERSION}" --root "$RUNNER_TEMP/nextest-root"
+            rustup toolchain install 1.100.1 --profile minimal --no-self-update
+            cargo +1.100.1 install --locked --quiet cargo-nextest --version "=${NEXTEST_VERSION}" --root "$RUNNER_TEMP/nextest-root"
             cp "$RUNNER_TEMP/nextest-root/bin/cargo-nextest" "$RUNNER_TEMP/nextest-bin/"
           fi
           echo "$RUNNER_TEMP/nextest-bin" >> "$GITHUB_PATH"
@@ -1565,12 +1568,12 @@ jobs:
       - name: Unit-test the native client game UI (bevy-shell)
         env:
           LD_PRELOAD: ${{ env.MOLD_PRELOAD }}
-        run: cargo +1.100.0 nextest run --locked -p oteryn-client --features bevy-shell --lib --no-tests=pass --no-fail-fast < /dev/null
+        run: cargo +1.100.1 nextest run --locked -p oteryn-client --features bevy-shell --lib --no-tests=pass --no-fail-fast < /dev/null
 
   validate:
     name: Merge gate / validate
     if: always() && (github.event.pull_request.base.ref == 'main' || github.event.pull_request.base.ref == 'staging' || !github.event.pull_request.base.ref)
-    needs: [scope, lanes, governance, dependency_review, routing_contract, world_bundle, rust_policy, runner_route, rust_fast_build, rust_fast, rust_clippy, rust_supply_chain, rust_client_ui]
+    needs: [scope, governance, dependency_review, routing_contract, world_bundle, rust_policy, runner_route, rust_fast_build, rust_fast, rust_clippy, rust_supply_chain, rust_client_ui]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -1579,14 +1582,13 @@ jobs:
       - name: Require every applicable fast gate
         env:
           SCOPE: ${{ needs.scope.result }}
-          LANES: ${{ needs.lanes.result }}
           GOVERNANCE: ${{ needs.governance.result }}
           DEPENDENCY_REVIEW: ${{ needs.dependency_review.result }}
           ROUTING_CONTRACT: ${{ needs.routing_contract.result }}
-          REUSE_RUST: ${{ needs.lanes.outputs.reuse_rust }}
+          REUSE_RUST: ${{ needs.scope.outputs.reuse_rust }}
           RUST_ROUTE: ${{ needs.runner_route.result }}
-          RUST_REQUIRED: ${{ needs.lanes.outputs.rust }}
-          WINDOWS_REQUIRED: ${{ needs.lanes.outputs.windows }}
+          RUST_REQUIRED: ${{ needs.scope.outputs.rust }}
+          WINDOWS_REQUIRED: ${{ needs.scope.outputs.windows }}
           RUST_POLICY: ${{ needs.rust_policy.result }}
           RUST_FAST_BUILD_REQUIRED: ${{ needs.runner_route.outputs.rust_test_build_required }}
           RUST_FAST_BUILD: ${{ needs.rust_fast_build.result }}
@@ -1595,7 +1597,7 @@ jobs:
           RUST_SUPPLY_CHAIN: ${{ needs.rust_supply_chain.result }}
           RUST_CLIENT_UI_REQUIRED: ${{ needs.runner_route.outputs.rust_client_ui_required }}
           RUST_CLIENT_UI: ${{ needs.rust_client_ui.result }}
-          WORLD_BUNDLE_REQUIRED: ${{ needs.lanes.outputs.world_bundle }}
+          WORLD_BUNDLE_REQUIRED: ${{ needs.scope.outputs.world_bundle }}
           WORLD_BUNDLE: ${{ needs.world_bundle.result }}
         run: |
           python - <<'PY'
@@ -1603,7 +1605,7 @@ jobs:
           import sys
 
           failures: list[str] = []
-          for name in ('SCOPE', 'LANES', 'GOVERNANCE', 'DEPENDENCY_REVIEW', 'ROUTING_CONTRACT'):
+          for name in ('SCOPE', 'GOVERNANCE', 'DEPENDENCY_REVIEW', 'ROUTING_CONTRACT'):
               if os.environ[name] != 'success':
                   failures.append(f'{name}={os.environ[name]}')
           for flag in ('RUST_REQUIRED', 'WINDOWS_REQUIRED'):
@@ -1651,14 +1653,14 @@ jobs:
           PY
 
       # GitHub's job-step API records the exact validated inputs on success.
-      - name: Qualified hosted Rust inputs ${{ needs.lanes.outputs.rust_receipt }}
-        if: success() && needs.lanes.outputs.rust_receipt != ''
+      - name: Qualified hosted Rust inputs ${{ needs.scope.outputs.rust_receipt }}
+        if: success() && needs.scope.outputs.rust_receipt != ''
         run: echo 'Hosted Rust qualification passed.'
 
   game_gate:
     name: game-gate
     if: always() && (github.event.pull_request.base.ref == 'main' || github.event.pull_request.base.ref == 'staging' || !github.event.pull_request.base.ref)
-    needs: [scope, lanes, rust_fast_build, validate]
+    needs: [scope, rust_fast_build, validate]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -1737,7 +1739,7 @@ jobs:
           print('The qualified head and base are still live and the head was never retargeted.')
           PY
       - name: Check out protected qualification verifier
-        if: needs.lanes.outputs.reuse_rust == 'true'
+        if: needs.scope.outputs.reuse_rust == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.scope.outputs.base_sha }}
@@ -1747,15 +1749,15 @@ jobs:
             tools/repository
 
       - name: Confirm source qualification before publishing game-gate
-        if: needs.lanes.outputs.reuse_rust == 'true'
+        if: needs.scope.outputs.reuse_rust == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.scope.outputs.pr_number }}
           HEAD_SHA: ${{ needs.scope.outputs.target_sha }}
           BASE_SHA: ${{ needs.scope.outputs.base_sha }}
           MOLEHILL_MODE: ${{ vars.OTERYN_SELF_HOSTED_RUST }}
-          EXPECTED_STAMP: ${{ needs.lanes.outputs.rust_receipt }}
-          EXPECTED_SOURCE: ${{ needs.lanes.outputs.rust_source }}
+          EXPECTED_STAMP: ${{ needs.scope.outputs.rust_receipt }}
+          EXPECTED_SOURCE: ${{ needs.scope.outputs.rust_source }}
         run: |
           test "$(git rev-parse HEAD)" = "$BASE_SHA"
           test -n "$EXPECTED_SOURCE"

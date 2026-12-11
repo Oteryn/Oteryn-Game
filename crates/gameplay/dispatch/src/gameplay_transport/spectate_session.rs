@@ -140,6 +140,6 @@ pub(super) async fn refuse_observer_bootstrap<S: AsyncWrite + Unpin>(
     ))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "spectate_session_tests.rs"]
 mod tests;

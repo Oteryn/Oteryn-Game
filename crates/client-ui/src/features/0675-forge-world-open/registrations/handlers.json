@@ -1,0 +1,21 @@
+{
+  "mechanic": "0675-forge-world-open",
+  "kind": "handlers",
+  "id": "0675-forge-world-open-request",
+  "status": "supported",
+  "commands": [
+    6391
+  ],
+  "direction": "client_to_server",
+  "capability": 675,
+  "entry_owner": "native",
+  "entry": "features/0152-item-forge/world_open.rs::try_open",
+  "test": "features/0152-item-forge/world_open.rs::forge_world_open_status_decoder_accepts_only_exact_status_bytes",
+  "not_applicable": {
+    "state": "The existing world context and Forge panel hold the pending request and its result.",
+    "protocol": "The native handler sends the negotiated Forge request and decodes its result.",
+    "view": "The existing Forge window displays the Forge operations.",
+    "input": "Use on a published Forge object enters through world interaction.",
+    "settings": "The operation has no client setting."
+  }
+}

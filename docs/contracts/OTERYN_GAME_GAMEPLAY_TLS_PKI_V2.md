@@ -226,9 +226,11 @@ On this 503, end the login or recovery attempt and honor the response's
 and attempt. Preserve the legacy `NATIVE_LOGIN_OFFER_UNSUPPORTED` screen.
 
 Hand off the update channel, required minimum and validated manual URL to the
-installed `oteryn-launcher.exe`. Pass no credentials or grants. The client
-exits and releases its lifetime mutex before the launcher takes the existing
-maintenance lock. The launcher uses the indicated channel, including beta.
+installed `oteryn-launcher.exe`. The manual URL must normalize exactly to the
+build-pinned `https://oteryn.com/download`; reject the refusal otherwise. Pass
+no credentials or grants. The client exits and releases its lifetime mutex
+before the launcher takes the existing maintenance lock. The launcher uses the
+indicated channel, including beta.
 It verifies the policy and package with its pinned channel TUF Root and
 installs only the policy's current release at or above the required minimum.
 On success, start a fresh sign-in with a fresh ticket and attempt. If update
@@ -246,7 +248,7 @@ no forced-update handoff.
 Enable `offer.release` for an installation only after installing a
 handoff-capable launcher or verifying that the installed launcher supports
 the handoff. If capability is absent or unverified, omit `offer.release`
-and show the configured manual download URL. Qualify this check from the
+and show the build-pinned manual download URL. Qualify this check from the
 previously installed launcher before enforcing a floor.
 
 ## 7. Compromise

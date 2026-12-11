@@ -134,6 +134,9 @@ mod resource_session;
 #[path = "exaltation_session.rs"]
 mod exaltation_session;
 
+#[path = "world_open.rs"]
+mod world_open;
+
 #[test]
 fn forge_bag_selection_survives_repaint_and_clears_only_when_removed() {
     use crate::play::feature_0152_item_forge::protocol::retained_bag;

@@ -48,6 +48,7 @@ pub(super) struct State {
 struct RetainedReply {
     lines: Vec<String>,
     sent_at: Option<u64>,
+    render_player_name: bool,
 }
 
 impl NpcConversations {
@@ -106,10 +107,33 @@ impl NpcConversations {
         }
     }
 
-    pub(in crate::gameplay_transport) fn recovered_quest_lines(
+    pub(in crate::gameplay_transport) fn retain_recovered_bank_lines(
+        &self,
+        command: crate::foundation::CommandRef,
+        lines: Vec<String>,
+    ) -> Option<()> {
+        if !lines.is_empty() {
+            self.sessions
+                .lock()
+                .ok()?
+                .entry(command.game_session_id())
+                .or_default()
+                .quest_dialogue
+                .undelivered_replies
+                .entry(command.command_id().get())
+                .or_insert(RetainedReply {
+                    lines,
+                    sent_at: None,
+                    render_player_name: false,
+                });
+        }
+        Some(())
+    }
+
+    pub(in crate::gameplay_transport) fn recovered_reply_lines(
         &self,
         session: GameSessionId,
-    ) -> Option<(u64, Vec<String>)> {
+    ) -> Option<(u64, Vec<String>, bool)> {
         self.sessions.lock().ok().and_then(|sessions| {
             sessions
                 .get(&session)
@@ -119,7 +143,7 @@ impl NpcConversations {
                         .iter()
                         .find(|(_, reply)| reply.sent_at.is_none())
                 })
-                .map(|(&command, lines)| (command, lines.lines.clone()))
+                .map(|(&command, reply)| (command, reply.lines.clone(), reply.render_player_name))
         })
     }
 
@@ -221,6 +245,7 @@ pub(super) struct Step {
     context: Context,
     topic: Topic,
     next_topic: Option<Topic>,
+    clear_topic_before_transition: bool,
     transition: Option<String>,
     reply: Vec<String>,
     failure_reply: Vec<String>,
@@ -231,6 +256,19 @@ pub(super) struct Step {
 }
 
 impl Step {
+    pub(super) fn retire_offer_on_topic_exit(mut self, offer: &str) -> Self {
+        if self.topic.value.as_deref() == Some(offer)
+            && self
+                .next_topic
+                .as_ref()
+                .is_none_or(|next| next == &Topic::default())
+        {
+            self.next_topic = Some(Topic::default());
+            self.clear_topic_before_transition = true;
+        }
+        self
+    }
+
     pub(super) fn append_reply(&mut self, lines: &[&str]) {
         self.reply
             .extend(lines.iter().map(|line| (*line).to_owned()));
@@ -342,6 +380,7 @@ pub(super) fn prepare(
         context,
         topic,
         next_topic: choice.next_topic,
+        clear_topic_before_transition: false,
         transition: choice.transition,
         reply: choice.reply,
         failure_reply: Vec::new(),
@@ -468,6 +507,23 @@ fn known_refusal(
         };
         return (completion, failure_reply);
     }
+    if matches!(
+        transition,
+        "oteryn:quest-reward/drift-watch-start" | "oteryn:quest-reward/drift-watch-report"
+    ) {
+        let line = match reason {
+            Some(QuestRefusal::RewardInventoryFull) => {
+                Some("Make some room in your backpack, then speak to me again.")
+            }
+            Some(QuestRefusal::RewardTooHeavy) => {
+                Some("Lighten your load, then speak to me again.")
+            }
+            _ => None,
+        };
+        if let Some(line) = line {
+            return (Completion::Refused, vec![line.into()]);
+        }
+    }
     if reason == Some(QuestRefusal::TomeDeliveryCooldown) {
         return (
             Completion::KeepTopic,
@@ -533,6 +589,7 @@ fn finish(
                             RetainedReply {
                                 lines: pending.reply,
                                 sent_at: None,
+                                render_player_name: true,
                             },
                         );
                     }
@@ -685,7 +742,7 @@ pub(super) async fn apply(
     });
     let trade_permit = if changes_inventory {
         // The offer owner and this writer share the lane, including the commit.
-        let Some(permit) = admission.spell_lane_permit().await else {
+        let Some(permit) = admission.optional_spell_lane_permit().await else {
             return rejected();
         };
         Some(permit)
@@ -773,6 +830,12 @@ pub(super) async fn apply(
         if state.quest_dialogue.topic(&step.context) != step.topic {
             return rejected();
         }
+        // Switching away from an offer retires it even if the writer refuses.
+        if step.clear_topic_before_transition {
+            state
+                .quest_dialogue
+                .apply_topic(step.context.clone(), Some(Topic::default()));
+        }
         state.quest_dialogue.pending = Some(Pending {
             local_chat: step.local_chat,
             actor,
@@ -806,8 +869,8 @@ pub(super) async fn apply(
             finish(admission, command.game_session_id, Completion::Refused);
             return rejected();
         };
-        let weights = super::super::item_ref_admission::NativeItemWeights(native)
-            .with_wheel(admission.premium_coordinator);
+        let weights =
+            super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
         slot.commit_quest_reward(
             admission.root,
             admission.character,
@@ -1120,10 +1183,10 @@ pub(in crate::gameplay_transport) async fn resume(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod publication_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::{State, Topic};
 
@@ -1226,6 +1289,37 @@ mod tests {
     }
 
     #[test]
+    fn drift_watch_explains_why_neris_could_not_deliver_the_reward() {
+        use super::{Completion, QuestRefusal, known_refusal};
+        for (transition, reason, expected) in [
+            (
+                "oteryn:quest-reward/drift-watch-start",
+                QuestRefusal::RewardInventoryFull,
+                "Make some room in your backpack, then speak to me again.",
+            ),
+            (
+                "oteryn:quest-reward/drift-watch-report",
+                QuestRefusal::RewardTooHeavy,
+                "Lighten your load, then speak to me again.",
+            ),
+        ] {
+            let stage_reply = vec!["The survey is already underway.".into()];
+            let (completion, lines) =
+                known_refusal(Some(reason), transition, None, stage_reply.clone());
+            assert!(matches!(completion, Completion::Refused));
+            assert_eq!(lines, [expected]);
+
+            let (_, lines) = known_refusal(
+                Some(QuestRefusal::StageMismatch),
+                transition,
+                None,
+                stage_reply.clone(),
+            );
+            assert_eq!(lines, stage_reply);
+        }
+    }
+
+    #[test]
     fn gnomally_reports_delivery_refusals_and_closes_the_quote() {
         use super::{Completion, QuestRefusal, known_refusal};
         for (reason, expected) in [
@@ -1306,6 +1400,34 @@ mod tests {
             text: "mission".into(),
         };
         Ok((chat, session, context, intent))
+    }
+
+    #[test]
+    fn use_receipt_bank_reply_survives_reconnect_until_acknowledged() -> Result<(), String> {
+        use crate::foundation::{CommandId, CommandRef};
+
+        let (_, session, _, _) = source_reply_fixture()?;
+        let conversations = super::NpcConversations::default();
+        let command = CommandRef::new(session, CommandId::new(1).map_err(|e| format!("{e:?}"))?);
+        let lines = vec!["Here is your money.".to_owned()];
+        conversations
+            .retain_recovered_bank_lines(command, lines.clone())
+            .ok_or("retain Bank reply")?;
+        assert_eq!(
+            conversations.recovered_reply_lines(session),
+            Some((1, lines.clone(), false))
+        );
+        conversations.record_reply_sequence(session, 1, 10);
+        assert!(conversations.recovered_reply_lines(session).is_none());
+        conversations.acknowledge_replies(session, 9, true);
+        assert_eq!(
+            conversations.recovered_reply_lines(session),
+            Some((1, lines, false))
+        );
+        conversations.record_reply_sequence(session, 1, 11);
+        conversations.acknowledge_replies(session, 11, false);
+        assert!(conversations.recovered_reply_lines(session).is_none());
+        Ok(())
     }
 
     #[test]

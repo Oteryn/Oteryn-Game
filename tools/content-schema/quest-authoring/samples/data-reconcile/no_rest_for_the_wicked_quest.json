@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.no_rest_for_the_wicked_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The held arbaziloth_fire.lua graph is absent at both requested revisions. Crystal now routes fire steps through arbaziloth_fight.lua, which documents its own unconfirmed encounter constants and accompanies rewritten death and forge callbacks. No matching wiki witness establishes equivalence to the held fire graph."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The held arbaziloth_fire.lua graph is absent at both requested revisions. Crystal now routes fire steps through arbaziloth_fight.lua, which documents its own unconfirmed encounter constants and accompanies rewritten death and forge callbacks. No matching wiki witness establishes equivalence to the held fire graph."
+    }
+  ]
+}

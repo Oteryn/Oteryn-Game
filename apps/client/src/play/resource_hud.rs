@@ -1,8 +1,13 @@
 //! Read-only HUD observations reuse the admitted condition, rest and character-stat wires.
-use super::{Outbox, PlayLink, PlayView, mailbox::lock};
+use super::{
+    Outbox, PlayLink, PlayView,
+    mailbox::{Mailbox, lock},
+};
 use crate::combat_input::PlayCommand;
+use oteryn_client_ui::cyclopedia_character::TabExtensions;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
+use tokio::sync::mpsc::UnboundedSender;
 
 #[path = "skills_stats.rs"]
 mod skills_stats;
@@ -34,18 +39,68 @@ impl Default for ResourceHudOptions {
 #[derive(Debug, Default)]
 pub(super) struct MailboxState {
     selected: bool,
-    pending: bool,
+    pending: Option<StatisticsRequest>,
+    replay: Option<bool>,
+    joined_refusal: Option<(
+        u64,
+        oteryn_client_ui::cyclopedia_character::OwnStatisticsRefusal,
+    )>,
     stamina: Option<u16>,
     level: Option<u32>,
     vocation: Option<u8>,
     combat: [Option<String>; 3],
     combat_pending: [bool; 3],
 }
+#[derive(Debug)]
+struct StatisticsRequest {
+    id: u64,
+    journal_joined: bool,
+}
+
 impl MailboxState {
     pub(super) fn new(selected: bool) -> Self {
         Self {
             selected,
             ..Self::default()
+        }
+    }
+
+    pub(super) fn for_destination(&self) -> Self {
+        Self {
+            replay: self
+                .pending
+                .as_ref()
+                .map(|request| request.journal_joined)
+                .or(self.replay),
+            joined_refusal: self.joined_refusal,
+            stamina: self.stamina,
+            level: self.level,
+            vocation: self.vocation,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn cancel_statistics_request(&mut self) {
+        self.pending = None;
+        self.replay = None;
+        self.joined_refusal = None;
+        self.combat_pending = [false; 3];
+    }
+
+    pub(super) fn clear_vocation_refusal(&mut self) {
+        self.joined_refusal = None;
+    }
+
+    pub(super) fn join_vocation_lookup(&mut self) -> bool {
+        self.clear_vocation_refusal();
+        if let Some(request) = &mut self.pending {
+            request.journal_joined = true;
+            true
+        } else if let Some(joined) = &mut self.replay {
+            *joined = true;
+            true
+        } else {
+            false
         }
     }
 }
@@ -102,48 +157,150 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn own_hud_vocation(&self) -> (Option<u8>, bool) {
         let mailbox = lock(&self.mailbox);
-        (mailbox.hud_resource.vocation, mailbox.hud_resource.pending)
+        (
+            mailbox.hud_resource.vocation,
+            mailbox.hud_resource.pending.is_some() || mailbox.hud_resource.replay.is_some(),
+        )
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn own_vocation_status(
+        &self,
+    ) -> oteryn_client_ui::cyclopedia_character::OwnStatisticsStatus {
+        use oteryn_client_ui::cyclopedia_character::OwnStatisticsStatus;
+        let mailbox = lock(&self.mailbox);
+        let panel = &mailbox.cyclopedia_character;
+        if !panel.selected || !panel.extensions.vocation || panel.own_vocation_id.is_some() {
+            return OwnStatisticsStatus::Ready;
+        }
+        if super::feature_0199_cyclopedia_character::input::vocation_queued(&mailbox) {
+            OwnStatisticsStatus::Queued
+        } else if let Some((request_id, reason)) = mailbox.hud_resource.joined_refusal {
+            OwnStatisticsStatus::Refused { request_id, reason }
+        } else if mailbox.hud_resource.replay == Some(true)
+            || mailbox
+                .hud_resource
+                .pending
+                .as_ref()
+                .is_some_and(|request| request.journal_joined)
+        {
+            OwnStatisticsStatus::Pending
+        } else {
+            // An unrelated HUD refresh can supersede a refusal without being a Journal lookup.
+            panel.own_statistics.status(
+                mailbox.hud_resource.pending.is_some() || mailbox.hud_resource.replay.is_some(),
+            )
+        }
+    }
+
     pub(crate) fn request_hud_stamina(&self) -> bool {
         let mut mailbox = lock(&self.mailbox);
-        let state = &mut mailbox.hud_resource;
-        if !state.selected || state.pending {
+        if !mailbox.hud_resource.selected
+            || mailbox.hud_resource.pending.is_some()
+            || mailbox.hud_resource.replay.is_some()
+            || mailbox.scope_pending
+            || mailbox.activity_reset_commands
+        {
             return false;
         }
-        state.pending = true;
-        if self.commands.send(PlayCommand::HudStamina).is_err() {
-            state.pending = false;
-            state.stamina = None;
-            return false;
-        }
-        true
+        mailbox.cyclopedia_commands = Some(self.commands.downgrade());
+        send_stamina(&mut mailbox, &self.commands, false)
     }
 }
+
+pub(super) fn replay_stamina(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>) {
+    if let Some(journal_joined) = mailbox.hud_resource.replay.take()
+        && mailbox.hud_resource.selected
+    {
+        send_stamina(mailbox, commands, journal_joined);
+    }
+}
+
+fn send_stamina(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+    journal_joined: bool,
+) -> bool {
+    let mut statistics = mailbox.cyclopedia_character.own_statistics;
+    let request_id = statistics.begin_request();
+    if commands.send(PlayCommand::HudStamina(request_id)).is_err() {
+        mailbox.hud_resource.stamina = None;
+        return false;
+    }
+    mailbox.cyclopedia_character.own_statistics = statistics;
+    mailbox.hud_resource.joined_refusal = None;
+    mailbox.hud_resource.pending = Some(StatisticsRequest {
+        id: request_id,
+        journal_joined,
+    });
+    true
+}
+
 impl Outbox {
     pub(crate) fn hud_stamina_initialize(&self, selected: bool) {
-        lock(&self.0).hud_resource = MailboxState::new(selected);
-    }
-    pub(crate) fn hud_stamina_result(&self, result: &oteryn_session::GatedCommandResult) {
-        use oteryn_client_ui::cyclopedia_character::{CyclopediaCharacterPanel, apply_result};
         let mut mailbox = lock(&self.0);
-        let mut panel = CyclopediaCharacterPanel {
-            selected: true,
-            pending: true,
-            command_kind: stamina_command().kind,
-            requested_tab: Some(oteryn_session::cyclopedia_character::CharacterTab::GeneralStats),
-            limit: 1,
-            extensions: mailbox.cyclopedia_character.extensions,
-            ..Default::default()
+        if selected {
+            mailbox.hud_resource.selected = true;
+        } else {
+            mailbox.hud_resource = MailboxState::default();
+        }
+    }
+    // Admission can queue a HUD refresh before all the reply extensions are installed.
+    pub(crate) fn hud_stamina_reply_format(
+        &self,
+        request_id: u64,
+    ) -> Option<(TabExtensions, bool)> {
+        let mailbox = lock(&self.0);
+        mailbox
+            .hud_resource
+            .pending
+            .as_ref()
+            .filter(|request| request.id == request_id)?;
+        let character = &mailbox.cyclopedia_character;
+        Some((character.extensions, character.movement_speed_selected))
+    }
+
+    pub(crate) fn hud_stamina_result(
+        &self,
+        request_id: u64,
+        (extensions, movement_speed): (TabExtensions, bool),
+        result: &oteryn_session::GatedCommandResult,
+    ) {
+        use oteryn_client_ui::cyclopedia_character::{
+            OwnStatisticsRefusal, decode_statistics_reply,
         };
-        let accepted = apply_result(&mut panel, result);
-        mailbox.hud_resource.level = panel.general.map(|g| g.level);
-        mailbox.hud_resource.vocation = panel.vocation_id;
-        let stamina = accepted
-            .then_some(panel.general)
-            .flatten()
-            .map(|stats| stats.stamina_minutes);
-        mailbox.hud_resource.pending = false;
-        mailbox.hud_resource.stamina = stamina;
+        use oteryn_session::CommandStatus;
+        let mut mailbox = lock(&self.0);
+        if mailbox
+            .hud_resource
+            .pending
+            .as_ref()
+            .is_none_or(|request| request.id != request_id)
+        {
+            return;
+        }
+        let Some(request) = mailbox.hud_resource.pending.take() else {
+            return;
+        };
+        let decoded = decode_statistics_reply(result, extensions, movement_speed);
+        let vocation = decoded.as_ref().and_then(|(_, vocation)| *vocation);
+        if request.journal_joined && vocation.is_none() {
+            let reason = match result.status {
+                CommandStatus::Rejected => OwnStatisticsRefusal::Rejected,
+                CommandStatus::DuplicateOutcomeExpired => OwnStatisticsRefusal::Expired,
+                CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+                    OwnStatisticsRefusal::InvalidVocation
+                }
+            };
+            mailbox.hud_resource.joined_refusal = Some((request.id, reason));
+        } else if decoded.is_some() {
+            mailbox.hud_resource.joined_refusal = None;
+            mailbox
+                .cyclopedia_character
+                .confirm_own_statistics(vocation);
+        }
+        mailbox.hud_resource.vocation = vocation;
+        mailbox.hud_resource.level = decoded.as_ref().map(|(stats, _)| stats.level);
+        mailbox.hud_resource.stamina = decoded.map(|(stats, _)| stats.stamina_minutes);
     }
 }
 impl PlayView {

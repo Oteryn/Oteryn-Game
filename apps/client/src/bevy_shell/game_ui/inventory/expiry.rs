@@ -111,16 +111,16 @@ pub(super) fn project(
         samples.last = Some(now);
     }
     let text_for = |h: &ItemHandle| {
-        samples
-            .checked
-            .get(h)
-            .and_then(|sample| sample.reply)
-            .and_then(|(observed, mut reply)| {
+        samples.checked.get(h).and_then(|sample| {
+            let (observed, mut reply) = sample.reply?;
+            if matches!(sample.location, Location::Equipment(_)) {
+                // The server advances equipped timers only.
                 let elapsed =
                     u64::try_from(now.saturating_sub(observed).as_millis()).unwrap_or(u64::MAX);
                 reply.remaining_ms = reply.remaining_ms.map(|ms| ms.saturating_sub(elapsed));
-                label(reply, prefs.expiry_unused)
-            })
+            }
+            label(reply, prefs.expiry_unused)
+        })
     };
     for (parent, entity, mut text) in &mut labels {
         if let Some(value) = visible.remove(&parent.parent()).as_ref().and_then(text_for) {

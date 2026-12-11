@@ -52,7 +52,7 @@ pub(super) async fn verify(
     let (transaction,recipe,placement,revision,context,ordinal):(Vec<u8>,String,Vec<u8>,String,serde_json::Value,String)=
         sqlx::query_as("SELECT uuid_send(transaction_id),recipe,placement,object_revision::text,context,cause_ordinal::text FROM game_carried_step_receipts")
         .fetch_one(&h.pool).await?;
-    let permit = owner.spell_lane_permit().await.ok_or("replay lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("replay lane")?;
     if owner.root.has_ready_demand() {
         owner.root.maintain_ready_once().await?;
     }

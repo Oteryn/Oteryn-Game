@@ -53,8 +53,8 @@ fn background_position_batch_completes_both_passes_with_foreground_demand_postgr
             );
             assert!(
                 matches!(
-                    h.root.try_issue_background_semantic_pass(),
-                    Err(crate::durability::DurabilityError::RootUnavailable)
+                    crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass()),
+                    Err(crate::durability::DurabilityError::RootNotReady)
                 ),
                 "a completed operation must release its fairness grant"
             );
@@ -148,8 +148,7 @@ fn background_quest_sweep_yields_between_sessions_postgres() -> TestResult {
                 "a fairness grant must end after one session, not the population"
             );
             // The returned holder belongs to foreground before any further background unit.
-            h.root
-                .try_issue_semantic_pass()?
+            crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?
                 .run(|_, _| Box::pin(async { Ok(()) }))
                 .await?;
             drop(foreground);
@@ -163,6 +162,9 @@ fn background_quest_sweep_yields_between_sessions_postgres() -> TestResult {
 
 #[test]
 fn background_expired_quest_timer_executes_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::kill_reward_e2e_fixtures::scenario_thread::run("background-expired-quest-timer", || {
         super::quest_world_callbacks_fixtures::scenario(
             "l6-tomb-switch-treasure-background-expired-12121",
@@ -295,7 +297,7 @@ fn background_timed_sessions_rotate_within_bounded_grants_postgres() -> TestResu
             for _ in 0..8 {
                 tokio::time::sleep(crate::durability::ROOT_RECOVERY_WINDOW).await;
                 DurabilityRoot::with_background_holder(owner.tick_timed_items()).await;
-                h.root.try_issue_semantic_pass()?.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?.run(|_, _| Box::pin(async { Ok(()) })).await?;
             }
             let progressed: i64 = sqlx::query_scalar("SELECT count(DISTINCT item_instance_id) FROM game_item_timed_state_writes").fetch_one(&h.pool).await?;
             assert_eq!(progressed, 3, "all three sessions consumed a real timed budget");

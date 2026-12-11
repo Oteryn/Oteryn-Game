@@ -1,0 +1,51 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.dark_trails_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.u10_50.dark_trails.reward05_gloth_and_belongings",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/u10_50/dark_trails/reward05_gloth_and_belongings"
+      },
+      "recipe_digest": "sha256:c33aed38906e6ecc50f957e1b4176168b9b430665d0d520a61ab289191f61d5c",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.quest.u10_50.dark_trails.reward05_gloth_and_belongings"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.u10_50.dark_trails.reward05_gloth_and_belongings"
+      },
+      "pg_case": "r4_c03_dark_trails_quest_claim_use_refusal_and_replay",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.u10_50.dark_trails.reward10_gloth_and_belongings",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/u10_50/dark_trails/reward10_gloth_and_belongings"
+      },
+      "recipe_digest": "sha256:c33aed38906e6ecc50f957e1b4176168b9b430665d0d520a61ab289191f61d5c",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.quest.u10_50.dark_trails.reward10_gloth_and_belongings"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.u10_50.dark_trails.reward10_gloth_and_belongings"
+      },
+      "pg_case": "r4_c03_dark_trails_quest_claim_use_refusal_and_replay",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

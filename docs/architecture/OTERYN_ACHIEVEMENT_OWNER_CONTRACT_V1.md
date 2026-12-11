@@ -1,7 +1,8 @@
 # Achievement Owner Contract V1
 
-- Status: Contract candidate. Owner direction given 2026-09-29; needs exact-head independent review
-  (catalogue identity, account-fact grant path) before it is accepted.
+- Status: accepted-candidate. Exact-head review evidence is recorded below. Acceptance still needs an independent exact-head
+  review; this status grants no production
+  authority.
 - Date: 2026-09-29
 - Issue: #162; lane `ACHIEVEMENT` (D126)
 - Implements: D126 (`reviews/OTERYN_GAME_OWNER_DECISION_BATCH_D118_D128_2026-09-28.md`) under D48 and
@@ -14,6 +15,30 @@
   §2.3 and §4 on its acceptance; until then the text below applies
 - Does not authorize: a migration, runtime or protocol code, client or website display, or populating
   `content/achievements/`
+
+## Exact-head review evidence (Platform #323, G-4)
+
+- Reviewed commit: `839cc2482ac801d36ccacc91667f3f5b30d53ce1` (the exact G-4 base head).
+- Checked: this contract's stable catalogue identity, revision and provenance rules; the account-fact grant
+  path; `tools/game-platform-catalog/producer.py`; `tools/game-platform-catalog/build.py`; and
+  `docs/contracts/OTERYN_GAME_PLATFORM_CATALOG_EXPORT_V1.md` for an achievement export that Platform #323 could
+  consume without inventing a second wire contract.
+- Achievement export fixture: **DEFERRED** for the reason below; the current producer cannot represent
+  the canonical achievement identity truthfully.
+- Result: the catalogue envelope has `achievement` in its closed capability vocabulary, but the current build
+  emits no achievement records, the export contract defines no achievement payload revision, and the
+  producer's entity-key grammar does not accept this contract's canonical
+  `oteryn:achievement/<slug>` identities. Consequently no truthful achievement export fixture can pass the
+  existing producer without changing producer/build code or inventing a non-canonical identity.
+- Open items before production use: Game must contract and implement a versioned achievement catalogue payload
+  using the canonical key, record revision and provenance; define a versioned earned-achievement source with
+  completeness and freshness semantics; and provide the bounded data needed for Platform's owner-selected
+  featured achievements. Platform must fail closed when either source is stale or unavailable. Any future
+  fixture must use Oteryn-owned IDs and names from `content/achievements/` and must not copy third-party
+  descriptions or icons.
+- Authority: accepted-candidate records reviewed design evidence only. It does not activate publication,
+  production consumption, featured selection, or any producer, build, runtime, Platform, Atlas, website, or
+  ranking authority.
 
 ## 1. Owner
 

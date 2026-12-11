@@ -373,7 +373,6 @@ fn native_widget_events_reach_owner_apply_cancel_and_public_audit() -> TestResul
 #[test]
 fn existing_input_owners_turn_before_walk_and_clear_all_held_mappings_on_modal_reset() -> TestResult
 {
-    use crate::combat_input::PlayCommand;
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
     let mut host = HostOwner::new(None)?;
     let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
@@ -393,7 +392,7 @@ fn existing_input_owners_turn_before_walk_and_clear_all_held_mappings_on_modal_r
         .map_err(|end| format!("play ended unexpectedly: {end:?}"))?;
     // With the target-move capability absent the turn is consumed, never converted to a walk.
     while let Ok(command) = commands.try_recv() {
-        assert!(!matches!(command, PlayCommand::Step(_)));
+        assert!(play.link.fixture_step_command(command).is_none());
     }
     host.open_graphics();
     host.route_input(&[key(Modifiers::NONE)], true);
@@ -405,7 +404,7 @@ fn existing_input_owners_turn_before_walk_and_clear_all_held_mappings_on_modal_r
         .map_err(|end| format!("play ended unexpectedly: {end:?}"))?;
     let mut walked = false;
     while let Ok(command) = commands.try_recv() {
-        if let PlayCommand::Step(direction) = command {
+        if let Some(direction) = play.link.fixture_step_command(command) {
             assert_eq!(direction, crate::input::StepDir::North);
             walked = true;
         }
@@ -457,7 +456,6 @@ fn full_preferences_draft_cancels_applies_and_preserves_invalid_edits() -> TestR
 
 #[test]
 fn proficiency_shortcut_requests_catalogue_only_outside_blocked_input() -> TestResult {
-    use crate::combat_input::PlayCommand;
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
     let mut owner = HostOwner::new(None)?;
     let (link, mut commands, outbox) = crate::play::play_channel();
@@ -480,7 +478,7 @@ fn proficiency_shortcut_requests_catalogue_only_outside_blocked_input() -> TestR
     assert!(commands.try_recv().is_err());
     owner.cancel();
     owner.route_input(&[key], false);
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("proficiency catalogue request missing".into());
     };
     assert_eq!((command.capability, command.kind), (195, 660));
@@ -669,6 +667,21 @@ fn admitted_bulletin_is_presented_without_losing_play() -> TestResult {
     assert!(host.status.contains("Operator notice"));
     assert!(host.status.contains("Published announcement"));
     assert!(host.bulletin.news().contains("Published announcement"));
+    Ok(())
+}
+
+#[test]
+fn reconnect_resends_current_operator_bulletin_and_highlights_it_once() -> TestResult {
+    // audit row L13-273
+    let document =
+        r#"{"news":[{"title":"Current bulletin","body":"Reconnect notice"}],"events":[]}"#;
+    let mut host = HostOwner::new(None)?;
+    host.finish_admission(Ok(admitted_view([9; 16])?), Some(document.into()));
+    let first = host.status.matches("Reconnect notice").count();
+    host.finish_admission(Ok(admitted_view([9; 16])?), Some(document.into()));
+    assert_eq!(first, 1);
+    assert_eq!(host.status.matches("Reconnect notice").count(), 1);
+    assert!(host.bulletin.news().contains("Reconnect notice"));
     Ok(())
 }
 

@@ -26,7 +26,7 @@ pub(super) fn button(
 /// entries, each 16 pixels high with 3-pixel spacing inside the 4-pixel popup padding.
 pub(super) fn menu_height(
     slot: Slot,
-    extra: (bool, bool),
+    extra: (bool, bool, bool),
     parent: Option<oteryn_session::ItemHandle>,
 ) -> f32 {
     let rows = 5.
@@ -35,14 +35,13 @@ pub(super) fn menu_height(
             slot.location,
             Location::Container { .. }
         )))
-        + f32::from(u8::from(extra.0) + u8::from(extra.1));
+        + f32::from(u8::from(extra.0) + u8::from(extra.1) + u8::from(extra.2));
     rows * popup::ENTRY_HEIGHT + (rows - 1.) * popup::ENTRY_SPACING + 8.
 }
-/// The item menu entries in Tibia order. `extra` admits the writing and timed item windows
-/// (capabilities 115 and 39).
+/// The item menu entries in Tibia order. `extra` admits writing, timed items and Quick Loot.
 pub(super) fn menu_entries(
     slot: Slot,
-    extra: (bool, bool),
+    extra: (bool, bool, bool),
     parent: Option<oteryn_session::ItemHandle>,
 ) -> Vec<(popup::Item, Control)> {
     use oteryn_client_ui::world_interaction::menu::Action;
@@ -80,6 +79,9 @@ pub(super) fn menu_entries(
     if extra.1 {
         entries.push((popup::Item::entry("Timed item ..."), Control::Timed(slot)));
     }
+    if extra.2 {
+        entries.push((popup::Item::entry("Quick Loot"), Control::QuickLoot(slot)));
+    }
     entries
 }
 /// The item popup menu at `position`; a click outside or Escape closes it.
@@ -88,10 +90,27 @@ pub(super) fn context(
     skins: &Skins,
     slot: Slot,
     position: Vec2,
-    extra: (bool, bool),
+    extra: (bool, bool, bool),
     parent: Option<oteryn_session::ItemHandle>,
+    rotate: bool,
 ) {
     let entries = menu_entries(slot, extra, parent);
+    let entries = if rotate {
+        let mut entries = entries;
+        let index = entries
+            .iter()
+            .position(|(_, control)| {
+                matches!(
+                    control,
+                    Control::Write(_) | Control::Timed(_) | Control::QuickLoot(_)
+                )
+            })
+            .unwrap_or(entries.len());
+        entries.insert(index, (popup::Item::entry("Rotate"), Control::Rotate(slot)));
+        entries
+    } else {
+        entries
+    };
     let items: Vec<_> = entries.iter().map(|(item, _)| item.clone()).collect();
     let look = popup::Look {
         font: skins.font.clone(),

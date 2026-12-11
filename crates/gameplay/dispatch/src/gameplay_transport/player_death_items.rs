@@ -26,6 +26,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(())
     }
 
+    pub(super) async fn resume_pending_entry_death_items(
+        &self,
+        fence: CurrentCharacterGameplayFence,
+    ) -> Result<(), CharacterProgressionError> {
+        if let Some(occurrence) = self
+            .root
+            .pending_player_death_item_occurrence(self.character, self.holder, fence)
+            .await?
+        {
+            let death = self
+                .root
+                .reconcile_character_death(self.character, occurrence)
+                .await?
+                .ok_or(CharacterProgressionError::InvalidInput)?;
+            if death.items.is_some() {
+                let permit = self
+                    .optional_spell_lane_permit()
+                    .await
+                    .ok_or(CharacterProgressionError::InvalidInput)?;
+                self.apply_player_death_items(&permit, fence, &death)
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) async fn resume_player_death_items(
         &self,
         permit: &SpellLanePermit,

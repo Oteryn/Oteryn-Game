@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WorldRetireResult",
+  "type": "object",
+  "properties": {
+    "archive_digest": {
+      "$ref": "#/$defs/WorldLifecycleDigest"
+    },
+    "state": {
+      "$ref": "#/$defs/RetiredWorldState"
+    },
+    "world_id": {
+      "$ref": "#/$defs/RegistryWorldId"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "world_id",
+    "state",
+    "archive_digest"
+  ],
+  "$defs": {
+    "EnforcementId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "RegistryWorldId": {
+      "description": "Platform Registry WorldId. A channel identifier cannot be supplied in its place\nby a typed caller. The Registry must still verify identity and custody.",
+      "$ref": "#/$defs/EnforcementId"
+    },
+    "RetiredWorldState": {
+      "type": "string",
+      "enum": [
+        "retired"
+      ]
+    },
+    "WorldLifecycleDigest": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048](?![\\s\\S])"
+    }
+  }
+}

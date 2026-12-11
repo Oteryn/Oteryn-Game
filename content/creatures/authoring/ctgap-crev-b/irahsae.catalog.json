@@ -1,0 +1,13 @@
+{
+  "definitions": [
+    {
+      "family": "Item",
+      "key": "oteryn:item.tibia.i3034",
+      "revision": "definition-r1"
+    }
+  ],
+  "assets": [
+    "canary.appearance:light-color/180",
+    "canary.appearance:outfit/359"
+  ]
+}

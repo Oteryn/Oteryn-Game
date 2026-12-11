@@ -122,7 +122,7 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

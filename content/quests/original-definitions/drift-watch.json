@@ -1,0 +1,113 @@
+{
+  "family": "Quest",
+  "records": [
+    {
+      "definition": {
+        "classification": "ORIGINAL_OTERYN",
+        "completeness_scope": "ORIGINAL_OTERYN",
+        "data_complete": true,
+        "definition_profile": "oteryn_authored_v1",
+        "display_name": "Drift Watch",
+        "identity": {
+          "key": "oteryn:quest.authored.drift_watch",
+          "revision": "authored-r1"
+        },
+        "kind": "storyline",
+        "missing_data": [],
+        "native_lowering": {
+          "canonical_interaction_refs": [
+            "oteryn:quest-reward/drift-watch-start",
+            "oteryn:quest-reward/drift-watch-observe",
+            "oteryn:quest-reward/drift-watch-report"
+          ],
+          "canonical_progress_refs": [
+            "oteryn:quest-progress/drift-watch/phase"
+          ],
+          "canonical_reward_refs": [],
+          "state": "READY"
+        },
+        "provenance": {
+          "path": "content/quests/authored-bindings/drift-watch.json"
+        },
+        "readiness": "definition_ready",
+        "recipe": {
+          "adaptations": [],
+          "repeat": {
+            "basis": "ORIGINAL_OTERYN",
+            "kind": "once"
+          },
+          "requirements": {
+            "basis": "ORIGINAL_OTERYN",
+            "min_level": 0,
+            "premium": false,
+            "prerequisites": []
+          },
+          "reward_intents": [
+            {
+              "basis": "ORIGINAL_OTERYN",
+              "count": 12,
+              "item": {
+                "family": "Item",
+                "key": "oteryn:item.tibia.i3031",
+                "revision": "definition-r1"
+              },
+              "kind": "item",
+              "name": "Gold Coin"
+            }
+          ],
+          "source_notes": [
+            "Original Oteryn survey on the active Northern Drifts terrain."
+          ],
+          "source_refs": [],
+          "stages": [
+            {
+              "basis": "ORIGINAL_OTERYN",
+              "count": 1,
+              "key": "start",
+              "kind": "talk",
+              "next": [
+                "observe"
+              ],
+              "objective": "Ask Neris Vale about the survey by the Northern Drifts.",
+              "targets": [
+                "Neris Vale"
+              ]
+            },
+            {
+              "basis": "ORIGINAL_OTERYN",
+              "count": 1,
+              "key": "observe",
+              "kind": "use",
+              "next": [
+                "report"
+              ],
+              "objective": "Use the wooden whistle on a live rat and watch which way it turns.",
+              "targets": [
+                "wooden whistle",
+                "Rat"
+              ]
+            },
+            {
+              "basis": "ORIGINAL_OTERYN",
+              "count": 1,
+              "key": "report",
+              "kind": "talk",
+              "next": [],
+              "objective": "Return to Neris Vale and say “survey report”.",
+              "targets": [
+                "Neris Vale"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "schema": "OTERYN_QUEST_TREE_SHARD/v1",
+  "shard": {
+    "count": 1,
+    "end": 0,
+    "index": 0,
+    "start": 0
+  }
+}

@@ -78,17 +78,27 @@ impl PlayerMetadataState {
         for entity in &expected {
             self.values.remove(entity);
         }
-        self.error = Some("Player details are unavailable; Any filters include unknown players");
-        if !matches!(
-            response.status,
-            CommandStatus::Accepted | CommandStatus::DuplicateReplay
-        ) {
+        let refusal = match response.status {
+            CommandStatus::Rejected => {
+                Some("Player details request refused; Any filters include unknown players")
+            }
+            CommandStatus::DuplicateOutcomeExpired => {
+                Some("Player details reply expired; Any filters include unknown players")
+            }
+            CommandStatus::Accepted | CommandStatus::DuplicateReplay => None,
+        };
+        if refusal.is_some() {
+            self.error = refusal;
             return;
         }
         let Some(rows) = battle_metadata::decode_reply(&response.payload) else {
+            self.error = Some("Invalid player details reply; Any filters include unknown players");
             return;
         };
         if rows.len() != expected.len() || rows.iter().any(|row| !expected.contains(&row.entity)) {
+            self.error = Some(
+                "Player details reply did not match the requested players; Any filters include unknown players",
+            );
             return;
         }
         self.error = rows

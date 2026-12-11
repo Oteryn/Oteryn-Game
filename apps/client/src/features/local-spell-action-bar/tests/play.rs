@@ -2,6 +2,43 @@ use super::*;
 use oteryn_session::ActorVitals;
 
 #[test]
+fn compact_hud_keeps_walk_and_world_context_feedback() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::world_interaction::Action;
+    use oteryn_session::{ActorPosition, world_map::MapOrigin};
+
+    let (link, _commands, outbox) = play_channel();
+    let mut view = view()?;
+    let mut map = super::feature_local_world_view::live_snapshot(101);
+    map.tiles[0].items[0].origin = MapOrigin::BaseOrdinal {
+        ordinal: 2,
+        object_revision: 7,
+    };
+    view.set_live_map(&map)?;
+    let mut preferences = view.preferences().clone();
+    preferences.compact_status = true;
+    view.set_preferences(preferences)?;
+    outbox.target_walk_initialize(true);
+    outbox.world_context_initialize(true, false);
+
+    assert!(link.request_target_walk(ActorPosition {
+        x: 103,
+        y: 200,
+        floor: view.floor(),
+    }));
+    let menu = view
+        .world_context(TileCoord::new(101, 200), &link)
+        .ok_or("world context menu")?;
+    assert!(view.world_context_choose(&link, &menu, Action::Look));
+    assert_eq!(view.tick(&link), Ok(()));
+
+    let status = view.hud_status();
+    assert!(status.contains(&oteryn_client_ui::spell_action_bar::vitals_text(view.actor_vitals())));
+    assert!(status.contains("Walk request pending"), "{status}");
+    assert!(status.contains("Waiting for server"), "{status}");
+    Ok(())
+}
+
+#[test]
 fn clxa_soul_and_monk_vitals_reach_native_hud() -> Result<(), Box<dyn std::error::Error>> {
     let (link, _commands, outbox) = play_channel();
     let mut view = view()?;
@@ -522,6 +559,8 @@ fn t058_auto_insert_uses_learned_server_catalog_once() {
                 available: true,
                 cooldown_groups: vec![],
                 rune_item: None,
+                needs_direction: None,
+                target_or_direction: None,
             }],
         });
     }
@@ -561,6 +600,8 @@ fn t058_rune_amounts_use_live_inventory_stacks() -> Result<(), Box<dyn std::erro
                 available: true,
                 cooldown_groups: vec![],
                 rune_item: Some(42),
+                needs_direction: None,
+                target_or_direction: None,
             }],
         });
     }
@@ -601,3 +642,91 @@ mod parity;
 
 #[path = "item_cooldowns.rs"]
 mod item_cooldowns;
+
+#[path = "spell_parameters.rs"]
+mod spell_parameters;
+
+#[path = "target_or_direction.rs"]
+mod target_or_direction;
+
+#[test]
+fn action_bar_equip_reports_refused_outcome() -> Result<(), Box<dyn std::error::Error>> {
+    action_bar_equip_status(vec![8, 5], Some(tr!("There is not enough room")))
+}
+
+#[test]
+fn action_bar_equip_reports_server_refusal_detail() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::cui3::refusal_detail::{
+        CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail, append_refusal_detail,
+    };
+    let detail = RefusalDetail::NotPossible;
+    let mut payload = vec![8, 10];
+    append_refusal_detail(&mut payload, &[CAPABILITY_REFUSAL_DETAIL_V1], Some(detail));
+    action_bar_equip_status(payload, Some(tr!("Sorry, not possible.")))
+}
+
+#[test]
+fn action_bar_equip_success_has_no_refusal_notice() -> Result<(), Box<dyn std::error::Error>> {
+    action_bar_equip_status(vec![8, 1], None)
+}
+
+fn action_bar_equip_status(
+    payload: Vec<u8>,
+    expected: Option<&str>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::feature_local_spell_action_bar::view::BarAction;
+    use std::num::NonZeroU32;
+
+    let (link, mut commands, outbox) = play_channel();
+    #[cfg(not(bevy_shell))]
+    let mut view = crate::play::tests::view()?;
+    outbox.hotkey_equip_initialize(true);
+    outbox.hotkey_equip_items(vec![256]);
+    assert!(link.assign_bar_action(
+        10,
+        BarAction::Equip {
+            definition: NonZeroU32::new(256).ok_or("item")?,
+            upgrade_tier: 0,
+        }
+    ));
+    assert!(!link.hotkey_equip_panel().open);
+    #[cfg(not(bevy_shell))]
+    let initial_status = view.combat_status();
+    link.cast_spell_slot(NonZeroU32::new(11).ok_or("slot")?);
+    let crate::combat_input::PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
+        return Err("missing equip command".into());
+    };
+    assert_eq!((command.capability, command.command_type), (179, 348));
+    outbox.hotkey_equip_result(&oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+        command_id: 1,
+        status: oteryn_session::CommandStatus::Accepted,
+        server_sequence: 1,
+        payload,
+    });
+    #[cfg(not(bevy_shell))]
+    {
+        view.tick(&link).map_err(|_| "native tick failed")?;
+        if let Some(expected) = expected {
+            assert!(
+                view.combat_status().ends_with(expected),
+                "{}",
+                view.combat_status()
+            );
+        } else {
+            assert_eq!(view.combat_status(), initial_status);
+        }
+    }
+    #[cfg(bevy_shell)]
+    {
+        use crate::play::feature_local_text_messages::view::NoticeKind;
+        let (_, notices) = link.take_screen_notices(&mut None);
+        assert_eq!(notices.len(), usize::from(expected.is_some()));
+        if let Some(expected) = expected {
+            assert_eq!(
+                notices.front().map(|notice| (notice.kind, notice.text.as_str())),
+                Some((NoticeKind::System, expected)),
+            );
+        }
+    }
+    Ok(())
+}

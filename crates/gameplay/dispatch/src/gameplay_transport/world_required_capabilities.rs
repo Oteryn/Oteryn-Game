@@ -212,7 +212,13 @@ fn without_native_offers(base: &'static [OfferedCapability]) -> &'static [Offere
         base.iter()
             .copied()
             .filter(|row| {
-                !matches!(row.id, oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2 | oteryn_protocol_oteryn::actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2)
+                !matches!(
+                    row.id,
+                    oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2
+                        | oteryn_protocol_oteryn::actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2
+                        | oteryn_protocol_oteryn::actor_spell::CAPABILITY_SPELL_SELF_ORIGIN_V1
+                        | oteryn_protocol_oteryn::house_wrap::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1
+                )
             })
             .collect::<Vec<_>>()
             .into_boxed_slice(),
@@ -611,11 +617,11 @@ impl<'a> RequiredCapabilities<'a> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "world_required_capabilities_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod activity_binding_tests {
     use super::*;
 

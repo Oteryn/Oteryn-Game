@@ -1,0 +1,1088 @@
+{
+  "wiki_title": "Maw",
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.maw",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.maw",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.maw",
+        "revision": "definition-r1"
+      },
+      "display_name": "Maw",
+      "inspection": {
+        "description": "Maw"
+      },
+      "stats": {
+        "max_health": 8200,
+        "experience": 6500,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0,
+        "initial_health": 8200
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "immunities": {
+        "conditions": [
+          "paralyze",
+          "invisible"
+        ],
+        "damage_types": [
+          "earth"
+        ]
+      },
+      "resistances": [
+        {
+          "damage_type": "physical",
+          "reduction_percent": {
+            "numerator": 60,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "fire",
+          "reduction_percent": {
+            "numerator": 50,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "energy",
+          "reduction_percent": {
+            "numerator": 50,
+            "denominator": 1
+          }
+        },
+        {
+          "damage_type": "ice",
+          "reduction_percent": {
+            "numerator": 50,
+            "denominator": 1
+          }
+        }
+      ],
+      "bosstiary": {
+        "category": "bane",
+        "prowess_kills": 25,
+        "expertise_kills": 100,
+        "mastery_kills": 300,
+        "prowess_points": 5,
+        "expertise_points": 15,
+        "mastery_points": 30
+      },
+      "loot": {
+        "family": "Loot",
+        "key": "oteryn:loot.creature.maw",
+        "revision": "definition-r1"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": []
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.maw",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        },
+        "can_walk": true,
+        "pass_through": false,
+        "push_creatures": false
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "hostile": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "flee_health": 0
+      },
+      "attacks": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "oteryn:ability.creature.maw.ability-1",
+            "revision": "definition-r1"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100
+        },
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "oteryn:ability.creature.maw.ability-3",
+            "revision": "definition-r1"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100
+        }
+      ],
+      "defenses": [],
+      "event_bindings": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.maw",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/458",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "oteryn:loot.creature.maw",
+        "revision": "definition-r1"
+      },
+      "entries": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3031",
+            "revision": "definition-r1"
+          },
+          "min_count": 19,
+          "max_count": 196,
+          "probability_percent": 100.0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3035",
+            "revision": "definition-r1"
+          },
+          "min_count": 0,
+          "max_count": 6,
+          "probability_percent": 83.9506,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i14083",
+            "revision": "definition-r1"
+          },
+          "probability_percent": 100.0,
+          "min_count": 1,
+          "max_count": 1,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i14077",
+            "revision": "definition-r1"
+          },
+          "probability_percent": 100.0,
+          "min_count": 1,
+          "max_count": 1,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i14753",
+            "revision": "definition-r1"
+          },
+          "min_count": 0,
+          "max_count": 2,
+          "probability_percent": 53.0864,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i238",
+            "revision": "definition-r1"
+          },
+          "min_count": 0,
+          "max_count": 2,
+          "probability_percent": 66.6667,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i7643",
+            "revision": "definition-r1"
+          },
+          "probability_percent": 33.3333,
+          "min_count": 1,
+          "max_count": 1,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3027",
+            "revision": "definition-r1"
+          },
+          "min_count": 0,
+          "max_count": 4,
+          "probability_percent": 30.8642,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3030",
+            "revision": "definition-r1"
+          },
+          "min_count": 0,
+          "max_count": 4,
+          "probability_percent": 30.8642,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i14172",
+            "revision": "definition-r1"
+          },
+          "min_count": 0,
+          "max_count": 2,
+          "probability_percent": 18.5185,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i9058",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0.2232,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3039",
+            "revision": "definition-r1"
+          },
+          "probability_percent": 23.4568,
+          "min_count": 1,
+          "max_count": 1,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i14246",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0.2232,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i14086",
+            "revision": "definition-r1"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        }
+      ],
+      "algorithm": "IndependentBernoulli"
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.maw.ability-1",
+          "revision": "definition-r1"
+        },
+        "kind": "melee",
+        "needs_target": true,
+        "needs_direction": false,
+        "range_tiles": 1,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "oteryn:effect.creature.maw.ability-1",
+            "revision": "definition-r1"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.maw.ability-3",
+          "revision": "definition-r1"
+        },
+        "kind": "spell",
+        "range_tiles": 0,
+        "needs_target": false,
+        "needs_direction": false,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "oteryn:effect.creature.maw.ability-3",
+            "revision": "definition-r1"
+          }
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.maw.ability-1",
+          "revision": "definition-r1"
+        },
+        "operation": "damage",
+        "damage_type": "physical",
+        "formula": {
+          "family": "Formula",
+          "key": "oteryn:formula.creature.maw.ability-1",
+          "revision": "definition-r1"
+        },
+        "mitigated_by": [
+          "armor",
+          "shield"
+        ]
+      },
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.maw.ability-3",
+          "revision": "definition-r1"
+        },
+        "operation": "damage",
+        "damage_type": "physical",
+        "formula": {
+          "family": "Formula",
+          "key": "oteryn:formula.creature.maw.ability-3",
+          "revision": "definition-r1"
+        },
+        "mitigated_by": [
+          "armor"
+        ]
+      }
+    ],
+    "formulas": [
+      {
+        "identity": {
+          "key": "oteryn:formula.creature.maw.ability-1",
+          "revision": "definition-r1"
+        },
+        "kind": "range",
+        "magnitude": {
+          "minimum": 0,
+          "maximum": 0
+        }
+      },
+      {
+        "identity": {
+          "key": "oteryn:formula.creature.maw.ability-3",
+          "revision": "definition-r1"
+        },
+        "kind": "range",
+        "magnitude": {
+          "minimum": 0,
+          "maximum": 0
+        }
+      }
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3031",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3035",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i14083",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i14077",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i14753",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i238",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i7643",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3027",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3030",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i14172",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i9058",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i3039",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i14246",
+        "revision": "definition-r1"
+      },
+      {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i14086",
+        "revision": "definition-r1"
+      }
+    ],
+    "assets": [
+      "canary.appearance:outfit/458"
+    ]
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Maw", "page_id": 58850, "revision_id": 1170829, "content_sha256": "7084f47d50968f6e2ab1a2f60464b4b7cebe6d4762d19530c274c58c1364e19d"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Bosstiary/Categories", "page_id": 98544, "revision_id": 943607, "content_sha256": "392654797892784d26cee9d01ed95fa315849e453915c12a0ee7ad9556e24acd"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Loot Statistics:Maw", "page_id": 58857, "revision_id": 1180176, "content_sha256": "048cd2df05d12d82bc1fd3a3ffc8b8e94294040429132e4bffcdbafc0d0d479f"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Gold Coin", "page_id": 2119, "revision_id": 1175624, "content_sha256": "e6991816b95fe9eb461a0ab384e40242eafe0aea3e83dd3659ab06f25325051e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Platinum Coin", "page_id": 2828, "revision_id": 1113898, "content_sha256": "7dd36688e6b7130e609935e3bf84228673b6c73da350d0cee7590af940abb279"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Compound Eye", "page_id": 56933, "revision_id": 1202885, "content_sha256": "3b89232c29532c0266610bc90d18f59b0f933a79c51dae1cd5df06d0c3471fbe"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Kollos Shell", "page_id": 56945, "revision_id": 1012706, "content_sha256": "2af6effde6f41cf15375dd99b7ebe3d6391ab6170bc0935f50495eba950d7806"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Dung Ball (Quest)", "page_id": 58852, "revision_id": 1115126, "content_sha256": "c0e6ed7482582dafc37e718a451c5ca64205dd1c0aa479560e0347f6683c3c8e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Great Mana Potion", "page_id": 20052, "revision_id": 1190635, "content_sha256": "19a88bb2878d18584d0eede84fbc33bc1935862a39665a787585c57e19468e40"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Ultimate Health Potion", "page_id": 23924, "revision_id": 1183257, "content_sha256": "85db8bc156da14e016b48e4aae9ae45c729dad5203faef685da068bc6b32bdb2"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Black Pearl", "page_id": 3638, "revision_id": 1113960, "content_sha256": "b5f3c62add79e251a64b84faa108233f25b8ae4b1429d415843cb0db1d7edada"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Small Ruby", "page_id": 2955, "revision_id": 1113920, "content_sha256": "5eecb06f2545f49fbf08a11e92233b2882a2cd0df2a214bc9e6b4c921fdd37a5"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Giant Shimmering Pearl", "page_id": 20292, "revision_id": 1211259, "content_sha256": "6c764f166885456c2b7ac6b51b25afb0b599d5568b02eaa26a65d0692f7abadf"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Gooey Mass", "page_id": 57316, "revision_id": 1012024, "content_sha256": "c4e29f747ea88cbf2146a4747b55e781d073e84b72386bd704e91cd437b70edd"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Gold Ingot", "page_id": 30582, "revision_id": 1130644, "content_sha256": "6af38f50ee66a485a375aa2c01ce4155e677c480fb46d753ac1b41f92efc1eda"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Red Gem", "page_id": 4799, "revision_id": 1084906, "content_sha256": "751d95972d1b4ebca399f65aa7fc2a8b9447fae73b2d88c19e3f9d2bff65047c"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Hive Bow", "page_id": 56672, "revision_id": 1147740, "content_sha256": "f1a41c6b79e18d9f83213589cf76ccdddf504b926786d865d61fb908f99c01f2"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Calopteryx Cape", "page_id": 56583, "revision_id": 1147736, "content_sha256": "e783639106a9238cf14bfb9fdaf3b14f96815d966bb4d3ebafec76e923bd83d8"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Maw", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "resolution": "Fandom name provenance."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=857].source_id/name/look", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /client_2026_12_01."},
+      {"source_index": 2, "source_file": "imports/cipsoft-staticdata/bosses/bosses-00000-00249.json", "source_line": 1, "source_field": "records[source_id=857]", "kind": "field", "status": "metadata_only", "resolution": "Retained in source evidence."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 39, "source_field": "race_id", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /wiki_race_id."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=857].source_id", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /race_id."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 38, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /implemented."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 9, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /creatureclass."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 10, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /primarytype."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 11, "source_field": "secondarytype", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /secondarytype."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 20, "source_field": "maxdmg", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /maxdmg."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 12, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /boss."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 45, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "CTGAP-WIKICRE audit location in the lane report."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=857].name", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 38, "source_field": "description", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "D44 label convention. Combine the separately cited article, when present, and selected name."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 3, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 4, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 8, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 6, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 7, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 25, "source_field": "paraimmune", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /paralysis_immune."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 25, "source_field": "paraimmune", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Known paralysis disposition. Other unobserved conditions remain open."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 27, "source_field": "physicalDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 27, "source_field": "physicalDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/0", "resolution": "Reduction is 100 minus damage-taken percentage points."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 28, "source_field": "earthDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 28, "source_field": "earthDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types/0", "resolution": "A stated 0% damage-taken modifier proves immunity."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 29, "source_field": "fireDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 29, "source_field": "fireDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/1", "resolution": "Reduction is 100 minus damage-taken percentage points."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 30, "source_field": "deathDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Uncertain modifier retained for review."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 31, "source_field": "energyDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 31, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/2", "resolution": "Reduction is 100 minus damage-taken percentage points."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 33, "source_field": "iceDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Exact wiki damage taken as percentage points."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 33, "source_field": "iceDmgMod", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances/3", "resolution": "Reduction is 100 minus damage-taken percentage points."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 21, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 22, "source_field": "pushobjects", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 26, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 24, "source_field": "walksthrough", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /walksthrough."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 23, "source_field": "walksaround", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /walksaround."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 24, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 24, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 24, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=857].look", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /client_outfit."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=857].look.1", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 2, "source_file": "imports/cipsoft-appearances/outfits/outfits-00300-00449.json", "source_line": 1, "source_field": "records[source_id=458]", "kind": "field", "status": "metadata_only", "resolution": "The look type exists in the retained appearance catalogue."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=857].look.2", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=857].look.3", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 62, "source_field": "bosstiaryclass", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/category", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 12, "source_field": "Bane Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_kills", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 12, "source_field": "Bane Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_kills", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 12, "source_field": "Bane Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_kills", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 12, "source_field": "Bane Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_points", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 12, "source_field": "Bane Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_points", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 3, "source_file": "Bosstiary/Categories", "source_line": 12, "source_field": "Bane Bosses", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_points", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 37, "source_field": "sounds", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /voices_observed."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 14, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/0."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2661, "source_field": "melee geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Existing melee targeting and adjacency rule."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 14, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Known ability kind and melee targeting convention."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2658, "source_field": "mitigated_by", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0/mitigated_by", "resolution": "Use the repository physical melee mitigation rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2657, "source_field": "magnitude", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0/magnitude", "resolution": "Authoring fallback. No certain numerical damage range. Use the importer zero-range default and retain any reported bound in source evidence."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 14, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Stated damage or healing type."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/interval_ms", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 14, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0", "resolution": "Observed ability and exact numeric observation, where available. Timings and chances are absent."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/1."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/2."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2694, "source_field": "range_tiles", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/range_tiles", "resolution": "Authoring fallback. Default range for a cast with unstated range."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2693, "source_field": "needs_target", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/needs_target", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2693, "source_field": "needs_direction", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/needs_direction", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Known ability kind and melee targeting convention."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2687, "source_field": "mitigated_by", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1/mitigated_by", "resolution": "Use the repository physical spell mitigation rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2676, "source_field": "magnitude", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/1/magnitude", "resolution": "Authoring fallback. No certain numerical damage range. Use the importer zero-range default and retain any reported bound in source evidence."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1", "resolution": "Stated damage or healing type."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/interval_ms", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1", "resolution": "Observed ability and exact numeric observation, where available. Timings and chances are absent."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 17, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/3."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 18, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/4."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 4, "source_field": "version", "kind": "field", "status": "metadata_only", "resolution": "Retained in source evidence."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 5, "source_field": "kills", "kind": "field", "status": "metadata_only", "resolution": "Retained in source evidence."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 47, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Gold Coin."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 8, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Gold Coin."},
+      {"source_index": 5, "source_file": "Gold Coin", "source_line": 5, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3031 for Gold Coin."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3031 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 47, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 8, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 8, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 48, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Platinum Coin."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 10, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Platinum Coin."},
+      {"source_index": 6, "source_file": "Platinum Coin", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3035 for Platinum Coin."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3035 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 48, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 10, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 10, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 49, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Compound Eye."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 7, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Compound Eye."},
+      {"source_index": 7, "source_file": "Compound Eye", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 14083 for Compound Eye."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 14083 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 49, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 7, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 7, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 50, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Kollos Shell."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 9, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Kollos Shell."},
+      {"source_index": 8, "source_file": "Kollos Shell", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 14077 for Kollos Shell."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 14077 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 50, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 9, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 9, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 51, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Dung Ball (Quest)."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 12, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Dung Ball (Quest)."},
+      {"source_index": 9, "source_file": "Dung Ball (Quest)", "source_line": 8, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 14753 for Dung Ball (Quest)."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 14753 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 51, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 12, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 12, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 52, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Great Mana Potion."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 11, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Great Mana Potion."},
+      {"source_index": 10, "source_file": "Great Mana Potion", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 238 for Great Mana Potion."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-12500-12999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 238 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 52, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 11, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 11, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 53, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Ultimate Health Potion."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 13, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Ultimate Health Potion."},
+      {"source_index": 11, "source_file": "Ultimate Health Potion", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 7643 for Ultimate Health Potion."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-31500-31999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 7643 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 53, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 13, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 13, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 54, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Black Pearl."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 14, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Black Pearl."},
+      {"source_index": 12, "source_file": "Black Pearl", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3027 for Black Pearl."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3027 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 54, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 14, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 14, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/7", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 55, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Small Ruby."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 15, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Small Ruby."},
+      {"source_index": 13, "source_file": "Small Ruby", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3030 for Small Ruby."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3030 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 55, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 15, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 15, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/8", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 56, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Giant Shimmering Pearl."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 18, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Giant Shimmering Pearl."},
+      {"source_index": 14, "source_file": "Giant Shimmering Pearl", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 281 for Giant Shimmering Pearl."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-16000-16499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 281 exists in content/items."},
+      {"source_index": 14, "source_file": "Giant Shimmering Pearl", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 282 for Giant Shimmering Pearl."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-16000-16499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 282 exists in content/items."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 57, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Gooey Mass."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 17, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Gooey Mass."},
+      {"source_index": 15, "source_file": "Gooey Mass", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 14172 for Gooey Mass."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 14172 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 57, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 17, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 17, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/9", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 58, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Gold Ingot."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 19, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Gold Ingot."},
+      {"source_index": 16, "source_file": "Gold Ingot", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 9058 for Gold Ingot."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-33000-33499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 9058 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 58, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/probability_percent", "resolution": "English TibiaWiki revision 1170829 lists Gold Ingot as very rare. The existing Oteryn rarity calibration supplies 2232 ppm as a balance estimate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 58, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/10", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 59, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Red Gem."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 16, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Red Gem."},
+      {"source_index": 17, "source_file": "Red Gem", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3039 for Red Gem."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3039 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 59, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 16, "source_field": "times/kills", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11/probability_percent", "resolution": "D15 observed percent, rounded to four decimal places. The sample does not prove a Global configured chance."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 16, "source_field": "amount", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/11", "resolution": "D32 observed amounts fill or extend the infobox range when the sample qualifies."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 60, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Infobox loot entry for Hive Bow."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 21, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Hive Bow."},
+      {"source_index": 18, "source_file": "Hive Bow", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 14246 for Hive Bow."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 14246 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 60, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/probability_percent", "resolution": "English TibiaWiki revision 1170829 lists Hive Bow as very rare. The existing Oteryn rarity calibration supplies 2232 ppm as a balance estimate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Maw", "source_line": 60, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/12", "resolution": "Rare labels remain qualitative. Only stated quantities are transcribed."},
+      {"source_index": 4, "source_file": "Loot Statistics:Maw", "source_line": 20, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Calopteryx Cape."},
+      {"source_index": 19, "source_file": "Calopteryx Cape", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 14086 for Calopteryx Cape."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 14086 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 867, "source_field": "min_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/min_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "max_count", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/max_count", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 868, "source_field": "probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/probability_percent", "resolution": "Authoring fallback. Missing qualified chance takes the importer zero chance. This retains the Item reference without enabling an unsupported drop rate."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 869, "source_field": "skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/13/skip_later_same_item_after_success", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1174, "source_field": "algorithm", "kind": "field", "status": "mapped", "destination": "/monster/loot/algorithm", "resolution": "Authoring fallback. Use the standard base loot table authoring algorithm."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "armor", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defense", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 50, "source_field": "initial_health", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "D44 uses the same authored base HP for initial and maximum health."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "health_hidden", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "is_familiar", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1213, "source_field": "conditions", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Derive the invisible condition entry from the known sense-invisible flag."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "can_walk", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_creatures", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "hostile", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1055, "source_field": "flee_health", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "defenses", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1144, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "light", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "audio", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."}
+    ]
+  },
+  "source_evidence": {
+    "wiki_actualname": null,
+    "wiki_infobox_name": "Maw",
+    "client_2026_12_01": {
+      "table": "bosses",
+      "source_index": 189,
+      "source_id": 857,
+      "name": "Maw",
+      "record_sha256": "a6ff0d8170b894e0f7a2fb78ecdb1798c7a00aef8b4d2d26257da585141affd8",
+      "look_hex": "08ca03120808001000180020001800"
+    },
+    "client_15_30": {
+      "file": "imports/cipsoft-staticdata/bosses/bosses-00000-00249.json",
+      "source_id": 857,
+      "name": "Maw",
+      "record_sha256": "a6ff0d8170b894e0f7a2fb78ecdb1798c7a00aef8b4d2d26257da585141affd8"
+    },
+    "wiki_race_id": 857,
+    "race_id": 857,
+    "implemented": "9.50",
+    "creatureclass": "Invertebrates",
+    "primarytype": "Hive Born",
+    "secondarytype": "Insects",
+    "maxdmg": "?",
+    "boss": true,
+    "paralysis_immune": true,
+    "damage_taken_percent": {
+      "physical": {
+        "numerator": 40,
+        "denominator": 1
+      },
+      "earth": {
+        "numerator": 0,
+        "denominator": 1
+      },
+      "fire": {
+        "numerator": 50,
+        "denominator": 1
+      },
+      "energy": {
+        "numerator": 50,
+        "denominator": 1
+      },
+      "ice": {
+        "numerator": 50,
+        "denominator": 1
+      }
+    },
+    "uncertain_modifiers": {
+      "death": "60%?"
+    },
+    "walksthrough": "Fire, Energy, Poison",
+    "walksaround": "None",
+    "client_outfit": {
+      "look_type": 458,
+      "palette": {
+        "head": 0,
+        "body": 0,
+        "legs": 0,
+        "feet": 0
+      },
+      "addons": 0
+    },
+    "voices_observed": true,
+    "abilities": [
+      {
+        "kind": "melee",
+        "name": "Melee",
+        "line": 14,
+        "observed_magnitude_or_effect": "?",
+        "element": "physical"
+      },
+      {
+        "kind": "ability",
+        "name": "short Groundshaker beam",
+        "line": 15,
+        "observed_magnitude_or_effect": "500-700"
+      },
+      {
+        "kind": "ability",
+        "name": "physical hit",
+        "line": 16,
+        "observed_magnitude_or_effect": "175-300+",
+        "element": "physical"
+      },
+      {
+        "kind": "ability",
+        "name": "Self Healing",
+        "line": 17,
+        "observed_magnitude_or_effect": "5-15; frequent",
+        "element": "healing"
+      },
+      {
+        "kind": "ability",
+        "name": "Self Healing",
+        "line": 18,
+        "observed_magnitude_or_effect": "500-600; infrequent",
+        "element": "healing"
+      }
+    ],
+    "loot_sample": {
+      "kills": 81,
+      "version_label": "9.5",
+      "table_template": "Loot2",
+      "source_index": 4
+    },
+    "loot_observations": [
+      {
+        "name": "Gold Coin",
+        "infobox_line": 47,
+        "wiki_quantity": "0-144",
+        "sample_drops": 81,
+        "sample_quantity": "19-196",
+        "sample_line": 8,
+        "item_ids": [
+          3031
+        ]
+      },
+      {
+        "name": "Platinum Coin",
+        "infobox_line": 48,
+        "wiki_quantity": "0-6",
+        "sample_drops": 68,
+        "sample_quantity": "1-6",
+        "sample_line": 10,
+        "item_ids": [
+          3035
+        ]
+      },
+      {
+        "name": "Compound Eye",
+        "infobox_line": 49,
+        "sample_drops": 81,
+        "sample_quantity": "1",
+        "sample_line": 7,
+        "item_ids": [
+          14083
+        ]
+      },
+      {
+        "name": "Kollos Shell",
+        "infobox_line": 50,
+        "sample_drops": 81,
+        "sample_quantity": "1",
+        "sample_line": 9,
+        "item_ids": [
+          14077
+        ]
+      },
+      {
+        "name": "Dung Ball (Quest)",
+        "infobox_line": 51,
+        "wiki_quantity": "0-2",
+        "sample_drops": 43,
+        "sample_quantity": "1-2",
+        "sample_line": 12,
+        "item_ids": [
+          14753
+        ]
+      },
+      {
+        "name": "Great Mana Potion",
+        "infobox_line": 52,
+        "wiki_quantity": "0-2",
+        "sample_drops": 54,
+        "sample_quantity": "1-2",
+        "sample_line": 11,
+        "item_ids": [
+          238
+        ]
+      },
+      {
+        "name": "Ultimate Health Potion",
+        "infobox_line": 53,
+        "sample_drops": 27,
+        "sample_quantity": "1",
+        "sample_line": 13,
+        "item_ids": [
+          7643
+        ]
+      },
+      {
+        "name": "Black Pearl",
+        "infobox_line": 54,
+        "wiki_quantity": "0-4",
+        "sample_drops": 25,
+        "sample_quantity": "1-4",
+        "sample_line": 14,
+        "item_ids": [
+          3027
+        ]
+      },
+      {
+        "name": "Small Ruby",
+        "infobox_line": 55,
+        "wiki_quantity": "0-4",
+        "sample_drops": 25,
+        "sample_quantity": "1-4",
+        "sample_line": 15,
+        "item_ids": [
+          3030
+        ]
+      },
+      {
+        "name": "Giant Shimmering Pearl",
+        "infobox_line": 56,
+        "rarity": "very rare",
+        "sample_drops": 6,
+        "sample_quantity": "1",
+        "sample_line": 18,
+        "item_ids": [
+          281,
+          282
+        ],
+        "unresolved": "The source does not allocate a configured rate to these item variants."
+      },
+      {
+        "name": "Gooey Mass",
+        "infobox_line": 57,
+        "wiki_quantity": "0-2",
+        "sample_drops": 15,
+        "sample_quantity": "1-2",
+        "sample_line": 17,
+        "item_ids": [
+          14172
+        ]
+      },
+      {
+        "name": "Gold Ingot",
+        "infobox_line": 58,
+        "rarity": "very rare",
+        "sample_drops": 6,
+        "sample_quantity": "1",
+        "sample_line": 19,
+        "item_ids": [
+          9058
+        ]
+      },
+      {
+        "name": "Red Gem",
+        "infobox_line": 59,
+        "rarity": "very rare",
+        "sample_drops": 19,
+        "sample_quantity": "1",
+        "sample_line": 16,
+        "item_ids": [
+          3039
+        ]
+      },
+      {
+        "name": "Hive Bow",
+        "infobox_line": 60,
+        "rarity": "very rare",
+        "sample_drops": 1,
+        "sample_quantity": "1",
+        "sample_line": 21,
+        "item_ids": [
+          14246
+        ]
+      },
+      {
+        "name": "Calopteryx Cape",
+        "sample_drops": 3,
+        "sample_quantity": "1",
+        "sample_line": 20,
+        "item_ids": [
+          14086
+        ]
+      }
+    ]
+  },
+  "authoring_fallbacks": [
+    "/dependencies/formulas/0/magnitude",
+    "/monster/behavior/attacks/0/interval_ms",
+    "/monster/behavior/attacks/0/chance_percent",
+    "/dependencies/abilities/1/range_tiles",
+    "/dependencies/abilities/1/needs_target",
+    "/dependencies/abilities/1/needs_direction",
+    "/dependencies/formulas/1/magnitude",
+    "/monster/behavior/attacks/1/interval_ms",
+    "/monster/behavior/attacks/1/chance_percent",
+    "/monster/loot/entries/0/skip_later_same_item_after_success",
+    "/monster/loot/entries/1/skip_later_same_item_after_success",
+    "/monster/loot/entries/2/skip_later_same_item_after_success",
+    "/monster/loot/entries/3/skip_later_same_item_after_success",
+    "/monster/loot/entries/4/skip_later_same_item_after_success",
+    "/monster/loot/entries/5/skip_later_same_item_after_success",
+    "/monster/loot/entries/6/skip_later_same_item_after_success",
+    "/monster/loot/entries/7/skip_later_same_item_after_success",
+    "/monster/loot/entries/8/skip_later_same_item_after_success",
+    "/monster/loot/entries/9/skip_later_same_item_after_success",
+    "/monster/loot/entries/10/min_count",
+    "/monster/loot/entries/10/max_count",
+    "/monster/loot/entries/10/skip_later_same_item_after_success",
+    "/monster/loot/entries/11/skip_later_same_item_after_success",
+    "/monster/loot/entries/12/min_count",
+    "/monster/loot/entries/12/max_count",
+    "/monster/loot/entries/12/skip_later_same_item_after_success",
+    "/monster/loot/entries/13/min_count",
+    "/monster/loot/entries/13/max_count",
+    "/monster/loot/entries/13/probability_percent",
+    "/monster/loot/entries/13/skip_later_same_item_after_success",
+    "/monster/loot/algorithm",
+    "/monster/creature/stats/speed",
+    "/monster/creature/stats/armor",
+    "/monster/creature/stats/defense",
+    "/monster/creature/stats/critical_chance_percent",
+    "/monster/creature/flags/attackable",
+    "/monster/creature/flags/health_hidden",
+    "/monster/creature/summoning/is_familiar",
+    "/monster/creature/damage_reflection",
+    "/monster/creature/healing_from_damage",
+    "/monster/behavior/movement/can_walk",
+    "/monster/behavior/movement/pass_through",
+    "/monster/behavior/movement/push_creatures",
+    "/monster/behavior/targeting/hostile",
+    "/monster/behavior/targeting/can_target",
+    "/monster/behavior/targeting/target_distance_tiles",
+    "/monster/behavior/targeting/static_attack_chance_percent",
+    "/monster/behavior/targeting/flee_health",
+    "/monster/behavior/defenses",
+    "/monster/behavior/event_bindings",
+    "/monster/presentation/appearance/visual_effect_bindings",
+    "/monster/presentation/light",
+    "/monster/presentation/audio"
+  ],
+  "global_evidence_gaps": [
+    "speed",
+    "armor",
+    "mitigation",
+    "modifiers for death, holy, life drain, drowning, mana drain, healing",
+    "voice timing and recording bindings",
+    "ability timing, chance and unquantified mechanics",
+    "loot algorithm, configured chances, and incomplete quantities"
+  ]
+}

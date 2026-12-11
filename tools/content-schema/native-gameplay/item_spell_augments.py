@@ -13,6 +13,14 @@ KINDS = {
 }
 
 
+# Issue #3162: the retained Canary projection is the numeric provider's source.
+# This spelling exception applies only to the admitted tuple.
+SPELL_NAME_CONVERSIONS = {
+    ("47dfd51f45280a59a1d3e50ba7edd573d7234446", 43876,
+     "critical_extra_damage", 800, "fierce beserk"): "Fierce Berserk",
+}
+
+
 def parse_item_spell_augments(node, source="canary"):
     if source not in ("canary", "crystal"):
         raise ValueError("unqualified augment source")
@@ -43,7 +51,34 @@ def parse_item_spell_augments(node, source="canary"):
     return result
 
 
-def pinned_item_spell_augments():
+def project_item_spell_augments(revision, records):
+    """Apply each qualified spelling conversion exactly once."""
+    required = {(item_id, kind) for _, item_id, kind, _, _ in SPELL_NAME_CONVERSIONS}
+    remaining = required.copy()
+    result = {}
+    for record in records:
+        item_id = record["item_id"]
+        if item_id in result:
+            raise ValueError(f"duplicate item augment source record: {item_id}")
+        augments = []
+        for augment in record["augments"]:
+            kind = augment["kind"]
+            slot = (item_id, kind)
+            if slot in required:
+                key = (revision, item_id, kind, augment["value"], augment["spell"])
+                if key not in SPELL_NAME_CONVERSIONS or slot not in remaining:
+                    raise ValueError(f"item augment conversion drift or duplicate: {key}")
+                remaining.remove(slot)
+                # The native Item schema stores lowercase spell names.
+                augment = {**augment, "spell": SPELL_NAME_CONVERSIONS[key].lower()}
+            augments.append(augment)
+        result[item_id] = augments
+    if remaining:
+        raise ValueError(f"missing item augment conversion: {sorted(remaining)}")
+    return result
+
+
+def pinned_item_spell_augments(*, qualify_spell_names=False):
     """Read the retained numeric projection of the task's exact reference pins."""
     import hashlib
     import json
@@ -55,6 +90,9 @@ def pinned_item_spell_augments():
     source = document["sources"][0]
     if source["revision"] != "47dfd51f45280a59a1d3e50ba7edd573d7234446":
         raise ValueError("item augment source revision")
+    if qualify_spell_names:
+        return project_item_spell_augments(source["revision"], source["records"])
+    # Source capture producers also use this reader and retain original spelling.
     return {row["item_id"]: row["augments"] for row in source["records"]}
 
 

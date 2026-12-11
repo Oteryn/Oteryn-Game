@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WorldContentActivateV1Result",
+  "type": "object",
+  "properties": {
+    "channel_id": {
+      "$ref": "#/$defs/ChannelId"
+    },
+    "activation_sequence": {
+      "$ref": "#/$defs/Sequence"
+    },
+    "previous_sequence": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Sequence"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "server_artifact_digest": {
+      "$ref": "#/$defs/Sha256Hex"
+    },
+    "client_artifact_digest": {
+      "$ref": "#/$defs/Sha256Hex"
+    },
+    "frame_binding_digest": {
+      "$ref": "#/$defs/Sha256Hex"
+    },
+    "activation": {
+      "const": "next_boot"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "channel_id",
+    "activation_sequence",
+    "previous_sequence",
+    "server_artifact_digest",
+    "client_artifact_digest",
+    "frame_binding_digest",
+    "activation"
+  ],
+  "$defs": {
+    "ChannelId": {
+      "type": "string",
+      "minLength": 36,
+      "maxLength": 36,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "Sequence": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,19}(?![\\s\\S])",
+      "maxLength": 20
+    },
+    "Sha256Hex": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

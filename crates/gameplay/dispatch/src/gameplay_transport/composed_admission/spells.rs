@@ -1,5 +1,11 @@
 use super::*;
 
+enum CastFeedback<'a> {
+    Chat,
+    Core { chat_selected: bool },
+    Parameter(&'a mut Option<oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastResult>),
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn cast_actor_spell(
         &self,
@@ -39,9 +45,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command_id: u64,
         intent: actor_spell::SpellCastIntent,
     ) -> Option<actor_spell::SpellCastOutcome> {
-        let outcome = self
-            .cast_spell_dispatch(actor, game_session_id, command_id, intent)
-            .await;
+        self.complete_actor_spell_with_chat(actor, game_session_id, command_id, intent, None)
+            .await
+    }
+
+    pub(in crate::gameplay_transport) async fn complete_actor_spell_with_chat(
+        &self,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+        command_id: u64,
+        intent: actor_spell::SpellCastIntent,
+        chat_selected: Option<bool>,
+    ) -> Option<actor_spell::SpellCastOutcome> {
+        let outcome = if let Some(chat_selected) = chat_selected {
+            self.cast_spell_dispatch_with_parameter(
+                actor,
+                game_session_id,
+                command_id,
+                intent,
+                None,
+                CastFeedback::Core { chat_selected },
+            )
+            .await
+        } else {
+            self.cast_spell_dispatch(actor, game_session_id, command_id, intent)
+                .await
+        };
         if outcome.is_some() {
             self.settle_pacified_target(actor, game_session_id).await;
         }
@@ -66,7 +95,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 command_id,
                 intent.intent,
                 Some(&intent),
-                Some(&mut result),
+                CastFeedback::Parameter(&mut result),
             )
             .await?;
         self.settle_pacified_target(actor, session).await;
@@ -86,7 +115,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command_id,
             intent,
             None,
-            None,
+            CastFeedback::Chat,
         )
         .await
     }
@@ -98,29 +127,57 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command_id: u64,
         intent: actor_spell::SpellCastIntent,
         parameter: Option<&oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastIntent>,
-        wire_result: Option<
-            &mut Option<oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastResult>,
-        >,
+        feedback: CastFeedback<'_>,
     ) -> Option<actor_spell::SpellCastOutcome> {
+        if intent.target == actor_spell::SpellTarget::SelfOrigin
+            && (intent.aim_at_target
+                || !self.spells.indexed(intent.spell).is_some_and(
+                    actor_spell::native_combat_cast::ordinary_combat::permits_self_origin,
+                ))
+        {
+            return Some(actor_spell::SpellCastOutcome::rejected());
+        }
         // Convert once before all ordinary, native combat and world-item consumers.
         let mut intent = intent;
         if let actor_spell::SpellTarget::Position(position) = &mut intent.target {
             position.floor = self.runtime_floor(position.floor);
         }
-        // Magic Rope has no text parameter, but shares the vertical relocation owner.
-        // Levitate still requires its explicit up/down parameter in that owner.
-        let vertical = self.spells.source_indexed(intent.spell).is_some_and(|(spell, _)| {
-            matches!(&spell.execution, crate::spell::Execution::NativeProfile(profile)
+        // Magic Rope and Find Fiend use the parameter cast owner without text.
+        let implicit = self.spells.source_indexed(intent.spell).and_then(|(spell, _)| {
+            let intent = if actor_spell::is_find_fiend(spell) {
+                actor_spell::SpellCastIntent {
+                    target: actor_spell::SpellTarget::None,
+                    aim_at_target: false,
+                    ..intent
+                }
+            } else if matches!(&spell.execution, crate::spell::Execution::NativeProfile(profile)
                 if profile.spell()["execution"]["native_behavior"]["key"].as_str() == Some("vertical_move"))
-        });
-        let implicit = vertical.then_some(
-            oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastIntent {
+            {
+                intent
+            } else {
+                return None;
+            };
+            Some(oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastIntent {
                 intent,
                 parameter: None,
-            },
-        );
+            })
+        });
         let parameter = parameter.or(implicit.as_ref());
-        if self.staff_muted(game_session_id).await {
+        let find_fiend = self
+            .spells
+            .indexed(intent.spell)
+            .is_some_and(actor_spell::is_find_fiend);
+        let missing_fiend_feedback = find_fiend
+            && matches!(feedback, CastFeedback::Core { chat_selected }
+                if !(chat_selected && self.states.chat.knows(game_session_id)));
+        // A payable Find Fiend proves the durable mute together with its
+        // receipt. The no-feedback route still checks the sanction first.
+        let staff_muted = if missing_fiend_feedback {
+            self.observe_staff_mute(game_session_id).await?
+        } else {
+            !find_fiend && self.staff_muted(game_session_id).await
+        };
+        if staff_muted {
             return Some(actor_spell::SpellCastOutcome::rejected());
         }
         // CHAT-0 §6: a muted character cannot cast any spell.
@@ -132,10 +189,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(outcome);
         }
         // CONDITIONS-0 §3.5: the condition gates answer next, ahead of every dispatcher.
-        let gated = {
-            let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
-            actor_spell::condition_gated_cast(
+        let (gated, fiend_origin) = {
+            let (runtime, states, _) = self.lock_spell_cast_owners(false).await;
+            let gated = actor_spell::condition_gated_cast(
                 &runtime,
                 &states,
                 self.spells,
@@ -143,7 +199,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 game_session_id,
                 &intent,
                 self.owner_now(),
-            )
+            );
+            let fiend_origin = if find_fiend {
+                runtime.read_actor_position(actor).ok()
+            } else {
+                None
+            };
+            (gated, fiend_origin)
         };
         if let Some(gate) = gated {
             // §7: the typed gate stays in the operator log; the wire answer is `REJECTED`.
@@ -153,9 +215,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ));
             return Some(actor_spell::SpellCastOutcome::rejected());
         }
+        if missing_fiend_feedback {
+            return Some(actor_spell::SpellCastOutcome {
+                refusal_detail: None,
+                disposition: actor_spell::SpellCastDisposition::NotAvailable,
+                vitals: None,
+            });
+        }
+        if find_fiend && fiend_origin.is_none() {
+            return Some(actor_spell::SpellCastOutcome::rejected());
+        }
         {
-            let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
+            let (runtime, states, _) = self.lock_spell_cast_owners(false).await;
             if self
                 .spells
                 .source_indexed(intent.spell)
@@ -172,6 +243,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     })
             {
                 return Some(actor_spell::SpellCastOutcome {
+                    refusal_detail: None,
                     disposition:
                         oteryn_protocol_oteryn::actor_spell::SpellCastDisposition::CoolingDown,
                     vitals: None,
@@ -197,12 +269,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         if let Some(parameter) = parameter {
             let dispatch = self
-                .cast_parameters(actor, game_session_id, command_id, parameter, &access)
+                .cast_parameters_at(
+                    actor,
+                    game_session_id,
+                    command_id,
+                    parameter,
+                    &access,
+                    fiend_origin,
+                )
                 .await;
             let outcome = match dispatch.cast {
                 actor_spell::NativeCastDispatch::Outcome(outcome) => outcome,
                 actor_spell::NativeCastDispatch::Pending => return None,
                 actor_spell::NativeCastDispatch::NotApplicable => actor_spell::SpellCastOutcome {
+                    refusal_detail: None,
                     disposition: actor_spell::SpellCastDisposition::NotAvailable,
                     vitals: None,
                 },
@@ -210,7 +290,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     actor_spell::SpellCastOutcome::rejected()
                 }
             };
-            if let Some(wire_result) = wire_result {
+            if let CastFeedback::Parameter(wire_result) = feedback {
                 *wire_result = dispatch.result;
             } else if let Some(feedback) = dispatch.result.and_then(|result| result.feedback)
                 && !feedback.text.is_empty()
@@ -248,7 +328,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             actor_spell::NativeCastDispatch::Outcome(outcome) => {
-                let _ = self.drain_kill_rewards(game_session_id).await;
+                self.drain_committed_cast_rewards(game_session_id).await;
                 self.party_spell_feedback(game_session_id, &intent, &outcome);
                 Some(outcome)
             }
@@ -352,7 +432,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 command_id,
                 cast,
                 parameter.as_ref(),
-                None,
+                CastFeedback::Chat,
             )
             .await?;
         self.settle_pacified_target(actor, session).await;

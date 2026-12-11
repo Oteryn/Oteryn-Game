@@ -26,6 +26,7 @@ pub struct GuildPanel {
     pub own: Option<guild::GuildSummary>,
     pub invitations: Vec<guild::GuildInvitation>,
     pub roster: Vec<guild::GuildMember>,
+    pub roster_revision: Option<u64>,
     pub next: Option<guild::GuildRosterCursor>,
     /// chsw (capability 513): names of the World's Channels for the roster's Channel column.
     pub channel_names: crate::social_channel::ChannelNames,
@@ -78,17 +79,34 @@ pub fn request(panel: &mut GuildPanel, intent: Intent) -> Option<GuildCommand> {
     Some(command)
 }
 
+fn guild_intent_feedback(code: u8) -> &'static str {
+    // The server sends the durable GuildResult code plus one, with 14 for an invalid name.
+    match code {
+        1 => tr!("Guild action accepted"),
+        2 => "You cannot perform this guild action",
+        3 => "You are already in a guild",
+        4 => "The guild is full",
+        5 => "You have not been invited to this guild",
+        6 => "The guild has reached its invitation limit",
+        7 => "The guild is disbanding",
+        8 => "The guild deadline has passed",
+        9 => "That guild name is already taken",
+        10 => "This account already holds a guild position",
+        11 => "Premium Time is required for this guild action",
+        12 => "Characters on the starter island cannot hold this guild position",
+        13 => "The guild has changed. Refresh and try again",
+        14 => "Enter a valid guild name",
+        _ => "Invalid guild reply",
+    }
+}
+
 pub fn apply_result(panel: &mut GuildPanel, reply: &GuildReply) {
     panel.pending = false;
     match reply {
         GuildReply::Intent {
             result: Some(result),
             ..
-        } if result.code == 1 => panel.feedback = Some(tr!("Guild action accepted").into()),
-        GuildReply::Intent {
-            result: Some(result),
-            ..
-        } => panel.feedback = Some(lfmt!("Guild action refused (code {})", result.code)),
+        } => panel.feedback = Some(guild_intent_feedback(result.code).into()),
         GuildReply::Intent { result: None, .. } | GuildReply::Query { result: None, .. } => {
             panel.feedback = Some(tr!("Guild request refused by the server").into())
         }
@@ -98,6 +116,7 @@ pub fn apply_result(panel: &mut GuildPanel, reply: &GuildReply) {
         } => {
             if panel.own.as_ref().map(|own| own.guild) != value.as_ref().map(|own| own.guild) {
                 panel.roster.clear();
+                panel.roster_revision = None;
                 panel.next = None;
             }
             panel.own.clone_from(value);
@@ -111,12 +130,21 @@ pub fn apply_result(panel: &mut GuildPanel, reply: &GuildReply) {
             panel.feedback = None;
         }
         GuildReply::Query {
-            result: Some(guild::GuildQueryResult::Roster { members, next, .. }),
+            result:
+                Some(guild::GuildQueryResult::Roster {
+                    guild,
+                    revision,
+                    members,
+                    next,
+                }),
             ..
         } => {
-            panel.roster.clone_from(members);
-            panel.next = *next;
-            panel.feedback = None;
+            if panel.own.as_ref().is_some_and(|own| own.guild == *guild) {
+                panel.roster.clone_from(members);
+                panel.roster_revision = Some(*revision);
+                panel.next = *next;
+                panel.feedback = None;
+            }
         }
     }
 }
@@ -134,8 +162,9 @@ pub fn panel_text(panel: &GuildPanel) -> String {
                 g.name,
                 g.title,
                 g.message,
-                g.ranks
-                    .get(usize::from(g.own_rank))
+                g.own_rank
+                    .checked_sub(1)
+                    .and_then(|index| g.ranks.get(usize::from(index)))
                     .map_or("unknown", String::as_str)
             )
         },
@@ -183,7 +212,7 @@ mod tests {
                 }),
             },
         );
-        assert!(panel_text(&panel).contains("refused (code 5)"));
+        assert!(panel_text(&panel).ends_with("You have not been invited to this guild"));
     }
 }
 

@@ -29,8 +29,8 @@ class NativeEntryPrebuilt(unittest.TestCase):
         self.binary = self.bundle / prebuilt.TARGET
         self.write_stub()
         self.binding = {"head": "1" * 40, "workspace": str(self.root),
-                        "target": prebuilt.TARGET, "profile": "test", "features": [],
-                        "toolchain": "1.100.0"}
+                        "target": prebuilt.TARGET, "profile": "test", "features": ["test-support"],
+                        "toolchain": "1.100.1"}
         self.manifest = dict(self.binding, sha256=self.digest(), tests=sorted(prebuilt.TESTS),
                              ignored=sorted(prebuilt.IGNORED),
                              selection={"mode": "packages", "packages": ["oteryn-game-server"]},
@@ -67,6 +67,7 @@ class NativeEntryPrebuilt(unittest.TestCase):
     def test_stale_source_wrong_profile_or_features_are_refused(self):
         for key, value in (("head", "2" * 40), ("workspace", "/other"),
                            ("profile", "release"), ("features", ["pg_integration_tests"]),
+                           ("features", []), ("features", ["test-support", "extra"]),
                            ("tests", []), ("ignored", [])):
             with self.subTest(key=key):
                 original = copy.deepcopy(self.manifest)
@@ -107,7 +108,7 @@ class NativeEntryPrebuilt(unittest.TestCase):
     def cargo_message(self):
         return {"reason": "compiler-artifact", "executable": str(self.binary),
                 "target": {"name": prebuilt.TARGET, "kind": ["test"]},
-                "features": [], "profile": {"test": True}}
+                "features": ["test-support"], "profile": {"test": True}}
 
     def cargo_output(self, messages):
         original = subprocess.check_output
@@ -126,9 +127,9 @@ class NativeEntryPrebuilt(unittest.TestCase):
 
     def test_wrong_feature_or_duplicate_cargo_artifact_cannot_be_published(self):
         message = self.cargo_message()
-        other = copy.deepcopy(message)
-        other["features"] = ["qualification-clock"]
-        for messages in ([], [other], [message, message]):
+        wrong_features = ([], ["qualification-clock"], ["test-support", "extra"])
+        wrong_artifacts = [[dict(message, features=features)] for features in wrong_features]
+        for messages in ([], [message, message], *wrong_artifacts):
             with self.subTest(messages=messages), self.cargo_output(messages):
                 with self.assertRaises(ValueError):
                     prebuilt.build(self.root / "refused", self.root)

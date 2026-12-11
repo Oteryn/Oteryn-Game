@@ -54,7 +54,7 @@ fn fresh_admission_waiting_for_the_holder_refuses_background_passes_postgres() -
                 supported_capabilities: &[],
             };
 
-            let held = h.root.try_issue_semantic_pass()?;
+            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
             let mut admitting = std::pin::pin!(owner.admit(attempt));
             assert!(
                 tokio::time::timeout(Duration::from_millis(100), &mut admitting)
@@ -64,10 +64,10 @@ fn fresh_admission_waiting_for_the_holder_refuses_background_passes_postgres() -
             );
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
             // Without yielding to the admission: a monster pass must not retake the holder.
-            let background = h.root.try_issue_background_semantic_pass();
+            let background = crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass());
             let preferred = matches!(
                 background,
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady)
             );
             if let Ok(pass) = background {
                 pass.run(|_, _| Box::pin(async { Ok(()) })).await?;
@@ -75,8 +75,7 @@ fn fresh_admission_waiting_for_the_holder_refuses_background_passes_postgres() -
             assert!(preferred, "a waiting admission yields to a background pass");
             let admitted = admitting.await.map_err(debug)?;
             assert_eq!(admitted.game_session_id, session);
-            h.root
-                .try_issue_background_semantic_pass()?
+            crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass())?
                 .run(|_, _| Box::pin(async { Ok(()) }))
                 .await?;
             eprintln!("PG_EXECUTED fresh_holder_preference background_refused=1 admitted=1");

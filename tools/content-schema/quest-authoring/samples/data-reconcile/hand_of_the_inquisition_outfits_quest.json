@@ -1,0 +1,154 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.hand_of_the_inquisition_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "base_grant": {
+          "npc": "Jack Springer",
+          "keyword": "report",
+          "required_grave_danger_questline": 4,
+          "set_questline": 5,
+          "grant_when_InquisitionOutfitReceived_below": 1,
+          "grant_outfit_ids": [
+            1244,
+            1243
+          ],
+          "set_InquisitionOutfitReceived": 1,
+          "achievement": "Inquisition's Hand",
+          "source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/npc/jack_springer.lua",
+            "line": 79
+          }
+        },
+        "zelos_prepare_death": {
+          "notify": "Players in the single-floor area around [33443,31545,13] with 11-tile x and y ranges",
+          "source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/scripts/quests/grave_danger/creaturescripts_zelosDeath.lua",
+            "line": 12
+          }
+        },
+        "zelos_death_progress": {
+          "receiver": "Each damage map entry that resolves to a player",
+          "set_KingZelosKilled": 1,
+          "set_questline_to_4_when": "All five graves cleared and current questline below 4",
+          "death_source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/scripts/quests/grave_danger/actions_bosses_killed.lua",
+            "line": 16
+          },
+          "refresh_source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/scripts/quests/grave_danger/grave_danger_access.lua",
+            "line": 45
+          }
+        },
+        "addon_redemption": {
+          "item_ids_by_addon": {
+            "1": 31738,
+            "2": 31737
+          },
+          "outfit_ids": {
+            "female": 1244,
+            "male": 1243
+          },
+          "require_premium": true,
+          "require_base": true,
+          "require_addon_not_owned": true,
+          "grant_both_sex_variants": true,
+          "consume_on_grant": 1,
+          "achievement_with_both": "Inquisition's Arm",
+          "source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data/scripts/actions/items/usable_outfit_items.lua",
+            "line": 57
+          }
+        },
+        "addon_loot": [
+          {
+            "item_id": 31738,
+            "monster": "count_vlarkorth",
+            "donor_loot_chance": 400,
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/monster/quests/grave_danger/bosses/count_vlarkorth.lua",
+              "line": 109
+            }
+          },
+          {
+            "item_id": 31738,
+            "monster": "duke_krule",
+            "donor_loot_chance": 460,
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/monster/quests/grave_danger/bosses/duke_krule.lua",
+              "line": 102
+            }
+          },
+          {
+            "item_id": 31738,
+            "monster": "earl_osam",
+            "donor_loot_chance": 440,
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/monster/quests/grave_danger/bosses/earl_osam.lua",
+              "line": 105
+            }
+          },
+          {
+            "item_id": 31738,
+            "monster": "sir_baeloc",
+            "donor_loot_chance": 450,
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/monster/quests/grave_danger/bosses/sir_baeloc.lua",
+              "line": 102
+            }
+          },
+          {
+            "item_id": 31738,
+            "monster": "lord_azaram",
+            "donor_loot_chance": 410,
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/monster/quests/grave_danger/bosses/lord_azaram.lua",
+              "line": 107
+            }
+          },
+          {
+            "item_id": 31737,
+            "monster": "king_zelos",
+            "donor_loot_chance": 530,
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/monster/quests/grave_danger/bosses/king_zelos.lua",
+              "line": 82
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data/scripts/actions/items/usable_outfit_items.lua",
+        "line": 18
+      }
+    }
+  ],
+  "unresolved": []
+}

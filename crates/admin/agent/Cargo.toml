@@ -13,17 +13,28 @@ release-role = "production"
 
 [dependencies]
 base64.workspace = true
-ed25519-dalek = { workspace = true, features = ["std"] }
+cap-fs-ext.workspace = true
+cap-std.workspace = true
+ed25519-dalek.workspace = true
+hmac = { version = "=0.13.0", default-features = false }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true
 oteryn-admin-contracts = { version = "=0.1.0", path = "../contracts" }
+oteryn-gameplay-durability = { version = "=0.1.0", path = "../../gameplay/durability" }
+oteryn-gameplay-node-files = { version = "=0.1.0", path = "../../gameplay/node-files" }
+oteryn-error-codes = { version = "=0.1.0", path = "../../error-codes" }
+oteryn-task-supervisor = { version = "=0.1.0", path = "../../task-supervisor" }
 reqwest.workspace = true
 sqlx = { workspace = true, features = ["json"] }
 time = { version = "=0.3.55", features = ["parsing", "formatting"] }
-tokio = { workspace = true, features = ["macros", "test-util"] }
+tokio = { workspace = true, features = ["macros", "process", "test-util"] }
 toml.workspace = true
-uuid = { version = "=1.29.3", features = ["v7"] }
+uuid = { version = "=1.29.3", features = ["serde", "v7"] }
+
+[dev-dependencies]
+httparse = "=1.10.1"
+tempfile = "=3.27.0"
 
 [lints]
 workspace = true

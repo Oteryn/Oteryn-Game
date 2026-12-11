@@ -257,3 +257,78 @@ fn m37_riddler_runtime_walks_seals_and_retains_keyword_precedence() -> Result<()
     assert!(trap.source.track_changes.is_empty());
     Ok(())
 }
+
+#[test]
+fn s10_rapanaio_departure_requires_mission06_and_final_confirmation() -> Result<(), NpcRuleError> {
+    use crate::quest::isle_of_evil;
+
+    let native = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| NpcRuleError::Invalid(format!("Isle native admission: {error:?}")))?;
+    let npc = "oteryn:npc.rapanaio_boat";
+    let catalogue = NpcRuleCatalog::runtime()?
+        .admitted_for_npc(npc, native.catalogue())?
+        .ok_or_else(|| NpcRuleError::Invalid("Rapanaio native binding missing".into()))?;
+    assert!(
+        crate::quest::npc_rules::legacy_definition_hash(native.catalogue(), isle_of_evil::QUEST)
+            .is_some()
+    );
+    let mission = format!("{}mission06", isle_of_evil::PREFIX);
+    let questline = format!("{}questline", isle_of_evil::PREFIX);
+    let inventory = NpcInventorySnapshot::default();
+    let outfits = BTreeMap::new();
+    let access = format!("{}rapanaio-travel", isle_of_evil::KV_PREFIX);
+    let plan = |topic, stage, repeat_access| {
+        let tracks = BTreeMap::from([
+            (mission.clone(), stage),
+            (questline.clone(), 12),
+            (access.clone(), repeat_access),
+        ]);
+        catalogue.plan_storage_teleport(&NpcRuleInput {
+            player_name: None,
+            npc,
+            trigger: NpcRuleTrigger::Say,
+            message: "yes",
+            topic,
+            tracks: &tracks,
+            inventory: &inventory,
+            now_epoch_seconds: 1_700_000_000,
+            calendar_month: 11,
+            premium_current: false,
+            level: 1,
+            vocation: "oteryn:vocation.none",
+            sex: 0,
+            outfits: &outfits,
+        })
+    };
+    for (topic, stage) in [(7, 1), (8, 0), (8, 2), (9, 1)] {
+        assert!(plan(topic, stage, 0)?.is_none());
+    }
+    let departure =
+        plan(8, 1, 0)?.ok_or_else(|| NpcRuleError::Invalid("Rapanaio departure missing".into()))?;
+    assert_eq!(
+        departure.destination,
+        NpcRulePosition {
+            x: 32668,
+            y: 31457,
+            floor: -6
+        }
+    );
+    assert_eq!(departure.source.next_topic, 0);
+    assert_eq!(
+        departure
+            .source
+            .track_changes
+            .iter()
+            .map(|change| (change.key.as_str(), (change.before, change.after)))
+            .collect::<BTreeMap<_, _>>(),
+        BTreeMap::from([(mission.as_str(), (1, 2)), (questline.as_str(), (12, 13))])
+    );
+    let repeat = plan(9, 2, 1)?
+        .ok_or_else(|| NpcRuleError::Invalid("Rapanaio repeat departure missing".into()))?;
+    assert_eq!(repeat.destination, departure.destination);
+    assert_eq!(repeat.source.next_topic, 0);
+    assert!(repeat.source.track_changes.is_empty());
+    assert!(repeat.source.reply.is_empty());
+    assert_eq!(repeat.magic, departure.magic);
+    Ok(())
+}

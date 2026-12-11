@@ -1,5 +1,5 @@
 //! Fenced, target-owned Exiva mode and player allow-list editing.
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::{AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome, ComposedFreshAdmission, connection::AdmittedSession};
 use crate::durability::{DurabilityError, spell_item_transaction as item_tx};
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::exiva::{Operation, Request};
@@ -47,22 +47,54 @@ pub(super) async fn execute(
     let fence = admitted.item_fence?;
     let active = owner.active_generation?;
     let content = active.native_gameplay()?;
-    let permit = owner.spell_lane_permit().await?;
     let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
-    let pass = owner.root.try_issue_semantic_pass().ok()?;
+    let budget = AdmissionRetryBudget::for_command(owner.root);
+    let (permit, pass) = loop {
+        let busy = match owner.try_spell_lane_permit().await.checkout_outcome() {
+            CheckoutOutcome::Acquired(permit) => match owner.root.checkout_semantic_pass().checkout_outcome() {
+                CheckoutOutcome::Acquired(pass) => break (permit, pass),
+                CheckoutOutcome::Busy(busy) => busy,
+                CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    return None
+                },
+            },
+            CheckoutOutcome::Busy(busy) => busy,
+            CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return None
+            },
+        };
+        if !budget.retries_unavailable(AdmissionRefusal::Unavailable).await {
+            super::park_command(busy);
+            return None;
+        }
+    };
     let mut context = owner;
-    pass.run_with_context(&mut context, move |holder, deadline, owner| Box::pin(async move {
+    let result = pass.run_with_context(&mut context, move |holder, deadline, owner| Box::pin(async move {
         let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+        if request.operation != Operation::List
+            && let Some(receipt) = crate::durability::spell_privacy::read_exiva_settings_receipt(&mut tx, fence.character_id, command).await?
+        {
+            permit.check_scope(fence.runtime_scope).map_err(|_| DurabilityError::Unavailable)?;
+            item_tx::observe_spell_item_replay(&mut tx, owner.root, owner.character, owner.holder, &fence, command)
+                .await.map_err(|_| DurabilityError::Unavailable)?;
+            crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
+            return Ok(vec![u8::from(receipt)]);
+        }
         let authority = item_tx::assert_spell_item_authority_in_transaction(
             &mut tx, &permit, owner.root, owner.character, owner.holder, &fence,
             command, content.source_digest(),
-        ).await.map_err(|_| DurabilityError::Unavailable)?;
+        ).await.map_err(super::spell_item_durability_error)?;
         // The owner seal locks the character; keep the writer's lock order even
         // when a preference row has not yet been initialized.
         sqlx::query("SELECT character_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
             .bind(authority.character_id_bytes().as_slice()).fetch_one(&mut *tx).await?;
-        let replay: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_spell_privacy_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric(20,0))")
-            .bind(admitted.game_session_id.as_bytes().as_slice()).bind(command_id.to_string()).fetch_one(&mut *tx).await?;
+        if request.operation != Operation::List
+            && let Some(matches) = crate::durability::spell_privacy::read_exiva_settings_receipt(&mut tx, fence.character_id, command).await?
+        {
+            return Ok(vec![u8::from(matches)]);
+        }
         let row: Option<(String, serde_json::Value)> = sqlx::query_as("SELECT revision::text,preferences FROM game_character_spell_privacy WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
             .bind(authority.character_id_bytes().as_slice()).fetch_optional(&mut *tx).await?;
         let (revision, mut preferences) = match row {
@@ -80,7 +112,6 @@ pub(super) async fn execute(
                 | (u8::from(preferences.allow_vip_list) << 4);
             return PlayerList { modes, players }.encode().ok_or(DurabilityError::InvalidStoredState);
         }
-        if replay { return Ok(vec![1]); }
         let mut request = request;
         if request.operation == Operation::AddName {
             // Crystal protocolgame.cpp:11882-11891 resolves names at the server.
@@ -133,8 +164,19 @@ pub(super) async fn execute(
         }
         crate::durability::spell_privacy::write_exiva_preferences_in_transaction(
             &mut tx, &authority, revision, &preferences,
-        ).await.map_err(|_| DurabilityError::Unavailable)?;
+        ).await.map_err(super::spell_item_durability_error)?;
         tx.commit().await?;
         Ok(vec![1])
-    })).await.map_or(Some(vec![0]), Some)
+    })).await;
+    match crate::durability::CheckoutResult::classify(result).checkout_outcome() {
+        CheckoutOutcome::Acquired(reply) => Some(reply),
+        CheckoutOutcome::Busy(busy) => {
+            super::park_command(busy);
+            None
+        }
+        CheckoutOutcome::Failed(error) => {
+            crate::gameplay_transport::report_checkout_failure(&error);
+            Some(vec![0])
+        },
+    }
 }

@@ -15,11 +15,19 @@ mod bindings;
 pub mod callbacks;
 pub mod counters;
 
-/// The day after the reset `reset_epoch` of `world`, on the UTC calendar at `unix_ms`.
+/// Preview a legacy UTC-calendar roll. Committed resets use the Berlin server-save day.
 pub fn roll(
     world: WorldId,
     reset_epoch: u64,
     unix_ms: i64,
+) -> Result<DailyWorldChanges, DurabilityError> {
+    roll_on_day(world, reset_epoch, utc_month_day(unix_ms))
+}
+
+fn roll_on_day(
+    world: WorldId,
+    reset_epoch: u64,
+    (month, day): (u8, u8),
 ) -> Result<DailyWorldChanges, DurabilityError> {
     let candidates = authored_candidates()?;
     let mut hash = Sha256::new();
@@ -28,7 +36,6 @@ pub fn roll(
     let root = GameplayDecisionRoot::from_bytes(hash.finalize().into());
     let mut occurrence = [0; 16];
     occurrence[8..].copy_from_slice(&reset_epoch.to_be_bytes());
-    let (month, day) = utc_month_day(unix_ms);
     Ok(DailyWorldChanges::select(
         reset_epoch,
         month,
@@ -190,9 +197,17 @@ pub(super) async fn record(
         counters::project(tx, world, &mut day).await?;
         return Ok(day);
     }
-    let timestamp: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM activated_at)*1000)::bigint FROM game_world_reset_epochs WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric")
-        .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut **tx).await?;
-    let mut selected = roll(world, epoch, timestamp)?;
+    let (timestamp, month, day): (i64, i16, i16) = sqlx::query_as(
+        "SELECT floor(extract(epoch FROM activated_at)*1000)::bigint,
+                EXTRACT(MONTH FROM save_day)::smallint,EXTRACT(DAY FROM save_day)::smallint
+         FROM game_world_reset_epochs
+         CROSS JOIN LATERAL (
+             SELECT (activated_at AT TIME ZONE 'Europe/Berlin') - interval '6 hours' AS save_day
+         ) reset
+         WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric",
+    )
+    .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).fetch_one(&mut **tx).await?;
+    let mut selected = roll_on_day(world, epoch, calendar_day(month, day)?)?;
     counters::at_reset(
         tx,
         world,

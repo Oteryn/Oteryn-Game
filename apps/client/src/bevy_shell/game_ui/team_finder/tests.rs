@@ -7,6 +7,10 @@ use bevy::ui::InteractionDisabled;
 use oteryn_client_runtime::server_mechanic::{ServerMechanicCommand, ServerMechanicResponse};
 use oteryn_client_ui::team_finder::*;
 use oteryn_client_ui::team_finder_leader::{LeaderListing, TeamTarget};
+
+#[path = "leader_row_tests.rs"]
+mod leader_row_tests;
+
 pub(super) type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub(super) type Fixture = (
     App,
@@ -175,6 +179,7 @@ fn team_search_filter_application_cancel_and_paging() -> Result {
         encode_result(&page(MemberStatus::None)).map_err(|error| format!("{error:?}"))?,
     );
     app.update();
+    assert!(shown(&mut app, "Boss #1; No application"));
     let filter = TeamFilter {
         name: "second".into(),
         level: Some(25),
@@ -249,7 +254,14 @@ fn team_search_filter_application_cancel_and_paging() -> Result {
         decode_query(&command(&mut rx)?.payload).map_err(|error| format!("{error:?}"))?,
         TeamFinderQuery::Browse { after: Some(9) }
     );
+    outbox.bevy_team_response(&ServerMechanicResponse {
+        command_id: 1,
+        status: oteryn_session::CommandStatus::Rejected,
+        server_sequence: 1,
+        payload: vec![],
+    });
     app.update();
+    assert!(shown(&mut app, "The server refused to show team listings"));
     click(&mut app, Kind::Close)?;
     app.update();
     assert!(app.world().resource::<State>().root.is_none());
@@ -333,7 +345,7 @@ fn manage_team_decides_applicants_and_publishes_and_removes_the_listing() -> Res
     );
     app.update();
     assert!(shown(&mut app, "Social — Manage Team"));
-    assert!(shown(&mut app, "Ally — level 50"));
+    assert!(shown(&mut app, "Ally — level 50; Application pending"));
     click(&mut app, Kind::Decide(3))?;
     let sent = command(&mut rx)?;
     assert_eq!((sent.capability, sent.command_type), (232, 446));
@@ -605,10 +617,7 @@ fn manage_team_keeps_the_listing_draft_across_selection_queries_and_rejection() 
     assert_eq!(editors(&mut app), typed);
     leader_reply(&outbox, oteryn_session::CommandStatus::Rejected);
     app.update();
-    assert!(shown(
-        &mut app,
-        tr!("Advertisement refused or invalid reply")
-    ));
+    assert!(shown(&mut app, tr!("The server refused the request")));
     assert_eq!(editors(&mut app), typed);
     Ok(())
 }
@@ -853,10 +862,87 @@ fn regression_rejected_equivalent_publish_keeps_raw_draft() -> Result {
     command(&mut rx)?;
     leader_reply(&outbox, oteryn_session::CommandStatus::Rejected);
     app.update();
-    assert!(shown(
-        &mut app,
-        tr!("Advertisement refused or invalid reply")
-    ));
+    assert!(shown(&mut app, tr!("The server refused the request")));
     assert_eq!(editors(&mut app)[0], "010");
     Ok(())
+}
+
+#[test]
+fn lane03_full_listing_accepts_new_application() -> Result {
+    let (mut app, mut rx, outbox) = fixture(true)?;
+    let mut full = page(MemberStatus::None);
+    if let TeamFinderResult::Browse { listings, .. } = &mut full {
+        listings[0].occupied_slots = listings[0].listing.slots;
+        listings[0].listing.free_slots = 0;
+    }
+    lane03_application_page(&mut app, &mut rx, &outbox, &full)?;
+    lane03_apply(&mut app, &mut rx)?;
+    reply(&outbox, vec![]);
+    app.update();
+    assert!(shown(
+        &mut app,
+        tr!("Decision confirmed; refresh to see current membership")
+    ));
+    lane03_application_page(&mut app, &mut rx, &outbox, &page(MemberStatus::Pending))?;
+    assert!(shown(&mut app, tr!("Application pending")));
+    Ok(())
+}
+
+#[test]
+fn lane03_declined_application_cannot_be_resubmitted() -> Result {
+    let (mut app, mut rx, outbox) = fixture(true)?;
+    lane03_application_page(&mut app, &mut rx, &outbox, &page(MemberStatus::None))?;
+    lane03_apply(&mut app, &mut rx)?;
+    outbox.bevy_team_response(&ServerMechanicResponse {
+        command_id: 2,
+        status: oteryn_session::CommandStatus::Rejected,
+        server_sequence: 2,
+        payload: vec![],
+    });
+    app.update();
+    assert!(shown(&mut app, tr!("The server refused the request")));
+    lane03_application_page(&mut app, &mut rx, &outbox, &page(MemberStatus::Denied))?;
+    assert!(shown(&mut app, tr!("Application declined")));
+    assert_eq!(lane03_apply_disabled(&mut app), Some(true));
+    click(&mut app, Kind::Apply(false))?;
+    assert!(rx.is_empty());
+    Ok(())
+}
+
+fn lane03_application_page(
+    app: &mut App,
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+    outbox: &Outbox,
+    result: &TeamFinderResult,
+) -> Result {
+    click(app, Kind::Browse(false))?;
+    let _ = command(rx)?;
+    reply(
+        outbox,
+        encode_result(result).map_err(|error| format!("{error:?}"))?,
+    );
+    app.update();
+    Ok(())
+}
+
+fn lane03_apply(
+    app: &mut App,
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+) -> Result {
+    assert_eq!(lane03_apply_disabled(app), Some(false));
+    click(app, Kind::Apply(false))?;
+    let sent = command(rx)?;
+    assert_eq!((sent.capability, sent.command_type), (232, 445));
+    assert_eq!(
+        decode_member_action(&sent.payload).map_err(|error| format!("{error:?}"))?,
+        MemberAction::Request { leader: 7 }
+    );
+    Ok(())
+}
+
+fn lane03_apply_disabled(app: &mut App) -> Option<bool> {
+    app.world_mut()
+        .query::<(&Control, Has<InteractionDisabled>)>()
+        .iter(app.world())
+        .find_map(|(control, disabled)| (control.kind == Kind::Apply(false)).then_some(disabled))
 }

@@ -1,0 +1,32 @@
+[
+ {
+  "id": "L11-091",
+  "test": null,
+  "result": "uncovered",
+  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
+ },
+ {
+  "id": "L11-092",
+  "test": null,
+  "result": "uncovered",
+  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
+ },
+ {
+  "id": "L12-180",
+  "test": null,
+  "result": "uncovered",
+  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
+ },
+ {
+  "id": "L12-215",
+  "test": null,
+  "result": "uncovered",
+  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
+ },
+ {
+  "id": "L05-011",
+  "test": null,
+  "result": "uncovered",
+  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
+ }
+]

@@ -7,6 +7,7 @@ on:
       - tools/content-schema/validate_materialized_game_tree.py
       - content/world/transitions/**
       - content/world/placements/**
+      - content/world/spawns/**
       - content/world/worlds/**
       - content/world/objects/**
       - content/world/terrain/**
@@ -80,6 +81,8 @@ jobs:
           set -euo pipefail
           python test_world_authoring.py
           python test_world_base.py
+          python test_make_believe_map.py
+          python -m unittest test_radiant_hunt_floors
           python test_quest_access_bindings.py
           python test_edron_rework.py
           python test_minimap_draft.py

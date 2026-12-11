@@ -1,7 +1,9 @@
 //! Pure embedded Achievement catalogue parsing and admission.
 use crate::account_achievement::valid_catalogue_entry;
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::fmt::Write;
 
 /// Every `content/achievements/achievements-*.json` shard, in file-name order. A unit test keeps
 /// this list equal to the directory.
@@ -52,6 +54,37 @@ pub struct Entry {
     pub secret: bool,
 }
 
+impl Entry {
+    pub const fn is_public_active(&self) -> bool {
+        !self.secret && !self.retired
+    }
+}
+
+/// The validated native records and their shared projection revision.
+pub struct VersionedCatalogue {
+    pub revision: String,
+    pub entries: BTreeMap<String, Entry>,
+}
+
+impl VersionedCatalogue {
+    pub fn embedded() -> Result<Self, AchievementCatalogueError> {
+        Self::from_shards(&SHARDS)
+    }
+
+    pub fn from_shards(shards: &[&str]) -> Result<Self, AchievementCatalogueError> {
+        let entries = parse_shards(shards)?;
+        let mut hash = Sha256::new();
+        for shard in shards {
+            hash.update(shard.as_bytes());
+        }
+        let mut revision = String::from("sha256:");
+        for byte in hash.finalize() {
+            write!(revision, "{byte:02x}").map_err(|_| AchievementCatalogueError::InvalidDigest)?;
+        }
+        Ok(Self { revision, entries })
+    }
+}
+
 /// The catalogue could not be loaded; the server refuses readiness.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AchievementCatalogueError {
@@ -65,6 +98,8 @@ pub enum AchievementCatalogueError {
     DuplicateKey(String),
     /// No record at all.
     Empty,
+    /// A digest could not be formatted.
+    InvalidDigest,
 }
 
 /// Parse every shard as one catalogue, rejecting malformed or duplicate records.

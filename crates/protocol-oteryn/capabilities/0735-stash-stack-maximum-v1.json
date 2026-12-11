@@ -1,0 +1,17 @@
+{
+  "id": 735,
+  "name": "STASH_STACK_MAXIMUM_V1",
+  "constant": "stash::CAPABILITY_STASH_STACK_MAXIMUM_V1",
+  "requires": [
+    62
+  ],
+  "acceptance_requires": false,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

@@ -50,3 +50,106 @@ fn world_context_existing_look_and_bed_commands_cross_the_session() -> Result<()
         Ok(())
     }))?.join().map_err(|_| "context session thread failed")??
 }
+
+#[test]
+fn multi_offline_training_use_result_requires_capability_722() -> Result<(), BoxError> {
+    use world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1;
+    const SUPPORTED: &[u32] = &[
+        4,
+        6,
+        11,
+        15,
+        18,
+        21,
+        54,
+        604,
+        CAPABILITY_MULTI_OFFLINE_TRAINING_V1,
+    ];
+    const STATUE_PLACEMENT: &[u8] = &[2; 40];
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            block_on(async {
+                use oteryn_protocol_oteryn::world_map::{
+                    MapViewHeader, WorldMapViewSnapshot, encode_world_map_snapshot,
+                };
+                let map = encode_world_map_snapshot(&WorldMapViewSnapshot {
+                    header: MapViewHeader {
+                        content_generation: CONTENT_GENERATION,
+                        bundle_digest: [2; 32],
+                        reset_epoch: 0,
+                        origin: at(0, 0),
+                        first_visible_floor: 0,
+                    },
+                    tiles: vec![],
+                })
+                .map_err(|error| format!("{error:?}"))?;
+                let raw = [
+                    inventory_domain(0, &CharacterInventory::default())?,
+                    container_domain(0, &OpenContainer::default())?,
+                    (17, 0, 1, map),
+                ];
+                for selected in [true, false] {
+                    let (client, mut server) = tokio::io::duplex(64 * 1024);
+                    let raw = raw.clone();
+                    let peer = tokio::spawn(async move {
+                        let capabilities = if selected {
+                            SUPPORTED
+                        } else {
+                            &SUPPORTED[..SUPPORTED.len() - 1]
+                        };
+                        join_peer_with(
+                            &mut server,
+                            SUPPORTED,
+                            capabilities,
+                            &[],
+                            item_snapshot(vec![])?,
+                            &raw,
+                        )
+                        .await?;
+                        let frame = read_frame(&mut server).await?;
+                        let envelope = decode_wire_envelope(&frame)?;
+                        let command = envelope.client_command(1)?;
+                        assert_eq!(command.command_type, world_object::COMMAND_TYPE_USE_INTENT);
+                        assert_eq!(
+                            world_object::decode_use_intent(command.payload)
+                                .map_err(|error| format!("{error:?}"))?,
+                            world_object::WorldObjectTarget {
+                                placement: STATUE_PLACEMENT.to_vec(),
+                                expected_revision: 0,
+                            }
+                        );
+                        let payload =
+                            world_object::encode_use_result(UseDisposition::MultiOfflineTraining)
+                                .map_err(|error| format!("{error:?}"))?;
+                        let reply = encode_command_result(
+                            1,
+                            41,
+                            command.command_id,
+                            CommandStatus::Accepted,
+                            &payload,
+                        )?;
+                        write_frame(&mut server, &reply).await?;
+                        Ok::<(), BoxError>(())
+                    });
+                    let mut session = Session::admit(client, admission_with(SUPPORTED)?).await?;
+                    let result = session.use_object(STATUE_PLACEMENT, 0).await;
+                    if selected {
+                        assert_eq!(result?.disposition, UseDisposition::MultiOfflineTraining);
+                    } else {
+                        assert!(matches!(
+                            result,
+                            Err(SessionError::WorldObject(
+                                world_object::WorldObjectError::Malformed
+                            ))
+                        ));
+                    }
+                    peer.await??;
+                }
+                Ok::<(), BoxError>(())
+            })
+        })?
+        .join()
+        .map_err(|_| "multi-offline-training session thread failed")??
+}

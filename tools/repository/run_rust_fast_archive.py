@@ -13,7 +13,7 @@ import subprocess
 # A newly updated PR workflow can qualify an older exact head. Its helper is
 # then checked out from the immutable workflow SHA in a separate control tree.
 ROOT = Path(os.environ.get("GITHUB_WORKSPACE", Path(__file__).resolve().parents[2])).resolve()
-ROLES = {"all", "bins", "lib", *(f"{kind}-{n}" for kind in ("lib", "dispatch") for n in range(1, 4))}
+ROLES = {"all", "bins", "lib", *(f"lib-{n}" for n in range(1, 8)), *(f"dispatch-{n}" for n in range(1, 7))}
 PRIORITIES = '''[profile.rust-fast.junit]
 path = "junit.xml"
 
@@ -105,7 +105,8 @@ def run(directory, artifact, extract):
         raise ValueError("fast-test archive executable or test bundle is missing")
     nextest.chmod(0o755)
     expression = "|".join(f"package(={name})" for name in result["pending_packages"])
-    if re.fullmatch(r"(?:lib|dispatch)-[23]", result["role"]):
+    role = result["role"]
+    if role.startswith(("lib-", "dispatch-")) and not role.endswith("-1"):
         expression = f"({expression}) & test(gameplay_transport::monk_save::postgres_tests::)"
     extract.mkdir(parents=True, exist_ok=True)
     configuration = extract.with_suffix(".toml")
@@ -114,7 +115,7 @@ def run(directory, artifact, extract):
     junit.unlink(missing_ok=True)
     (directory / "junit.xml").unlink(missing_ok=True)
     code = subprocess.run([
-        "cargo", "+1.100.0", "nextest", "run", "--archive-file", str(artifact / "unit-tests.tar.zst"),
+        "cargo", "+1.100.1", "nextest", "run", "--archive-file", str(artifact / "unit-tests.tar.zst"),
         "--workspace-remap", ".", "--extract-to", str(extract),
         "--config-file", str(configuration), "--profile", "rust-fast", "-E", expression,
         "--partition", f'hash:{result["shard"]}', "--no-tests=pass", "--no-fail-fast",

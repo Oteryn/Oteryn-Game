@@ -38,7 +38,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
 }
 
 fn refused(error: DurabilityError) -> Dispatch {
-    if matches!(error, DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded) {
+    if error.is_holder_unavailable() || matches!(error, DurabilityError::RootPassDeadlineExceeded) {
         Dispatch::Reply(
             crate::foundation::CommandStatus::Rejected,
             oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
@@ -48,6 +48,6 @@ fn refused(error: DurabilityError) -> Dispatch {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "party_skull/tests.rs"]
 mod tests;

@@ -31,20 +31,42 @@ struct Control {
     action: Option<usize>,
 }
 
-/// What the built window was made from; a change rebuilds it.
+/// The Cyclopedia page that hosts the existing Character Titles form.
+#[derive(Component)]
+pub(super) struct TitlesHost;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Host {
+    Window(usize),
+    TitlesTab(Entity),
+}
+
+impl Host {
+    fn window_form(self) -> Option<FeatureForm> {
+        match self {
+            Self::Window(index) => FeatureForm::all().get(index).copied(),
+            Self::TitlesTab(_) => None,
+        }
+    }
+}
+
+/// What the built form was made from; a change rebuilds it.
 #[derive(PartialEq, Eq)]
 struct Layout {
-    form: usize,
+    host: Host,
     title: &'static str,
     labels: &'static [&'static str],
     buttons: &'static [&'static str],
+    localized_captions: bool,
     fields: Vec<String>,
 }
 struct Shown {
     layout: Layout,
     root: Entity,
+    panel: Entity,
     text: String,
     pending: bool,
+    cooldown_cursor: Option<String>,
 }
 #[derive(Resource, Default)]
 struct FormWindow {
@@ -53,14 +75,23 @@ struct FormWindow {
     order: Vec<usize>,
     shown: Option<Shown>,
     /// A pressed form button, submitted once the text editors settled this frame.
-    request: Option<(usize, usize)>,
+    request: Option<(Entity, usize)>,
 }
 
 pub(super) fn install(app: &mut App) {
     app.init_resource::<FormWindow>()
         .init_resource::<podium::PodiumArtwork>()
         .add_message::<KeyboardInput>()
-        .add_systems(Update, (keyboard, project, podium::project).chain())
+        .add_systems(
+            Update,
+            (
+                keyboard,
+                project.after(super::cyclopedia::Projection),
+                podium::project,
+                hireling_preview,
+            )
+                .chain(),
+        )
         .add_systems(PostUpdate, finish.after(bevy::text::EditableTextSystems));
 }
 
@@ -84,16 +115,16 @@ fn keyboard(
     if !guard.allows(shown.root) {
         return;
     }
-    let form = shown.layout.form;
-    state.request = None;
-    if let (Some(play), Some(entry)) = (&owner.play, FeatureForm::all().get(form)) {
-        play.link.feature_form_close(*entry);
+    if let (Some(play), Some(form)) = (&owner.play, shown.layout.host.window_form()) {
+        state.request = None;
+        play.link.feature_form_close(form);
     }
 }
 
 /// The shown window's summary text and buttons, updated in place while its layout holds.
 #[derive(SystemParam)]
 struct ShownWidgets<'w, 's> {
+    titles_host: Query<'w, 's, Entity, With<TitlesHost>>,
     summaries: Query<'w, 's, &'static mut Text, With<Summary>>,
     controls: Query<'w, 's, (Entity, &'static Control)>,
 }
@@ -109,17 +140,18 @@ fn project(
 ) {
     let generation = owner.generation();
     if state.generation != Some(generation) || owner.play.is_none() {
+        despawn(&mut commands, &mut state, &mut focus, &fields);
         state.generation = Some(generation);
         state.order.clear();
         state.request = None;
     }
-    let mut top: Option<(usize, FormView)> = None;
+    let mut top: Option<(Host, FormView)> = None;
     if let Some(play) = &owner.play {
         let mut open = Vec::new();
         for (index, form) in FeatureForm::all().iter().enumerate() {
             play.link.feature_form_tick(*form);
             let view = play.link.feature_form_view(*form);
-            if view.open {
+            if view.open || view.suspended {
                 open.push((index, view));
             }
         }
@@ -131,24 +163,35 @@ fn project(
                 state.order.push(*index);
             }
         }
-        if let Some(last) = state.order.last() {
-            top = open.into_iter().find(|(index, _)| index == last);
+        if let Ok(page) = shown_widgets.titles_host.single() {
+            top = Some((
+                Host::TitlesTab(page),
+                play.link.feature_form_view(FeatureForm::CHARACTER_TITLES),
+            ));
+        } else {
+            top = open
+                .into_iter()
+                .filter(|(_, view)| view.open)
+                .max_by_key(|(index, _)| state.order.iter().position(|at| at == index))
+                .map(|(index, view)| (Host::Window(index), view));
         }
     }
-    let Some((form, view)) = top else {
+    let Some((host, view)) = top else {
         despawn(&mut commands, &mut state, &mut focus, &fields);
         return;
     };
     let layout = Layout {
-        form,
+        host,
         title: view.title,
         labels: view.labels,
         buttons: view.buttons,
+        localized_captions: view.localized_captions,
         fields: view.fields,
     };
     if let Some(shown) = &mut state.shown
         && shown.layout == layout
     {
+        shown.cooldown_cursor = view.cooldown_cursor;
         if shown.text != view.text {
             for mut text in &mut shown_widgets.summaries {
                 text.0.clone_from(&view.text);
@@ -170,7 +213,7 @@ fn project(
         return;
     }
     despawn(&mut commands, &mut state, &mut focus, &fields);
-    let root = build(
+    let (root, panel) = build(
         &mut commands,
         &skin,
         generation,
@@ -181,8 +224,10 @@ fn project(
     state.shown = Some(Shown {
         layout,
         root,
+        panel,
         text: view.text,
         pending: view.pending,
+        cooldown_cursor: view.cooldown_cursor,
     });
 }
 
@@ -196,7 +241,8 @@ fn despawn(
         if focus.get().is_some_and(|entity| fields.contains(entity)) {
             focus.clear();
         }
-        commands.entity(shown.root).despawn();
+        commands.entity(shown.root).try_despawn();
+        state.request = None;
     }
 }
 
@@ -220,13 +266,13 @@ fn activate(
     {
         return;
     }
-    let form = shown.layout.form;
+    let host = shown.layout.host;
     match control.action {
-        Some(action) => state.request = Some((form, action)),
+        Some(action) => state.request = Some((control.root, action)),
         None => {
             state.request = None;
-            if let (Some(play), Some(entry)) = (&owner.play, FeatureForm::all().get(form)) {
-                play.link.feature_form_close(*entry);
+            if let (Some(play), Some(form)) = (&owner.play, host.window_form()) {
+                play.link.feature_form_close(form);
             }
         }
     }
@@ -238,7 +284,7 @@ fn finish(
     mut state: ResMut<FormWindow>,
     fields: Query<(&Field, &EditableText)>,
 ) {
-    let Some((form, action)) = state.request else {
+    let Some((root, action)) = state.request else {
         return;
     };
     if fields.iter().any(|(_, text)| {
@@ -254,17 +300,23 @@ fn finish(
     let Some(shown) = &state.shown else {
         return;
     };
-    if shown.layout.form != form
+    if shown.root != root
         || state.generation != Some(owner.generation())
         || owner.modal_active()
         || !guard.allows(shown.root)
     {
         return;
     }
-    let (Some(play), Some(entry)) = (&owner.play, FeatureForm::all().get(form)) else {
+    let Some(play) = &owner.play else {
         return;
     };
     if play.view.gameplay_input_blocked(&play.link) {
+        return;
+    }
+    if shown.layout.title == FeatureForm::COOLDOWN_TRACKER_TITLE && action == 1 {
+        if let Some(cursor) = &shown.cooldown_cursor {
+            play.link.boss_cooldown_tracker_page(cursor);
+        }
         return;
     }
     let mut values = shown.layout.fields.clone();
@@ -289,17 +341,14 @@ fn finish(
     {
         return;
     }
-    play.link.feature_form_submit(*entry, action, values);
+    if let Some(form) = shown.layout.host.window_form() {
+        play.link.feature_form_submit(form, action, values);
+    } else {
+        play.link.embedded_titles_submit(action, values);
+    }
 }
 
-fn build(
-    commands: &mut Commands,
-    skin: &Skins,
-    generation: u64,
-    layout: &Layout,
-    text: &str,
-    pending: bool,
-) -> Entity {
+fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, Entity) {
     let root = commands
         .spawn((
             GameModal,
@@ -340,7 +389,35 @@ fn build(
         ))
         .id();
     commands.entity(root).add_child(panel);
-    source::dialog_caption(commands, panel, layout.title, skin.font.clone());
+    source::dialog_caption(commands, panel, title, skin.font.clone());
+    (root, panel)
+}
+
+fn build(
+    commands: &mut Commands,
+    skin: &Skins,
+    generation: u64,
+    layout: &Layout,
+    text: &str,
+    pending: bool,
+) -> (Entity, Entity) {
+    let (root, panel) = match layout.host {
+        Host::TitlesTab(parent) => {
+            let panel = commands
+                .spawn(Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    min_height: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(5.),
+                    ..default()
+                })
+                .id();
+            commands.entity(parent).add_child(panel);
+            (panel, panel)
+        }
+        Host::Window(_) => build_window(commands, skin, layout.title),
+    };
     let content = commands
         .spawn((
             ScrollArea,
@@ -363,10 +440,17 @@ fn build(
         ))
         .id();
     commands.entity(content).add_child(summary);
+    let caption = |source: &'static str| {
+        if layout.localized_captions || matches!(layout.host, Host::TitlesTab(_)) {
+            oteryn_client_ui::localization::tr(source)
+        } else {
+            source
+        }
+    };
     for (index, prompt) in layout.labels.iter().enumerate() {
         let label = commands
             .spawn(source::text(
-                *prompt,
+                caption(prompt),
                 source::font(skin.font.clone(), false),
             ))
             .id();
@@ -409,8 +493,8 @@ fn build(
         .iter()
         .enumerate()
         .map(|(index, caption)| (Some(index), *caption))
-        .chain(std::iter::once((None, "Close")));
-    for (action, caption) in actions {
+        .chain(matches!(layout.host, Host::Window(_)).then_some((None, "Close")));
+    for (action, label) in actions {
         let button = commands
             .spawn((
                 source::button(skin.buttons.clone(), 120.),
@@ -426,12 +510,163 @@ fn build(
             commands.entity(button).insert(InteractionDisabled);
         }
         let text = commands
-            .spawn(source::button_caption(caption, skin.font.clone()))
+            .spawn(source::button_caption(caption(label), skin.font.clone()))
             .id();
         commands.entity(button).add_child(text);
         commands.entity(footer).add_child(button);
     }
-    root
+    (root, panel)
+}
+
+type OutfitArtwork = super::outfit::preview::Assets;
+
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+struct HirelingPreview {
+    panel: Entity,
+    look_type: u16,
+    colours: Option<[[u8; 3]; 4]>,
+}
+
+#[derive(SystemParam)]
+struct HirelingPreviewWidgets<'w, 's> {
+    fields: Query<'w, 's, (&'static Field, &'static EditableText)>,
+    previews: Query<'w, 's, (Entity, &'static HirelingPreview)>,
+    images: ResMut<'w, Assets<Image>>,
+}
+
+fn hireling_preview(
+    mut commands: Commands,
+    owner: NonSend<HostOwner>,
+    window: Res<FormWindow>,
+    skins: Res<Skins>,
+    mut widgets: HirelingPreviewWidgets,
+    mut artwork: Local<Option<Result<OutfitArtwork, String>>>,
+) {
+    use oteryn_client_ui::hireling_management::{outfits, wire};
+    let wanted = (|| {
+        let shown = window.shown.as_ref()?;
+        if shown.layout.title != tr!("Hireling management") {
+            return None;
+        }
+        let play = owner.play.as_ref()?;
+        let panel = play.link.hireling_management_panel();
+        let entry = panel
+            .entries
+            .iter()
+            .find(|entry| Some(entry.hireling) == panel.identity)?;
+        let mut draft = [None; 5];
+        for (field, text) in &widgets.fields {
+            if let Some(slot) = field.0.checked_sub(1).and_then(|i| draft.get_mut(i)) {
+                *slot = text.value().to_string().trim().parse::<u16>().ok();
+            }
+        }
+        let (look_type, colors) = match panel.pending {
+            Some(wire::Request::Outfit {
+                hireling,
+                look_type,
+                colors,
+            }) if hireling == entry.hireling => (look_type, colors),
+            _ => {
+                let look = draft[0]
+                    .and_then(|index| index.checked_sub(1))
+                    .and_then(|index| {
+                        outfits(entry)
+                            .get(usize::from(index))
+                            .map(|&(_, look)| look)
+                    })
+                    .unwrap_or(entry.look_type);
+                let colors = std::array::from_fn(|i| {
+                    draft[i + 1]
+                        .and_then(|color| u8::try_from(color).ok())
+                        .unwrap_or(entry.colors[i])
+                });
+                (look, colors)
+            }
+        };
+        let colours = play
+            .link
+            .appearance_panel()
+            .catalogue
+            .and_then(|catalogue| {
+                let [head, body, legs, feet] = colors.map(usize::from);
+                Some([
+                    *catalogue.palette.get(head)?,
+                    *catalogue.palette.get(body)?,
+                    *catalogue.palette.get(legs)?,
+                    *catalogue.palette.get(feet)?,
+                ])
+            });
+        Some(HirelingPreview {
+            panel: shown.panel,
+            look_type,
+            colours,
+        })
+    })();
+    for (entity, preview) in &widgets.previews {
+        if Some(*preview) == wanted {
+            return;
+        }
+        commands.entity(entity).try_despawn();
+    }
+    let Some(preview) = wanted else {
+        return;
+    };
+    let rendered = artwork
+        .get_or_insert_with(|| {
+            let root = std::env::var_os(crate::map::ASSET_DIR_ENV).map(std::path::PathBuf::from);
+            #[cfg(test)]
+            let root = root
+                .or_else(|| Some(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")));
+            OutfitArtwork::load(&root.ok_or_else(|| tr!("Outfit preview unavailable").to_owned())?)
+        })
+        .as_mut()
+        .ok()
+        .and_then(|art| {
+            art.draw_portrait(u32::from(preview.look_type), 0, preview.colours)
+                .ok()
+        });
+    if let Some(mut pixels) = rendered {
+        for pixel in pixels.as_chunks_mut::<4>().0 {
+            pixel[3] = 255;
+        }
+        use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+        let image = widgets.images.add(Image::new(
+            Extent3d {
+                width: 96,
+                height: 96,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            pixels,
+            TextureFormat::Bgra8UnormSrgb,
+            bevy::asset::RenderAssetUsages::default(),
+        ));
+        let entity = commands
+            .spawn((
+                preview,
+                Name::new("hireling.outfit-preview"),
+                ImageNode::new(image),
+                Node {
+                    width: px(96.),
+                    height: px(96.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ))
+            .id();
+        commands.entity(preview.panel).add_child(entity);
+    } else {
+        let entity = commands
+            .spawn((
+                preview,
+                source::text(
+                    tr!("Outfit preview unavailable"),
+                    source::font(skins.font.clone(), false),
+                ),
+            ))
+            .id();
+        commands.entity(preview.panel).add_child(entity);
+    }
 }
 
 #[path = "feature_forms/podium.rs"]

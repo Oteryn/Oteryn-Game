@@ -7,12 +7,13 @@ pub fn panel_text(p: &super::HotkeyEquipPanel) -> String {
     if p.pending {
         s.push_str(tr!("\nWaiting for the server; item hotkeys are locked."));
     }
-    if let Some(v) = p.outcome {
-        s.push_str(&lfmt!("\nResult: {v:?}", v = v))
-    }
     if let Some(f) = &p.feedback {
         s.push('\n');
-        s.push_str(f)
+        s.push_str(f);
+    } else if !p.pending
+        && let Some(outcome) = p.outcome
+    {
+        s.push_str(&lfmt!("\nResult: {}", super::outcome_label(outcome)));
     }
     s
 }

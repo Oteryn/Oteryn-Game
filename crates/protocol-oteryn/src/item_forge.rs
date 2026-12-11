@@ -6,6 +6,77 @@ pub const COMMAND_TYPE_ITEM_FORGE: u32 = 181;
 pub const COMMAND_TYPE_FORGE_DUST_QUERY: u32 = 668;
 pub const MAX_HISTORY: u8 = 50;
 pub const REQUEST_BYTES: usize = 51;
+const REFUSAL_PREFIX: u8 = 0xf6;
+
+/// Stable, forge-specific refusal detail carried in the payload of a rejected command.
+/// Sent only when the session selects `REFUSAL_DETAIL_V1`. An uncertain outcome
+/// leaves the mutation unresolved under its original occurrence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum RefusalReason {
+    InvalidRequest = 1,
+    CapabilityUnavailable = 2,
+    SessionStale = 3,
+    Busy = 4,
+    CharacterDead = 5,
+    ControlUnavailable = 6,
+    NotAtForge = 7,
+    InvalidItemHandle = 8,
+    UnsupportedItem = 9,
+    WrongTier = 10,
+    WrongClassification = 11,
+    ItemsNotMatching = 12,
+    ConvergenceRules = 13,
+    InsufficientDust = 14,
+    InsufficientGold = 15,
+    InsufficientCores = 16,
+    InsufficientSlivers = 17,
+    NoRoom = 18,
+    Overweight = 19,
+    MaximumDustLimit = 20,
+    DustLimitChanged = 21,
+    Uncertain = 22,
+}
+
+impl RefusalReason {
+    #[must_use]
+    pub const fn encode(self) -> [u8; 2] {
+        [REFUSAL_PREFIX, self as u8]
+    }
+
+    #[must_use]
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        let [prefix, reason] = bytes else { return None };
+        if *prefix != REFUSAL_PREFIX {
+            return None;
+        }
+        Some(match reason {
+            1 => Self::InvalidRequest,
+            2 => Self::CapabilityUnavailable,
+            3 => Self::SessionStale,
+            4 => Self::Busy,
+            5 => Self::CharacterDead,
+            6 => Self::ControlUnavailable,
+            7 => Self::NotAtForge,
+            8 => Self::InvalidItemHandle,
+            9 => Self::UnsupportedItem,
+            10 => Self::WrongTier,
+            11 => Self::WrongClassification,
+            12 => Self::ItemsNotMatching,
+            13 => Self::ConvergenceRules,
+            14 => Self::InsufficientDust,
+            15 => Self::InsufficientGold,
+            16 => Self::InsufficientCores,
+            17 => Self::InsufficientSlivers,
+            18 => Self::NoRoom,
+            19 => Self::Overweight,
+            20 => Self::MaximumDustLimit,
+            21 => Self::DustLimitChanged,
+            22 => Self::Uncertain,
+            _ => return None,
+        })
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -138,6 +209,42 @@ impl Request {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_forge_refusal_reason_round_trips() {
+        let reasons = [
+            RefusalReason::InvalidRequest,
+            RefusalReason::CapabilityUnavailable,
+            RefusalReason::SessionStale,
+            RefusalReason::Busy,
+            RefusalReason::CharacterDead,
+            RefusalReason::ControlUnavailable,
+            RefusalReason::NotAtForge,
+            RefusalReason::InvalidItemHandle,
+            RefusalReason::UnsupportedItem,
+            RefusalReason::WrongTier,
+            RefusalReason::WrongClassification,
+            RefusalReason::ItemsNotMatching,
+            RefusalReason::ConvergenceRules,
+            RefusalReason::InsufficientDust,
+            RefusalReason::InsufficientGold,
+            RefusalReason::InsufficientCores,
+            RefusalReason::InsufficientSlivers,
+            RefusalReason::NoRoom,
+            RefusalReason::Overweight,
+            RefusalReason::MaximumDustLimit,
+            RefusalReason::DustLimitChanged,
+            RefusalReason::Uncertain,
+        ];
+        for (code, reason) in (1..=22).zip(reasons) {
+            assert_eq!(reason.encode(), [0xf6, code]);
+            assert_eq!(RefusalReason::decode(&reason.encode()), Some(reason));
+        }
+        assert_eq!(RefusalReason::decode(&[]), None);
+        assert_eq!(RefusalReason::decode(&[0, 1]), None);
+        assert_eq!(RefusalReason::decode(&[REFUSAL_PREFIX, 1, 0]), None);
+        assert_eq!(RefusalReason::decode(&[REFUSAL_PREFIX, 23]), None);
+    }
 
     #[test]
     fn operations_require_canonical_items_and_history() {

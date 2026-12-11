@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
+// The collect predicate totals carried quantities across stacks. Royal Costume
+// Outfits requires 15,000 Silver Tokens in its selected possession stage.
+const MAX_COLLECTED_ITEM_COUNT: u16 = 15_000;
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CollectedItem {
@@ -25,6 +29,11 @@ pub struct Collection {
 }
 
 impl Collection {
+    /// Stable identity of the complete authored custody predicate.
+    pub fn definition_identity(&self) -> Result<[u8; 32], serde_json::Error> {
+        Ok(Sha256::digest(serde_json::to_vec(self)?).into())
+    }
+
     pub(super) fn validate(&self, quest: &BoundQuest) -> Result<(), String> {
         if !crate::quest::valid_quest_key(&self.key)
             || !self.key.starts_with("oteryn:quest-collection/")
@@ -45,7 +54,7 @@ impl Collection {
         for input in &self.items {
             if !crate::quest::valid_quest_key(&input.item)
                 || !input.item.starts_with("oteryn:item.")
-                || !(1..=100).contains(&input.count)
+                || !(1..=MAX_COLLECTED_ITEM_COUNT).contains(&input.count)
                 || input.key_number == Some(0)
                 || !inputs.insert((&input.item, input.key_number))
                 || self.items.iter().any(|other| {
@@ -78,8 +87,9 @@ impl Collection {
         quest: &str,
         completes: bool,
     ) -> Result<QuestTransition, String> {
-        let binding: [u8; 32] =
-            Sha256::digest(serde_json::to_vec(self).map_err(|e| e.to_string())?).into();
+        let binding = self
+            .definition_identity()
+            .map_err(|error| error.to_string())?;
         Ok(QuestTransition {
             key: self.key.clone(),
             quest: quest.into(),
@@ -98,3 +108,6 @@ impl Collection {
         })
     }
 }
+
+#[cfg(test)]
+mod r4a4_royal_costume_collection;

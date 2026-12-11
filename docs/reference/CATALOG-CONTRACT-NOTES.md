@@ -52,7 +52,7 @@ cargo run --locked --quiet -p oteryn-gameplay-content --bin oteryn-game-platform
 
 ## Explicit unresolved capability gate
 
-**CATALOG is BLOCKED for supported public payloads.** Export contract §15
+**CATALOG is BLOCKED for supported public payloads.** Export contract §16
 requires an explicit capability payload contract and matching fail-closed
 Platform validator before promoting a capability. Neither a native key nor a
 candidate authoring record is that evidence. `PublicContentView::native_input`
@@ -297,7 +297,7 @@ limits both apply and fail closed; there is no truncation. Preserve canonical
 sorting and semantic/transport digest rules. No new numeric registry allocation
 or migration is reserved by this design.
 
-After matching Game payload and Platform validators exist (§15), initial area
+After matching Game payload and Platform validators exist (§16), initial area
 coverage is at most `supported/partial`; unsupported source families, excluded
 population and unadmitted geometry prevent an authoritative-empty or complete
 claim. Before that proof exists, a future 1.1.0 producer declares area

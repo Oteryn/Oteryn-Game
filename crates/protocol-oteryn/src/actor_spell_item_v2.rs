@@ -1,7 +1,8 @@
 //! Unallocated additive candidate for an exact rune ItemInstance. Capability
 //! and command numbers belong to the owning registry/Hello negotiation.
 use crate::actor_spell::{
-    ActorSpellError, SpellCastIntent, decode_spell_cast_intent, encode_spell_cast_intent,
+    ActorSpellError, SpellCastIntent, SpellTarget, decode_spell_cast_intent,
+    encode_spell_cast_intent,
 };
 
 pub const CAPABILITY_NAME: &str = "ACTOR_SPELL_ITEM_INSTANCE_V2";
@@ -22,7 +23,8 @@ pub struct TargetItemInstance {
     pub expected_state_revision: u64,
 }
 fn valid(value: &ItemSpellCastIntent) -> bool {
-    value.rune_item_instance[6] >> 4 == 7
+    value.intent.target != SpellTarget::SelfOrigin
+        && value.rune_item_instance[6] >> 4 == 7
         && value.rune_item_instance[8] >> 6 == 2
         && value.expected_state_revision > 0
         && value.target_item.is_none_or(|target| {
@@ -164,6 +166,15 @@ mod tests {
         assert_eq!(
             decode_item_spell_cast_intent(&encode_item_spell_cast_intent(&value).unwrap()).unwrap(),
             value
+        );
+    }
+    #[test]
+    fn item_command_cannot_encode_self_origin() {
+        let mut cast = value();
+        cast.intent.target = SpellTarget::SelfOrigin;
+        assert_eq!(
+            encode_item_spell_cast_intent(&cast),
+            Err(ActorSpellError::Malformed)
         );
     }
     #[test]

@@ -236,7 +236,7 @@ pub(super) async fn talk(
     let Some(fence) = command.item_fence else {
         return Some(rejected());
     };
-    let Some(permit) = admission.spell_lane_permit().await else {
+    let Some(permit) = admission.optional_spell_lane_permit().await else {
         return Some(rejected());
     };
     if !admission
@@ -349,7 +349,7 @@ pub(super) async fn talk(
                 admission.holder,
                 fence,
                 request,
-                &NativeItemWeights(native),
+                &NativeItemWeights(native).with_suspended_imbuements(admission, None),
             )
             .await
     } else if recipe.npc == "oteryn:npc.seymour" {
@@ -360,7 +360,7 @@ pub(super) async fn talk(
                 admission.holder,
                 fence,
                 request,
-                &NativeItemWeights(native),
+                &NativeItemWeights(native).with_suspended_imbuements(admission, None),
             )
             .await
     } else {
@@ -371,7 +371,7 @@ pub(super) async fn talk(
                 admission.holder,
                 fence,
                 request,
-                &NativeItemWeights(native),
+                &NativeItemWeights(native).with_suspended_imbuements(admission, None),
             )
             .await
     };

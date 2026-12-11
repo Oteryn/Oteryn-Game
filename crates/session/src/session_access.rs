@@ -45,33 +45,51 @@ impl<S: SessionStream> Session<S> {
     /// after every chunk and the matching `SnapshotCommit` have validated - never per chunk, since
     /// a multi-chunk transfer may split a body field at any byte offset. Every frame read is
     /// bounded by `admission.deadline`.
-    pub async fn admit(mut stream: S, admission: Admission<'_>) -> Result<Self, SessionError> {
+    pub async fn admit(stream: S, admission: Admission<'_>) -> Result<Self, SessionError> {
+        Self::admit_with_acceptance(stream, admission)
+            .await
+            .map_err(AdmissionError::into_source)
+    }
+
+    /// The detailed form of [`Self::admit`], retaining the accepted session id when the join
+    /// snapshot fails after `ServerAccepted`.
+    pub async fn admit_with_acceptance(
+        mut stream: S,
+        admission: Admission<'_>,
+    ) -> Result<Self, AdmissionError> {
+        let before_acceptance = AdmissionError::before_acceptance;
         let bootstrap = encode_client_bootstrap(&ClientBootstrapValue {
             schema_revision: admission.schema_revision,
             character_id: admission.character_id,
             admission_material: admission.admission_material,
             client_build_id: admission.client_build_id,
             supported_capabilities: admission.supported_capabilities,
-        })?;
+        })
+        .map_err(|error| before_acceptance(error.into()))?;
         bounded(
             admission.deadline,
             "client bootstrap",
             write_frame(&mut stream, &bootstrap),
         )
-        .await?;
+        .await
+        .map_err(before_acceptance)?;
 
         let accepted = bounded(
             admission.deadline,
             "ServerAccepted",
             read_frame(&mut stream),
         )
-        .await?;
-        let accepted_envelope = decode_wire_envelope(&accepted)?;
+        .await
+        .map_err(before_acceptance)?;
+        let accepted_envelope =
+            decode_wire_envelope(&accepted).map_err(|error| before_acceptance(error.into()))?;
         // Pre-admission server traffic: direction, phase (Bootstrap), sequencing
         // (unsequenced) and a
         // zero envelope `connection_generation` (FND-02 §8/§11/§12/§14) are checked before this
         // frame's payload is consumed at all.
-        accepted_envelope.validate(Direction::ServerToClient, false)?;
+        accepted_envelope
+            .validate(Direction::ServerToClient, false)
+            .map_err(|error| before_acceptance(error.into()))?;
         if accepted_envelope.message_type() == MessageType::ProtocolError
             && let Ok(refusal) = decode_protocol_error(accepted_envelope.payload())
             && ADMISSION_REFUSAL_CODES.contains(&refusal.error_code)
@@ -81,29 +99,53 @@ impl<S: SessionStream> Session<S> {
             && refusal.expected_command_id == 0
             && refusal.expected_server_sequence == 0
         {
-            let capacity = admission_queue::decode_capacity(accepted_envelope.payload())?;
+            if refusal.error_code == FoundationProtocolError::AdmissionPremiumRequired.code() {
+                let Some(trigger) =
+                    premium_refusal::decode_premium_refusal(accepted_envelope.payload())
+                        .map_err(|error| before_acceptance(error.into()))?
+                else {
+                    return Err(before_acceptance(
+                        FoundationProtocolError::MalformedEnvelope.into(),
+                    ));
+                };
+                if !admission
+                    .supported_capabilities
+                    .contains(&premium_refusal::CAPABILITY_PREMIUM_REFUSAL_V1)
+                {
+                    return Err(before_acceptance(
+                        FoundationProtocolError::MalformedEnvelope.into(),
+                    ));
+                }
+                return Err(before_acceptance(SessionError::PremiumRequired(trigger)));
+            }
+            let capacity = admission_queue::decode_capacity(accepted_envelope.payload())
+                .map_err(|error| before_acceptance(error.into()))?;
             if matches!(
                 capacity,
                 Some(admission_queue::CapacityRefusal::ChannelFull)
             ) {
-                return Err(SessionError::ChannelFull {
+                return Err(before_acceptance(SessionError::ChannelFull {
                     code: refusal.error_code,
-                });
+                }));
             }
             if let Some(admission_queue::CapacityRefusal::Queued(queue)) = capacity {
-                return Err(SessionError::AdmissionQueued {
+                return Err(before_acceptance(SessionError::AdmissionQueued {
                     code: refusal.error_code,
                     queue,
-                });
+                }));
             }
-            return Err(SessionError::AdmissionRefused {
+            return Err(before_acceptance(SessionError::AdmissionRefused {
                 code: refusal.error_code,
-            });
+            }));
         }
         if accepted_envelope.message_type() != MessageType::ServerAccepted {
-            return Err(SessionError::NotAdmitted(accepted_envelope.message_type()));
+            return Err(before_acceptance(SessionError::NotAdmitted(
+                accepted_envelope.message_type(),
+            )));
         }
-        let accepted_fields = decode_server_accepted(accepted_envelope.payload())?;
+        let accepted_fields = decode_server_accepted(accepted_envelope.payload())
+            .map_err(|error| before_acceptance(error.into()))?;
+        let accepted_session = *accepted_fields.game_session_id.as_bytes();
         let session_generation = accepted_fields.connection_generation;
         // CAP-NEG-1: the server selects only from the advertised set; anything else is a violation.
         if let Some(&capability) = accepted_fields
@@ -111,13 +153,26 @@ impl<S: SessionStream> Session<S> {
             .iter()
             .find(|id| !admission.supported_capabilities.contains(id))
         {
-            return Err(SessionError::CapabilityNotRequested(capability));
+            return Err(AdmissionError::after_acceptance(
+                accepted_session,
+                SessionError::CapabilityNotRequested(capability),
+            ));
         }
         let bulletin =
             oteryn_protocol_oteryn::bulletin::document_from_acceptance(accepted_envelope.payload())
                 .ok()
                 .flatten()
                 .map(str::to_owned);
+        let reconnect_material = accepted_envelope
+            .reconnect_material()
+            .map_err(|error| AdmissionError::after_acceptance(accepted_session, error.into()))?
+            .map(|bytes| {
+                recovery::ReconnectProof::new(
+                    bytes,
+                    accepted_fields.game_session_id,
+                    session_generation,
+                )
+            });
         let mut session = Self::read_join(
             stream,
             admission.deadline,
@@ -132,9 +187,23 @@ impl<S: SessionStream> Session<S> {
                 recovery_sequence: None,
             },
         )
-        .await?;
+        .await
+        .map_err(|error| AdmissionError::after_acceptance(accepted_session, error))?;
         session.bulletin = bulletin;
+        session.reconnect_material = reconnect_material;
+        session.admission_connection_trace = accepted_fields.connection_trace;
+        session.admission_channel_id = Some(*accepted_fields.channel_id.as_bytes());
         Ok(session)
+    }
+
+    /// The World and Channel identified by the node in its fresh admission response.
+    pub fn admission_route(&self) -> Option<([u8; 16], [u8; 16])> {
+        Some((self.world_id, self.admission_channel_id?))
+    }
+
+    /// The server trace attached to fresh admission, if one was sent.
+    pub fn admission_connection_trace(&self) -> Option<[u8; 16]> {
+        self.admission_connection_trace
     }
 
     pub fn bulletin(&self) -> Option<&str> {

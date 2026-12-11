@@ -226,6 +226,7 @@ fn case(protected: bool, stale: bool) -> TestResult {
         };
         deps.initialize(&owner).await;
         track(&owner, &deps)?;
+        deps.bind_current_lease(&owner).await?;
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         // Complete the training admission prerequisites before driving the router directly.

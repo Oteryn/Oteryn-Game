@@ -1,9 +1,9 @@
+use super::input::bulk::exchange::{BulkAttempt, Feedback};
 use crate::combat_input::PlayCommand;
 use crate::play::{
-    Outbox, PlayLink,
+    PlayLink,
     mailbox::{Mailbox, lock},
 };
-use oteryn_client_runtime::inventory::MoveResponse;
 use tokio::sync::mpsc::UnboundedSender;
 
 impl PlayLink {
@@ -23,22 +23,10 @@ pub(in crate::play) fn move_all(
     {
         return false;
     }
-    let Some(requests) = mailbox.containers.move_all(destination_view) else {
-        return false;
-    };
-    if commands.send(PlayCommand::MoveContents(requests)).is_err() {
-        mailbox.containers.bulk.pending = false;
-        mailbox.containers.bulk.feedback = Some("Session ended");
-        return false;
-    }
-    mailbox.item_movement.pending = true;
-    true
-}
-impl Outbox {
-    pub(in crate::play) fn container_bulk_result(&self, response: Option<MoveResponse>) -> bool {
-        let mut mailbox = lock(&self.0);
-        let more = mailbox.containers.bulk_result(response);
-        mailbox.item_movement.pending = more;
-        more
-    }
+    mailbox
+        .containers
+        .plan_move_all(destination_view)
+        .and_then(|requests| BulkAttempt::first(requests, Feedback::Container))
+        .and_then(|request| mailbox.register_ordered_exchange(commands, request))
+        .is_some()
 }

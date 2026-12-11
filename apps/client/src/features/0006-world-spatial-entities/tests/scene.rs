@@ -422,12 +422,8 @@ fn play_view_rebuild_retains_the_same_cached_image() -> Result<(), BatchError> {
     Ok(())
 }
 
-#[test]
-fn nx8_influenced_and_fiendish_markers_follow_creature_presentation() -> Result<(), BatchError> {
-    let tile = TileCoord::new(100, 200);
-    let mut scene =
-        Scene::centered_on(Arc::new(World::builtin()?), None, tile, StepDir::South, &[])?;
-    let mut entry = VisibleAppearance {
+fn forge_creature_appearance() -> Result<VisibleAppearance, BatchError> {
+    Ok(VisibleAppearance {
         light: None,
         forge_stacks: Some(3),
         entity: oteryn_session::WorldSpatialEntity {
@@ -453,7 +449,15 @@ fn nx8_influenced_and_fiendish_markers_follow_creature_presentation() -> Result<
             },
         },
         look: None,
-    };
+    })
+}
+
+#[test]
+fn nx8_influenced_and_fiendish_markers_follow_creature_presentation() -> Result<(), BatchError> {
+    let tile = TileCoord::new(100, 200);
+    let mut scene =
+        Scene::centered_on(Arc::new(World::builtin()?), None, tile, StepDir::South, &[])?;
+    let mut entry = forge_creature_appearance()?;
     scene.set_presentations_from(std::slice::from_ref(&entry), 0, None)?;
     assert_eq!(
         scene.names[0].1,
@@ -826,3 +830,25 @@ fn parity_a_health_updates_recolour_cached_name_glyphs() -> Result<(), BatchErro
 
 #[path = "tibia_font.rs"]
 mod tibia_font;
+
+#[test]
+fn forge_markers_remain_visible_when_creature_names_are_hidden() -> Result<(), BatchError> {
+    let tile = TileCoord::new(100, 200);
+    let mut scene =
+        Scene::centered_on(Arc::new(World::builtin()?), None, tile, StepDir::South, &[])?;
+    let mut entry = forge_creature_appearance()?;
+    scene.set_name_visibility([true, true, false]);
+
+    scene.set_presentations_from(std::slice::from_ref(&entry), 0, None)?;
+    assert_eq!(scene.name_count(), 1);
+    assert_eq!(scene.names[0].1, scene.cache.name("[Influenced 3]", 100));
+
+    entry.forge_stacks = Some(15);
+    scene.set_presentations_from(std::slice::from_ref(&entry), 0, None)?;
+    assert_eq!(scene.names[0].1, scene.cache.name("[Fiendish]", 100));
+
+    scene.set_name_options(false, true);
+    scene.set_presentations_from(&[entry], 0, None)?;
+    assert_eq!(scene.name_count(), 0);
+    Ok(())
+}

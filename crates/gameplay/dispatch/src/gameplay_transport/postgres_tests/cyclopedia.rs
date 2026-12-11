@@ -195,6 +195,15 @@ fn scenario(canonical: bool) -> TestResult {
                 .0;
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         let offers = crate::gameplay_transport::cyclopedia::offered(
             owner.offered_capabilities(),
@@ -753,9 +762,28 @@ fn scenario(canonical: bool) -> TestResult {
             "old boot cannot cross the active epoch"
         );
         owner.reset_epoch = 1;
+        let carried_pool = 15_000_000;
+        for _ in 0..2 {
+            let budget = crate::gameplay_transport::AdmissionRetryBudget::for_root(
+                &admitted.game_session_id,
+                &h.root,
+            );
+            assert!(
+                budget
+                    .retry_until(async || owner.initialize_cyclopedia_respawn().await.is_ok())
+                    .await,
+                "initialize Cyclopedia respawn after reset"
+            );
+            let persisted: i64 = sqlx::query_scalar(
+                "SELECT pool FROM game_world_cyclopedia WHERE area_id=1",
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(persisted, carried_pool, "settlement spends the goal once");
+        }
         let (_, epoch) = support::exchange(&owner, &mut admitted, 19, 72, &[]).await?;
         assert_eq!(epoch[28], 2);
-        assert_eq!(pool(&epoch), 0, "the winner forfeits the entire 25M pool");
+        assert_eq!(pool(&epoch), carried_pool as u64);
         let selected_areas: Vec<i64> = sqlx::query_scalar(
             "SELECT area_id FROM game_world_cyclopedia_epochs WHERE epoch=1 ORDER BY area_id",
         )
@@ -791,18 +819,9 @@ fn scenario(canonical: bool) -> TestResult {
             refused[0], 7,
             "a boosted area refuses donations before charging"
         );
-        assert_eq!(pool(&refused), 0);
+        assert_eq!(pool(&refused), carried_pool as u64);
 
-        // Fund the same area in the fixture to exercise exclusion independently of the
-        // winning-pool debit and the active-day donation guard.
-        let mut snapshot = h.pool.begin().await?;
-        sqlx::query("SET LOCAL session_replication_role=replica")
-            .execute(&mut *snapshot)
-            .await?;
-        sqlx::query("UPDATE game_world_cyclopedia SET pool=15000000 WHERE area_id=1")
-            .execute(&mut *snapshot)
-            .await?;
-        snapshot.commit().await?;
+        // The previous winner sits out with its actual retained balance.
         sqlx::query("INSERT INTO game_world_reset_epochs SELECT world_id,2,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month FROM game_world_reset_epochs WHERE reset_epoch=1").execute(&h.pool).await?;
         sqlx::query("UPDATE game_world_reset_active SET reset_epoch=2")
             .execute(&h.pool)
@@ -810,7 +829,11 @@ fn scenario(canonical: bool) -> TestResult {
         owner.reset_epoch = 2;
         let (_, epoch_two) = support::exchange(&owner, &mut admitted, 21, 72, &[]).await?;
         assert_eq!(epoch_two[28], 1, "a funded previous winner still sits out");
-        assert_eq!(pool(&epoch_two), 15_000_000, "excluded pools carry forward");
+        assert_eq!(
+            pool(&epoch_two),
+            carried_pool as u64,
+            "excluded pools carry forward"
+        );
         let GuildReply::Payload(replayed_refusal) = owner
             .cyclopedia_command(before_refusal, 20, 73, &request(4, 1))
             .await
@@ -823,18 +846,22 @@ fn scenario(canonical: bool) -> TestResult {
         )
         .fetch_one(&h.pool)
         .await?;
-        assert_eq!((improved, winner, before), (false, false, 15_000_000));
+        assert_eq!((improved, winner, before), (false, false, carried_pool));
+        // Exercise the lease fence while the actor is still in a donation-eligible area.
+        verify_stale_donation(&h, &owner, &mut admitted).await?;
         sqlx::query("INSERT INTO game_world_reset_epochs SELECT world_id,3,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month FROM game_world_reset_epochs WHERE reset_epoch=2").execute(&h.pool).await?;
         sqlx::query("UPDATE game_world_reset_active SET reset_epoch=3")
             .execute(&h.pool)
             .await?;
         owner.reset_epoch = 3;
-        let (_, epoch_three) = support::exchange(&owner, &mut admitted, 22, 72, &[]).await?;
+        let epoch_three_id = admitted.continuity.next_command_id;
+        let (_, epoch_three) =
+            support::exchange(&owner, &mut admitted, epoch_three_id, 72, &[]).await?;
         assert_eq!(
             epoch_three[28], 2,
             "funded areas are eligible after a day off"
         );
-        assert_eq!(pool(&epoch_three), 0);
+        assert_eq!(pool(&epoch_three), 5_000_000);
         let (improved, winner): (bool, bool) = sqlx::query_as(
             "SELECT improved,donation_winner FROM game_world_cyclopedia_epochs WHERE epoch=3",
         )
@@ -976,21 +1003,7 @@ fn scenario(canonical: bool) -> TestResult {
             ),
             "T187: the seventh real STEP queues the completion banner"
         );
-        atlas::verify(&owner, &mut admitted).await?;
-        // A stale socket reserves its command before the Bank prelude refuses it, so its
-        // unresolved original ends this GameSession's command stream (SESSION-INGRESS-1):
-        // exercise it last.
-        let mut stale = admitted;
-        let mut fence = stale.item_fence.ok_or("fence")?;
-        fence.character_lease_generation += 1;
-        stale.item_fence = Some(fence);
-        let stale_id = stale.continuity.next_command_id;
-        assert!(
-            support::exchange(&owner, &mut stale, stale_id, 73, &request(4, 1))
-                .await
-                .is_err(),
-            "stale session cannot even construct its admitted snapshot"
-        );
+        atlas::verify(&owner, &mut admitted, pool(&epoch_three)).await?;
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT balance FROM game_account_bank_balances")
                 .fetch_one(&h.pool)
@@ -1021,6 +1034,70 @@ fn scenario(canonical: bool) -> TestResult {
         eprintln!("POSTGRES_CASE_COMPLETED WORLD_SRC W12 donations_and_dispatch");
         Ok(())
     })
+}
+
+async fn verify_stale_donation(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    let donation_state = || {
+        sqlx::query_scalar::<_, serde_json::Value>(
+            "SELECT jsonb_build_object(
+                'character_revision', (SELECT jsonb_object_agg(character_id, character_revision)
+                    FROM game_character_roots),
+                'progression', (SELECT jsonb_agg(to_jsonb(s) ORDER BY character_id)
+                    FROM game_character_progression_state s),
+                'progress', (SELECT jsonb_agg(to_jsonb(c) ORDER BY character_id)
+                    FROM game_character_cyclopedia c),
+                'pools', (SELECT jsonb_agg(to_jsonb(w) ORDER BY world_id, area_id)
+                    FROM game_world_cyclopedia w),
+                'epochs', (SELECT jsonb_agg(to_jsonb(e) ORDER BY world_id, area_id, epoch)
+                    FROM game_world_cyclopedia_epochs e),
+                'receipts', (SELECT jsonb_agg(to_jsonb(r) ORDER BY occurrence)
+                    FROM game_character_cyclopedia_receipts r),
+                'fee_burns', (SELECT jsonb_agg(to_jsonb(f) ORDER BY transaction_id)
+                    FROM game_item_fee_burns f),
+                'items', (SELECT jsonb_agg(to_jsonb(i) ORDER BY item_instance_id)
+                    FROM game_item_instances i),
+                'backpack_entries', (SELECT jsonb_agg(to_jsonb(i) ORDER BY item_instance_id)
+                    FROM game_item_container_entries i),
+                'bank_balances', (SELECT jsonb_agg(to_jsonb(b) ORDER BY account_id, world_id)
+                    FROM game_account_bank_balances b),
+                'bank_entries', (SELECT jsonb_agg(to_jsonb(b) ORDER BY entry_id)
+                    FROM game_account_bank_entries b)
+            )",
+        )
+        .fetch_one(&h.pool)
+    };
+    let before = donation_state().await?;
+    let mut stale = *admitted;
+    let fence = stale.item_fence.as_mut().ok_or("fence")?;
+    fence.character_lease_generation += 1;
+    let command_id = stale.continuity.next_command_id;
+    let result_sequence = stale.continuity.server_sequence + 1;
+    let expected = oteryn_protocol_oteryn::encode_command_result(
+        stale.continuity.connection_generation,
+        result_sequence,
+        command_id,
+        CommandStatus::Rejected,
+        &[],
+    )
+    .map_err(debug)?;
+    let rejected =
+        support::exchange_frame(owner, &mut stale, command_id, 73, &request(4, 1)).await?;
+    assert_eq!(rejected, expected, "the stale lease gets a wire rejection");
+    assert_eq!(
+        stale.continuity.server_sequence, result_sequence,
+        "the rejection is the only sequenced publication"
+    );
+    assert_eq!(
+        donation_state().await?,
+        before,
+        "the stale donation leaves state, revisions and receipts unchanged"
+    );
+    admitted.continuity = stale.continuity;
+    Ok(())
 }
 
 /// Reopen from the real dispatch history, then change one retained-history invariant at a time.

@@ -4,20 +4,26 @@
 //! conflicting binding or an insufficient balance writes nothing. Platform is a test double of
 //! the existing Store port (`StoreTransport`).
 #![allow(clippy::expect_used)]
+use super::antidup;
 use super::store_fixtures::{FakePlatform, Ledger, purchase, purchase_request, serve, uuid};
+
+#[path = "store/store_185.rs"]
+mod store_185;
 
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::CommandStatus;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
-    ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority, SessionContinuity,
+    AdmittedSession, ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority, SessionContinuity,
 };
 
 use crate::native_admission_source::store::StoreClient;
 use oteryn_protocol_oteryn::store as wire;
 
 use std::sync::{Arc, Mutex as SyncMutex};
+
+const DELIVERY_WRITE_LOCK: &str = "LOCK TABLE store_delivery_receipts IN SHARE MODE";
 
 const SWORD: &str = "store:exercise-sword";
 const SWORD_ITEM: &str = "oteryn:item.tibia.i28552";
@@ -34,6 +40,11 @@ fn store_real_dispatch_pages_purchases_mints_once_and_replays() -> TestResult {
     result
 }
 
+#[test]
+fn value_command_guard() -> TestResult {
+    antidup::value_command_guard()
+}
+
 fn page_request() -> TestResult<(u32, Vec<u8>)> {
     let request = wire::StoreCatalogueRequest {
         category: "consumables.exercise-weapons".into(),
@@ -47,6 +58,60 @@ fn page_request() -> TestResult<(u32, Vec<u8>)> {
 
 async fn count(harness: &Harness, sql: &'static str) -> TestResult<i64> {
     Ok(sqlx::query_scalar(sql).fetch_one(&harness.pool).await?)
+}
+
+/// The real dispatcher must retain the original ordinal and exact purchase owner.
+async fn serve_pending_purchase(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    request: &(u32, Vec<u8>),
+) -> TestResult<crate::foundation::CommandRef> {
+    use crate::foundation::{CommandId, CommandRef};
+    let command = CommandRef::new(admitted.game_session_id,
+        CommandId::new(admitted.continuity.next_command_id).map_err(debug)?);
+    let replies = serve(owner, admitted, std::slice::from_ref(request)).await?;
+    assert!(replies.is_empty(), "uncertain purchase sent a terminal result: {replies:?}");
+    let ingress = &owner.states.command_ingress;
+    assert!(ingress.pending_reconciliation(command));
+    let (retained, payload, receipt) = ingress
+        .pending_use_receipt(admitted.game_session_id, admitted.item_fence)
+        .ok_or("pending purchase read")?.ok_or("pending purchase owner")?;
+    assert_eq!(retained, command);
+    assert_eq!(payload, request.1);
+    assert!(matches!(receipt,
+        crate::gameplay_transport::session_ingress::UseReceipt::StorePurchase(fence, _)
+            if Some(fence) == admitted.item_fence));
+    Ok(command)
+}
+
+/// Recover and replay this ordinal before another command enters the stream.
+async fn recover_purchase(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command: crate::foundation::CommandRef,
+) -> TestResult<wire::StorePurchaseResult> {
+    assert_eq!(owner.recover_pending_use_receipt_at_loss(admitted, None).await, Some(()));
+    recovered_purchase(owner, admitted, command)
+}
+
+fn recovered_purchase(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command: crate::foundation::CommandRef,
+) -> TestResult<wire::StorePurchaseResult> {
+    use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
+    let ingress = &owner.states.command_ingress;
+    assert!(!ingress.pending_reconciliation(command));
+    ingress.recover_trade_continuity(admitted).ok_or("purchase continuity")?;
+    let mut resumed = SessionCommandStream::open(Some(ingress), admitted).ok_or("purchase stream")?;
+    let Ok(CommandAction::Replay(frame, _)) = resumed.begin(command.command_id().get(),
+        admitted.continuity.connection_generation, admitted.continuity.server_sequence, false)
+    else { return Err("original purchase did not replay its recovered result".into()); };
+    let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame).map_err(debug)?;
+    admitted.continuity.server_sequence = envelope.server_sequence();
+    let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload()).map_err(debug)?;
+    assert_eq!(result.status, CommandStatus::DuplicateReplay);
+    wire::decode_purchase_result(result.payload).map_err(debug)
 }
 
 async fn release_store_character(
@@ -68,6 +133,50 @@ async fn release_store_character(
     Ok(())
 }
 
+async fn bind_store_successor(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    deps: &Dependencies,
+    admitted: AdmittedSession,
+    session: crate::foundation::GameSessionId,
+) -> TestResult<AdmittedSession> {
+    let store =
+        crate::durability::fresh_admission::FreshAdmissionStore::from_root(owner.root.clone());
+    let current = store.current_session(session).await?;
+    let previous_actor = admitted.runtime_actor.ok_or("previous purchaser actor")?;
+    let actor = {
+        let mut runtime = owner.runtime.lock().await;
+        runtime
+            .remove_terminal_session(admitted.game_session_id, previous_actor)
+            .map_err(debug)?;
+        let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        runtime
+            .initialize_first_entry_position(actor)
+            .map_err(debug)?;
+        runtime
+            .bind_attacker_lease(actor, session, current.current_character_lease())
+            .map_err(debug)?;
+        actor
+    };
+    deps.initialize_player(owner, actor, session).await;
+    Ok(AdmittedSession {
+        game_session_id: session,
+        runtime_actor: Some(actor),
+        controller: Some(ControllerBinding {
+            account_id: admitted.controller.ok_or("purchaser controller")?.account_id,
+            transport: current.current_transport().ok_or("purchaser transport")?,
+        }),
+        item_fence: Some(
+            crate::gameplay_transport::item_fence_of(current).ok_or("purchaser fence")?,
+        ),
+        continuity: SessionContinuity {
+            selected_capabilities: admitted.continuity.selected_capabilities,
+            ..SessionContinuity::FRESH
+        },
+        ..admitted
+    })
+}
+
 async fn swords(harness: &Harness) -> TestResult<i64> {
     Ok(sqlx::query_scalar(
         "SELECT count(*) FROM game_item_instances WHERE definition_production_key=$1",
@@ -84,6 +193,8 @@ fn scenario() -> TestResult {
 #[derive(Clone, Copy)]
 enum Case {
     Normal,
+    AntidupInterrupted,
+    AntidupRelog,
     Malformed,
     Restored,
     Blessing,
@@ -92,6 +203,7 @@ enum Case {
     OldQuote,
     RemovedOffer,
     RemovedOfferAccepted,
+    RemovedOfferBalanceUnavailable,
     LegacyLostAnswer,
     LegacyAnsweredWithoutHistory,
     LegacyCrossCharacter,
@@ -104,6 +216,9 @@ enum Case {
     RestoreMissingClaim,
     SlowClaimDiscovery,
     ClaimReceipt,
+    ClaimWithoutBackpack,
+    ClaimLostCommitAck,
+    ClaimResume,
     LastSlot,
     InterruptedMint,
     LostAnswer,
@@ -241,6 +356,46 @@ fn store_opening_recovers_an_unanswered_purchase_of_a_removed_offer() -> TestRes
 }
 
 #[test]
+fn store_catalogue_preflights_balance_before_recovering_retained_purchase() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-balance-unavailable", || {
+        scenario_with_answer(Case::RemovedOfferBalanceUnavailable)
+    })
+}
+
+#[test]
+fn store_inbox_claim_without_backpack_rolls_back_discovery_and_retrieval() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-claim-no-backpack", || {
+        scenario_with_answer(Case::ClaimWithoutBackpack)
+    })
+}
+
+#[test]
+fn store_inbox_claim_reconciles_a_lost_commit_ack() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-claim-lost-ack", || {
+        scenario_with_answer(Case::ClaimLostCommitAck)
+    })
+}
+
+#[test]
+fn store_inbox_claim_resumes_after_inline_receipt_read_fails() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-claim-resume", || {
+        scenario_with_answer(Case::ClaimResume)
+    })
+}
+
+#[test]
 fn store_opening_recovers_an_accepted_purchase_of_a_removed_offer() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -327,6 +482,7 @@ fn scenario_with_answer(case: Case) -> TestResult {
     run(async |admin| {
         let malformed = matches!(case, Case::Malformed);
         let harness = Harness::create_with_admission_seed(admin, "store_e2e", true, false).await?;
+        let contender = antidup::prepare_session_contender(&harness, matches!(case, Case::AntidupRelog)).await?;
         prepare_current_session(&harness).await?;
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
@@ -375,6 +531,7 @@ fn scenario_with_answer(case: Case) -> TestResult {
         let ledger = Arc::new(SyncMutex::new(Ledger {
             balance: 60,
             malformed,
+            lose_next_delivery_receipt_ack: matches!(case, Case::Blessing),
             world: uuid(admitted.world_id.as_bytes()),
             ..Ledger::default()
         }));
@@ -412,14 +569,13 @@ fn scenario_with_answer(case: Case) -> TestResult {
             // Simulate a debit whose answer was lost before the Game retained it.
             owner.store_purchases = crate::gameplay_transport::StorePurchaseMode::Enabled;
             ledger.lock().expect("ledger").malformed = true;
-            let uncertain = serve(&owner, &mut admitted, &[purchase_request(62, SWORD, 25)?]).await?;
-            assert_eq!(uncertain, [(CommandStatus::Rejected, Vec::new())]);
+            let pending = serve_pending_purchase(&owner, &mut admitted, &purchase_request(62, SWORD, 25)?).await?;
             assert_eq!(count(&harness, "SELECT count(*) FROM store_purchase_requests WHERE state=1 AND answer IS NULL").await?, 1);
             assert_eq!(ledger.lock().expect("ledger").debits, [25]);
             assert_eq!(swords(&harness).await?, 0);
             owner.store_purchases = crate::gameplay_transport::StorePurchaseMode::DisabledRestoredBackup;
             ledger.lock().expect("ledger").malformed = false;
-            let reconciled = purchase(&owner, &mut admitted, purchase_request(62, SWORD, 25)?).await?;
+            let reconciled = recover_purchase(&owner, &mut admitted, pending).await?;
             assert_eq!(reconciled.code, wire::StorePurchaseCode::Accepted);
             assert_eq!(ledger.lock().expect("ledger").purchases, 2);
             assert_eq!(ledger.lock().expect("ledger").debits, [25]);
@@ -460,10 +616,15 @@ fn scenario_with_answer(case: Case) -> TestResult {
             assert_eq!(count(&harness, "SELECT count(*) FROM game_item_character_inbox_locations").await?, 19);
             let request = purchase_request(80, SWORD, 25)?;
             ledger.lock().expect("ledger").fail_before_debit = true;
-            assert_eq!(serve(&owner, &mut admitted, std::slice::from_ref(&request)).await?, [(CommandStatus::Rejected, Vec::new())]);
+            let pending = serve_pending_purchase(&owner, &mut admitted, &request).await?;
+            assert_eq!(count(&harness, "SELECT count(*) FROM game_item_character_inbox_locations").await?, 19);
+            let reserved: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM game_store_item_reservations WHERE purchase_request_id=encode($1,'hex')::uuid)",
+            ).bind(id(80).as_slice()).fetch_one(&harness.pool).await?;
+            assert!(reserved, "the unanswered original must retain the final Inbox slot");
             ledger.lock().expect("ledger").fail_before_debit = false;
+            let retry = recover_purchase(&owner, &mut admitted, pending).await?;
             let other = purchase(&owner, &mut admitted, purchase_request(81, "store:exercise-axe", 25)?).await?;
-            let retry = purchase(&owner, &mut admitted, request).await?;
             assert_eq!((other.code, retry.code), (wire::StorePurchaseCode::OfferUnavailable, wire::StorePurchaseCode::Accepted));
             assert_eq!(count(&harness, "SELECT count(*) FROM game_item_character_inbox_locations").await?, 20);
             assert_eq!(ledger.lock().expect("ledger").debits.len(), 20);
@@ -476,8 +637,7 @@ fn scenario_with_answer(case: Case) -> TestResult {
         if matches!(case, Case::RetryLockOrder) {
             ledger.lock().expect("ledger").malformed = true;
             let command = purchase_request(80, SWORD, 25)?;
-            assert_eq!(serve(&owner, &mut admitted, std::slice::from_ref(&command)).await?,
-                [(CommandStatus::Rejected, Vec::new())]);
+            let pending = serve_pending_purchase(&owner, &mut admitted, &command).await?;
             ledger.lock().expect("ledger").malformed = false;
 
             // The answer writer locks the purchase before its history row takes the
@@ -486,8 +646,8 @@ fn scenario_with_answer(case: Case) -> TestResult {
             let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *writer).await?;
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:store-purchase:'||encode($1,'hex'),0))")
                 .bind(id(80).as_slice()).execute(&mut *writer).await?;
-            let (character_available, accepted) = {
-            let retry = purchase(&owner, &mut admitted, command);
+            let character_available = {
+            let retry = owner.recover_pending_use_receipt_at_loss(&admitted, None);
             tokio::pin!(retry);
             tokio::select! {
                 result = &mut retry => return Err(format!("retry skipped purchase serialization: {result:?}").into()),
@@ -496,10 +656,12 @@ fn scenario_with_answer(case: Case) -> TestResult {
             let character_available = sqlx::query("SELECT character_id FROM game_character_roots FOR KEY SHARE NOWAIT")
                 .fetch_one(&mut *writer).await.is_ok();
             writer.rollback().await?;
-            let accepted = tokio::time::timeout(std::time::Duration::from_secs(3), &mut retry).await??;
-            (character_available, accepted)
+            let recovered = tokio::time::timeout(std::time::Duration::from_secs(3), &mut retry).await?;
+            assert_eq!(recovered, Some(()));
+            character_available
             };
             assert!(character_available, "ordinary retry locked the character ahead of the purchase");
+            let accepted = recovered_purchase(&owner, &mut admitted, pending)?;
             assert_eq!(accepted.code, wire::StorePurchaseCode::Accepted);
             assert_eq!(ledger.lock().expect("ledger").debits, [25]);
             assert_eq!(swords(&harness).await?, 1);
@@ -509,14 +671,12 @@ fn scenario_with_answer(case: Case) -> TestResult {
 
         if matches!(case, Case::LostAnswer) {
             ledger.lock().expect("ledger").malformed = true;
-            assert_eq!(
-                serve(&owner, &mut admitted, &[purchase_request(80, SWORD, 25)?]).await?,
-                [(CommandStatus::Rejected, Vec::new())],
-            );
+            let pending = serve_pending_purchase(&owner, &mut admitted, &purchase_request(80, SWORD, 25)?).await?;
             assert_eq!(count(&harness, "SELECT count(*) FROM game_store_purchase_history").await?, 0);
             ledger.lock().expect("ledger").malformed = false;
-            let retry = purchase(&owner, &mut admitted, purchase_request(81, SWORD, 25)?).await?;
+            let retry = recover_purchase(&owner, &mut admitted, pending).await?;
             assert_eq!(retry.code, wire::StorePurchaseCode::Accepted);
+            assert_eq!(purchase(&owner, &mut admitted, purchase_request(80, SWORD, 25)?).await?, retry);
             assert_eq!(ledger.lock().expect("ledger").debits, [25]);
             assert_eq!(swords(&harness).await?, 1);
             drop(owner);
@@ -526,6 +686,7 @@ fn scenario_with_answer(case: Case) -> TestResult {
         }
 
         if matches!(case, Case::InterruptedMint | Case::CrossCharacter | Case::LegacyCrossCharacter) {
+            let mut pending = None;
             let price = if matches!(case, Case::LegacyCrossCharacter) {
                 let old = retained_purchase(&owner, admitted, include_bytes!(
                     "../../../../../../rulesets/economy/store/predecessors/catalogue.json"
@@ -540,7 +701,7 @@ fn scenario_with_answer(case: Case) -> TestResult {
                     FOR EACH ROW EXECUTE FUNCTION fail_store_commit();"
                 ).execute(&harness.pool).await?;
                 let request = purchase_request(80, SWORD, 25)?;
-                assert_eq!(serve(&owner, &mut admitted, std::slice::from_ref(&request)).await?, [(CommandStatus::Rejected, Vec::new())]);
+                pending = Some(serve_pending_purchase(&owner, &mut admitted, &request).await?);
                 assert_eq!(count(&harness, "SELECT count(*) FROM game_reward_claim_inbox_mint_reservations").await?, 1);
                 assert_eq!(count(&harness, "SELECT count(*) FROM store_delivery_receipts").await?, 0);
                 sqlx::query("DROP TRIGGER fail_store_commit ON store_delivery_receipts").execute(&harness.pool).await?;
@@ -585,44 +746,16 @@ fn scenario_with_answer(case: Case) -> TestResult {
                 let session =
                     super::full_world_support::relogin_as(&harness, id(41), account_id, id(111))
                         .await?;
-                let current = store.current_session(session).await?;
-                let actor = {
-                    let mut runtime = owner.runtime.lock().await;
-                    runtime
-                        .remove_terminal_session(admitted.game_session_id, deps.actor)
-                        .map_err(debug)?;
-                    let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
-                    let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
-                    runtime
-                        .initialize_first_entry_position(actor)
-                        .map_err(debug)?;
-                    runtime
-                        .bind_attacker_lease(actor, session, current.current_character_lease())
-                        .map_err(debug)?;
-                    actor
-                };
-                deps.initialize_player(&owner, actor, session).await;
-                admitted = crate::gameplay_transport::connection::AdmittedSession {
-                    game_session_id: session,
-                    runtime_actor: Some(actor),
-                    controller: Some(ControllerBinding {
-                        account_id,
-                        transport: current.current_transport().ok_or("purchaser transport")?,
-                    }),
-                    item_fence: Some(
-                        crate::gameplay_transport::item_fence_of(current)
-                            .ok_or("purchaser fence")?,
-                    ),
-                    continuity: SessionContinuity {
-                        selected_capabilities: admitted.continuity.selected_capabilities,
-                        ..SessionContinuity::FRESH
-                    },
-                    ..admitted
-                };
+                admitted = bind_store_successor(&owner, &deps, admitted, session).await?;
             }
-            let resume_id = if matches!(case, Case::LegacyCrossCharacter) { 82 } else { 81 };
+            let resume_id = if matches!(case, Case::LegacyCrossCharacter) { 82 }
+                else if matches!(case, Case::InterruptedMint) { 80 } else { 81 };
             let resumed_request = purchase_request(resume_id, SWORD, price)?;
-            let retry = purchase(&owner, &mut admitted, resumed_request.clone()).await?;
+            let retry = if matches!(case, Case::InterruptedMint) {
+                recover_purchase(&owner, &mut admitted, pending.ok_or("original purchase")?).await?
+            } else {
+                purchase(&owner, &mut admitted, resumed_request.clone()).await?
+            };
             assert_eq!(retry.code, wire::StorePurchaseCode::Accepted);
             assert_eq!(purchase(&owner, &mut admitted, resumed_request).await?, retry);
             assert_eq!(swords(&harness).await?, 1);
@@ -693,8 +826,10 @@ fn scenario_with_answer(case: Case) -> TestResult {
             return harness.cleanup().await;
         }
 
-        if matches!(case, Case::RestoreReceiptGeneration | Case::ClaimReceipt) {
-            let claim = matches!(case, Case::ClaimReceipt);
+        if matches!(case, Case::RestoreReceiptGeneration | Case::ClaimReceipt | Case::ClaimWithoutBackpack | Case::ClaimLostCommitAck | Case::ClaimResume) {
+            let claim = !matches!(case, Case::RestoreReceiptGeneration);
+            let no_backpack = matches!(case, Case::ClaimWithoutBackpack);
+            let lost_ack = matches!(case, Case::ClaimLostCommitAck);
             {
                 let mut platform = ledger.lock().expect("ledger");
                 platform.advertise_claims = claim;
@@ -714,10 +849,14 @@ fn scenario_with_answer(case: Case) -> TestResult {
                 "oteryn-game/store-consumer".into(),
             );
             if claim {
-                let worker = crate::gameplay_transport::run_store_receipt_outbox(owner.root, owner.character, client);
-                let _ = tokio::time::timeout(std::time::Duration::from_secs(2), worker).await;
+                if !no_backpack && !lost_ack && !matches!(case, Case::ClaimResume) {
+                    let worker = crate::gameplay_transport::run_store_receipt_outbox(owner.root, owner.character, client);
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), worker).await;
+                }
                 assert_eq!(ledger.lock().expect("ledger").claims, 0, "item remains in the Inbox");
-                super::item_look_fixtures::seed_main_backpack(&harness, &[]).await?;
+                if !no_backpack {
+                    super::item_look_fixtures::seed_main_backpack(&harness, &[]).await?;
+                }
                 sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4) ON CONFLICT DO NOTHING")
                     .bind(admitted.world_id.as_bytes().as_slice())
                     .bind(admitted.channel_id.as_bytes().as_slice())
@@ -732,13 +871,71 @@ fn scenario_with_answer(case: Case) -> TestResult {
                 let request = wire::StoreInboxClaimRequest {
                     fulfilment_unit_id: uuid(&result.operation_id.ok_or("delivery ID")?),
                 };
-                let reply = serve(&owner, &mut admitted, &[(
+                let command = [(
                     wire::COMMAND_TYPE_STORE_INBOX_CLAIM,
                     wire::encode_inbox_claim_request(&request).map_err(debug)?,
-                )]).await?;
+                )];
+                if no_backpack {
+                    assert_eq!(count(&harness, "SELECT count(*) FROM game_store_claim_operations").await?, 0);
+                    let refused = serve(&owner, &mut admitted, &command).await?;
+                    assert_eq!(refused, [(CommandStatus::Rejected, Vec::new())]);
+                    assert_eq!(count(&harness, "SELECT count(*) FROM game_depot_search_retrieve_receipts").await?, 0);
+                    assert_eq!(count(&harness, "SELECT count(*) FROM game_store_claim_operations").await?, 0);
+                    assert_eq!(count(&harness, "SELECT count(*) FROM game_item_character_inbox_locations").await?, 1);
+                    super::item_look_fixtures::seed_main_backpack(&harness, &[]).await?;
+                }
+                let first = admitted.continuity.next_command_id;
+                if matches!(case, Case::ClaimResume) {
+                    use crate::gameplay_transport::store::{
+                        FAIL_INBOX_CLAIM_INLINE_RECEIPT_READ, LOSE_INBOX_CLAIM_COMMIT_ACK,
+                    };
+                    use super::daily_reward_fixtures::{results, serve_from};
+
+                    let request = [(command[0].0, command[0].1.as_slice())];
+                    let (_, frames) = LOSE_INBOX_CLAIM_COMMIT_ACK.scope((),
+                        FAIL_INBOX_CLAIM_INLINE_RECEIPT_READ.scope((),
+                            serve_from(&owner, &mut admitted, first, &request),
+                        ),
+                    ).await?;
+                    assert!(results(&frames)?.is_empty(), "no fabricated refusal");
+                    assert_eq!(count(&harness, "SELECT count(*) FROM game_depot_search_retrieve_receipts").await?, 1);
+                    assert!(!owner.states.command_ingress.resumable(&admitted));
+                    owner.recover_pending_use_receipt(&admitted).await.ok_or("claim recovery")?;
+                    owner.states.command_ingress.recover_trade_continuity(&mut admitted)
+                        .ok_or("recovered command counters")?;
+                    assert!(owner.states.command_ingress.resumable(&admitted), "claim ordinal settled");
+                    let (_, frames) = serve_from(&owner, &mut admitted, first, &request).await?;
+                    let replay = results(&frames)?;
+                    assert_eq!(replay[0].0, first);
+                    assert_eq!(replay[0].1, CommandStatus::DuplicateReplay);
+                    let receipt = wire::decode_claim_receipt(&replay[0].2).map_err(debug)?;
+                    assert_eq!(receipt.result, wire::StoreClaimCode::Committed);
+                    assert_eq!(count(&harness, "SELECT count(*) FROM game_depot_search_retrieve_receipts").await?, 1);
+                    assert_eq!(count(&harness, "SELECT count(*) FROM game_item_character_inbox_locations").await?, 0);
+                    drop(owner);
+                    drop(authority);
+                    drop(seal);
+                    return harness.cleanup().await;
+                }
+                let reply = if lost_ack {
+                    crate::gameplay_transport::store::LOSE_INBOX_CLAIM_COMMIT_ACK
+                        .scope((), serve(&owner, &mut admitted, &command))
+                        .await?
+                } else {
+                    serve(&owner, &mut admitted, &command).await?
+                };
                 assert_eq!(reply[0].0, CommandStatus::Accepted);
                 let receipt = wire::decode_claim_receipt(&reply[0].1).map_err(debug)?;
                 assert_eq!(receipt.result, wire::StoreClaimCode::Committed);
+                if lost_ack {
+                    let (_, frames) = super::daily_reward_fixtures::serve_from(
+                        &owner, &mut admitted, first, &[(command[0].0, &command[0].1)],
+                    ).await?;
+                    let replay = super::daily_reward_fixtures::results(&frames)?;
+                    assert_eq!(replay[0].1, CommandStatus::DuplicateReplay);
+                    assert_eq!(replay[0].2, reply[0].1);
+                    assert_eq!(count(&harness, "SELECT count(*) FROM game_depot_search_retrieve_receipts").await?, 1);
+                }
                 assert_eq!(ledger.lock().expect("ledger").claims, 1);
                 assert_eq!(count(&harness, "SELECT count(*) FROM game_item_character_inbox_locations").await?, 0);
                 drop(owner);
@@ -846,7 +1043,7 @@ fn scenario_with_answer(case: Case) -> TestResult {
             return harness.cleanup().await;
         }
 
-        if matches!(case, Case::RemovedOffer | Case::RemovedOfferAccepted | Case::RemovedOfferBelowCapacity) {
+        if matches!(case, Case::RemovedOffer | Case::RemovedOfferAccepted | Case::RemovedOfferBelowCapacity | Case::RemovedOfferBalanceUnavailable) {
             let history = matches!(case, Case::RemovedOfferAccepted);
             let below_capacity = matches!(case, Case::RemovedOfferBelowCapacity);
             ledger.lock().expect("ledger").balance = 2_000;
@@ -875,6 +1072,25 @@ fn scenario_with_answer(case: Case) -> TestResult {
                 sort: 0,
                 cursor: String::new(),
             };
+            if matches!(case, Case::RemovedOfferBalanceUnavailable) {
+                ledger.lock().expect("ledger").fail_balance = true;
+                let page = serve(&owner, &mut admitted, &[page_request()?]).await?;
+                assert_eq!(page, [(CommandStatus::Rejected, Vec::new())]);
+                assert_eq!(count(&harness, "SELECT count(*) FROM store_delivery_receipts").await?, 0);
+                {
+                    let mut platform = ledger.lock().expect("ledger");
+                    platform.fail_balance = false;
+                    platform.fail_balance_after_receipt = true;
+                }
+                let page = serve(&owner, &mut admitted, &[page_request()?]).await?;
+                assert_eq!(page[0].0, CommandStatus::Accepted);
+                assert_eq!(count(&harness, "SELECT count(*) FROM store_delivery_receipts").await?, 1);
+                assert_eq!(ledger.lock().expect("ledger").debits, [request.price]);
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return harness.cleanup().await;
+            }
             // The legacy path isolates journal selection from browser routing.
             let open = if history { page_request()? } else { (wire::browse::COMMAND_TYPE, query.encode().map_err(debug)?) };
             let page = serve(&owner, &mut admitted, &[open]).await?;
@@ -949,8 +1165,7 @@ fn scenario_with_answer(case: Case) -> TestResult {
         assert_eq!((sword.price, sword.title.as_str()), (25, "Exercise Sword"));
 
         if malformed {
-            let values = serve(&owner, &mut admitted, &[purchase_request(62, SWORD, 25)?]).await?;
-            assert_eq!(values, [(CommandStatus::Rejected, Vec::new())]);
+            serve_pending_purchase(&owner, &mut admitted, &purchase_request(62, SWORD, 25)?).await?;
             assert_eq!(swords(&harness).await?, 0);
             assert_eq!(count(&harness, "SELECT count(*) FROM store_purchase_requests WHERE state=1 AND answer IS NULL").await?, 1);
             assert_eq!(count(&harness, "SELECT count(*) FROM store_delivery_receipts").await?, 0);
@@ -968,8 +1183,59 @@ fn scenario_with_answer(case: Case) -> TestResult {
         assert_eq!(ledger.lock().expect("ledger").purchases, 0);
         assert_eq!(count(&harness, "SELECT count(*) FROM store_purchase_requests").await?, 0);
 
+        if matches!(case, Case::AntidupInterrupted) {
+            let before = antidup::totals(&harness.pool).await?;
+            antidup::interrupt(
+                &harness.pool,
+                DELIVERY_WRITE_LOCK,
+                purchase(&owner, &mut admitted, purchase_request(62, SWORD, 25)?),
+            ).await?;
+            let successor = antidup::relogin(&harness, admitted).await?;
+            assert_eq!(antidup::totals(&harness.pool).await?, before, "relogin changed durable value");
+            assert_eq!(swords(&harness).await?, 0);
+            {
+                let ledger = ledger.lock().expect("ledger after interrupted Store delivery");
+                assert_eq!((ledger.purchases, ledger.balance, ledger.receipts), (1, 35, 0));
+            }
+            let mut successor = bind_store_successor(&owner, &deps, admitted, successor).await?;
+            let request = purchase_request(62, SWORD, 25)?;
+            let recovered = purchase(&owner, &mut successor, request.clone()).await?;
+            assert_eq!(recovered.code, wire::StorePurchaseCode::Accepted);
+            assert_eq!(recovered.order_id, Some(id(121)));
+            assert_eq!(recovered.operation_id, Some(id(101)));
+            for _ in 0..2 {
+                assert_eq!(purchase(&owner, &mut successor, request.clone()).await?, recovered);
+            }
+            assert_eq!(swords(&harness).await?, 1);
+            assert_eq!(count(&harness, "SELECT count(*) FROM store_delivery_receipts").await?, 1);
+            let inbox: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_item_character_inbox_locations l
+                 JOIN game_item_instances i USING(item_instance_id)
+                 WHERE i.definition_production_key = $1 AND l.character_id = encode($2,'hex')::uuid",
+            )
+            .bind(SWORD_ITEM)
+            .bind(id(41).as_slice())
+            .fetch_one(&harness.pool)
+            .await?;
+            assert_eq!(inbox, 1);
+            {
+                let ledger = ledger.lock().expect("ledger after Store recovery");
+                assert_eq!(ledger.debits, [25]);
+                assert_eq!(ledger.balance, 35);
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
+
         // Accepted: one debit, one sword in the Inbox, one delivery receipt published.
-        let accepted = purchase(&owner, &mut admitted, purchase_request(62, SWORD, 25)?).await?;
+        let order = purchase(&owner, &mut admitted, purchase_request(62, SWORD, 25)?);
+        let accepted = if let Some(request) = &contender {
+            antidup::with_competing_session(&harness.pool, request, DELIVERY_WRITE_LOCK, order).await?
+        } else {
+            order.await?
+        };
         assert_eq!(accepted.code, wire::StorePurchaseCode::Accepted);
         assert_eq!(accepted.order_id, Some(id(121)));
         assert_eq!(accepted.operation_id, Some(id(101)));
@@ -978,6 +1244,19 @@ fn scenario_with_answer(case: Case) -> TestResult {
         {
             let ledger = ledger.lock().expect("ledger");
             assert_eq!((ledger.purchases, ledger.balance, ledger.receipts), (1, 35, 1));
+        }
+
+        if matches!(case, Case::AntidupRelog) {
+            let after = antidup::totals(&harness.pool).await?;
+            antidup::unchanged_after(&harness.pool, &after, async {
+                antidup::relogin(&harness, admitted).await?;
+                Ok(())
+            }).await?;
+            assert_eq!(ledger.lock().expect("ledger after relog").debits, [25]);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
         }
 
         // T130: full browse crosses the real route and ranks the durable accepted purchase.
@@ -1152,11 +1431,14 @@ async fn store_blessing_holdings(
         catalog_revision: page.catalog_revision,
         price: offer.price,
         currency: offer.currency.clone(),
+        requested_name: None,
     }).map_err(debug)?;
     for _ in 0..2 {
         let result = purchase(owner, admitted, (wire::COMMAND_TYPE_STORE_PURCHASE, purchase_wire.clone())).await?;
         assert_eq!(result.code, wire::StorePurchaseCode::Accepted);
     }
+    assert_eq!(ledger.lock().expect("ledger").receipts, 1);
+    super::store_fixtures::publish_pending_receipts(owner).await?;
     {
         let ledger = ledger.lock().expect("ledger");
         assert_eq!(ledger.purchases, 1);
@@ -1265,6 +1547,7 @@ async fn retained_purchase(
         catalog_revision: revision.clone(),
         price,
         currency: "TIBIA_COIN".into(),
+        requested_name: None,
     };
     if matches!(saved, RetainedAnswer::Unsent) {
         return Ok(request);
@@ -1375,6 +1658,7 @@ async fn verify_crystal_charge_purchases(
                 catalog_revision: page.catalog_revision.clone(),
                 price,
                 currency: card.currency.clone(),
+                requested_name: None,
             };
             seed += 1;
             let result = purchase(

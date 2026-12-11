@@ -6,6 +6,6 @@ pub use crate::durability::highscore_snapshot::reply::{
     HighscoresReply, answer_session_highscores,
 };
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "highscores_tests.rs"]
 mod tests;

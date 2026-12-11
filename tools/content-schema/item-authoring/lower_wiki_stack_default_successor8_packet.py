@@ -13,13 +13,14 @@ base = context.base
 IDS = frozenset({23229, 23230, 23231, 23232, 23295, 23299, 23335, 23339})
 PROOF = "docs/agents/evidence/OTV2-20261002-item-stack-default-successor8-source-qualification-v4.json"
 PROOF_SHA = "f9465526c2c133f436a414bd9702df23aeb3739b0d9023f718407108bec163b7"
-RECEIPT = "docs/agents/evidence/OTV2-20261003-item-stack-default-successor8-current-parent-receipt-v26.json"
-RECEIPT_SHA = "5db0ea6b4a0c086888527fa84e664ec3bd6512d91f4e88e114fd3af07cec3952"
+RECEIPT = "docs/agents/evidence/OTV2-20261003-item-stack-default-successor8-current-parent-receipt-v28.json"
+RECEIPT_SHA = "0aea45e5d8b71fa3c977cccc67c0259d730eec8dad931a3bcb0ab606176cab9d"
 OUTPUT = (
     "docs/agents/evidence/OTV2-20261002-item-stack-default-successor8-promotion-v1.json"
 )
 LATER_TERRAIN = "content/world/terrain/terrain-08751-08757.json"
 LATER_TERRAIN_SHA = "b7b183cc46f685bb4e7c0a7ae2d6c683c1eba39d00dea18f65bdf9b5d1140664"
+HEADER_KEYS = ("kind", "stack_class", "materializable", "client_projection")
 
 
 def receipt_input(root, pin):
@@ -131,7 +132,7 @@ def own_id_frame(root, proof, frame):
 
 
 def qualify(
-    row, definition, binding, obj, routed, observations, pages, cutoff, baseline=None
+    row, definition, binding, obj, routed, observations, pages, cutoff, admission_header
 ):
     source = row["source"]
     iid = source["source_item_id"]
@@ -144,13 +145,11 @@ def qualify(
         or obj != row["official_object"]
     ):
         raise ValueError("successor8 literal source/current identity drift")
-    baseline = baseline if baseline is not None else row["current_native_definition"]
-    header_keys = ("kind", "stack_class", "materializable", "client_projection")
     presentation = definition.get("semantics", {}).get("presentation", {})
     name = presentation.get("value", {}).get("name", {})
     if (
-        context.canonical({k: definition.get(k) for k in header_keys})
-        != context.canonical({k: baseline.get(k) for k in header_keys})
+        context.canonical({k: definition.get(k) for k in HEADER_KEYS})
+        != context.canonical(admission_header)
         or presentation.get("state") != "KNOWN"
         or name.get("state") != "KNOWN"
     ):
@@ -222,7 +221,12 @@ def build(root=ROOT):
     ):
         raise ValueError("successor8 overlaps immutable original cohorts")
     baseline = {r["item_key"]: r for r in receipt["selected_native_definitions"]}
-    if len(baseline) != 8 or set(baseline) != {r["source"]["item_key"] for r in rows}:
+    headers = receipt["current_admission_headers"]
+    if (
+        len(baseline) != 8
+        or set(baseline) != {r["source"]["item_key"] for r in rows}
+        or set(headers) != set(baseline)
+    ):
         raise ValueError("successor8 baseline closed target drift")
     for row in rows:
         source = row["source"]
@@ -285,7 +289,7 @@ def build(root=ROOT):
                 wiki[iid],
                 pages,
                 original["qualification_cutoff"],
-                baseline[key]["definition"],
+                headers[key],
             )
         )
     return {

@@ -381,7 +381,7 @@ async fn chat(h: &Harness, a: &ReconciledCharacterAuthority<'_, '_>) -> TestResu
     );
     // OFF never asks Platform storage, even when the sole semantic holder is busy.
     crate::gameplay_transport::staff::test_clock::set_enforcement(false);
-    let busy = h.root.try_issue_semantic_pass().map_err(debug)?;
+    let busy = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass()).map_err(debug)?;
     assert_eq!(
         owner.staff_mute_wait(deps.admitted.game_session_id).await,
         None

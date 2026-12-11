@@ -5,7 +5,7 @@ import argparse
 import json
 from pathlib import Path
 
-ARCHIVES = ("pg-e2e", "pg-lib", "pg-lib-1", "pg-lib-2", "pg-lib-3")
+ARCHIVES = ("pg-e2e", "pg-lib", *(f"pg-lib-{shard}" for shard in range(1, 8)))
 DISPATCH_MOUNT = "gameplay_transport::monk_save::postgres_tests::"
 RUNE_CASE_PREFIX = f"oteryn-gameplay-dispatch {DISPATCH_MOUNT}rune_use_bridge::rune_use_bridge_postgres_"
 OLD_RUNE_CASE = f"{RUNE_CASE_PREFIX}real_dispatch_casts_once_and_reloads_one_debit"
@@ -60,7 +60,7 @@ def read_cases(plan_dir, optional):
             for suite in listing["rust-suites"].values()
             for name, case in suite["testcases"].items()
             if case["filter-match"]["status"] == "matches"
-            if archive not in ("pg-lib-2", "pg-lib-3") or name.startswith(DISPATCH_MOUNT)
+            if archive in ("pg-e2e", "pg-lib", "pg-lib-1") or name.startswith(DISPATCH_MOUNT)
         ]
         if not cases:
             raise ValueError(f"{archive}: no runnable tests in archive")

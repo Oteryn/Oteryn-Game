@@ -1,0 +1,298 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "canary:creature/titano_dragon",
+        "revision": "wiki-2026-12-02"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "canary:presentation/titano_dragon",
+        "revision": "wiki-2026-12-02"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "canary:behavior/titano_dragon",
+        "revision": "wiki-2026-12-02"
+      },
+      "display_name": "titano dragon",
+      "name_forms": {
+        "article": "a"
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "immunities": {
+        "conditions": [
+          "paralyze"
+        ],
+        "damage_types": []
+      },
+      "inspection": {
+        "description": "a titano dragon"
+      },
+      "stats": {
+        "max_health": 100,
+        "initial_health": 100,
+        "experience": 0,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "resistances": [],
+      "system_eligibility": {
+        "prey": true,
+        "exclusive_prey": false,
+        "forge": true,
+        "reward_boss": false
+      },
+      "spawn_eligibility": {
+        "period": "all",
+        "ignore_period_underground": false,
+        "blocked_by_nearby_players": false
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "canary:behavior/titano_dragon",
+        "revision": "wiki-2026-12-02"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": false,
+        "can_walk": true,
+        "pass_through": false,
+        "push_creatures": false,
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        }
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "hostile": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "flee_health": 0
+      },
+      "defenses": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "canary:ability/titano_dragon/spell-1",
+            "revision": "wiki-2026-12-02"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 20,
+          "magnitude": {
+            "minimum": 10,
+            "maximum": 250
+          }
+        }
+      ],
+      "attacks": [],
+      "event_bindings": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "canary:presentation/titano_dragon",
+        "revision": "wiki-2026-12-02"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/271",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {
+        "identity": {
+          "key": "canary:ability/titano_dragon/spell-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "spell",
+        "needs_target": false,
+        "needs_direction": false,
+        "range_tiles": 0,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "canary:effect/titano_dragon/effect-1",
+            "revision": "wiki-2026-12-02"
+          }
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "identity": {
+          "key": "canary:effect/titano_dragon/effect-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "operation": "heal",
+        "damage_type": "healing",
+        "formula": {
+          "family": "Formula",
+          "key": "canary:formula/titano_dragon/ability-1",
+          "revision": "wiki-2026-12-02"
+        }
+      }
+    ],
+    "formulas": [
+      {
+        "identity": {
+          "key": "canary:formula/titano_dragon/ability-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "caster_magnitude"
+      }
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [],
+    "assets": [
+      "canary.appearance:outfit/271"
+    ]
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Titano Dragon", "page_id": 104192, "revision_id": 1187287, "content_sha256": "63d8adc1028bb77ebbe5e5c0549ffe44f1113b7c088f584f0e775332949df5f6"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/behavior/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/presentation/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/presentation", "resolution": "Exact reference to this candidate’s Oteryn definition."},
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/behavior", "resolution": "Exact reference to this candidate’s Oteryn definition."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[395] (source_id 2422).name", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/article", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 12, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 26, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 27, "source_field": "pushobjects", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 31, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 10, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 11, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 30, "source_field": "paraimmune", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 23, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Oteryn ability identity and kind for the stated Healing ability."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/needs_target", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/needs_direction", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/range_tiles", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 23, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0", "resolution": "Formula reads the attack or heal magnitude from the creature schedule."},
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 23, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Archived damage or healing element with the magnitude carried by the schedule."},
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 23, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/effects", "resolution": "Exact reference to the local effect payloads derived from this ability."},
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 23, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/magnitude", "resolution": "Exact stated magnitude bounds."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/interval_ms", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/chance_percent", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 23, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/ability", "resolution": "Exact reference to this documented ability."},
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 4, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Inspection is derived from the archived article and actualname/name, following D44 wiki_authored.py:135."},
+      {"source_index": 0, "source_file": "Titano Dragon", "source_line": 3, "source_field": "article", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Archived article prepended to the inspected name."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "max_health", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Oteryn authoring fallback (Global unverified). Omitted maximum health takes the registrar default 100."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "initial_health", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "Oteryn authoring fallback (Global unverified). Omitted initial health takes the registrar default 100."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "experience", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "armor", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defense", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Oteryn authoring fallback (Global unverified). No damage response entry is emitted for an unstated response."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Oteryn authoring fallback (Global unverified). No damage response entry is emitted for an unstated response."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "resistances", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances", "resolution": "Oteryn authoring fallback (Global unverified). Only documented reductions are represented. Absent elements retain the default neutral multiplier."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "damage_types", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types", "resolution": "Oteryn authoring fallback (Global unverified). Only documented immunities are present."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for attackable."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "health_hidden", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for hidden health."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "is_familiar", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for absent summon, convince or familiar flags."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "can_walk", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_creatures", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1050, "source_field": "energy", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Oteryn authoring fallback (Global unverified). Registrar permits stepping on the field unless explicitly set."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1050, "source_field": "fire", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Oteryn authoring fallback (Global unverified). Registrar permits stepping on the field unless explicitly set."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1050, "source_field": "poison", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Oteryn authoring fallback (Global unverified). Registrar permits stepping on the field unless explicitly set."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "hostile", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1055, "source_field": "flee_health", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "attacks", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks", "resolution": "Oteryn authoring fallback (Global unverified). The corresponding register is empty when there are no source entries with executable semantics."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Oteryn authoring fallback (Global unverified). The corresponding register is empty when there are no source entries with executable semantics."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 932, "source_field": "prey", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/prey", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 932, "source_field": "exclusive_prey", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/exclusive_prey", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 933, "source_field": "forge", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/forge", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 933, "source_field": "reward_boss", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/reward_boss", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 934, "source_field": "period", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/period", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 935, "source_field": "ignore_period_underground", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/ignore_period_underground", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 936, "source_field": "blocked_by_nearby_players", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/blocked_by_nearby_players", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[395] (source_id 2422).look", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Client look type projected using the existing converter outfit binding address."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[395] (source_id 2422).look", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Nonzero client palette colors projected using the existing converter palette binding address."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[395] (source_id 2422).look", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Client addon bit mask projected separately for each selected addon, per canary_batch.py:1155–1158."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1145, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Oteryn authoring fallback (Global unverified). Omit unobserved visual effects."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "level", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light/level", "resolution": "Oteryn authoring fallback (Global unverified). Unstated light defaults to zero."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio/event_bindings", "resolution": "Oteryn authoring fallback (Global unverified). Unstated presentation audio event bindings default to empty."}
+    ]
+  },
+  "source_binding": {
+    "source_key": "oteryn:source.tibiawiki",
+    "source_revision": "tibiawiki-fandom:890a5121eed999f0818c1797fff8b9c2",
+    "identity_namespace": "mediawiki/page_id",
+    "external_id": "104192"
+  },
+  "source_facts": {
+    "wiki_title": {"state": "KNOWN", "value": "Titano Dragon", "source_index": 0, "source_file": "Titano Dragon", "source_line": 1, "source_field": "page_title"},
+    "wiki_actualname": {"state": "KNOWN", "value": "titano dragon", "source_index": 0, "source_file": "Titano Dragon", "source_line": 4, "source_field": "actualname"},
+    "wiki_race_id": {"state": "KNOWN", "value": 2422, "source_index": 0, "source_file": "Titano Dragon", "source_line": 44, "source_field": "race_id"},
+    "race_id": {"state": "KNOWN", "value": 2422, "source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[395] (source_id 2422).source_id"},
+    "client_table": {"state": "KNOWN", "value": "bosses", "source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[395] (source_id 2422)"},
+    "client_15_30": {"state": "KNOWN", "value": {"source_id": 2422, "source_index": 395, "name": "titano dragon", "look": {"hex": "088f02120808001000180020001800"}}, "source_index": 2, "source_file": "imports/cipsoft-staticdata/bosses/bosses-00250-00446.json", "source_line": 1, "source_field": "records[395] (source_id 2422)"},
+    "outfit": {"state": "KNOWN", "value": {"look_type": 271, "head": 0, "body": 0, "legs": 0, "feet": 0, "addons": 0, "source_hex": "088f02120808001000180020001800"}, "source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[395] (source_id 2422).look"},
+    "outfit_appearance_membership": {"state": "KNOWN", "value": 271, "source_index": 2, "source_file": "imports/cipsoft-appearances/outfits/outfits-00150-00299.json", "source_line": 1, "source_field": "records[source_id=271]"},
+    "max_health": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Titano Dragon", "source_line": 6, "source_field": "hp"},
+    "experience": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Titano Dragon", "source_line": 7, "source_field": "exp"},
+    "speed": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Titano Dragon", "source_line": 47, "source_field": "speed"},
+    "armor": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Titano Dragon", "source_line": 8, "source_field": "armor"},
+    "mitigation": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Titano Dragon", "source_line": 9, "source_field": "mitigation"},
+    "spawn_type": {"state": "KNOWN", "value": "Triggered", "source_index": 0, "source_file": "Titano Dragon", "source_line": 25, "source_field": "spawntype"},
+    "implemented": {"state": "KNOWN", "value": "13.30.14423", "source_index": 0, "source_file": "Titano Dragon", "source_line": 43, "source_field": "implemented"},
+    "attack_type": {"state": "KNOWN", "value": "Distance", "source_index": 0, "source_file": "Titano Dragon", "source_line": 17, "source_field": "attacktype"},
+    "uses_spells": {"state": "KNOWN", "value": true, "source_index": 0, "source_file": "Titano Dragon", "source_line": 18, "source_field": "usespells"},
+    "is_boss": {"state": "KNOWN", "value": false, "source_index": 0, "source_file": "Titano Dragon", "source_line": 22, "source_field": "isboss"},
+    "flee_health": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Titano Dragon", "source_line": 1, "source_field": "runsat"},
+    "modifier.physical": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Titano Dragon", "source_line": 32, "source_field": "physicalDmgMod", "source_text": "100%?"},
+    "modifier.earth": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Titano Dragon", "source_line": 33, "source_field": "earthDmgMod", "source_text": "100%?"},
+    "modifier.fire": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Titano Dragon", "source_line": 34, "source_field": "fireDmgMod", "source_text": "100%?"},
+    "modifier.death": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Titano Dragon", "source_line": 35, "source_field": "deathDmgMod", "source_text": "100%?"},
+    "modifier.energy": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Titano Dragon", "source_line": 36, "source_field": "energyDmgMod", "source_text": "100%?"},
+    "modifier.holy": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Titano Dragon", "source_line": 37, "source_field": "holyDmgMod", "source_text": "100%?"},
+    "modifier.ice": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Titano Dragon", "source_line": 38, "source_field": "iceDmgMod", "source_text": "100%?"},
+    "modifier.life_drain": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Titano Dragon", "source_line": 39, "source_field": "hpDrainDmgMod", "source_text": "100%?"},
+    "modifier.drowning": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Titano Dragon", "source_line": 40, "source_field": "drownDmgMod", "source_text": "100%?"},
+    "modifier.healing": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Titano Dragon", "source_line": 41, "source_field": "healMod", "source_text": "100%?"},
+    "paralyze_immune": {"state": "KNOWN", "value": true, "source_index": 0, "source_file": "Titano Dragon", "source_line": 30, "source_field": "paraimmune"},
+    "ability.1.Healing": {"state": "KNOWN", "value": {"name": "Healing", "wikitext": "{{Healing|range=10-250}}", "magnitude": {"minimum": 10, "maximum": 250}}, "source_index": 0, "source_file": "Titano Dragon", "source_line": 23, "source_field": "abilities"},
+    "summons": {"state": "UNKNOWN", "reason": "The archive provides no complete summon list or summon behavior.", "source_index": 0, "source_file": "Titano Dragon", "source_line": 23, "source_field": "abilities"},
+    "loot": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "Titano Dragon", "source_line": 50, "source_field": "loot"}
+  }
+}

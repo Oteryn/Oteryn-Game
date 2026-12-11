@@ -21,7 +21,7 @@ impl SessionAppearance {
         channel: &ChannelEntities,
         items: Option<&mut SessionItemView>,
         (sequence, revision): (u64, u64),
-        moved: bool,
+        (moved, periodic): (bool, bool),
     ) -> Result<(u64, u64), ObservationError> {
         let mut staged_view = view.clone();
         let mut staged_items = items.as_deref().cloned();
@@ -63,10 +63,11 @@ impl SessionAppearance {
                 admitted.game_session_id,
                 candidate.empty_outfit,
                 player_refs.clone(),
+                periodic,
             )
             .await;
         let observation = match observation {
-            Err(HolderBusy) if moved => {
+            Err(HolderBusy | ObservationError::Changed { .. }) if moved => {
                 // The movement already committed. Publish the new position using the
                 // exact incarnations the client knows. A later refresh will bind entrants.
                 let mut bindings = Vec::new();
@@ -188,7 +189,10 @@ impl SessionAppearance {
                     .ok_or(Unavailable)?,
             );
         }
-        let update = if delta.enter.is_empty() && delta.update.is_empty() && delta.leave.is_empty()
+        let update = if !moved
+            && delta.enter.is_empty()
+            && delta.update.is_empty()
+            && delta.leave.is_empty()
         {
             VisibilityUpdate::Unchanged
         } else {

@@ -114,36 +114,42 @@ pub(super) fn plan_through(
 impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
     #[cfg(test)]
     pub(crate) async fn drain_rotten_portal_callbacks(&self) {
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
-        self.resolve_rotten_portal_callbacks(&permit).await;
+        if let Err(error) = self.resolve_rotten_portal_callbacks(&permit).await {
+            error.report();
+        }
     }
     /// One scheduled callback, keeping its full read/write unit together.
     pub(crate) async fn drain_rotten_portal_callback_unit(&self) {
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
-        self.resolve_rotten_portal_callbacks_limited(&permit, 1)
-            .await;
+        if let Err(error) = self
+            .resolve_rotten_portal_callbacks_limited(&permit, 1)
+            .await
+        {
+            error.report();
+        }
     }
     pub(in crate::gameplay_transport) async fn resolve_rotten_portal_callbacks(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
-    ) {
+    ) -> Result<(), crate::gameplay_transport::source_death::KillDrainError> {
         self.resolve_rotten_portal_callbacks_limited(permit, 8)
-            .await;
+            .await
     }
     async fn resolve_rotten_portal_callbacks_limited(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         limit: usize,
-    ) {
+    ) -> Result<(), crate::gameplay_transport::source_death::KillDrainError> {
         let Some(native) = self
             .active_generation
             .and_then(|active| active.native_gameplay())
         else {
-            return;
+            return Ok(());
         };
         for _ in 0..limit {
             let now = self.owner_now().get();
@@ -158,7 +164,7 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
                     now,
                 ) {
                     Ok(prefix) => prefix,
-                    Err(()) => return,
+                    Err(()) => return Ok(()),
                 };
                 let advanced = &states.rotten_blood_callbacks.advanced;
                 // A synchronous STEP's unknown result precedes later expiry or
@@ -185,7 +191,7 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
                 (pending, prefix, super::super::context(&runtime))
             };
             let Some(pending) = pending else {
-                return;
+                return Ok(());
             };
             if let Err(error) = self
                 .root
@@ -198,15 +204,13 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
                     pending.is_create(),
                     pending.position()
                 );
-                #[cfg(not(test))]
-                let _ = error;
-                return;
+                return Err(error.into());
             }
             self.states.loop_ground.invalidate();
             let expiry = if pending.is_create() {
                 match pending.expiry() {
                     Ok(expiry) => Some(Arc::new(expiry)),
-                    Err(_) => return,
+                    Err(_) => return Ok(()),
                 }
             } else {
                 None
@@ -225,10 +229,10 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
                     .iter()
                     .any(|p| Arc::ptr_eq(&p.callback, &pending))
             {
-                return;
+                return Ok(());
             }
             if step::committed(self, &mut runtime, &mut states, &pending).is_err() {
-                return;
+                return Ok(());
             }
             let advanced = &mut states.rotten_blood_callbacks.advanced;
             if pending.is_create() {
@@ -248,8 +252,9 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
             }
             states.owner_wake.notify_one();
             if prefix.is_some() {
-                return;
+                return Ok(());
             }
         }
+        Ok(())
     }
 }

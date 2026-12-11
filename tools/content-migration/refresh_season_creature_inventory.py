@@ -16,7 +16,70 @@ from world_project_v2_to_tree import CREATURE_FAMILIES, git_blob_sha
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def validate_inventory(root, rows, native, schedules):
+def ctgap_inventory(root, rows, native):
+    """Qualify the promoted cohort against the original Wiki authoring bundles."""
+    from ctgap_creature_admission import SPELL_APPEARANCES, illusion_targets, native_authoring, stage
+
+    cohort, _ = stage(root)
+    canonical = {cake.identity(row["definition"]["identity"]): row for row in rows}
+    active = {cake.identity(row["profile"]["target"]): row for row in native}
+    bindings = {cake.identity(row["target"]): row for row in cohort.bindings}
+    profiles = {cake.identity(row["target"]): row for row in cohort.profiles.values()}
+    linked_illusions = illusion_targets(json.loads((root / SPELL_APPEARANCES).read_bytes()))
+    creatures = schedules = 0
+    attacks = Counter()
+    item_operations = Counter()
+    for key, binding in bindings.items():
+        row = canonical[key]
+        if row["source_bindings"].count(binding) != 1:
+            raise ValueError(f"Missing exact CTGAP source binding: {key}")
+        if key not in profiles:
+            # Chayenne contributes a Wiki binding to the existing donor body.
+            continue
+        creature = active[key]
+        definition = cohort.records["Creature", key[1]]
+        authoring = cake.source_profile(profiles[key])["data"]
+        native_profile = native_authoring(
+            authoring, profiles[cake.identity(definition["presentation"])]["data"], key in linked_illusions
+        )
+        behavior = profiles[cake.identity(definition["behavior"])]
+        if (
+            row["definition"] != definition
+            or cake.source_profile({"target": definition["identity"], "data": row["authoring"]})["data"]
+            != authoring
+            or cake.source_profile(creature["profile"])["data"] != native_profile
+            or creature["behavior"] != behavior
+        ):
+            raise ValueError(f"Canonical CTGAP authored Creature changed: {key}")
+        creatures += 1
+        schedule = behavior["data"]["profile"]
+        schedules += sum(len(schedule.get(group, [])) for group in ("attacks", "defenses"))
+        for attack in schedule.get("attacks", []):
+            details = profiles[cake.identity(attack["ability"])]["data"]["profile"]["details"]
+            operations = [
+                effect["effect"]["operation"]
+                for effect in details.get("effects", [])
+                if effect["kind"] == "Inline"
+            ]
+            # The generic spell parser requires a qualified variant parent and
+            # delegates item and summon operations to their own owners.
+            unsupported = details.get("variants") or any(
+                operation["operation"] in {"CreateItem", "SummonCreature"}
+                or (
+                    operation.get("condition", {}).get("condition_type") == "paralyze"
+                    and "speed_formula" not in operation["condition"]
+                )
+                for operation in operations
+            )
+            attacks["UnsupportedSpell" if unsupported else details["kind"]] += 1
+        for profile in creature.get("source_item_abilities", []):
+            for effect in profile["data"]["profile"]["details"]["effects"]:
+                if effect["kind"] == "Inline":
+                    item_operations[effect["effect"]["operation"]["operation"]] += 1
+    return creatures, schedules, attacks, item_operations
+
+
+def validate_inventory(root, rows, native, schedules, ctgap_creatures, ctgap_schedules):
     """Validate each source cohort before repinning the combined inventory."""
     from questpc7_thaian_authoring import PACKET
 
@@ -180,9 +243,10 @@ def validate_inventory(root, rows, native, schedules):
             raise ValueError(f"Crystal schedule inventory mismatch: {key}")
         parity_schedules += 1
     if (
-        len(rows) - 1 - additions - len(crystal_keys) != 1863 + 1 + parity_creatures
+        len(rows) - 1 - additions - len(crystal_keys) - ctgap_creatures
+        != 1863 + 1 + parity_creatures
         or len(native) != len(rows) + extra_native
-        or schedules - 1 - added_schedules - crystal_schedules
+        or schedules - 1 - added_schedules - crystal_schedules - ctgap_schedules
         != 7201 + 4 + extra_schedules + parity_schedules
     ):
         raise ValueError(
@@ -230,7 +294,10 @@ def generated(root):
         for row in native
         for key in ("attacks", "defenses")
     )
-    thaian_melee, crystal_attacks = validate_inventory(root, rows, native, schedules)
+    ctgap_creatures, ctgap_schedules, ctgap_attacks, ctgap_items = ctgap_inventory(root, rows, native)
+    thaian_melee, crystal_attacks = validate_inventory(
+        root, rows, native, schedules, ctgap_creatures, ctgap_schedules
+    )
     _, _, cyclopedia_melee, cyclopedia_spells = cyclopedia_inventory(root, rows, native)
     from engenc_elemental_profiles import inventory_extension as elemental_inventory
 
@@ -264,7 +331,8 @@ def generated(root):
     replace(
         "crates/gameplay/content/src/content/native_gameplay.rs",
         r"assert_eq!\(\(create, remove\), \([0-9_]+, [0-9_]+\)\);",
-        f"assert_eq!((create, remove), ({62 + elemental_native}, {20 + source_item_additions}));",
+        f"assert_eq!((create, remove), ({62 + elemental_native + ctgap_items['CreateItem']}, "
+        f"{20 + source_item_additions + ctgap_items['RemoveItems']}));",
     )
     parity, _ = crystal.read_packet(root)
     counts = Counter()
@@ -299,17 +367,17 @@ def generated(root):
     replace(
         path,
         r'\("melee:Ok\(\(\)\)", [0-9_]+\)',
-        f'("melee:Ok(())", {1689 + 1 + thaian_melee + counts["Melee"] + cyclopedia_melee + crystal_attacks["Melee"]})',
+        f'("melee:Ok(())", {1689 + 1 + thaian_melee + counts["Melee"] + cyclopedia_melee + crystal_attacks["Melee"] + ctgap_attacks["Melee"]})',
     )
     replace(
         path,
         r'\("spell:Ok\(\(\)\)", [0-9_]+\)',
-        f'("spell:Ok(())", {4198 + len(behavior["attacks"]) - 1 + counts["Spell"] + cyclopedia_spells + crystal_attacks["Spell"]})',
+        f'("spell:Ok(())", {4198 + len(behavior["attacks"]) - 1 + counts["Spell"] + cyclopedia_spells + crystal_attacks["Spell"] + ctgap_attacks["Spell"]})',
     )
     replace(
         path,
         r'\("spell:Err\(UnsupportedShape\)", [0-9_]+\)',
-        f'("spell:Err(UnsupportedShape)", {116 + counts["SourceItem"]})',
+        f'("spell:Err(UnsupportedShape)", {116 + counts["SourceItem"] + ctgap_attacks["UnsupportedSpell"]})',
     )
 
     # Crystal cake_golem.lua:11-19: [2,3,5],30 => easy / very rare.
@@ -317,9 +385,10 @@ def generated(root):
     for row in rows:
         bestiary = row["authoring"]["profile"].get("bestiary")
         if bestiary:
+            occurrence = bestiary["occurrence"].lower().replace(" ", "_")
             histogram[
-                bestiary["difficulty"]
-                + (" very rare" if bestiary["occurrence"] == "very_rare" else "")
+                bestiary["difficulty"].lower()
+                + (" very rare" if occurrence == "very_rare" else "")
             ] += 1
     path = "crates/gameplay/progression/src/bestiary_charm_crystal_parity_tests.rs"
     text = (root / path).read_text()
@@ -348,7 +417,8 @@ def generated(root):
         raise ValueError("Regenerate the source-qualified raid index first")
     raids = json.loads(outputs[raid_catalogue.CATALOGUE])["records"]
     active = sum(row["active"] for row in raids)
-    held = raid_catalogue.GLOBAL_RAID_HOLDS.keys() | raid_catalogue.HALLOWEEN.keys()
+    hare = raid_catalogue.HALLOWEEN_HARE
+    held = raid_catalogue.GLOBAL_RAID_HOLDS.keys() | (raid_catalogue.HALLOWEEN.keys() - {hare})
     active_keys = {row["key"] for row in raids if row["active"]}
     inactive = {row["key"] for row in raids if not row["active"]}
     crystal_admissions = (
@@ -358,9 +428,10 @@ def generated(root):
     backpack_raid = [row for row in raids if row["key"] == "raid:venore.orcsambackpack"]
     if (
         len(raids) != 239 + 1
-        or active != 136 + 1 + 1 + 10 + 9
+        or active != 136 + 1 + 1 + 10 + 9 + 1
         or len(crystal_admissions) != 19
         or not crystal_admissions <= active_keys
+        or hare not in active_keys
         or not held <= inactive
         or len(backpack_raid) != 1
         or not backpack_raid[0]["active"]

@@ -253,16 +253,26 @@ pub async fn replay_in_transaction(
     authority: &SpellItemAuthority,
 ) -> Result<Option<MutationOutcome>> {
     check_transaction(tx, authority).await?;
-    let command = authority.command();
-    let row = sqlx::query("SELECT wire_binding,accepted,uuid_send(character_id) AS character FROM game_team_finder_member_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric(20,0)")
-        .bind(command.game_session_id().as_bytes().as_slice())
-        .bind(command.command_id().get().to_string())
-        .fetch_optional(&mut **tx)
-        .await?;
-    row.map(|row| {
-        let matches = row.try_get::<Vec<u8>, _>("wire_binding")?
-            == authority.compatible_content_digest()
-            && uuid(row.try_get("character")?)? == authority.character_id_bytes();
+    let character = crate::domain::CharacterId::from_bytes(authority.character_id_bytes())
+        .map_err(|_| reject("team finder Character identity"))?;
+    read_member_receipt(tx, character, authority.command(), authority.compatible_content_digest()).await
+}
+
+pub async fn read_member_receipt(
+    tx: &mut Transaction<'_, Postgres>,
+    character: crate::domain::CharacterId,
+    command: crate::foundation::CommandRef,
+    binding: [u8; 32],
+) -> Result<Option<MutationOutcome>> {
+    let row = super::db::read_command_receipt(
+        tx,
+        "SELECT wire_binding,accepted,uuid_send(character_id) AS character FROM game_team_finder_member_receipts
+         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+        command,
+        character,
+    ).await?;
+    row.map(|(matches_character, row)| {
+        let matches = matches_character && row.try_get::<Vec<u8>, _>("wire_binding")? == binding;
         Ok(MutationOutcome {
             accepted: matches && row.try_get("accepted")?,
             replayed: true,
@@ -454,7 +464,7 @@ pub async fn apply_leader_member_in_transaction(
 mod listing;
 #[path = "team_finder/query.rs"]
 mod query;
-pub use listing::{ListingOutcome, apply_leader_listing_in_transaction};
+pub use listing::{ListingOutcome, apply_leader_listing_in_transaction, read_leader_receipt};
 pub use query::{applicants_in_transaction, browse_in_transaction};
 
 #[cfg(test)]

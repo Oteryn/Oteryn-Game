@@ -1,0 +1,17 @@
+{
+  "id": 741,
+  "name": "TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1",
+  "constant": "task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1",
+  "requires": [
+    72
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

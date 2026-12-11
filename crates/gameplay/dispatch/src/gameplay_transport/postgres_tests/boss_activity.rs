@@ -1,7 +1,9 @@
 //! A real command 178 moves the unique native player and its live spell state,
 //! commits the durable Instance session, then crosses domain 99 before the new
 //! owner's initial snapshot. All room/boss values here are isolated test data.
-use super::boss_activity_fixtures::{exchange, exchange_command, issue_content_and_reset, issue_content_and_reset_with_runtime_pin};
+use super::boss_activity_fixtures::{
+    exchange, exchange_command, issue_content_and_reset, issue_content_and_reset_with_runtime_pin,
+};
 
 use super::fixture::{self, Harness, debug, run};
 use super::{Dependencies, TestResult, reset};
@@ -23,9 +25,7 @@ use oteryn_protocol_oteryn::activity_scope::ActivityScope;
 use oteryn_protocol_oteryn::boss_encounter::{
     self as wire, BossActivityRefusal, BossActivityReply,
 };
-use oteryn_protocol_oteryn::{
-    ClientCommandValue, decode_command_result,
-};
+use oteryn_protocol_oteryn::{ClientCommandValue, decode_command_result};
 use tokio::io::AsyncWriteExt;
 
 // This isolated catalogue exercises the real cooldown writer, whose
@@ -57,13 +57,19 @@ mod state_continuity;
 #[path = "boss_activity/state_effects.rs"]
 mod state_effects;
 
+#[path = "boss_activity/summer_scraps.rs"]
+mod summer_scraps;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Case {
     SecurityDead,
     SecurityActive,
     SecurityLost,
     Entry,
+    WideSelectionEntry,
+    RefusalDetail,
     Difficulty,
+    RadiantScraps(summer_scraps::Fight),
     EssenceUse,
     AwardContinuity,
     EndgameReceipts,
@@ -113,6 +119,16 @@ fn srx3_rotten_essence_activity_scope_real_handoff_postgres() -> TestResult {
 #[test]
 fn boss_activity_postgres_real_wire_native_entry_and_scope_barrier() -> TestResult {
     run_scenario(Case::Entry)
+}
+
+#[test]
+fn boss_lever_busy_preflight_is_distinct_from_missing_content() -> TestResult {
+    run_scenario(Case::RefusalDetail)
+}
+
+#[test]
+fn capability_handoff_225_boss_entry_postgres() -> TestResult {
+    run_scenario(Case::WideSelectionEntry)
 }
 
 #[test]
@@ -245,6 +261,22 @@ fn boss_difficulty_postgres_unlock_start_native_victory_and_phosphorus_record() 
     run_scenario(Case::Difficulty)
 }
 
+#[test]
+fn w16_radiant_scraps_require_difficulty_five_on_real_boss_reward_collection() -> TestResult {
+    for creature in [
+        "oteryn:creature.maior_domus",
+        "oteryn:creature.mimar_haffar",
+    ] {
+        for level in [4, 5] {
+            run_scenario(Case::RadiantScraps(summer_scraps::Fight {
+                creature,
+                level,
+            }))?;
+        }
+    }
+    Ok(())
+}
+
 const ENDGAME_PROGRESSION_WITHOUT_PERSONAL_LOOT: &[&str] = &[
     "oteryn:creature.goshnar_s_spite",
     "oteryn:creature.goshnar_s_megalomania_green",
@@ -331,12 +363,18 @@ fn scenario(case: Case) -> TestResult {
         return run(async |admin| primal::scenario(admin).await);
     }
     let difficulty = case == Case::Difficulty;
+    let scraps = match case {
+        Case::RadiantScraps(fight) => Some(fight),
+        _ => None,
+    };
     let case = if difficulty {
         Case::NonRewardDefeat
     } else {
         case
     };
     run(async |admin| {
+        use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+        let _normal_rates = scraps.map(|_| test_clock::set(Schedule::default(), 0));
         let started = std::time::Instant::now();
         let with_live_progression = matches!(case, Case::AwardContinuity | Case::EndgameReceipts);
         let with_rewards = matches!(
@@ -347,6 +385,7 @@ fn scenario(case: Case) -> TestResult {
                 | Case::LateRewards
                 | Case::AwardContinuity
                 | Case::EndgameReceipts
+                | Case::RadiantScraps(_)
         );
         let endgame_death = matches!(
             case,
@@ -382,7 +421,7 @@ fn scenario(case: Case) -> TestResult {
         let world = fixture::fence(1)?.runtime_scope.world_id();
         let (controller, source_pin) = if with_live_progression {
             state_effects::generation(world, "content-1")?
-        } else if case == Case::ProductionRewards {
+        } else if case == Case::ProductionRewards || scraps.is_some() {
             crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None)
         } else if with_rewards {
             crate::content::native_gameplay::test_support::activated_reward_boss_fixture(
@@ -433,7 +472,9 @@ fn scenario(case: Case) -> TestResult {
             Case::RottenBloodEntry | Case::RottenBloodDefeat => Some("oteryn:creature.bakragore"),
             _ => None,
         };
-        let (mut boss_key, policy) = if let Some(key) = endgame_creature {
+        let (mut boss_key, policy) = if let Some(fight) = scraps {
+            summer_scraps::source_boss(&owner, fight.creature)?
+        } else if let Some(key) = endgame_creature {
             let policy = owner
                 .active_generation
                 .ok_or("generation")?
@@ -465,7 +506,7 @@ fn scenario(case: Case) -> TestResult {
                 .await?
                 .0,
         );
-        let requested = if difficulty {
+        let requested = if difficulty || scraps.is_some() {
             vec![
                 9,
                 wire::CAPABILITY_BOSS_ENCOUNTER_V1,
@@ -555,7 +596,14 @@ fn scenario(case: Case) -> TestResult {
             .position();
 
         issue_content_and_reset(&h, &content_pin).await?;
-        let instance = super::activity_runtime_fixtures::allocate_ready_instance(&h, 88).await?;
+        let instance_tag = match scraps {
+            Some(fight) => {
+                summer_scraps::positive_roll_instance(&owner, world, &policy, fight.creature)?
+            }
+            None => 88,
+        };
+        let instance =
+            super::activity_runtime_fixtures::allocate_ready_instance(&h, instance_tag).await?;
         let assignment = h
             .root
             .read_runtime_scope_assignment(instance)
@@ -566,7 +614,7 @@ fn scenario(case: Case) -> TestResult {
         // content. Production uses the consumed activity-template activation API.
         let (_instance_controller, instance_pin) = if with_live_progression {
             state_effects::generation(world, "content-1")?
-        } else if case == Case::ProductionRewards {
+        } else if case == Case::ProductionRewards || scraps.is_some() {
             crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None)
         } else if with_rewards {
             crate::content::native_gameplay::test_support::activated_reward_boss_fixture(
@@ -660,9 +708,19 @@ fn scenario(case: Case) -> TestResult {
                 )
                 .map_err(debug)?;
         }
-        runtime
+        let spawned = runtime
             .realize_native_qualification_spawn(pin, &policy.definition_key, boss_cell)
             .map_err(debug)?;
+        if scraps.is_some() {
+            assert_eq!(assignment.ownership_generation, 1);
+            assert_eq!(
+                (
+                    spawned.actor.actor_local_id(),
+                    spawned.actor.actor_local_generation()
+                ),
+                (1, 1)
+            );
+        }
         // Native endgame identities retain the same retry policy as production admission.
         // Other isolated fixture bosses keep their short fixture cooldown.
         let cooldown_seconds = i64::try_from(
@@ -677,7 +735,7 @@ fn scenario(case: Case) -> TestResult {
             .bind(TEMPLATE).bind(serde_json::json!([cell_json(entry)]))
             .bind(cell_json(source_cell)).bind(cell_json(boss_cell)).bind(if late || matches!(case, Case::Entry | Case::OfflineDeathDeadline) { 1_i32 } else if case == Case::NonRewardDefeat { 5 } else { 900 }).bind(cooldown_seconds).execute(&h.pool).await?;
 
-        if !difficulty {
+        if !difficulty && scraps.is_none() {
             let (_, refused, switch) = exchange(&owner, &mut admitted, &boss_key, false).await?;
             assert_eq!(
                 refused,
@@ -750,6 +808,81 @@ fn scenario(case: Case) -> TestResult {
                 ),
                 "the fresh room contains its exact authored living boss before entry"
             );
+        }
+        if case == Case::RefusalDetail {
+            use super::daily_reward_fixtures::{results, serve, serve_from};
+            use crate::gameplay_transport::boss_activity::BOSS_ROOM_READ_DEADLINE;
+            let kind = wire::COMMAND_TYPE_BOSS_LEVER;
+            let unknown = wire::encode_boss_key("oteryn:boss.unpublished_room").map_err(debug)?;
+            let command = [(kind, unknown.as_slice())];
+            let legacy = admitted.continuity.selected_capabilities;
+            let (end, output) = serve(&owner, &mut admitted, &command).await?;
+            let missing = results(&output)?;
+            assert_eq!(missing.len(), 1, "{end}");
+            assert_eq!(missing[0].1, CommandStatus::Rejected);
+            assert_eq!(wire::decode_boss_activity_reply(&missing[0].2).map_err(debug)?,
+                BossActivityReply::Refused(BossActivityRefusal::ContentUnavailable));
+
+            let (end, output) = BOSS_ROOM_READ_DEADLINE.scope((), serve(&owner, &mut admitted, &command)).await?;
+            let busy_legacy = results(&output)?;
+            assert_eq!(busy_legacy.len(), 1, "{end}");
+            assert_eq!(busy_legacy[0].2, missing[0].2);
+            let mut supported = legacy.as_slice().to_vec();
+            supported.extend([66, 744]);
+            admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported,
+            ).ok_or("arena refusal selection")?;
+            let id = admitted.continuity.next_command_id;
+            let (end, output) = BOSS_ROOM_READ_DEADLINE.scope((), serve(&owner, &mut admitted, &command)).await?;
+            let busy_selected = results(&output)?;
+            assert_eq!(busy_selected.len(), 1, "{end}");
+            assert_eq!(busy_selected[0].1, CommandStatus::Rejected);
+            assert_eq!(busy_selected[0].2, wire::COMMAND_BUSY_REFUSAL);
+            let (_, replay) = serve_from(&owner, &mut admitted, id, &command).await?;
+            assert_eq!(results(&replay)?[0].2, busy_selected[0].2);
+            let (_, output) = serve(&owner, &mut admitted, &command).await?;
+            assert_eq!(results(&output)?[0].2, missing[0].2);
+            assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_activity_handoff_groups")
+                .fetch_one(&h.pool).await?, 0);
+            eprintln!("BOSS-LEVER-REFUSAL POSTGRES_CASE_COMPLETED");
+        }
+        if case == Case::WideSelectionEntry {
+            use crate::gameplay_transport::{loop_training, store};
+            let offered = store::with_store_offer(
+                loop_training::with_training_offer(BUNDLE_WORLD_OFFERED_CAPABILITIES),
+                true,
+            );
+            let mut supported: Vec<_> = offered.iter().map(|row| row.id).collect();
+            supported.sort_unstable();
+            let selected = SelectedCapabilities::select(offered, &supported)
+                .ok_or("fully offered boss selection")?;
+            // Keep the original wide-selection threshold and require every offered ID.
+            assert!(supported.len() >= 225);
+            assert_eq!(selected.as_slice(), supported.as_slice());
+            admitted.continuity.selected_capabilities = selected;
+
+            assert!(owner.remember_activity_connection(admitted));
+            let payload = wire::encode_boss_key(&boss_key).map_err(debug)?;
+            let (status, reply) = owner.boss_activity_wire(
+                admitted, admitted.continuity.next_command_id, wire::COMMAND_TYPE_BOSS_LEVER, &payload,
+            ).await.ok_or("boss entry with the full capability selection was unavailable")?;
+            assert_eq!(status, CommandStatus::Accepted);
+            let reply = wire::decode_boss_activity_reply(&reply).map_err(debug)?;
+            let BossActivityReply::Accepted { handoff, .. } = reply else {
+                return Err(format!("boss entry with the full capability selection refused: {reply:?}").into());
+            };
+            let persisted: Vec<i64> = sqlx::query_scalar(
+                "SELECT selected_capabilities FROM game_activity_runtime_placements WHERE handoff_id=encode($1,'hex')::uuid",
+            )
+            .bind(handoff.as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            assert!(persisted.iter().copied().eq(selected.as_slice().iter().copied().map(i64::from)));
+            eprintln!("CAPABILITY_HANDOFF POSTGRES_CASE_COMPLETED boss_entry selected={}", persisted.len());
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
         }
         if let Some(key) = endgame_creature {
             let (_, reply, barrier) = exchange(&owner, &mut admitted, &boss_key, false).await?;
@@ -897,6 +1030,18 @@ fn scenario(case: Case) -> TestResult {
         } else {
             None
         };
+        if let Some(fight) = scraps {
+            summer_scraps::enter_and_claim(
+                &h,
+                &owner,
+                &mut admitted,
+                &boss_key,
+                &policy,
+                fight.level,
+            )
+            .await?;
+            return Ok(());
+        }
         if difficulty {
             difficulty::exercise(&h, &owner, &mut admitted, &boss_key, &policy).await?;
             return Ok(());
@@ -1052,8 +1197,11 @@ fn scenario(case: Case) -> TestResult {
                 &destination,
                 admitted,
                 &policy,
-                late,
-                case == Case::InstanceCorpse,
+                rewards::RewardExpectations {
+                    late,
+                    require_corpse: case == Case::InstanceCorpse,
+                    radiant_scraps: None,
+                },
             )
             .await?;
             if late {
@@ -1083,7 +1231,9 @@ fn scenario(case: Case) -> TestResult {
                 )
                 .await?;
             }
-            Case::Difficulty => return Err("normalized difficulty case".into()),
+            Case::Difficulty | Case::RadiantScraps(_) => {
+                return Err("handled difficulty case".into());
+            }
             Case::Entry => {
                 state_continuity::assert_entry_and_timeout_return(
                     &h,

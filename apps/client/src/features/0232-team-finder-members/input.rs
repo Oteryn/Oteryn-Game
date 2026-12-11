@@ -1,4 +1,15 @@
 use crate::play::{PlayLink, mailbox::lock};
+pub(crate) fn team_application_allowed(panel: &oteryn_client_ui::team_finder::Panel) -> bool {
+    use oteryn_client_ui::team_finder::{MemberStatus, TeamFinderResult};
+    let Some(TeamFinderResult::Browse { listings, .. }) = &panel.result else {
+        return false;
+    };
+    panel
+        .visible_indices()
+        .get(panel.selected_row)
+        .and_then(|index| listings.get(*index))
+        .is_some_and(|row| row.status == MemberStatus::None)
+}
 impl PlayLink {
     pub fn team_finder_browse(&self, applicants: bool, next: bool) -> bool {
         let command = oteryn_client_ui::team_finder::query(
@@ -12,8 +23,14 @@ impl PlayLink {
         lock(&self.mailbox).discovery.teams.selected_row = row;
     }
     pub fn team_finder_member(&self, cancel: bool) -> bool {
-        let command =
-            oteryn_client_ui::team_finder::member(&mut lock(&self.mailbox).discovery.teams, cancel);
+        let command = {
+            let mut mailbox = lock(&self.mailbox);
+            let panel = &mut mailbox.discovery.teams;
+            if !cancel && !team_application_allowed(panel) {
+                return false;
+            }
+            oteryn_client_ui::team_finder::member(panel, cancel)
+        };
         command.is_some_and(|command| self.discovery_send(command))
     }
     pub fn team_finder_decide(&self, action: u8) -> bool {
@@ -248,8 +265,7 @@ impl PlayLink {
                         MemberStatus::Pending | MemberStatus::Invited | MemberStatus::Accepted
                     )
                 } else {
-                    matches!(row.status, MemberStatus::None | MemberStatus::Denied)
-                        && row.occupied_slots < row.listing.slots
+                    team_application_allowed(panel)
                 };
                 if !allowed {
                     return false;

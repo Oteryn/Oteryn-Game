@@ -75,6 +75,39 @@ pub fn prepare_quest_callback_teleport_facing<'a>(
     Ok(proof)
 }
 
+/// A blocked-source rollback returns the actor to the square it stepped from. Crystal
+/// teleports it back with `FLAG_NOLIMIT` (game.cpp `internalTeleport`), so neither another
+/// creature nor protection-zone state on that square can strand the actor on the source.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the proof binds the current actor, movement scope, origin and its facing"
+)]
+pub fn prepare_quest_step_return<'a>(
+    runtime: &ChannelRuntimeV1,
+    cells: &'a NativeEntryMovementCells,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    expected: MovementPositionSnapshot,
+    origin: MovementLocalPosition,
+    closed: &'a dyn CellBlocker,
+    facing: Option<MovementFacing>,
+) -> Result<impl crate::foundation::SourceStepCommitProof + 'a, MovementError> {
+    let proof = CallbackTeleport {
+        cells,
+        actor,
+        session,
+        expected,
+        destination: origin,
+        pz_blocked: false,
+        closed,
+        facing,
+        occupancy: LandingOccupancy::Ignore,
+        forced: false,
+    };
+    proof.check(runtime)?;
+    Ok(proof)
+}
+
 /// Source levers can send several eligible players to the same arrival square.
 #[allow(
     clippy::too_many_arguments,

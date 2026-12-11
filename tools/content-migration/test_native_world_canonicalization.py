@@ -41,7 +41,7 @@ class NativeWorldCompletion(unittest.TestCase):
         )
         self.write(
             self.repo / "crates/gameplay/content/src/content/project/v2.rs",
-            b"pub enum ProjectV2Family {\n    Presentation,\n    Creature,\n    Behavior,\n}\n",
+            b"pub enum ProjectV2Family {\n    Presentation,\n    Creature,\n    Behavior,\n    Npc,\n    Dialogue,\n    Service,\n    Encounter,\n}\n",
         )
         documents = {locator: {} for locator in canonical.DOCUMENTS}
         documents["definitions/reference.json"] = {"records": []}
@@ -187,6 +187,59 @@ class NativeWorldCompletion(unittest.TestCase):
         self.calls.append(output)
         return subprocess.CompletedProcess(command, 0)
 
+    def test_staged_definition_order_matches_native_comparators(self):
+        declarations = self.world / "definitions/declarations.json"
+        reference = self.world / "definitions/reference.json"
+
+        def identity(family, key, revision="r1"):
+            return {"family": family, "key": key, "revision": revision}
+
+        npc_a = {"kind": "NPC", "identity": {"key": "oteryn:npc.arden"}}
+        npc_z = {"kind": "NPC", "identity": {"key": "oteryn:npc.zella"}}
+        dialogue = {"kind": "Dialogue", "identity": {"key": "oteryn:dialogue.arden"}}
+        encounter = {"kind": "Encounter", "identity": {"key": "oteryn:encounter.one"}}
+        presentation_a = identity("Presentation", "oteryn:presentation.arden")
+        presentation_b = identity("Presentation", "oteryn:presentation.arden", "r2")
+        behavior = identity("Behavior", "oteryn:behavior.one")
+        self.write(
+            declarations,
+            encode(
+                {
+                    "records": [npc_z, encounter, dialogue, npc_a],
+                    "authoring_profiles": [
+                        {"target": target}
+                        for target in (behavior, presentation_b, presentation_a)
+                    ],
+                }
+            ),
+        )
+        self.write(
+            reference,
+            encode(
+                {
+                    "records": [
+                        {"identity": target} for target in (presentation_a, behavior)
+                    ],
+                }
+            ),
+        )
+
+        canonical.sort_staged_definitions(self.repo, self.world)
+
+        content = json.loads(declarations.read_bytes())
+        self.assertEqual(content["records"], [npc_a, npc_z, dialogue, encounter])
+        self.assertEqual(
+            [row["target"] for row in content["authoring_profiles"]],
+            [presentation_a, presentation_b, behavior],
+        )
+        self.assertEqual(
+            [row["identity"] for row in json.loads(reference.read_bytes())["records"]],
+            [behavior, presentation_a],
+        )
+        before = declarations.read_bytes(), reference.read_bytes()
+        canonical.sort_staged_definitions(self.repo, self.world)
+        self.assertEqual(before, (declarations.read_bytes(), reference.read_bytes()))
+
     def test_standalone_uses_native_completion_for_the_explicit_package(self):
         self.write(
             self.repo / "content/world/project.json",
@@ -322,6 +375,10 @@ class NativeWorldCompletion(unittest.TestCase):
             self.assertEqual(dixi["offers"], [dict(offer, unit_price=25)])
             trade_document = json.loads(
                 (staging / "definitions/declarations.json").read_bytes()
+            )
+            self.assertEqual(
+                [row["kind"] for row in trade_document["records"]],
+                ["NPC", "NPC", "Service", "Service", "Service"],
             )
             records = {row["identity"]["key"]: row for row in trade_document["records"]}
             gamon = records["oteryn:npc.gamon"]
@@ -599,7 +656,7 @@ class NativeWorldCompletion(unittest.TestCase):
             "head": "1" * 40,
             "workspace": str(self.repo),
             "variant": prebuilt.VARIANT,
-            "toolchain": "1.100.0",
+            "toolchain": "1.100.1",
             "profile": "dev",
         }
         manifest = dict(binding, executables={})

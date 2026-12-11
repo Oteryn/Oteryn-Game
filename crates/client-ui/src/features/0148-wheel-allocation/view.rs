@@ -55,7 +55,7 @@ impl ReshapeBlock {
             Self::NotUnlocked => tr!("The gem must be unlocked first"),
             Self::NoModifier => tr!("Select a modifier of the gem first"),
             Self::NotPremium => tr!("Your account must be Premium to reshape mods"),
-            Self::NotInTemple => tr!("You must be inside a temple to reshape mods"),
+            Self::NotInTemple => tr!("Enter a protection zone or wait until combat allows logout"),
             Self::Gold => tr!("You do not have enough gold at this position"),
             Self::Fragments => tr!("You do not have enough fragments at this position"),
         }
@@ -159,30 +159,41 @@ pub fn gem_label(gem: &atelier::GemView) -> String {
 
 pub fn modifier_label(panel: &WheelPanel, kind: u8, mod_id: u16) -> String {
     let names = ["I", "II", "III", "IV"];
-    let grade = names
-        .get(usize::from(active_grade(panel, kind, mod_id)))
+    let name = catalogue::modifier_name(kind, mod_id);
+    let stored = names
+        .get(usize::from(panel.grade(kind, mod_id)))
         .copied()
         .unwrap_or("?");
-    let mut label = lfmt!(
-        "{} · Grade {grade}",
-        catalogue::modifier_name(kind, mod_id),
-        grade = grade
-    );
-    if gems::current(panel).is_some_and(|r| !r.grades_current) {
-        let stored = names
-            .get(usize::from(panel.grade(kind, mod_id)))
-            .copied()
-            .unwrap_or("?");
+    let current = grades_current(panel, kind, mod_id);
+    let mut label = if let Some(current) = current {
+        let grade = if current { stored } else { names[0] };
+        lfmt!("{} · Grade {grade}", name, grade = grade)
+    } else {
+        name.to_owned()
+    };
+    if current != Some(true) {
         label.push_str(&format!(" (stored Grade {stored})"));
     }
     label
 }
 
+fn grades_current(panel: &WheelPanel, kind: u8, mod_id: u16) -> Option<bool> {
+    let current = gems::current(panel);
+    if panel.reshape_grade(kind, mod_id).is_some() {
+        // A recovered offer may be newer than the Atelier paired with the confirmed Wheel.
+        let (revision, _) = panel.reshape_offer_grades?;
+        return current
+            .filter(|reply| reply.request.revision == revision)
+            .map(|reply| reply.grades_current);
+    }
+    Some(current.is_none_or(|reply| reply.grades_current))
+}
+
 pub(super) fn active_grade(panel: &WheelPanel, kind: u8, mod_id: u16) -> u8 {
-    if gems::current(panel).is_some_and(|r| !r.grades_current) {
-        0
-    } else {
+    if grades_current(panel, kind, mod_id) == Some(true) {
         panel.grade(kind, mod_id)
+    } else {
+        0
     }
 }
 
@@ -198,9 +209,12 @@ pub fn panel_text(panel: &WheelPanel) -> String {
     if panel.retry.is_some() {
         lines.push(tr!("A previous change needs confirmation. Retry checks the same change without another payment.").into());
     }
-    if let Some(feedback) = panel.feedback {
-        lines.push(feedback.to_owned());
-    }
+    lines.extend(
+        [panel.feedback, panel.atelier_feedback]
+            .into_iter()
+            .flatten()
+            .map(str::to_owned),
+    );
     let committed: u32 = panel
         .confirmed_wheel
         .as_ref()
@@ -216,7 +230,7 @@ pub fn panel_text(panel: &WheelPanel) -> String {
         committed = committed,
         draft = draft
     ));
-    lines.push(tr!("Save Wheel applies point and vessel edits together. Refresh discards unsaved edits. Removing points or resetting is blocked while you are in a fight (PZ lock).").into());
+    lines.push(tr!("Save Wheel applies point and vessel edits together. Refresh discards unsaved edits. A combat lock blocks point removal and resets outside protection zones.").into());
     if let Some(board) = panel.vessel_board.as_ref().filter(|_| panel.atelier_v2) {
         let name_of = |id: [u8; 16]| {
             panel

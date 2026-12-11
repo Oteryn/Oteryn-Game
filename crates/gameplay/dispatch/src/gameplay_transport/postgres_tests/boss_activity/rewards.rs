@@ -74,15 +74,25 @@ fn reward_item(policy: &crate::foundation::CompiledCreaturePolicy) -> &'static s
     }
 }
 
+pub(super) struct RewardExpectations {
+    pub(super) late: bool,
+    pub(super) require_corpse: bool,
+    pub(super) radiant_scraps: Option<bool>,
+}
+
 pub(super) async fn settle_and_collect(
     h: &Harness,
     origin: &ComposedFreshAdmission<'_, '_, '_>,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     policy: &crate::foundation::CompiledCreaturePolicy,
-    late: bool,
-    require_corpse: bool,
+    expectations: RewardExpectations,
 ) -> TestResult {
+    let RewardExpectations {
+        late,
+        require_corpse,
+        radiant_scraps,
+    } = expectations;
     let fence = admitted.item_fence.ok_or("actual Instance fence")?;
     let RuntimeScopeRefV1::Instance { instance_id, .. } = fence.runtime_scope else {
         return Err("real Instance admission required".into());
@@ -361,6 +371,23 @@ pub(super) async fn settle_and_collect(
             .await?,
         1
     );
+    let expected_item = match radiant_scraps {
+        Some(earned) => {
+            let scraps: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_boss_reward_items WHERE death_id=encode($1,'hex')::uuid AND definition_production_key=$2",
+            ).bind(death.as_slice()).bind(super::summer_scraps::ITEM).fetch_one(&h.pool).await?;
+            assert_eq!(
+                scraps,
+                i64::from(earned),
+                "difficulty gates the unchanged positive roll"
+            );
+            if !earned {
+                return Ok(());
+            }
+            super::summer_scraps::ITEM
+        }
+        None => reward_item(policy),
+    };
     // Discover through the real admitted command envelope inside the current Instance.
     // Its retained origin Channel is not the authority for this private read.
     let groups = open_reward_groups(owner, admitted).await?;
@@ -371,7 +398,7 @@ pub(super) async fn settle_and_collect(
         "command 340 must expose the actual Instance death's personal group"
     );
     let ordinal: i32 = sqlx::query_scalar("SELECT item_ordinal FROM game_boss_reward_items WHERE death_id=encode($1,'hex')::uuid AND definition_production_key=$2 ORDER BY item_ordinal LIMIT 1")
-        .bind(death.as_slice()).bind(reward_item(policy)).fetch_one(&h.pool).await?;
+        .bind(death.as_slice()).bind(expected_item).fetch_one(&h.pool).await?;
     let selection = BossRewardSelection::Item {
         death,
         ordinal: u16::try_from(ordinal)?,
@@ -405,7 +432,7 @@ pub(super) async fn settle_and_collect(
     };
     let content = crate::gameplay_transport::item_ref_admission::NativeItemWeights(native);
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("exact Instance lane")?;
     let other_entitlements: serde_json::Value = sqlx::query_scalar(
@@ -444,6 +471,21 @@ pub(super) async fn settle_and_collect(
         .await?
         .ok_or("retained Instance collection")?;
     assert_eq!(replay, first);
+    if radiant_scraps == Some(true) {
+        let carried: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(sum(i.quantity),0)::bigint FROM game_item_container_entries e
+             JOIN game_item_instances i USING(item_instance_id)
+             WHERE e.character_id=encode($1,'hex')::uuid AND i.definition_production_key=$2 AND i.lifecycle=1",
+        )
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(expected_item)
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(
+            carried, 1,
+            "source scrap enters the player's backpack exactly once"
+        );
+    }
     let retained_others: serde_json::Value = sqlx::query_scalar(
         "SELECT coalesce(jsonb_agg(to_jsonb(i) ORDER BY item_ordinal),'[]'::jsonb) FROM game_boss_reward_items i WHERE death_id=encode($1,'hex')::uuid AND item_ordinal<>$2",
     ).bind(death.as_slice()).bind(ordinal).fetch_one(&h.pool).await?;
@@ -478,7 +520,7 @@ pub(super) async fn settle_and_collect(
     borrowed_channel.runtime_scope =
         RuntimeScopeRefV1::channel(admitted.world_id, admitted.channel_id);
     let origin_lane = origin
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("actual origin Channel lane")?;
     let refused = h

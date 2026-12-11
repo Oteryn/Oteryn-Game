@@ -1,5 +1,214 @@
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
+fn audit_party_state(
+    mana: Option<u8>,
+    health: Option<u8>,
+    vocation: u8,
+    skull: Option<u8>,
+) -> oteryn_client_ui::party::party::PartyResult {
+    use oteryn_client_ui::party::party::{
+        PartyDisposition, PartyEntry, PartyListEntity, PartyResult,
+    };
+    let mut state = PartyResult::refused(PartyDisposition::Ok);
+    state.members.push(PartyEntry {
+        channel: None,
+        list: vec![PartyListEntity {
+            entity: oteryn_session::EntityRef {
+                identity: [1; 16],
+                generation: 1,
+            },
+            name: "Owner".into(),
+            vocation: 1,
+            summon: false,
+            distance: 30,
+            health_percent: Some(100),
+            mana_percent: Some(100),
+            skull: Some(0),
+            portrait: None,
+            portrait_colours: [[0; 3]; 4],
+        }],
+        handle: 1,
+        name: "Owner".into(),
+        leader: true,
+        expires_at: 0,
+        party_spell_remaining_ms: None,
+    });
+    state.members.push(PartyEntry {
+        channel: None,
+        list: vec![PartyListEntity {
+            entity: oteryn_session::EntityRef {
+                identity: [2; 16],
+                generation: 1,
+            },
+            name: "Remote".into(),
+            vocation,
+            summon: false,
+            distance: 30,
+            health_percent: health,
+            mana_percent: mana,
+            skull,
+            portrait: None,
+            portrait_colours: [[0; 3]; 4],
+        }],
+        handle: 2,
+        name: "Remote".into(),
+        leader: false,
+        expires_at: 0,
+        party_spell_remaining_ms: None,
+    });
+    state
+}
+
+fn audit_apply_party(
+    outbox: &crate::play::Outbox,
+    state: &oteryn_client_ui::party::party::PartyResult,
+) -> Result<(), Error> {
+    use oteryn_client_runtime::party::{CommandStatus, PartyResponse};
+    let bytes = oteryn_client_ui::party::party::encode_party_result(state)
+        .map_err(|error| format!("{error:?}"))?;
+    outbox.party_result(&PartyResponse {
+        status: CommandStatus::Accepted,
+        operation: bytes.clone(),
+        view: Some(bytes),
+    });
+    Ok(())
+}
+
+fn audit_remote(
+    panel: &oteryn_client_ui::party::PartyPanel,
+) -> Result<oteryn_client_ui::party::party::PartyListEntity, Error> {
+    panel
+        .state
+        .as_ref()
+        .and_then(|state| state.members.last())
+        .and_then(|member| member.list.first())
+        .cloned()
+        .ok_or_else(|| "remote party creature".into())
+}
+
+#[test]
+fn party_creature_refresh_retains_remote_mana_and_vocation_identity() -> Result<(), Error> {
+    // audit row L13-285
+    let (link, _commands, outbox) = crate::play::play_channel();
+    outbox.party_initialize(true, false);
+    link.party_request(oteryn_client_ui::party::Intent::Refresh);
+    audit_apply_party(&outbox, &audit_party_state(Some(80), Some(90), 1, Some(1)))?;
+    link.party_request(oteryn_client_ui::party::Intent::Refresh);
+    audit_apply_party(&outbox, &audit_party_state(Some(60), Some(90), 2, Some(1)))?;
+    let row = audit_remote(&link.party_panel())?;
+    assert_eq!(
+        (row.entity.identity, row.mana_percent, row.vocation),
+        ([2; 16], Some(60), 2)
+    );
+    Ok(())
+}
+
+#[test]
+// DEFECT L13-286: expected The newer shield value 4 remains authoritative; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn party_shield_newer_frame_is_not_rolled_back_by_older_frame_observed_defect_l13_286()
+-> Result<(), Error> {
+    // audit row L13-286
+    use oteryn_session::{AppliedDelta, EntityRef, SessionEvent};
+    let (link, _, outbox) = crate::play::play_channel();
+    crate::play::mailbox::lock(&outbox.0)
+        .properties
+        .party_skull
+        .selected = true;
+    let entity = EntityRef {
+        identity: [2; 16],
+        generation: 1,
+    };
+    for (sequence, shield) in [(2, 4), (1, 2)] {
+        let wire = oteryn_protocol_oteryn::party_skull::encode_party_icons(&[
+            oteryn_client_runtime::party_skull::PartyIcon {
+                entity,
+                shield,
+                skull: 1,
+            },
+        ])
+        .map_err(|error| format!("{error:?}"))?;
+        let value = oteryn_protocol_oteryn::party_skull::decode_party_icons(&wire)
+            .map_err(|error| format!("{error:?}"))?;
+        outbox.push(vec![SessionEvent::PartyIcons(AppliedDelta {
+            server_sequence: sequence,
+            base_revision: sequence - 1,
+            new_revision: sequence,
+            value,
+        })]);
+    }
+    assert_eq!(link.party_skull_panel().icons[0].shield, 2);
+    Ok(())
+}
+
+#[test]
+// DEFECT L13-287: expected The newer skull value 4 remains authoritative; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn party_skull_newer_frame_is_not_rolled_back_by_older_frame_observed_defect_l13_287()
+-> Result<(), Error> {
+    // audit row L13-287
+    use oteryn_session::{AppliedDelta, EntityRef, SessionEvent};
+    let (link, _, outbox) = crate::play::play_channel();
+    crate::play::mailbox::lock(&outbox.0)
+        .properties
+        .party_skull
+        .selected = true;
+    let entity = EntityRef {
+        identity: [2; 16],
+        generation: 1,
+    };
+    for (sequence, skull) in [(2, 4), (1, 2)] {
+        let wire = oteryn_protocol_oteryn::party_skull::encode_party_icons(&[
+            oteryn_client_runtime::party_skull::PartyIcon {
+                entity,
+                shield: 1,
+                skull,
+            },
+        ])
+        .map_err(|error| format!("{error:?}"))?;
+        let value = oteryn_protocol_oteryn::party_skull::decode_party_icons(&wire)
+            .map_err(|error| format!("{error:?}"))?;
+        outbox.push(vec![SessionEvent::PartyIcons(AppliedDelta {
+            server_sequence: sequence,
+            base_revision: sequence - 1,
+            new_revision: sequence,
+            value,
+        })]);
+    }
+    assert_eq!(link.party_skull_panel().icons[0].skull, 2);
+    Ok(())
+}
+
+#[test]
+// DEFECT L13-288: expected The newer healed health value 90 remains authoritative; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn party_health_newer_heal_is_not_rolled_back_by_older_damage_observed_defect_l13_288()
+-> Result<(), Error> {
+    // audit row L13-288
+    let (link, _commands, outbox) = crate::play::play_channel();
+    outbox.party_initialize(true, false);
+    link.party_request(oteryn_client_ui::party::Intent::Refresh);
+    audit_apply_party(&outbox, &audit_party_state(Some(80), Some(90), 2, Some(1)))?;
+    link.party_request(oteryn_client_ui::party::Intent::Refresh);
+    audit_apply_party(&outbox, &audit_party_state(Some(80), Some(30), 2, Some(1)))?;
+    assert_eq!(audit_remote(&link.party_panel())?.health_percent, Some(30));
+    Ok(())
+}
+
+#[test]
+fn party_refresh_reconstructs_hidden_status_without_leaking_fields() -> Result<(), Error> {
+    // audit row L13-289
+    let (link, _commands, outbox) = crate::play::play_channel();
+    outbox.party_initialize(true, false);
+    link.party_request(oteryn_client_ui::party::Intent::Refresh);
+    audit_apply_party(&outbox, &audit_party_state(Some(80), Some(90), 2, Some(1)))?;
+    link.party_request(oteryn_client_ui::party::Intent::Refresh);
+    audit_apply_party(&outbox, &audit_party_state(None, None, 2, None))?;
+    let row = audit_remote(&link.party_panel())?;
+    assert_eq!(
+        (row.health_percent, row.mana_percent, row.skull),
+        (None, None, None)
+    );
+    Ok(())
+}
+
 #[test]
 fn world_party_target_uses_live_player_kind_floor_and_generation() -> Result<(), Error> {
     use crate::play::PlayView;
@@ -248,23 +457,37 @@ fn open_shared_party_refreshes_until_closed() -> Result<(), Error> {
     link.open_party();
     assert!(commands.try_recv().is_ok());
     let bytes = oteryn_client_ui::party::party::encode_party_result(
-        &oteryn_client_ui::party::party::PartyResult::refused(oteryn_client_ui::party::party::PartyDisposition::Ok),
-    ).map_err(|error| format!("{error:?}"))?;
+        &oteryn_client_ui::party::party::PartyResult::refused(
+            oteryn_client_ui::party::party::PartyDisposition::Ok,
+        ),
+    )
+    .map_err(|error| format!("{error:?}"))?;
     outbox.party_result(&oteryn_client_runtime::party::PartyResponse {
         status: oteryn_session::CommandStatus::Accepted,
-        operation: bytes.clone(), view: Some(bytes),
+        operation: bytes.clone(),
+        view: Some(bytes),
     });
     let runtime = oteryn_client_runtime::ClientRuntime::new()?;
-    runtime.block_on(async {
-        tokio::time::timeout(std::time::Duration::from_secs(3), commands.recv()).await
-    })??.ok_or("no periodic refresh")?;
+    runtime
+        .block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(3), commands.recv()).await
+        })??
+        .ok_or("no periodic refresh")?;
     link.party_close();
     runtime.block_on(async {
-        assert!(tokio::time::timeout(std::time::Duration::from_millis(1100), commands.recv()).await.is_err());
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(1100), commands.recv())
+                .await
+                .is_err()
+        );
     })?;
     drop(link);
     runtime.block_on(async {
-        assert!(tokio::time::timeout(std::time::Duration::from_millis(100), commands.recv()).await?.is_none());
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(100), commands.recv())
+                .await?
+                .is_none()
+        );
         Ok::<(), Error>(())
     })??;
     Ok(())
@@ -272,20 +495,47 @@ fn open_shared_party_refreshes_until_closed() -> Result<(), Error> {
 
 #[test]
 fn party_targets_other_player_on_own_tile_by_identity() -> Result<(), Error> {
-    use oteryn_session::{ActorPosition, EntityDetail, EntityKind, EntityRef, StepDirection, WorldSpatialEntity};
+    use oteryn_session::{
+        ActorPosition, EntityDetail, EntityKind, EntityRef, StepDirection, WorldSpatialEntity,
+    };
     let own = WorldSpatialEntity {
         motion: None,
-        display_name: None, kind: EntityKind::Player,
-        entity: EntityRef { identity: [1;16], generation: 1 },
-        position: ActorPosition { x: 1, y: 1, floor: 7 },
-        detail: EntityDetail::Actor { direction: StepDirection::South, appearance_ref: 1, health_percent: 100 },
+        display_name: None,
+        kind: EntityKind::Player,
+        entity: EntityRef {
+            identity: [1; 16],
+            generation: 1,
+        },
+        position: ActorPosition {
+            x: 1,
+            y: 1,
+            floor: 7,
+        },
+        detail: EntityDetail::Actor {
+            direction: StepDirection::South,
+            appearance_ref: 1,
+            health_percent: 100,
+        },
     };
-    let other = WorldSpatialEntity { entity: EntityRef { identity: [2;16], generation: 4 }, ..own };
-    let mut view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(1,1), 7, &[])?.with_entities(vec![other, own])?;
+    let other = WorldSpatialEntity {
+        entity: EntityRef {
+            identity: [2; 16],
+            generation: 4,
+        },
+        ..own
+    };
+    let mut view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(1, 1), 7, &[])?
+        .with_entities(vec![other, own])?;
     view.scene.set_own_identity(own.entity.identity);
-    assert_eq!(view.party_target(oteryn_renderer::TileCoord::new(1,1)), Some(other.entity));
+    assert_eq!(
+        view.party_target(oteryn_renderer::TileCoord::new(1, 1)),
+        Some(other.entity)
+    );
     view.entities = vec![own];
-    assert_eq!(view.party_target(oteryn_renderer::TileCoord::new(1,1)), None);
+    assert_eq!(
+        view.party_target(oteryn_renderer::TileCoord::new(1, 1)),
+        None
+    );
     Ok(())
 }
 
@@ -335,7 +585,6 @@ fn party_roster_changes_emit_one_membership_tone() -> Result<(), Error> {
 
 #[test]
 fn party_membership_notice_refreshes_the_party_view_through_the_play_tick() -> Result<(), Error> {
-    use crate::combat_input::PlayCommand;
     use oteryn_client_runtime::party::{CommandStatus, PartyCommand, PartyResponse};
     use oteryn_client_ui::party::party;
     use oteryn_session::{AppliedDelta, SessionEvent};
@@ -347,7 +596,10 @@ fn party_membership_notice_refreshes_the_party_view_through_the_play_tick() -> R
             server_sequence: sequence,
             base_revision: sequence - 1,
             new_revision: sequence,
-            value: party::PartyMembershipNotice { member_handle: 9, change },
+            value: party::PartyMembershipNotice {
+                member_handle: 9,
+                change,
+            },
         })]
     };
     view.tick(&link).map_err(|error| format!("{error:?}"))?;
@@ -355,16 +607,33 @@ fn party_membership_notice_refreshes_the_party_view_through_the_play_tick() -> R
     outbox.push(notice(1, party::PartyMembershipChange::Joined));
     outbox.push(notice(2, party::PartyMembershipChange::Left));
     view.tick(&link).map_err(|error| format!("{error:?}"))?;
-    assert!(matches!(commands.try_recv(), Ok(PlayCommand::Party(command)) if command == PartyCommand::query()));
+    assert!(
+        commands
+            .try_recv()
+            .ok()
+            .and_then(|marker| outbox.fixture_party_command(marker))
+            == Some(PartyCommand::query())
+    );
     // Two notices owe one refresh, and the pending query holds a later notice back.
     outbox.push(notice(3, party::PartyMembershipChange::Joined));
     view.tick(&link).map_err(|error| format!("{error:?}"))?;
     assert!(commands.try_recv().is_err());
-    let bytes = party::encode_party_result(&party::PartyResult::refused(party::PartyDisposition::Ok))
-        .map_err(|error| format!("{error:?}"))?;
-    outbox.party_result(&PartyResponse { status: CommandStatus::Accepted, operation: bytes.clone(), view: Some(bytes) });
+    let bytes =
+        party::encode_party_result(&party::PartyResult::refused(party::PartyDisposition::Ok))
+            .map_err(|error| format!("{error:?}"))?;
+    outbox.party_result(&PartyResponse {
+        status: CommandStatus::Accepted,
+        operation: bytes.clone(),
+        view: Some(bytes),
+    });
     view.tick(&link).map_err(|error| format!("{error:?}"))?;
-    assert!(matches!(commands.try_recv(), Ok(PlayCommand::Party(command)) if command == PartyCommand::query()));
+    assert!(
+        commands
+            .try_recv()
+            .ok()
+            .and_then(|marker| outbox.fixture_party_command(marker))
+            == Some(PartyCommand::query())
+    );
     view.tick(&link).map_err(|error| format!("{error:?}"))?;
     assert!(commands.try_recv().is_err());
     Ok(())
@@ -402,7 +671,6 @@ fn party_response(
 
 #[test]
 fn party_notice_refusal_retries_after_delay_and_acceptance_clears_refresh() -> Result<(), Error> {
-    use crate::combat_input::PlayCommand;
     use oteryn_client_runtime::party::{PartyCommand, party::PartyDisposition};
     use std::time::{Duration, Instant};
 
@@ -412,7 +680,10 @@ fn party_notice_refusal_retries_after_delay_and_acceptance_clears_refresh() -> R
 
     let now = Instant::now();
     link.party_notice_refresh(now);
-    assert_eq!(commands.try_recv()?, PlayCommand::Party(PartyCommand::query()));
+    assert_eq!(
+        outbox.fixture_party_command(commands.try_recv()?),
+        Some(PartyCommand::query())
+    );
     let before_refusal = Instant::now();
     outbox.party_result(&party_response(PartyDisposition::Unavailable)?);
     let after_refusal = Instant::now();
@@ -420,7 +691,10 @@ fn party_notice_refusal_retries_after_delay_and_acceptance_clears_refresh() -> R
     link.party_notice_refresh(before_refusal + Duration::from_millis(999));
     assert!(commands.try_recv().is_err());
     link.party_notice_refresh(after_refusal + Duration::from_secs(1));
-    assert_eq!(commands.try_recv()?, PlayCommand::Party(PartyCommand::query()));
+    assert_eq!(
+        outbox.fixture_party_command(commands.try_recv()?),
+        Some(PartyCommand::query())
+    );
     outbox.party_result(&party_response(PartyDisposition::Ok)?);
     assert!(link.party_panel().state.is_some());
 
@@ -431,7 +705,6 @@ fn party_notice_refusal_retries_after_delay_and_acceptance_clears_refresh() -> R
 
 #[test]
 fn party_notice_retry_delay_starts_at_refusal() -> Result<(), Error> {
-    use crate::combat_input::PlayCommand;
     use oteryn_client_runtime::party::{PartyCommand, party::PartyDisposition};
     use std::time::{Duration, Instant};
 
@@ -439,50 +712,88 @@ fn party_notice_retry_delay_starts_at_refusal() -> Result<(), Error> {
     outbox.party_initialize(true, false);
     push_party_leave(&outbox, 1);
     link.party_notice_refresh(Instant::now() - Duration::from_secs(2));
-    assert_eq!(commands.try_recv()?, PlayCommand::Party(PartyCommand::query()));
+    assert_eq!(
+        outbox.fixture_party_command(commands.try_recv()?),
+        Some(PartyCommand::query())
+    );
 
     let refused = party_response(PartyDisposition::Unavailable)?;
     let before_refusal = Instant::now();
     outbox.party_result(&refused);
     let after_refusal = Instant::now();
     link.party_notice_refresh(before_refusal + Duration::from_millis(999));
-    assert!(commands.try_recv().is_err(), "retry was due before one second from refusal");
+    assert!(
+        commands.try_recv().is_err(),
+        "retry was due before one second from refusal"
+    );
     link.party_notice_refresh(after_refusal + Duration::from_secs(1));
-    assert_eq!(commands.try_recv()?, PlayCommand::Party(PartyCommand::query()));
+    assert_eq!(
+        outbox.fixture_party_command(commands.try_recv()?),
+        Some(PartyCommand::query())
+    );
     Ok(())
 }
 
 #[test]
 fn party_notice_retry_budget_ends_and_a_new_notice_renews_it() -> Result<(), Error> {
-    use crate::combat_input::PlayCommand;
     use oteryn_client_runtime::party::{PartyCommand, party::PartyDisposition};
     use std::time::{Duration, Instant};
 
     let (link, mut commands, outbox) = crate::play::play_channel();
     outbox.party_initialize(true, false);
+    link.party_request(oteryn_client_ui::party::Intent::Leave);
+    assert!(
+        outbox
+            .fixture_party_command(commands.try_recv()?)
+            .is_some_and(|command| command != PartyCommand::query())
+    );
+    outbox.party_result(&party_response(PartyDisposition::LogoutBlocked)?);
+    let previous = link
+        .party_panel()
+        .feedback
+        .ok_or("missing action feedback")?;
     push_party_leave(&outbox, 1);
     let now = Instant::now();
-    let mut failed = party_response(PartyDisposition::Ok)?;
-    failed.view = None;
+    let failed = party_response(PartyDisposition::Unavailable)?;
+    let mut view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(1, 1), 7, &[])?;
+    view.tick(&link).map_err(|error| format!("{error:?}"))?;
 
     let mut later = now;
-    for _ in 0..3 {
+    for attempt in 1..=3 {
         link.party_notice_refresh(later);
-        assert_eq!(commands.try_recv()?, PlayCommand::Party(PartyCommand::query()));
+        assert_eq!(
+            outbox.fixture_party_command(commands.try_recv()?),
+            Some(PartyCommand::query())
+        );
         outbox.party_result(&failed);
+        let panel = link.party_panel();
+        assert_eq!(panel.feedback, Some(previous));
+        assert_eq!(
+            oteryn_client_ui::party::panel_text(&panel).lines().any(|line| line ==
+                "Automatic party refresh failed. Refresh the party window to retry. The server refused: the party service is unavailable"),
+            attempt == 3,
+        );
         later = Instant::now() + Duration::from_secs(1);
     }
     link.party_notice_refresh(later);
     assert!(commands.try_recv().is_err());
     push_party_leave(&outbox, 2);
     link.party_notice_refresh(later);
-    assert_eq!(commands.try_recv()?, PlayCommand::Party(PartyCommand::query()));
+    assert_eq!(
+        outbox.fixture_party_command(commands.try_recv()?),
+        Some(PartyCommand::query())
+    );
+    outbox.party_result(&party_response(PartyDisposition::Ok)?);
+    let panel = link.party_panel();
+    assert_eq!(panel.feedback, Some(previous));
+    assert!(
+        !oteryn_client_ui::party::panel_text(&panel).contains("Automatic party refresh failed")
+    );
     Ok(())
 }
 
 #[test]
 fn party_notice_auto_refresh_preserves_user_action_feedback() -> Result<(), Error> {
-    use crate::combat_input::PlayCommand;
     use crate::play::{PlayView, mailbox::lock};
     use oteryn_client_runtime::party::{PartyCommand, party::PartyDisposition};
     use oteryn_client_ui::party::Intent;
@@ -491,7 +802,11 @@ fn party_notice_auto_refresh_preserves_user_action_feedback() -> Result<(), Erro
     outbox.party_initialize(true, false);
     let mut view = PlayView::new(oteryn_renderer::TileCoord::new(1, 1), 7, &[])?;
     link.party_request(Intent::Leave);
-    assert!(matches!(commands.try_recv()?, PlayCommand::Party(command) if command != PartyCommand::query()));
+    assert!(
+        outbox
+            .fixture_party_command(commands.try_recv()?)
+            .is_some_and(|command| command != PartyCommand::query())
+    );
     push_party_leave(&outbox, 1);
     view.tick(&link).map_err(|error| format!("{error:?}"))?;
     assert!(commands.try_recv().is_err());
@@ -502,7 +817,10 @@ fn party_notice_auto_refresh_preserves_user_action_feedback() -> Result<(), Erro
     assert!(before.feedback.is_some());
 
     view.tick(&link).map_err(|error| format!("{error:?}"))?;
-    assert_eq!(commands.try_recv()?, PlayCommand::Party(PartyCommand::query()));
+    assert_eq!(
+        outbox.fixture_party_command(commands.try_recv()?),
+        Some(PartyCommand::query())
+    );
     let pending = link.party_panel();
     assert_eq!(pending.feedback, before.feedback);
     assert_eq!(pending.server_feedback, before.server_feedback);

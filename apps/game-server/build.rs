@@ -13,6 +13,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         "terminal replacement receipt must persist the exact candidate reconnect attempt ref"
     );
     println!("cargo:rerun-if-changed=migrations");
+    // Tests here mount Dispatch sources by `#[path]`; their unit-test modules carry the
+    // Dispatch PostgreSQL shard cfg, which this crate never sets.
+    println!("cargo::rustc-check-cfg=cfg(oteryn_pg_shard_secondary)");
 
     // A new mechanic drops its PostgreSQL case file into one of these directories instead of
     // appending a `#[path] mod` line to the shared mount file every other mechanic also edits.

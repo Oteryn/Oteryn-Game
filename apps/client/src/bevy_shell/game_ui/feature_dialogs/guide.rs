@@ -1,5 +1,6 @@
 //! Offline guide browsing; reading progress is local to the current session.
 use super::*;
+use oteryn_client_ui::{lfmt, localization::tr};
 use oteryn_client_ui_bevy as source;
 
 const CATEGORIES: [&str; 5] = [
@@ -99,23 +100,28 @@ impl State {
     }
     pub(super) fn text(&self, panel: &oteryn_client_ui::tutorial_notices::NoticePanel) -> String {
         if self.category > 0 {
+            let category = tr(CATEGORIES[self.category]);
             return if let Some(index) = self.article {
                 let (_, title, body) = ARTICLES[index];
-                format!("{}\n\n{title}\n\n{body}", CATEGORIES[self.category])
+                format!("{category}\n\n{}\n\n{}", tr(title), tr(body))
             } else {
-                format!("{}\n\nChoose an article.", CATEGORIES[self.category])
+                format!(
+                    "{category}\n\n{}",
+                    oteryn_client_ui::tr!("Choose an article.")
+                )
             };
         }
         let (title, body) = TOPICS[self.selected];
         let content = if self.selected == 0 {
             oteryn_client_ui::tutorial_notices::panel_text(panel)
         } else {
-            format!("{title}\n\n{body}")
+            format!("{}\n\n{}", tr(title), tr(body))
         };
-        format!(
-            "Guide — {} / 4 topics read this session\n\n{content}",
+        let progress = lfmt!(
+            "Guide — {} / 4 topics read this session",
             self.read.count_ones()
-        )
+        );
+        format!("{progress}\n\n{content}")
     }
 }
 #[derive(Component)]
@@ -205,7 +211,7 @@ pub(super) fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) {
             .observe(browse)
             .id();
         let caption = commands
-            .spawn(source::button_caption(title, skins.font.clone()))
+            .spawn(source::button_caption(tr(title), skins.font.clone()))
             .id();
         commands.entity(button).add_child(caption);
         commands.entity(parent).add_child(button);
@@ -216,7 +222,7 @@ pub(super) fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) {
             .observe(select)
             .id();
         let caption = commands
-            .spawn(source::button_caption(*title, skins.font.clone()))
+            .spawn(source::button_caption(tr(title), skins.font.clone()))
             .id();
         commands.entity(button).add_child(caption);
         commands.entity(parent).add_child(button);
@@ -268,6 +274,9 @@ mod tests {
                 font: Handle::default(),
             })
             .init_resource::<State>()
+            .edit_schedule(Startup, |schedule| {
+                schedule.set_executor(bevy::ecs::schedule::SingleThreadedExecutor::new());
+            })
             .add_systems(Startup, super::super::notices::setup)
             .add_systems(Update, project_index);
         app.update();
@@ -279,6 +288,44 @@ mod tests {
             node.display = Display::Flex;
         }
         Ok(app)
+    }
+
+    #[test]
+    fn guide_renders_localized_buttons_progress_and_articles()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use oteryn_client_ui::localization::{Language, with_language};
+
+        with_language(Language::Pl, || {
+            let mut app = guide_app()?;
+            app.init_resource::<InputFocus>()
+                .add_systems(Update, super::super::notices::project.before(project_index));
+            for (caption, expected) in [
+                (
+                    "Walka",
+                    "Przewodnik — przeczytane tematy w tej sesji: 1 / 4\n\nWalka\n\nWybierz stworzenie",
+                ),
+                ("Funkcje klienta", "Funkcje klienta\n\nWybierz artykuł."),
+                (
+                    "Edytor stroju",
+                    "Funkcje klienta\n\nEdytor stroju\n\nWybierz Strój",
+                ),
+            ] {
+                let button = app
+                    .world_mut()
+                    .query::<(&Text, &ChildOf)>()
+                    .iter(app.world())
+                    .find_map(|(text, parent)| (text.0 == caption).then_some(parent.parent()))
+                    .ok_or_else(|| format!("missing localized guide button {caption}"))?;
+                app.world_mut().trigger(Activate { entity: button });
+                app.update();
+                let text = app
+                    .world_mut()
+                    .query_filtered::<&Text, With<super::super::notices::NoticeText>>()
+                    .single(app.world())?;
+                assert!(text.0.contains(expected), "{}", text.0);
+            }
+            Ok(())
+        })
     }
 
     #[test]

@@ -1,0 +1,33 @@
+{
+  "completeness": "PROVEN_COMPLETE_FOR_DECLARED_DURABLE_SCOPE",
+  "context": {
+    "active_characters": "50",
+    "content_revision": "content-8",
+    "ruleset_revision": "ruleset-3",
+    "world_age_days": 90,
+    "world_id": "w-antica"
+  },
+  "filters": {
+    "from": "2026-11-05T11:00:00Z",
+    "grain": "hour",
+    "params": {
+      "npc_type_id": "merchant"
+    },
+    "query_id": "npc_trade_flow",
+    "to": "2026-11-05T12:00:00Z"
+  },
+  "metric_revision": "1",
+  "query_id": "npc_trade_flow",
+  "rows": [
+    {
+      "bucket_start": "2026-11-05T11:00:00Z",
+      "gold_paid_to_npc": "12",
+      "gold_received_from_npc": "5",
+      "item_type_id": 3031,
+      "items_bought_from_npc": "2",
+      "items_sold_to_npc": "1",
+      "npc_type_id": "merchant"
+    }
+  ],
+  "watermark": "2026-11-05T12:00:00Z"
+}

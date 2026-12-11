@@ -148,7 +148,7 @@ pub(super) async fn qualify(
         Case::OldDeadline => {
             // The old timer's immutable key is retained, while the room now belongs
             // to another entry. Re-proving that key must precede physical cleanup.
-            let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
             assert!(
                 owner
                     .retire_grizzly_visit(&permit, &old, true)
@@ -161,7 +161,7 @@ pub(super) async fn qualify(
             assert_eq!(monsters(owner).await?, fresh);
         }
         Case::RetirementReplay => {
-            let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
             let binding = owner.runtime.lock().await.binding();
             let channel_id = binding.channel_id().ok_or("channel")?;
             for _ in 0..2 {
@@ -198,7 +198,7 @@ async fn teleport(
     session: GameSessionId,
     destination: MovementLocalPosition,
 ) -> TestResult {
-    let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+    let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
     let map = owner.bundle_map().ok_or("map")?;
     let mut runtime = owner.runtime.lock().await;
     let before = runtime.read_actor_position(actor).map_err(debug)?;

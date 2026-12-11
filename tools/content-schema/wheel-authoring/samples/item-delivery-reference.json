@@ -10,29 +10,31 @@
     "content/assets/files/sprites-b9a7e3637bd3b1836c986413689ab360445f19ac20c7346f3d3527bcc322c3ea.bmp.lzma": "9c3e7fa2fc4bf3731fd186596376da88fce6130cf7b75a12e29fe20c11176138",
     "content/assets/files/sprites-d2f65cdfb60118cb8b213dc50a2469e345c0f4eb5a48b967b9ea58a0e464d7be.bmp.lzma": "44e151d109908e3d0f43ea7950086e46ac7bb6eefea1c07c38712ce2e892237e",
     "imports/official/client-assets/15.30/manifest.json": "febaff9f4bd7e0f8a029736e446a81f1626805e895e7c2268018e0a9a8493fe4",
-    "content/items/index.json": "8a4916cdb5a8efa301660f1b5e86285bd9ea4139dbaceb83e6dbe0938d2f871e",
-    "content/items/definitions/items-25500-25999.json": "0afdcd00b38b4b8318e519c889f5b8d0e0afcb4af35d5ca7654595e243d10dc9",
-    "content/items/definitions/items-26000-26499.json": "31e92db31d637766d7cfeb5b98190c44bbd44d076d14f226decb028974d50f27",
-    "content/items/definitions/items-27000-27499.json": "c228ab50e901953eebe86d6ef38d4a6fef7690ddbafcfbd1a60af7550cc01023",
-    "content/services/trade/index.json": "90193ebfcba69632e5457cf8a44b9cb00b323eb016b5bceca5e7ca84ec8e14b4",
-    "content/services/trade/trade-00000-00323.json": "7eb3c24beb4f6c48038de7ddd86636b6c03267b00c8a44df3535846f7f81c87f"
+    "content/items/index.json": "6e0308e1967168867420cfecaa6b3adf62240a11b3488e752a15e6ba8ec6c25b",
+    "content/items/definitions/items-25500-25999.json": "4e6fd8441d5bcb5fbf8cebc1597bd557d2fdd21d49a68615b238a619d0de74e9",
+    "content/items/definitions/items-26000-26499.json": "037f439689a63d9c553494213f5fd48f25537cd41bd4dd83c2e0f142f8a1047f",
+    "content/items/definitions/items-27000-27499.json": "3199bd7a563366047283d187c1982f9ce16ba6c55141cdad5221a9c5110306f0",
+    "content/services/trade/index.json": "d4479da4b9dc57e1c0e5dec608551bc140a7f8384821a05ea17284a9da3ac510",
+    "content/services/trade/trade-00000-00323.json": "322d3060d4c844c6467239bca8800ed7c7629bee36e452cf652ffea55dcefa92"
   },
   "items": {
     "oteryn:item.tibia.i44602": {
       "appearance_object_id": 44602,
       "native_definition_path": "content/items/definitions/items-25500-25999.json",
-      "native_definition_sha256": "913e5c0c4d465aa3cde5d309fbe9ea144d8486e3a4252e73dff119d8c13e3ee9",
-      "native_materializable_observed": false,
-      "native_stack_class_observed": "Unknown",
+      "native_definition_sha256": "f6d28a0759e98e32394bd6dbd9391da3396e57dfee530bb1139d6eb9ca0f71f6",
+      "native_materializable_observed": true,
+      "native_stack_class_observed": "StackCapable",
       "native_known_semantics": {
         "physical": {
           "state": "KNOWN",
           "value": {
             "movable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "pickupable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "weight": {
               "state": "KNOWN",
@@ -51,6 +53,40 @@
               "value": "lesser guardian gem"
             }
           }
+        },
+        "stack": {
+          "state": "KNOWN",
+          "value": {
+            "stack_max": {
+              "state": "KNOWN",
+              "value": 100
+            },
+            "stackable": {
+              "state": "KNOWN",
+              "value": true
+            }
+          }
+        },
+        "trade_restrictions": {
+          "state": "KNOWN",
+          "value": {
+            "account_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "character_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "marketable": {
+              "state": "KNOWN",
+              "value": true
+            },
+            "tradeable": {
+              "state": "UNKNOWN"
+            },
+            "vocations": {
+              "state": "UNKNOWN"
+            }
+          }
         }
       },
       "native_unknown_fields": [
@@ -60,14 +96,10 @@
         "equipment",
         "fluid",
         "imbuement",
-        "physical.movable",
-        "physical.pickupable",
         "protection",
         "readable_writeable",
         "skill_modifiers",
-        "stack",
         "temporal",
-        "trade_restrictions",
         "use_transform",
         "weapon"
       ],
@@ -80,7 +112,7 @@
         {
           "service": "oteryn:service.trade.briasol",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.chantalle",
@@ -95,7 +127,7 @@
         {
           "service": "oteryn:service.trade.gail",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.giri",
@@ -105,12 +137,12 @@
         {
           "service": "oteryn:service.trade.hanna",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.ishina",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.iwan",
@@ -125,7 +157,7 @@
         {
           "service": "oteryn:service.trade.odemara",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.oiriz",
@@ -145,7 +177,7 @@
         {
           "service": "oteryn:service.trade.tezila",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.valindara",
@@ -181,18 +213,20 @@
     "oteryn:item.tibia.i44603": {
       "appearance_object_id": 44603,
       "native_definition_path": "content/items/definitions/items-25500-25999.json",
-      "native_definition_sha256": "24ad870145e72e9e772a99f465ddcb1cc1bf085edb7ea687f411dae39d23048a",
-      "native_materializable_observed": false,
-      "native_stack_class_observed": "Unknown",
+      "native_definition_sha256": "dd32a00fdae84b99fedf8c056db85615e4214d08542a6d7f711b9757e6b5c4ee",
+      "native_materializable_observed": true,
+      "native_stack_class_observed": "StackCapable",
       "native_known_semantics": {
         "physical": {
           "state": "KNOWN",
           "value": {
             "movable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "pickupable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "weight": {
               "state": "KNOWN",
@@ -211,6 +245,40 @@
               "value": "guardian gem"
             }
           }
+        },
+        "stack": {
+          "state": "KNOWN",
+          "value": {
+            "stack_max": {
+              "state": "KNOWN",
+              "value": 100
+            },
+            "stackable": {
+              "state": "KNOWN",
+              "value": true
+            }
+          }
+        },
+        "trade_restrictions": {
+          "state": "KNOWN",
+          "value": {
+            "account_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "character_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "marketable": {
+              "state": "KNOWN",
+              "value": true
+            },
+            "tradeable": {
+              "state": "UNKNOWN"
+            },
+            "vocations": {
+              "state": "UNKNOWN"
+            }
+          }
         }
       },
       "native_unknown_fields": [
@@ -220,14 +288,10 @@
         "equipment",
         "fluid",
         "imbuement",
-        "physical.movable",
-        "physical.pickupable",
         "protection",
         "readable_writeable",
         "skill_modifiers",
-        "stack",
         "temporal",
-        "trade_restrictions",
         "use_transform",
         "weapon"
       ],
@@ -341,18 +405,20 @@
     "oteryn:item.tibia.i44604": {
       "appearance_object_id": 44604,
       "native_definition_path": "content/items/definitions/items-25500-25999.json",
-      "native_definition_sha256": "6e3819d4755a57c21415f1f72bd51294cf653932526a2917ac67669f3b04a046",
-      "native_materializable_observed": false,
-      "native_stack_class_observed": "Unknown",
+      "native_definition_sha256": "b5aece9849b7f0e3fdc97420a028ae5a77dae440c34af93c0215bee6d87106a7",
+      "native_materializable_observed": true,
+      "native_stack_class_observed": "StackCapable",
       "native_known_semantics": {
         "physical": {
           "state": "KNOWN",
           "value": {
             "movable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "pickupable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "weight": {
               "state": "KNOWN",
@@ -371,6 +437,40 @@
               "value": "greater guardian gem"
             }
           }
+        },
+        "stack": {
+          "state": "KNOWN",
+          "value": {
+            "stack_max": {
+              "state": "KNOWN",
+              "value": 100
+            },
+            "stackable": {
+              "state": "KNOWN",
+              "value": true
+            }
+          }
+        },
+        "trade_restrictions": {
+          "state": "KNOWN",
+          "value": {
+            "account_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "character_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "marketable": {
+              "state": "KNOWN",
+              "value": true
+            },
+            "tradeable": {
+              "state": "UNKNOWN"
+            },
+            "vocations": {
+              "state": "UNKNOWN"
+            }
+          }
         }
       },
       "native_unknown_fields": [
@@ -380,14 +480,10 @@
         "equipment",
         "fluid",
         "imbuement",
-        "physical.movable",
-        "physical.pickupable",
         "protection",
         "readable_writeable",
         "skill_modifiers",
-        "stack",
         "temporal",
-        "trade_restrictions",
         "use_transform",
         "weapon"
       ],
@@ -501,18 +597,20 @@
     "oteryn:item.tibia.i44605": {
       "appearance_object_id": 44605,
       "native_definition_path": "content/items/definitions/items-25500-25999.json",
-      "native_definition_sha256": "4dd23387669632982bad06bd415636b0f8c153c20c8555453bc0df4928217b6d",
-      "native_materializable_observed": false,
-      "native_stack_class_observed": "Unknown",
+      "native_definition_sha256": "fba77e8604fd8a4d42b2fd6de795901ddfdc478a90019f863222936da3514046",
+      "native_materializable_observed": true,
+      "native_stack_class_observed": "StackCapable",
       "native_known_semantics": {
         "physical": {
           "state": "KNOWN",
           "value": {
             "movable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "pickupable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "weight": {
               "state": "KNOWN",
@@ -531,6 +629,40 @@
               "value": "lesser marksman gem"
             }
           }
+        },
+        "stack": {
+          "state": "KNOWN",
+          "value": {
+            "stack_max": {
+              "state": "KNOWN",
+              "value": 100
+            },
+            "stackable": {
+              "state": "KNOWN",
+              "value": true
+            }
+          }
+        },
+        "trade_restrictions": {
+          "state": "KNOWN",
+          "value": {
+            "account_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "character_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "marketable": {
+              "state": "KNOWN",
+              "value": true
+            },
+            "tradeable": {
+              "state": "UNKNOWN"
+            },
+            "vocations": {
+              "state": "UNKNOWN"
+            }
+          }
         }
       },
       "native_unknown_fields": [
@@ -540,14 +672,10 @@
         "equipment",
         "fluid",
         "imbuement",
-        "physical.movable",
-        "physical.pickupable",
         "protection",
         "readable_writeable",
         "skill_modifiers",
-        "stack",
         "temporal",
-        "trade_restrictions",
         "use_transform",
         "weapon"
       ],
@@ -560,7 +688,7 @@
         {
           "service": "oteryn:service.trade.briasol",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.chantalle",
@@ -575,7 +703,7 @@
         {
           "service": "oteryn:service.trade.gail",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.giri",
@@ -585,12 +713,12 @@
         {
           "service": "oteryn:service.trade.hanna",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.ishina",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.iwan",
@@ -605,7 +733,7 @@
         {
           "service": "oteryn:service.trade.odemara",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.oiriz",
@@ -625,7 +753,7 @@
         {
           "service": "oteryn:service.trade.tezila",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.valindara",
@@ -661,18 +789,20 @@
     "oteryn:item.tibia.i44606": {
       "appearance_object_id": 44606,
       "native_definition_path": "content/items/definitions/items-25500-25999.json",
-      "native_definition_sha256": "27bc37a8d633be26bd2cfff21ded4d42006cb51d5ec043f8000dd88e2c0b1101",
-      "native_materializable_observed": false,
-      "native_stack_class_observed": "Unknown",
+      "native_definition_sha256": "6f4023b75321533329e6f8cc9824b41a6744500011fbd7d35062f14da8f0ed4a",
+      "native_materializable_observed": true,
+      "native_stack_class_observed": "StackCapable",
       "native_known_semantics": {
         "physical": {
           "state": "KNOWN",
           "value": {
             "movable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "pickupable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "weight": {
               "state": "KNOWN",
@@ -691,6 +821,40 @@
               "value": "marksman gem"
             }
           }
+        },
+        "stack": {
+          "state": "KNOWN",
+          "value": {
+            "stack_max": {
+              "state": "KNOWN",
+              "value": 100
+            },
+            "stackable": {
+              "state": "KNOWN",
+              "value": true
+            }
+          }
+        },
+        "trade_restrictions": {
+          "state": "KNOWN",
+          "value": {
+            "account_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "character_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "marketable": {
+              "state": "KNOWN",
+              "value": true
+            },
+            "tradeable": {
+              "state": "UNKNOWN"
+            },
+            "vocations": {
+              "state": "UNKNOWN"
+            }
+          }
         }
       },
       "native_unknown_fields": [
@@ -700,14 +864,10 @@
         "equipment",
         "fluid",
         "imbuement",
-        "physical.movable",
-        "physical.pickupable",
         "protection",
         "readable_writeable",
         "skill_modifiers",
-        "stack",
         "temporal",
-        "trade_restrictions",
         "use_transform",
         "weapon"
       ],
@@ -821,18 +981,20 @@
     "oteryn:item.tibia.i44607": {
       "appearance_object_id": 44607,
       "native_definition_path": "content/items/definitions/items-25500-25999.json",
-      "native_definition_sha256": "d2745a1a76f7db6c41caf5df169eaf8c83a54ea5c39e874454b55fb77d6975d8",
-      "native_materializable_observed": false,
-      "native_stack_class_observed": "Unknown",
+      "native_definition_sha256": "7c23ca653ec34fd47c014c9a5924844d03750afc5105ec79e90ce3c619c76dc4",
+      "native_materializable_observed": true,
+      "native_stack_class_observed": "StackCapable",
       "native_known_semantics": {
         "physical": {
           "state": "KNOWN",
           "value": {
             "movable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "pickupable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "weight": {
               "state": "KNOWN",
@@ -851,6 +1013,40 @@
               "value": "greater marksman gem"
             }
           }
+        },
+        "stack": {
+          "state": "KNOWN",
+          "value": {
+            "stack_max": {
+              "state": "KNOWN",
+              "value": 100
+            },
+            "stackable": {
+              "state": "KNOWN",
+              "value": true
+            }
+          }
+        },
+        "trade_restrictions": {
+          "state": "KNOWN",
+          "value": {
+            "account_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "character_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "marketable": {
+              "state": "KNOWN",
+              "value": true
+            },
+            "tradeable": {
+              "state": "UNKNOWN"
+            },
+            "vocations": {
+              "state": "UNKNOWN"
+            }
+          }
         }
       },
       "native_unknown_fields": [
@@ -860,14 +1056,10 @@
         "equipment",
         "fluid",
         "imbuement",
-        "physical.movable",
-        "physical.pickupable",
         "protection",
         "readable_writeable",
         "skill_modifiers",
-        "stack",
         "temporal",
-        "trade_restrictions",
         "use_transform",
         "weapon"
       ],
@@ -981,18 +1173,20 @@
     "oteryn:item.tibia.i44608": {
       "appearance_object_id": 44608,
       "native_definition_path": "content/items/definitions/items-25500-25999.json",
-      "native_definition_sha256": "50c6ae4a78a15260814f6a4fc881156a7d472d5acafb97baf0ba96a464c937a7",
-      "native_materializable_observed": false,
-      "native_stack_class_observed": "Unknown",
+      "native_definition_sha256": "60a6e5522392db27489e1697e1786706064fd230540ddfe8a04ee262cb45ef08",
+      "native_materializable_observed": true,
+      "native_stack_class_observed": "StackCapable",
       "native_known_semantics": {
         "physical": {
           "state": "KNOWN",
           "value": {
             "movable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "pickupable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "weight": {
               "state": "KNOWN",
@@ -1011,6 +1205,40 @@
               "value": "lesser sage gem"
             }
           }
+        },
+        "stack": {
+          "state": "KNOWN",
+          "value": {
+            "stack_max": {
+              "state": "KNOWN",
+              "value": 100
+            },
+            "stackable": {
+              "state": "KNOWN",
+              "value": true
+            }
+          }
+        },
+        "trade_restrictions": {
+          "state": "KNOWN",
+          "value": {
+            "account_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "character_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "marketable": {
+              "state": "KNOWN",
+              "value": true
+            },
+            "tradeable": {
+              "state": "UNKNOWN"
+            },
+            "vocations": {
+              "state": "UNKNOWN"
+            }
+          }
         }
       },
       "native_unknown_fields": [
@@ -1020,14 +1248,10 @@
         "equipment",
         "fluid",
         "imbuement",
-        "physical.movable",
-        "physical.pickupable",
         "protection",
         "readable_writeable",
         "skill_modifiers",
-        "stack",
         "temporal",
-        "trade_restrictions",
         "use_transform",
         "weapon"
       ],
@@ -1040,7 +1264,7 @@
         {
           "service": "oteryn:service.trade.briasol",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.chantalle",
@@ -1055,7 +1279,7 @@
         {
           "service": "oteryn:service.trade.gail",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.giri",
@@ -1065,12 +1289,12 @@
         {
           "service": "oteryn:service.trade.hanna",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.ishina",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.iwan",
@@ -1085,7 +1309,7 @@
         {
           "service": "oteryn:service.trade.odemara",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.oiriz",
@@ -1105,7 +1329,7 @@
         {
           "service": "oteryn:service.trade.tezila",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.valindara",
@@ -1141,18 +1365,20 @@
     "oteryn:item.tibia.i44609": {
       "appearance_object_id": 44609,
       "native_definition_path": "content/items/definitions/items-25500-25999.json",
-      "native_definition_sha256": "2db0bf260073b0ca403c95bbde558d05d2021f9fe1a7e187d76d451858f4a95a",
-      "native_materializable_observed": false,
-      "native_stack_class_observed": "Unknown",
+      "native_definition_sha256": "1595a054da054a8e9f126efe3f4084c9031f95887172ece890fc92f3792a4acf",
+      "native_materializable_observed": true,
+      "native_stack_class_observed": "StackCapable",
       "native_known_semantics": {
         "physical": {
           "state": "KNOWN",
           "value": {
             "movable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "pickupable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "weight": {
               "state": "KNOWN",
@@ -1171,6 +1397,40 @@
               "value": "sage gem"
             }
           }
+        },
+        "stack": {
+          "state": "KNOWN",
+          "value": {
+            "stack_max": {
+              "state": "KNOWN",
+              "value": 100
+            },
+            "stackable": {
+              "state": "KNOWN",
+              "value": true
+            }
+          }
+        },
+        "trade_restrictions": {
+          "state": "KNOWN",
+          "value": {
+            "account_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "character_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "marketable": {
+              "state": "KNOWN",
+              "value": true
+            },
+            "tradeable": {
+              "state": "UNKNOWN"
+            },
+            "vocations": {
+              "state": "UNKNOWN"
+            }
+          }
         }
       },
       "native_unknown_fields": [
@@ -1180,14 +1440,10 @@
         "equipment",
         "fluid",
         "imbuement",
-        "physical.movable",
-        "physical.pickupable",
         "protection",
         "readable_writeable",
         "skill_modifiers",
-        "stack",
         "temporal",
-        "trade_restrictions",
         "use_transform",
         "weapon"
       ],
@@ -1301,18 +1557,20 @@
     "oteryn:item.tibia.i44610": {
       "appearance_object_id": 44610,
       "native_definition_path": "content/items/definitions/items-25500-25999.json",
-      "native_definition_sha256": "1744563b5839a389c7c70ac8158af4fabc738efb97f3b15bd1dbf00367548839",
-      "native_materializable_observed": false,
-      "native_stack_class_observed": "Unknown",
+      "native_definition_sha256": "2fb083ebfc8015ce1ffa59eb67d0141f65d8ecb88be32ab17f9a610c6fb0da98",
+      "native_materializable_observed": true,
+      "native_stack_class_observed": "StackCapable",
       "native_known_semantics": {
         "physical": {
           "state": "KNOWN",
           "value": {
             "movable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "pickupable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "weight": {
               "state": "KNOWN",
@@ -1331,6 +1589,40 @@
               "value": "greater sage gem"
             }
           }
+        },
+        "stack": {
+          "state": "KNOWN",
+          "value": {
+            "stack_max": {
+              "state": "KNOWN",
+              "value": 100
+            },
+            "stackable": {
+              "state": "KNOWN",
+              "value": true
+            }
+          }
+        },
+        "trade_restrictions": {
+          "state": "KNOWN",
+          "value": {
+            "account_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "character_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "marketable": {
+              "state": "KNOWN",
+              "value": true
+            },
+            "tradeable": {
+              "state": "UNKNOWN"
+            },
+            "vocations": {
+              "state": "UNKNOWN"
+            }
+          }
         }
       },
       "native_unknown_fields": [
@@ -1340,14 +1632,10 @@
         "equipment",
         "fluid",
         "imbuement",
-        "physical.movable",
-        "physical.pickupable",
         "protection",
         "readable_writeable",
         "skill_modifiers",
-        "stack",
         "temporal",
-        "trade_restrictions",
         "use_transform",
         "weapon"
       ],
@@ -1461,18 +1749,20 @@
     "oteryn:item.tibia.i44611": {
       "appearance_object_id": 44611,
       "native_definition_path": "content/items/definitions/items-25500-25999.json",
-      "native_definition_sha256": "98b4e3ecdc46ff5d0a7feb9540248c1e542170c6f55e2446144460b77c4166b9",
-      "native_materializable_observed": false,
-      "native_stack_class_observed": "Unknown",
+      "native_definition_sha256": "1e1d33260ab7998be7f5dfb08d24dcad4e662651e9912a453e80f085454c3096",
+      "native_materializable_observed": true,
+      "native_stack_class_observed": "StackCapable",
       "native_known_semantics": {
         "physical": {
           "state": "KNOWN",
           "value": {
             "movable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "pickupable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "weight": {
               "state": "KNOWN",
@@ -1491,6 +1781,40 @@
               "value": "lesser mystic gem"
             }
           }
+        },
+        "stack": {
+          "state": "KNOWN",
+          "value": {
+            "stack_max": {
+              "state": "KNOWN",
+              "value": 100
+            },
+            "stackable": {
+              "state": "KNOWN",
+              "value": true
+            }
+          }
+        },
+        "trade_restrictions": {
+          "state": "KNOWN",
+          "value": {
+            "account_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "character_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "marketable": {
+              "state": "KNOWN",
+              "value": true
+            },
+            "tradeable": {
+              "state": "UNKNOWN"
+            },
+            "vocations": {
+              "state": "UNKNOWN"
+            }
+          }
         }
       },
       "native_unknown_fields": [
@@ -1500,14 +1824,10 @@
         "equipment",
         "fluid",
         "imbuement",
-        "physical.movable",
-        "physical.pickupable",
         "protection",
         "readable_writeable",
         "skill_modifiers",
-        "stack",
         "temporal",
-        "trade_restrictions",
         "use_transform",
         "weapon"
       ],
@@ -1520,7 +1840,7 @@
         {
           "service": "oteryn:service.trade.briasol",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.chantalle",
@@ -1535,7 +1855,7 @@
         {
           "service": "oteryn:service.trade.gail",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.giri",
@@ -1545,12 +1865,12 @@
         {
           "service": "oteryn:service.trade.hanna",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.ishina",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.iwan",
@@ -1565,7 +1885,7 @@
         {
           "service": "oteryn:service.trade.odemara",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.oiriz",
@@ -1585,7 +1905,7 @@
         {
           "service": "oteryn:service.trade.tezila",
           "direction": "BuyFromPlayer",
-          "unit_price": 2500
+          "unit_price": 1000
         },
         {
           "service": "oteryn:service.trade.valindara",
@@ -1621,18 +1941,20 @@
     "oteryn:item.tibia.i44612": {
       "appearance_object_id": 44612,
       "native_definition_path": "content/items/definitions/items-25500-25999.json",
-      "native_definition_sha256": "f5264cbca0d07bc2b39259e04841b199bd6e8db510594617d413cf0f0823b565",
-      "native_materializable_observed": false,
-      "native_stack_class_observed": "Unknown",
+      "native_definition_sha256": "3f4b7f2e2c914c6c3d52647db92432f7a178503d251ea591104512caabe9df26",
+      "native_materializable_observed": true,
+      "native_stack_class_observed": "StackCapable",
       "native_known_semantics": {
         "physical": {
           "state": "KNOWN",
           "value": {
             "movable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "pickupable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "weight": {
               "state": "KNOWN",
@@ -1651,6 +1973,40 @@
               "value": "mystic gem"
             }
           }
+        },
+        "stack": {
+          "state": "KNOWN",
+          "value": {
+            "stack_max": {
+              "state": "KNOWN",
+              "value": 100
+            },
+            "stackable": {
+              "state": "KNOWN",
+              "value": true
+            }
+          }
+        },
+        "trade_restrictions": {
+          "state": "KNOWN",
+          "value": {
+            "account_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "character_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "marketable": {
+              "state": "KNOWN",
+              "value": true
+            },
+            "tradeable": {
+              "state": "UNKNOWN"
+            },
+            "vocations": {
+              "state": "UNKNOWN"
+            }
+          }
         }
       },
       "native_unknown_fields": [
@@ -1660,14 +2016,10 @@
         "equipment",
         "fluid",
         "imbuement",
-        "physical.movable",
-        "physical.pickupable",
         "protection",
         "readable_writeable",
         "skill_modifiers",
-        "stack",
         "temporal",
-        "trade_restrictions",
         "use_transform",
         "weapon"
       ],
@@ -1781,18 +2133,20 @@
     "oteryn:item.tibia.i44613": {
       "appearance_object_id": 44613,
       "native_definition_path": "content/items/definitions/items-25500-25999.json",
-      "native_definition_sha256": "8616f2a1ac49e1f8b89972b66e711f8bbf71d9848998a988c174507e007f4b2c",
-      "native_materializable_observed": false,
-      "native_stack_class_observed": "Unknown",
+      "native_definition_sha256": "e6651ac0f7112f68d396e02a89a440776677696f49e9676e6b7454021d4de77d",
+      "native_materializable_observed": true,
+      "native_stack_class_observed": "StackCapable",
       "native_known_semantics": {
         "physical": {
           "state": "KNOWN",
           "value": {
             "movable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "pickupable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "weight": {
               "state": "KNOWN",
@@ -1811,6 +2165,40 @@
               "value": "greater mystic gem"
             }
           }
+        },
+        "stack": {
+          "state": "KNOWN",
+          "value": {
+            "stack_max": {
+              "state": "KNOWN",
+              "value": 100
+            },
+            "stackable": {
+              "state": "KNOWN",
+              "value": true
+            }
+          }
+        },
+        "trade_restrictions": {
+          "state": "KNOWN",
+          "value": {
+            "account_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "character_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "marketable": {
+              "state": "KNOWN",
+              "value": true
+            },
+            "tradeable": {
+              "state": "UNKNOWN"
+            },
+            "vocations": {
+              "state": "UNKNOWN"
+            }
+          }
         }
       },
       "native_unknown_fields": [
@@ -1820,14 +2208,10 @@
         "equipment",
         "fluid",
         "imbuement",
-        "physical.movable",
-        "physical.pickupable",
         "protection",
         "readable_writeable",
         "skill_modifiers",
-        "stack",
         "temporal",
-        "trade_restrictions",
         "use_transform",
         "weapon"
       ],
@@ -1941,18 +2325,20 @@
     "oteryn:item.tibia.i46625": {
       "appearance_object_id": 46625,
       "native_definition_path": "content/items/definitions/items-26000-26499.json",
-      "native_definition_sha256": "80398a92a44e9a07808957e4bd75a0db4b30cfaf434c14da374c11ad0ce01bf7",
-      "native_materializable_observed": false,
-      "native_stack_class_observed": "Unknown",
+      "native_definition_sha256": "c41810470776dfa21f653701df0c61a256f741464b40b2503507d99dab47bb0e",
+      "native_materializable_observed": true,
+      "native_stack_class_observed": "StackCapable",
       "native_known_semantics": {
         "physical": {
           "state": "KNOWN",
           "value": {
             "movable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "pickupable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "weight": {
               "state": "KNOWN",
@@ -1971,6 +2357,40 @@
               "value": "lesser fragment"
             }
           }
+        },
+        "stack": {
+          "state": "KNOWN",
+          "value": {
+            "stack_max": {
+              "state": "KNOWN",
+              "value": 100
+            },
+            "stackable": {
+              "state": "KNOWN",
+              "value": true
+            }
+          }
+        },
+        "trade_restrictions": {
+          "state": "KNOWN",
+          "value": {
+            "account_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "character_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "marketable": {
+              "state": "KNOWN",
+              "value": true
+            },
+            "tradeable": {
+              "state": "UNKNOWN"
+            },
+            "vocations": {
+              "state": "UNKNOWN"
+            }
+          }
         }
       },
       "native_unknown_fields": [
@@ -1980,22 +2400,28 @@
         "equipment",
         "fluid",
         "imbuement",
-        "physical.movable",
-        "physical.pickupable",
         "protection",
         "readable_writeable",
         "skill_modifiers",
-        "stack",
         "temporal",
-        "trade_restrictions",
         "use_transform",
         "weapon"
       ],
       "native_trade_declarations_observed": [
         {
           "service": "oteryn:service.trade.augustin",
+          "direction": "BuyFromPlayer",
+          "unit_price": 500
+        },
+        {
+          "service": "oteryn:service.trade.augustin",
           "direction": "SellToPlayer",
           "unit_price": 750000
+        },
+        {
+          "service": "oteryn:service.trade.briasol",
+          "direction": "BuyFromPlayer",
+          "unit_price": 500
         },
         {
           "service": "oteryn:service.trade.briasol",
@@ -2004,8 +2430,18 @@
         },
         {
           "service": "oteryn:service.trade.chantalle",
+          "direction": "BuyFromPlayer",
+          "unit_price": 500
+        },
+        {
+          "service": "oteryn:service.trade.chantalle",
           "direction": "SellToPlayer",
           "unit_price": 750000
+        },
+        {
+          "service": "oteryn:service.trade.edmund",
+          "direction": "BuyFromPlayer",
+          "unit_price": 500
         },
         {
           "service": "oteryn:service.trade.edmund",
@@ -2014,8 +2450,18 @@
         },
         {
           "service": "oteryn:service.trade.gail",
+          "direction": "BuyFromPlayer",
+          "unit_price": 500
+        },
+        {
+          "service": "oteryn:service.trade.gail",
           "direction": "SellToPlayer",
           "unit_price": 750000
+        },
+        {
+          "service": "oteryn:service.trade.giri",
+          "direction": "BuyFromPlayer",
+          "unit_price": 500
         },
         {
           "service": "oteryn:service.trade.giri",
@@ -2024,8 +2470,18 @@
         },
         {
           "service": "oteryn:service.trade.hanna",
+          "direction": "BuyFromPlayer",
+          "unit_price": 500
+        },
+        {
+          "service": "oteryn:service.trade.hanna",
           "direction": "SellToPlayer",
           "unit_price": 750000
+        },
+        {
+          "service": "oteryn:service.trade.ishina",
+          "direction": "BuyFromPlayer",
+          "unit_price": 500
         },
         {
           "service": "oteryn:service.trade.ishina",
@@ -2034,8 +2490,18 @@
         },
         {
           "service": "oteryn:service.trade.iwan",
+          "direction": "BuyFromPlayer",
+          "unit_price": 500
+        },
+        {
+          "service": "oteryn:service.trade.iwan",
           "direction": "SellToPlayer",
           "unit_price": 750000
+        },
+        {
+          "service": "oteryn:service.trade.jessica",
+          "direction": "BuyFromPlayer",
+          "unit_price": 500
         },
         {
           "service": "oteryn:service.trade.jessica",
@@ -2044,8 +2510,18 @@
         },
         {
           "service": "oteryn:service.trade.odemara",
+          "direction": "BuyFromPlayer",
+          "unit_price": 500
+        },
+        {
+          "service": "oteryn:service.trade.odemara",
           "direction": "SellToPlayer",
           "unit_price": 750000
+        },
+        {
+          "service": "oteryn:service.trade.oiriz",
+          "direction": "BuyFromPlayer",
+          "unit_price": 500
         },
         {
           "service": "oteryn:service.trade.oiriz",
@@ -2054,8 +2530,18 @@
         },
         {
           "service": "oteryn:service.trade.talila",
+          "direction": "BuyFromPlayer",
+          "unit_price": 500
+        },
+        {
+          "service": "oteryn:service.trade.talila",
           "direction": "SellToPlayer",
           "unit_price": 750000
+        },
+        {
+          "service": "oteryn:service.trade.tesha",
+          "direction": "BuyFromPlayer",
+          "unit_price": 500
         },
         {
           "service": "oteryn:service.trade.tesha",
@@ -2064,13 +2550,28 @@
         },
         {
           "service": "oteryn:service.trade.tezila",
+          "direction": "BuyFromPlayer",
+          "unit_price": 500
+        },
+        {
+          "service": "oteryn:service.trade.tezila",
           "direction": "SellToPlayer",
           "unit_price": 750000
         },
         {
           "service": "oteryn:service.trade.valindara",
+          "direction": "BuyFromPlayer",
+          "unit_price": 500
+        },
+        {
+          "service": "oteryn:service.trade.valindara",
           "direction": "SellToPlayer",
           "unit_price": 750000
+        },
+        {
+          "service": "oteryn:service.trade.yonan",
+          "direction": "BuyFromPlayer",
+          "unit_price": 500
         },
         {
           "service": "oteryn:service.trade.yonan",
@@ -2098,18 +2599,20 @@
     "oteryn:item.tibia.i46626": {
       "appearance_object_id": 46626,
       "native_definition_path": "content/items/definitions/items-26000-26499.json",
-      "native_definition_sha256": "263e4274f47f394058ba3bdbfc3b9756522e397422ac8790dd29722a36f2a443",
-      "native_materializable_observed": false,
-      "native_stack_class_observed": "Unknown",
+      "native_definition_sha256": "fe4402d0bd8a5042632967554ba70b3892780518e289ac932841b4ca258b1435",
+      "native_materializable_observed": true,
+      "native_stack_class_observed": "StackCapable",
       "native_known_semantics": {
         "physical": {
           "state": "KNOWN",
           "value": {
             "movable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "pickupable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "weight": {
               "state": "KNOWN",
@@ -2128,6 +2631,40 @@
               "value": "greater fragment"
             }
           }
+        },
+        "stack": {
+          "state": "KNOWN",
+          "value": {
+            "stack_max": {
+              "state": "KNOWN",
+              "value": 100
+            },
+            "stackable": {
+              "state": "KNOWN",
+              "value": true
+            }
+          }
+        },
+        "trade_restrictions": {
+          "state": "KNOWN",
+          "value": {
+            "account_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "character_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "marketable": {
+              "state": "KNOWN",
+              "value": true
+            },
+            "tradeable": {
+              "state": "UNKNOWN"
+            },
+            "vocations": {
+              "state": "UNKNOWN"
+            }
+          }
         }
       },
       "native_unknown_fields": [
@@ -2137,22 +2674,28 @@
         "equipment",
         "fluid",
         "imbuement",
-        "physical.movable",
-        "physical.pickupable",
         "protection",
         "readable_writeable",
         "skill_modifiers",
-        "stack",
         "temporal",
-        "trade_restrictions",
         "use_transform",
         "weapon"
       ],
       "native_trade_declarations_observed": [
         {
           "service": "oteryn:service.trade.augustin",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
+        },
+        {
+          "service": "oteryn:service.trade.augustin",
           "direction": "SellToPlayer",
           "unit_price": 2250000
+        },
+        {
+          "service": "oteryn:service.trade.briasol",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.briasol",
@@ -2161,8 +2704,18 @@
         },
         {
           "service": "oteryn:service.trade.chantalle",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
+        },
+        {
+          "service": "oteryn:service.trade.chantalle",
           "direction": "SellToPlayer",
           "unit_price": 2250000
+        },
+        {
+          "service": "oteryn:service.trade.edmund",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.edmund",
@@ -2171,8 +2724,18 @@
         },
         {
           "service": "oteryn:service.trade.gail",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
+        },
+        {
+          "service": "oteryn:service.trade.gail",
           "direction": "SellToPlayer",
           "unit_price": 2250000
+        },
+        {
+          "service": "oteryn:service.trade.giri",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.giri",
@@ -2181,8 +2744,18 @@
         },
         {
           "service": "oteryn:service.trade.hanna",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
+        },
+        {
+          "service": "oteryn:service.trade.hanna",
           "direction": "SellToPlayer",
           "unit_price": 2250000
+        },
+        {
+          "service": "oteryn:service.trade.ishina",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.ishina",
@@ -2191,8 +2764,18 @@
         },
         {
           "service": "oteryn:service.trade.iwan",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
+        },
+        {
+          "service": "oteryn:service.trade.iwan",
           "direction": "SellToPlayer",
           "unit_price": 2250000
+        },
+        {
+          "service": "oteryn:service.trade.jessica",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.jessica",
@@ -2201,8 +2784,18 @@
         },
         {
           "service": "oteryn:service.trade.odemara",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
+        },
+        {
+          "service": "oteryn:service.trade.odemara",
           "direction": "SellToPlayer",
           "unit_price": 2250000
+        },
+        {
+          "service": "oteryn:service.trade.oiriz",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.oiriz",
@@ -2211,8 +2804,18 @@
         },
         {
           "service": "oteryn:service.trade.talila",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
+        },
+        {
+          "service": "oteryn:service.trade.talila",
           "direction": "SellToPlayer",
           "unit_price": 2250000
+        },
+        {
+          "service": "oteryn:service.trade.tesha",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.tesha",
@@ -2221,13 +2824,28 @@
         },
         {
           "service": "oteryn:service.trade.tezila",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
+        },
+        {
+          "service": "oteryn:service.trade.tezila",
           "direction": "SellToPlayer",
           "unit_price": 2250000
         },
         {
           "service": "oteryn:service.trade.valindara",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
+        },
+        {
+          "service": "oteryn:service.trade.valindara",
           "direction": "SellToPlayer",
           "unit_price": 2250000
+        },
+        {
+          "service": "oteryn:service.trade.yonan",
+          "direction": "BuyFromPlayer",
+          "unit_price": 2500
         },
         {
           "service": "oteryn:service.trade.yonan",
@@ -2255,9 +2873,9 @@
     "oteryn:item.tibia.i46627": {
       "appearance_object_id": 46627,
       "native_definition_path": "content/items/definitions/items-26000-26499.json",
-      "native_definition_sha256": "efd320b6fcb512d9bcb3793e963ee960f19dbdda1e8b78c676661e1f116b794f",
-      "native_materializable_observed": false,
-      "native_stack_class_observed": "Unknown",
+      "native_definition_sha256": "8fd1b8438f20eb7b91bb396ebf54355d51a2ab2250b2aa35f1c9f8ed45c2be66",
+      "native_materializable_observed": true,
+      "native_stack_class_observed": "NonStackable",
       "native_known_semantics": {
         "charges": {
           "state": "KNOWN",
@@ -2272,10 +2890,12 @@
           "state": "KNOWN",
           "value": {
             "movable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "pickupable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "weight": {
               "state": "KNOWN",
@@ -2294,6 +2914,39 @@
               "value": "crusher"
             }
           }
+        },
+        "stack": {
+          "state": "KNOWN",
+          "value": {
+            "stack_max": {
+              "state": "NOT_APPLICABLE"
+            },
+            "stackable": {
+              "state": "KNOWN",
+              "value": false
+            }
+          }
+        },
+        "trade_restrictions": {
+          "state": "KNOWN",
+          "value": {
+            "account_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "character_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "marketable": {
+              "state": "KNOWN",
+              "value": true
+            },
+            "tradeable": {
+              "state": "UNKNOWN"
+            },
+            "vocations": {
+              "state": "UNKNOWN"
+            }
+          }
         }
       },
       "native_unknown_fields": [
@@ -2302,14 +2955,10 @@
         "equipment",
         "fluid",
         "imbuement",
-        "physical.movable",
-        "physical.pickupable",
         "protection",
         "readable_writeable",
         "skill_modifiers",
-        "stack",
         "temporal",
-        "trade_restrictions",
         "use_transform",
         "weapon"
       ],
@@ -2447,18 +3096,20 @@
     "oteryn:item.tibia.i49371": {
       "appearance_object_id": 49371,
       "native_definition_path": "content/items/definitions/items-27000-27499.json",
-      "native_definition_sha256": "7c8c427c6e4bdc5cb2a35f817f0cfc3a1f764dc7736f36e44b61ed3a04e70fb1",
-      "native_materializable_observed": false,
-      "native_stack_class_observed": "Unknown",
+      "native_definition_sha256": "46e286b199eaf492d63ac807e2e714e52c71a77ec3bbaf207c4e85dd9799070a",
+      "native_materializable_observed": true,
+      "native_stack_class_observed": "StackCapable",
       "native_known_semantics": {
         "physical": {
           "state": "KNOWN",
           "value": {
             "movable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "pickupable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "weight": {
               "state": "KNOWN",
@@ -2477,6 +3128,40 @@
               "value": "lesser spiritualist gem"
             }
           }
+        },
+        "stack": {
+          "state": "KNOWN",
+          "value": {
+            "stack_max": {
+              "state": "KNOWN",
+              "value": 100
+            },
+            "stackable": {
+              "state": "KNOWN",
+              "value": true
+            }
+          }
+        },
+        "trade_restrictions": {
+          "state": "KNOWN",
+          "value": {
+            "account_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "character_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "marketable": {
+              "state": "KNOWN",
+              "value": true
+            },
+            "tradeable": {
+              "state": "UNKNOWN"
+            },
+            "vocations": {
+              "state": "UNKNOWN"
+            }
+          }
         }
       },
       "native_unknown_fields": [
@@ -2486,14 +3171,10 @@
         "equipment",
         "fluid",
         "imbuement",
-        "physical.movable",
-        "physical.pickupable",
         "protection",
         "readable_writeable",
         "skill_modifiers",
-        "stack",
         "temporal",
-        "trade_restrictions",
         "use_transform",
         "weapon"
       ],
@@ -2607,18 +3288,20 @@
     "oteryn:item.tibia.i49372": {
       "appearance_object_id": 49372,
       "native_definition_path": "content/items/definitions/items-27000-27499.json",
-      "native_definition_sha256": "fc6150714e8d966c30bd9f24f38b354c3af459892e28021cf85c3268e63dd9ee",
-      "native_materializable_observed": false,
-      "native_stack_class_observed": "Unknown",
+      "native_definition_sha256": "7123c03739ff42e6fe3da1583a77fcbb1ccd050faa8eed20c9e7151bc24cb687",
+      "native_materializable_observed": true,
+      "native_stack_class_observed": "StackCapable",
       "native_known_semantics": {
         "physical": {
           "state": "KNOWN",
           "value": {
             "movable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "pickupable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "weight": {
               "state": "KNOWN",
@@ -2637,6 +3320,40 @@
               "value": "spiritualist gem"
             }
           }
+        },
+        "stack": {
+          "state": "KNOWN",
+          "value": {
+            "stack_max": {
+              "state": "KNOWN",
+              "value": 100
+            },
+            "stackable": {
+              "state": "KNOWN",
+              "value": true
+            }
+          }
+        },
+        "trade_restrictions": {
+          "state": "KNOWN",
+          "value": {
+            "account_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "character_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "marketable": {
+              "state": "KNOWN",
+              "value": true
+            },
+            "tradeable": {
+              "state": "UNKNOWN"
+            },
+            "vocations": {
+              "state": "UNKNOWN"
+            }
+          }
         }
       },
       "native_unknown_fields": [
@@ -2646,14 +3363,10 @@
         "equipment",
         "fluid",
         "imbuement",
-        "physical.movable",
-        "physical.pickupable",
         "protection",
         "readable_writeable",
         "skill_modifiers",
-        "stack",
         "temporal",
-        "trade_restrictions",
         "use_transform",
         "weapon"
       ],
@@ -2767,18 +3480,20 @@
     "oteryn:item.tibia.i49373": {
       "appearance_object_id": 49373,
       "native_definition_path": "content/items/definitions/items-27000-27499.json",
-      "native_definition_sha256": "4209ebff44b5b41cf4d849dc022e0989c80b1880ea50950cecf45b32f9a65d58",
-      "native_materializable_observed": false,
-      "native_stack_class_observed": "Unknown",
+      "native_definition_sha256": "42aabeea78917990241aec14ffa1ea1bea042962d7a3e1cea5cffee64ae34278",
+      "native_materializable_observed": true,
+      "native_stack_class_observed": "StackCapable",
       "native_known_semantics": {
         "physical": {
           "state": "KNOWN",
           "value": {
             "movable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "pickupable": {
-              "state": "UNKNOWN"
+              "state": "KNOWN",
+              "value": true
             },
             "weight": {
               "state": "KNOWN",
@@ -2797,6 +3512,40 @@
               "value": "greater spiritualist gem"
             }
           }
+        },
+        "stack": {
+          "state": "KNOWN",
+          "value": {
+            "stack_max": {
+              "state": "KNOWN",
+              "value": 100
+            },
+            "stackable": {
+              "state": "KNOWN",
+              "value": true
+            }
+          }
+        },
+        "trade_restrictions": {
+          "state": "KNOWN",
+          "value": {
+            "account_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "character_binding_policy": {
+              "state": "UNKNOWN"
+            },
+            "marketable": {
+              "state": "KNOWN",
+              "value": true
+            },
+            "tradeable": {
+              "state": "UNKNOWN"
+            },
+            "vocations": {
+              "state": "UNKNOWN"
+            }
+          }
         }
       },
       "native_unknown_fields": [
@@ -2806,14 +3555,10 @@
         "equipment",
         "fluid",
         "imbuement",
-        "physical.movable",
-        "physical.pickupable",
         "protection",
         "readable_writeable",
         "skill_modifiers",
-        "stack",
         "temporal",
-        "trade_restrictions",
         "use_transform",
         "weapon"
       ],
@@ -2935,7 +3680,7 @@
   },
   "native_trade_coverage": {
     "item_keys_with_declarations": 18,
-    "declared_offer_count": 311,
+    "declared_offer_count": 345,
     "interpretation": "AUTHORING_DECLARATIONS; NOT_NATIVE_TRADE_ADMISSION"
   },
   "native_delivery_requires": [

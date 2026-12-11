@@ -4,19 +4,41 @@ use super::super::connection::{
     AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, SessionContinuity,
 };
 use super::*;
-use crate::foundation::{ChannelId, ChannelRuntimeV1, NodeId, WorldId};
+use crate::foundation::{ChannelId, ChannelRuntimeV1, CommandStatus, NodeId, WorldId};
 use postgres_fixture::{Harness, TestResult, configured_admin, debug, id, item_fence};
 use tokio::sync::Mutex;
 
 mod item_use_view_refresh_tests;
-mod wire_dispatch;
+pub(in crate::gameplay_transport) mod wire_dispatch;
 
 // The transport fixture already has an independently fenced active session; it has no
 // fresh-admission claim receipt. Supply its snapshot directly from the real item reader,
-// and forward both USE forms and container observations to the production owner.
-struct WireOwner<'a, 'b, 'f, 's>(&'a ComposedFreshAdmission<'b, 'f, 's>);
+// and forward equipment/container observations and USE to the production owner.
+pub(in crate::gameplay_transport) struct WireOwner<'a, 'b, 'f, 's>(
+    pub(in crate::gameplay_transport) &'a ComposedFreshAdmission<'b, 'f, 's>,
+);
 
 impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
+    fn item_move_holder_root(&self) -> Option<&crate::durability::DurabilityRoot> {
+        Some(self.0.root)
+    }
+    fn session_commands(
+        &self,
+    ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+        Some(&self.0.states.command_ingress)
+    }
+
+    async fn replay_or_fence(
+        &self,
+        admitted: AdmittedSession,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> Result<
+        Option<crate::durability::command_replay::CommandReceipt>,
+        crate::durability::DurabilityError,
+    > {
+        self.0.replay_or_fence(admitted, command).await
+    }
+
     async fn admit(
         &self,
         _: super::super::connection::FreshAdmissionAttempt<'_>,
@@ -29,6 +51,12 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     ) -> Option<super::super::world_spatial::WorldSpatialObservation> {
         self.0.observe(actor).await
     }
+    async fn use_receipt_read_failure_is_terminal(&self, definition: NonZeroU32) -> bool {
+        self.0
+            .use_receipt_read_failure_is_terminal(definition)
+            .await
+    }
+
     async fn observe_character_inventory(
         &self,
         _: ExactActorRef,
@@ -55,6 +83,64 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     ) -> Option<super::super::container_view::ContainerObservation> {
         self.0.observe_container(actor, fence, target).await
     }
+    async fn observe_character_equipment(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<
+        Vec<(
+            oteryn_protocol_oteryn::item_view::EquipmentSlot,
+            super::super::item_view::ViewItem,
+        )>,
+    > {
+        // Capability 12 snapshots need both custody halves from the real readers.
+        self.0.observe_character_equipment(actor, session).await
+    }
+    async fn observe_world_map(
+        &self,
+        actor: ExactActorRef,
+        view: &mut super::super::world_map::SessionMapView,
+        items: &mut super::super::item_view::SessionItemView,
+    ) -> Option<
+        Result<Option<super::super::world_map::MapUpdate>, super::super::world_map::MapViewError>,
+    > {
+        self.0.observe_world_map(actor, view, items).await
+    }
+    async fn use_imbuement_item(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: oteryn_protocol_oteryn::world_object::UseIntent,
+        source: Option<ItemKey>,
+        target: Option<ItemKey>,
+    ) -> Option<UseOutcome> {
+        self.0
+            .use_imbuement_item(actor, command, intent, source, target)
+            .await
+    }
+    async fn use_consume_transform(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: oteryn_protocol_oteryn::world_object::UseIntent,
+        source: Option<ItemKey>,
+        target: Option<ItemKey>,
+    ) -> Result<Option<UseOutcome>, ()> {
+        self.0
+            .use_consume_transform(actor, command, intent, source, target)
+            .await
+    }
+    async fn use_item_completion(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        item: ItemKey,
+    ) -> Option<UseOutcome> {
+        self.0.use_item_completion(actor, command, item).await
+    }
+    async fn item_use_pending(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        self.0.item_use_pending(actor, session).await
+    }
     async fn use_item(
         &self,
         actor: ExactActorRef,
@@ -80,18 +166,109 @@ fn nested_food_hotkey_and_potion_handle_commit_through_wire_dispatch_on_postgres
     run_scenario(None)
 }
 
+#[test]
+fn beer_poison_and_water_apply_donor_conditions_through_real_use_handler() -> TestResult {
+    run_scenario_items(None, false, false, true)
+}
+
+#[derive(Clone, Copy)]
+enum DrinkCase {
+    Conditions,
+    LivePoison,
+    DawnportPoison,
+    LateDrink,
+    LateWealthDuplex,
+    ReceiptKey { drink: bool },
+    LostReceipt { drink: bool },
+}
+
+#[test]
+fn drink_poison_ticks_live() -> TestResult {
+    run_scenario_items_with_drink_conditions(None, false, false, Some(DrinkCase::LivePoison))
+}
+
+#[test]
+fn dawnport_drink_poison_respects_the_health_floor() -> TestResult {
+    run_scenario_items_with_drink_conditions(None, false, false, Some(DrinkCase::DawnportPoison))
+}
+
+#[test]
+fn drink_reports_committed_when_its_commit_ack_exceeds_the_deadline() -> TestResult {
+    run_scenario_items_with_drink_conditions(None, false, false, Some(DrinkCase::LateDrink))
+}
+
+#[test]
+fn wealth_duplex_reports_committed_when_its_commit_ack_exceeds_the_deadline() -> TestResult {
+    run_scenario_items_with_drink_conditions(None, false, false, Some(DrinkCase::LateWealthDuplex))
+}
+
+#[test]
+fn drink_receipt_guards_the_original_wire_and_fence() -> TestResult {
+    run_scenario_items_with_drink_conditions(
+        None,
+        false,
+        false,
+        Some(DrinkCase::ReceiptKey { drink: true }),
+    )
+}
+
+#[test]
+fn wealth_duplex_receipt_guards_the_original_wire_and_fence() -> TestResult {
+    run_scenario_items_with_drink_conditions(
+        None,
+        false,
+        false,
+        Some(DrinkCase::ReceiptKey { drink: false }),
+    )
+}
+
+#[test]
+fn fluid_ack_and_receipt_loss_preserves_the_original_use() -> TestResult {
+    run_scenario_items_with_drink_conditions(
+        None,
+        false,
+        false,
+        Some(DrinkCase::LostReceipt { drink: true }),
+    )
+}
+
+#[test]
+fn wealth_ack_and_receipt_loss_preserves_the_original_use() -> TestResult {
+    run_scenario_items_with_drink_conditions(
+        None,
+        false,
+        false,
+        Some(DrinkCase::LostReceipt { drink: false }),
+    )
+}
+
 fn run_scenario(case: Option<item_use_view_refresh_tests::Case>) -> TestResult {
-    run_scenario_items(case, false, false)
+    run_scenario_items(case, false, false, false)
 }
 
 pub(crate) fn run_matching_crystal_consumables() -> TestResult {
-    run_scenario_items(None, true, false)
+    run_scenario_items(None, true, false, false)
 }
 
 fn run_scenario_items(
     case: Option<item_use_view_refresh_tests::Case>,
     crystal: bool,
     appearances: bool,
+    drink_conditions: bool,
+) -> TestResult {
+    run_scenario_items_with_drink_conditions(
+        case,
+        crystal,
+        appearances,
+        drink_conditions.then_some(DrinkCase::Conditions),
+    )
+}
+
+fn run_scenario_items_with_drink_conditions(
+    case: Option<item_use_view_refresh_tests::Case>,
+    crystal: bool,
+    appearances: bool,
+    drink_case: Option<DrinkCase>,
 ) -> TestResult {
     let Some(admin) = configured_admin() else {
         return Ok(());
@@ -101,7 +278,15 @@ fn run_scenario_items(
         .spawn(move || {
             postgres_fixture::runtime()
                 .map_err(|error| error.to_string())?
-                .block_on(scenario(admin, case, crystal, None, appearances, None))
+                .block_on(scenario(
+                    admin,
+                    case,
+                    crystal,
+                    None,
+                    appearances,
+                    None,
+                    drink_case,
+                ))
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -116,11 +301,23 @@ async fn scenario(
     current_potion: Option<u32>,
     appearances: bool,
     food_override: Option<(u32, i32)>,
+    drink_case: Option<DrinkCase>,
 ) -> TestResult {
     use item_use_view_refresh_tests::Case;
     let tag = match case {
         None if crystal => "crystal_use_wire",
-        None => "bags_use_wire",
+        None => match drink_case {
+            Some(DrinkCase::Conditions) => "drink_conditions",
+            Some(DrinkCase::LivePoison) => "fluid_poison_live",
+            Some(DrinkCase::DawnportPoison) => "fluid_poison_dawnport",
+            Some(DrinkCase::LateDrink) => "fluid_late_ack",
+            Some(DrinkCase::LateWealthDuplex) => "wealth_late_ack",
+            Some(DrinkCase::ReceiptKey { drink: true }) => "fluid_receipt_key",
+            Some(DrinkCase::ReceiptKey { drink: false }) => "wealth_receipt_key",
+            Some(DrinkCase::LostReceipt { drink: true }) => "fluid_lost_receipt",
+            Some(DrinkCase::LostReceipt { drink: false }) => "wealth_lost_receipt",
+            None => "bags_use_wire",
+        },
         Some(Case::LastCharge) => "bags_use_last",
         Some(Case::PotionFlask) => "bags_use_flask",
         Some(Case::ClosedBag) => "bags_use_closed",
@@ -348,6 +545,31 @@ async fn scenario(
         },
         item_fence: Some(fence),
     };
+    if let Some(
+        test @ (DrinkCase::LivePoison
+        | DrinkCase::LateDrink
+        | DrinkCase::LateWealthDuplex
+        | DrinkCase::ReceiptKey { .. }
+        | DrinkCase::LostReceipt { .. }),
+    ) = drink_case
+    {
+        let result = if matches!(test, DrinkCase::LivePoison) {
+            let command = UseCommand {
+                command_id: 1,
+                item_fence: admitted.item_fence,
+                game_session_id: session,
+            };
+            verify_live_poison(&owner, &harness, actor, command, index).await
+        } else {
+            verify_late_consumable(&owner, &harness, admitted, index, test).await
+        };
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        let cleanup = harness.cleanup().await;
+        result?;
+        return cleanup;
+    }
     if let Some(case) = case {
         item_use_view_refresh_tests::run(&owner, &harness, admitted, case).await?;
         drop(owner);
@@ -370,18 +592,7 @@ async fn scenario(
         encode_use_item_intent(std::num::NonZeroU64::new(4).expect("potion handle")),
     ];
     let output = wire_dispatch::exchange(&owner, admitted, &payloads).await?;
-    let mut cursor = 0;
-    let mut results = Vec::new();
-    while cursor < output.len() {
-        let length = u32::from_be_bytes(output[cursor..cursor + 4].try_into()?) as usize;
-        let frame =
-            crate::foundation::decode_wire_envelope(&output[cursor + 4..cursor + 4 + length])?;
-        if frame.message_type() == crate::foundation::MessageType::CommandResult {
-            let result = oteryn_protocol_oteryn::decode_command_result(frame.payload())?;
-            results.push((result.command_id, result.payload.to_vec()));
-        }
-        cursor += 4 + length;
-    }
+    let results = wire_results(&output)?;
     assert_eq!(
         results,
         [
@@ -392,6 +603,7 @@ async fn scenario(
         ]
         .map(|(command, disposition)| (
             command,
+            CommandStatus::Accepted,
             if command == 4 && crystal {
                 // Hard-code the receipt bytes to detect a missing server field.
                 vec![0x08, 1, 0x18, 1]
@@ -522,11 +734,355 @@ async fn scenario(
         UseDisposition::NothingToUse
     );
     assert_eq!(harness.count("game_item_use_records").await?, 3);
-    drink_from_a_vial(&mut owner, &harness, actor, command, index).await?;
+    match drink_case {
+        Some(DrinkCase::Conditions) => {
+            test_drink_conditions(&mut owner, &harness, actor, command, index).await?;
+        }
+        Some(DrinkCase::DawnportPoison) => {
+            verify_dawnport_poison(&owner, &harness, actor, command, index).await?;
+        }
+        Some(
+            DrinkCase::LivePoison
+            | DrinkCase::LateDrink
+            | DrinkCase::LateWealthDuplex
+            | DrinkCase::ReceiptKey { .. }
+            | DrinkCase::LostReceipt { .. },
+        ) => {
+            unreachable!("these cases use the fresh actor fixture")
+        }
+        None => drink_from_a_vial(&mut owner, &harness, actor, command, index).await?,
+    }
     drop(owner);
     drop(authority);
     drop(seal);
     harness.cleanup().await
+}
+
+fn wire_results(output: &[u8]) -> TestResult<Vec<(u64, CommandStatus, Vec<u8>)>> {
+    let mut cursor = 0;
+    let mut results = Vec::new();
+    while cursor < output.len() {
+        let length = u32::from_be_bytes(output[cursor..cursor + 4].try_into()?) as usize;
+        let frame =
+            crate::foundation::decode_wire_envelope(&output[cursor + 4..cursor + 4 + length])?;
+        if frame.message_type() == crate::foundation::MessageType::CommandResult {
+            let result = oteryn_protocol_oteryn::decode_command_result(frame.payload())?;
+            results.push((result.command_id, result.status, result.payload.to_vec()));
+        }
+        cursor += 4 + length;
+    }
+    Ok(results)
+}
+
+async fn seed_consumable(
+    harness: &Harness,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+    seed: u8,
+    key: &str,
+    subtype: Option<i16>,
+) -> TestResult {
+    let mut tx = harness.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,$4,1,1,encode($5,'hex')::uuid)")
+        .bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(key).bind(index.revision(key).expect("vial revision")).bind(id(seed + 1).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_item_container_entries(item_instance_id,world_id,character_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,encode($6,'hex')::uuid)")
+        .bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(id(41).as_slice()).bind(id(70).as_slice()).bind(i64::from(seed)).bind(id(seed + 2).as_slice()).execute(&mut *tx).await?;
+    if let Some(subtype) = subtype {
+        sqlx::query("INSERT INTO game_item_fluid_states(item_instance_id,world_id,fluid_subtype,last_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid)")
+        .bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(subtype).bind(id(seed + 3).as_slice()).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn verify_late_consumable(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    admitted: AdmittedSession,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+    case: DrinkCase,
+) -> TestResult {
+    let (drink, replay, lose_receipt) = match case {
+        DrinkCase::LostReceipt { drink } => (drink, true, true),
+        DrinkCase::ReceiptKey { drink } => (drink, false, false),
+        _ => (matches!(case, DrinkCase::LateDrink), true, false),
+    };
+    let (key, subtype, table) = if drink {
+        (
+            "oteryn:item.tibia.i2874",
+            Some(3),
+            "game_item_fluid_transitions",
+        )
+    } else {
+        (
+            crate::durability::item_use::concoction::WEALTH_DUPLEX_KEY,
+            None,
+            "game_character_concoction_effects",
+        )
+    };
+    seed_consumable(harness, index, 140, key, subtype).await?;
+    let actor = admitted.runtime_actor.ok_or("wire actor")?;
+    let command = UseCommand {
+        command_id: 1,
+        item_fence: admitted.item_fence,
+        game_session_id: admitted.game_session_id,
+    };
+    use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
+    let definition = index
+        .definition_ref("Item", key, index.revision(key).ok_or("item revision")?)
+        .ok_or("wire definition")?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(definition),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let payload = if replay {
+        payload
+    } else {
+        let (&tag, rest) = payload.split_first().ok_or("USE tag")?;
+        [&[tag | 0x80, 0], rest].concat()
+    };
+    STALL_NEXT_CONSUMABLE_ACK.set(true);
+    let cases = [(1, &payload), (1, &payload)];
+    FAIL_NEXT_CONSUMABLE_LOOKUP.set(lose_receipt);
+    let (mut retained, output) = wire_dispatch::exchange_retained(
+        owner,
+        admitted,
+        cases
+            .into_iter()
+            .take(if replay && !lose_receipt { 2 } else { 1 }),
+    )
+    .await?;
+    let mut results = wire_results(&output)?;
+    if lose_receipt {
+        assert!(
+            results.is_empty(),
+            "an unresolved issued USE has no terminal result"
+        );
+        let ingress = &owner.states.command_ingress;
+        let (original, wire, _) = ingress
+            .pending_use_receipt(command.game_session_id, command.item_fence)
+            .flatten()
+            .ok_or("retain the original writes")?;
+        assert_eq!(original.command_id().get(), 1);
+        assert_eq!(wire, payload);
+        owner
+            .recover_pending_use_receipt(&retained)
+            .await
+            .ok_or("recover exact receipt")?;
+        ingress
+            .recover_trade_continuity(&mut retained)
+            .ok_or("restore continuity")?;
+        {
+            let runtime = owner.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
+            owner.finish_resumed_drink(&runtime, &mut states, actor, command.game_session_id);
+        }
+        let output = wire_dispatch::exchange_commands(owner, retained, [(1, &payload)]).await?;
+        results = wire_results(&output)?;
+    }
+    assert_eq!(
+        harness.count(table).await?,
+        1,
+        "the original transaction committed"
+    );
+    let committed =
+        oteryn_protocol_oteryn::world_object::encode_use_result(UseDisposition::Committed)
+            .map_err(debug)?;
+    let expected = if lose_receipt {
+        vec![(1, CommandStatus::DuplicateReplay, committed)]
+    } else if replay {
+        vec![
+            (1, CommandStatus::Accepted, committed.clone()),
+            (1, CommandStatus::DuplicateReplay, committed),
+        ]
+    } else {
+        vec![(1, CommandStatus::Accepted, committed)]
+    };
+    assert_eq!(
+        results, expected,
+        "the production ledger must replay the proven result"
+    );
+    if !replay {
+        verify_consumable_receipt_key(owner, harness, admitted, 1, &payload, table).await?;
+    }
+    assert_eq!(harness.count(table).await?, 1);
+    if drink {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let state = states
+            .get(&runtime, actor, command.game_session_id)
+            .ok_or("player state")?;
+        assert!(state.owned_conditions().has_status(
+            crate::domain::condition::StatusKind::Drunk,
+            owner.owner_now().get()
+        ));
+    }
+    Ok(())
+}
+
+async fn verify_live_poison(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    actor: ExactActorRef,
+    command: UseCommand,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+) -> TestResult {
+    use crate::domain::condition::{ConflictKey, DotElement};
+    use oteryn_gameplay_foundation::foundation::condition::TickFacts;
+    use oteryn_simulation_determinism::SemanticTimeMicros;
+
+    let session = command.game_session_id;
+    let vial = "oteryn:item.tibia.i2874";
+    seed_consumable(harness, index, 140, vial, Some(6)).await?;
+    let health = {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let state = states
+            .get_mut(&runtime, actor, session)
+            .ok_or("player state")?;
+        let missing = state.vitals().max_health - state.vitals().health;
+        let _ = state;
+        states.apply_health_gain(&runtime, actor, session, missing.into());
+        states
+            .get(&runtime, actor, session)
+            .ok_or("player state")?
+            .vitals()
+            .health
+    };
+    assert!(health > 10);
+    assert_eq!(
+        owner
+            .use_item(actor, command, ItemKey::Instance(id(140)))
+            .await
+            .disposition,
+        UseDisposition::Committed
+    );
+    let mut runtime = owner.runtime.lock().await;
+    let mut states = owner.states.spell_states.lock().await;
+    let poison = states
+        .get(&runtime, actor, session)
+        .ok_or("player state")?
+        .owned_conditions()
+        .get(ConflictKey::Element(DotElement::Poison))
+        .ok_or("poison")?;
+    let first_at =
+        SemanticTimeMicros::from_micros((poison.started_at() + 4_000_000).div_ceil(1_000) * 1_000);
+    let facts = TickFacts::default();
+    let before = states.get(&runtime, actor, session).ok_or("player state")?;
+    let preview = crate::spell::actor_conditions::stage_source_owner_cycle(
+        before,
+        first_at,
+        Some(facts),
+        None,
+    )
+    .map_err(debug)?
+    .ok_or("first poison occurrence is due")?;
+    assert!(preview.combat_ticks.iter().any(|tick| {
+        matches!(
+            tick.kind,
+            oteryn_gameplay_foundation::foundation::condition::TickKind::Damage {
+                element: DotElement::Poison,
+                amount: 5,
+                refused: false,
+            }
+        )
+    }));
+    let tick = states
+        .tick_current_creature_field_damage(&mut runtime, actor, session, first_at, facts, None)
+        .flatten()
+        .ok_or("the live periodic owner refused the due poison occurrence")?;
+    assert_eq!(tick.1.health, health - 5);
+    assert_eq!(
+        states
+            .get(&runtime, actor, session)
+            .ok_or("player state")?
+            .vitals()
+            .health,
+        health - 5,
+        "the live periodic owner applies the first poison tick"
+    );
+    Ok(())
+}
+
+async fn verify_dawnport_poison(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    actor: ExactActorRef,
+    command: impl Fn(u64) -> UseCommand,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+) -> TestResult {
+    use crate::domain::condition::{ConflictKey, DotElement};
+    let vial = "oteryn:item.tibia.i2874";
+    for (seed, number, health) in [(140, 30, 10), (144, 31, 17)] {
+        seed_consumable(harness, index, seed, vial, Some(6)).await?;
+        let command = command(number);
+        let session = command.game_session_id;
+        if number == 30 {
+            let mut tx = harness.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role = replica")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("INSERT INTO game_character_home_towns(character_id,town_id) VALUES(encode($1,'hex')::uuid,2)")
+                .bind(id(41).as_slice()).execute(&mut *tx).await?;
+            tx.commit().await?;
+        }
+        {
+            let runtime = owner.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
+            let state = states.get(&runtime, actor, session).ok_or("player state")?;
+            let present = state.vitals().health;
+            if present > health {
+                let (next, _) = state
+                    .after_creature_damage(present - health)
+                    .ok_or("fixture health damage")?;
+                assert!(states.commit(&runtime, actor, session, next));
+            } else {
+                states.apply_health_gain(&runtime, actor, session, u64::from(health - present));
+            }
+        }
+        assert_eq!(
+            owner
+                .use_item(actor, command, ItemKey::Instance(id(seed)))
+                .await
+                .disposition,
+            UseDisposition::Committed
+        );
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let state = states
+            .get(&runtime, actor, session)
+            .ok_or("player state after Dawnport drink")?;
+        let schedule = state
+            .owned_conditions()
+            .get(ConflictKey::Element(DotElement::Poison))
+            .and_then(|c| c.definition().source_damage_schedule());
+        if health == 10 {
+            assert!(
+                schedule.is_none(),
+                "drinking at the Dawnport floor applies no poison"
+            );
+        } else {
+            assert!(
+                matches!(
+                    schedule,
+                    Some(DamageSchedule::Decreasing {
+                        minimum: 7,
+                        maximum: 7,
+                        initial: Some(2),
+                        interval_ms: 4_000,
+                        delayed: true,
+                    })
+                ),
+                "Dawnport poison at 17 HP can drain at most 7 HP"
+            );
+        }
+    }
+    Ok(())
 }
 
 /// I10a: a carried vial of mana fluid (Crystal `fluids.lua`, sub-type 7) is drunk through the
@@ -651,6 +1207,128 @@ async fn drink_from_a_vial(
     Ok(())
 }
 
+async fn test_drink_conditions(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    actor: ExactActorRef,
+    command: impl Fn(u64) -> UseCommand,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+) -> TestResult {
+    let vial = "oteryn:item.tibia.i2874";
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(Duration::from_secs(1))
+        .ok_or("drink clock")?;
+    // Crystal fluids.lua: beer installs the donor's 60-second drunk condition, poison installs
+    // its delayed 5/50..120/4000 condition, and water installs neither.
+    for (seed, subtype, command_id) in [(140_u8, 1_i16, 30_u64), (144, 3, 31), (148, 6, 32)] {
+        let mut tx = harness.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,$4,1,1,encode($5,'hex')::uuid)")
+            .bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(vial).bind(index.revision(vial).expect("vial revision")).bind(id(seed + 1).as_slice()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_item_container_entries(item_instance_id,world_id,character_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5,encode($6,'hex')::uuid)")
+            .bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(id(41).as_slice()).bind(id(70).as_slice()).bind(i64::from(seed)).bind(id(seed + 2).as_slice()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_item_fluid_states(item_instance_id,world_id,fluid_subtype,last_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid)")
+            .bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(subtype).bind(id(seed + 3).as_slice()).execute(&mut *tx).await?;
+        tx.commit().await?;
+        assert_eq!(
+            owner
+                .use_item(actor, command(command_id), ItemKey::Instance(id(seed)))
+                .await
+                .disposition,
+            UseDisposition::Committed
+        );
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let state = states
+            .read_owned_player_state_test_snapshot(
+                &runtime,
+                actor,
+                command(command_id).game_session_id,
+            )
+            .ok_or("player state after fluid drink")?;
+        let conditions = state.owned_conditions();
+        match subtype {
+            3 => {
+                let drunk = conditions
+                    .get(crate::domain::condition::ConflictKey::Status(
+                        crate::domain::condition::StatusKind::Drunk,
+                    ))
+                    .ok_or("beer drunk condition")?;
+                assert_eq!(
+                    drunk.remaining_duration_ms(drunk.started_at()),
+                    Some(60_000)
+                );
+            }
+            6 => {
+                let poison = conditions
+                    .get(crate::domain::condition::ConflictKey::Element(
+                        crate::domain::condition::DotElement::Poison,
+                    ))
+                    .ok_or("fluid poison condition")?;
+                use oteryn_gameplay_foundation::foundation::condition::{
+                    DamageSchedule, TickFacts, TickKind,
+                };
+                assert!((50..=120).contains(&poison.remaining_total()));
+                assert_eq!(
+                    poison.definition().source_damage_schedule(),
+                    Some(&DamageSchedule::Decreasing {
+                        delayed: true,
+                        minimum: 50,
+                        maximum: 120,
+                        initial: Some(5),
+                        interval_ms: 4_000,
+                    })
+                );
+                let first_tick = poison.started_at() + 4_000_000;
+                let mut schedule = conditions.clone();
+                // The food fixture has overdue regeneration which uses the shared tick budget.
+                schedule.dispel_key(crate::domain::condition::ConflictKey::FoodRegeneration);
+                assert!(
+                    !schedule
+                        .take_due(first_tick - 1, TickFacts::default())
+                        .iter()
+                        .any(|tick| matches!(tick.kind, TickKind::Damage { .. }))
+                );
+                assert!(
+                    schedule
+                        .take_due(first_tick, TickFacts::default())
+                        .iter()
+                        .any(|tick| tick.kind
+                            == TickKind::Damage {
+                                element: crate::domain::condition::DotElement::Poison,
+                                amount: 5,
+                                refused: false,
+                            })
+                );
+            }
+            1 => {
+                assert!(
+                    conditions
+                        .get(crate::domain::condition::ConflictKey::Status(
+                            crate::domain::condition::StatusKind::Drunk,
+                        ))
+                        .is_none(),
+                    "water does not make the actor drunk"
+                );
+                assert!(
+                    conditions
+                        .get(crate::domain::condition::ConflictKey::Element(
+                            crate::domain::condition::DotElement::Poison,
+                        ))
+                        .is_none(),
+                    "water does not poison the actor"
+                );
+            }
+            _ => return Err("unexpected fluid fixture".into()),
+        }
+    }
+    eprintln!("POSTGRES_CASE_COMPLETED fluid conditions for water, beer and poison");
+    Ok(())
+}
+
 #[test]
 fn srx1_current_mana_potion_variants_wire_replay_postgres() -> TestResult {
     let Some(admin) = configured_admin() else {
@@ -664,7 +1342,7 @@ fn srx1_current_mana_potion_variants_wire_replay_postgres() -> TestResult {
                 .block_on(async {
                     for item in [53162, 53163, 53164] {
                         let started = std::time::Instant::now();
-                        scenario(admin.clone(), None, true, Some(item), false, None).await?;
+                        scenario(admin.clone(), None, true, Some(item), false, None, None).await?;
                         eprintln!(
                             "SRX1_PG current_potion={item} wire/replay/flask elapsed={:?}",
                             started.elapsed()
@@ -692,10 +1370,95 @@ pub(crate) fn run_crystal_ordinary_food_wire(admin: String, id: u32, seconds: i3
                     None,
                     false,
                     Some((id, seconds)),
+                    None,
                 ))
                 .map_err(|error| error.to_string())
         })?
         .join()
         .map_err(|_| "Crystal food dispatch panicked")?
         .map_err(Into::into)
+}
+
+async fn verify_consumable_receipt_key(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    admitted: AdmittedSession,
+    command_id: u64,
+    payload: &[u8],
+    table: &str,
+) -> TestResult {
+    use crate::durability::command_replay::CommandReceipt;
+    use oteryn_protocol_oteryn::{ClientCommandView, world_object::COMMAND_TYPE_USE_INTENT};
+
+    let command = ClientCommandView {
+        command_id,
+        command_type: COMMAND_TYPE_USE_INTENT,
+        payload,
+    };
+    assert!(
+        matches!(
+            owner.replay_or_fence(admitted, command).await?,
+            Some(CommandReceipt::Committed)
+        ),
+        "the original command must replay through the production authority"
+    );
+    let mut stale = admitted;
+    stale
+        .item_fence
+        .as_mut()
+        .ok_or("item fence")?
+        .character_lease_generation += 1;
+    assert!(matches!(
+        owner.replay_or_fence(stale, command).await?,
+        Some(CommandReceipt::Stale)
+    ));
+    let intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
+        admitted.continuity.selected_capabilities.as_slice(),
+        payload,
+    )
+    .map_err(debug)?;
+    let changed_wire =
+        oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent).map_err(debug)?;
+    assert_ne!(payload, changed_wire);
+    assert!(matches!(
+        owner
+            .replay_or_fence(
+                admitted,
+                ClientCommandView {
+                    payload: &changed_wire,
+                    ..command
+                }
+            )
+            .await?,
+        Some(CommandReceipt::Stale)
+    ));
+    let mut tx = harness.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    let clear_fence = match table {
+        "game_item_fluid_transitions" => {
+            "UPDATE game_item_fluid_transitions SET original_fence=NULL"
+        }
+        "game_character_concoction_effects" => {
+            "UPDATE game_character_concoction_effects SET original_fence=NULL"
+        }
+        _ => return Err("unexpected consumable receipt table".into()),
+    };
+    assert_eq!(
+        sqlx::query(clear_fence)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected(),
+        1
+    );
+    tx.commit().await?;
+    assert!(
+        matches!(
+            owner.replay_or_fence(admitted, command).await?,
+            Some(CommandReceipt::Stale)
+        ),
+        "a NULL original fence is a duplicate guard"
+    );
+    Ok(())
 }

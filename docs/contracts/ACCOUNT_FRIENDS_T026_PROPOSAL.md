@@ -1,42 +1,59 @@
 # T026 Game-native account Friends contract
 
-Account Friends is an explicit Account + World relationship, separate from
-character VIP consent. It does not change Platform identity or commercial data.
-The existing VIP operations and character visibility grants remain unchanged.
-
-Commands reuse capability 43 and the existing bounded VIP envelope. New operations:
+Account Friends is an explicit relationship between accounts across Worlds.
+Character VIP continues to use its own consent and World-scoped list. Account
+Friends uses capability 43 and the existing bounded VIP envelope.
 
 | Command | Operation | Input |
 |---|---|---|
-| 48 | 13 select main | No fields; use the authenticated acting character |
-| 48 | 14 invite account | Existing character name in this World |
-| 49 | 15 accept account invitation | Session-bound friend handle |
-| 48 | 16 withdraw / revoke | Session-bound friend handle |
-| 50 | 17 query account Friends | Optional after-handle cursor |
-| 49 | 18 reject account invitation | Session-bound friend handle |
+| 48 | 13 select main | No fields. Select the authenticated acting character. |
+| 48 | 14 invite account | `text` is an active character name in the global namespace. The sender needs Premium. |
+| 49 | 15 accept account invitation | `number` is a session-bound friend handle. |
+| 48 | 16 withdraw / revoke | `number` is a session-bound friend handle. |
+| 50 | 17 query account Friends | Optional `number` is an after-handle cursor. |
+| 49 | 18 reject account invitation | `number` is a session-bound friend handle. |
+| 48 | 19 set main disclosure | `number` is 0 for selected groups or 1 for public. `groups` is the distinct set of groups that can see the main character in group mode. Empty means private. |
+| 48 | 20 move friend to group | `number` is an accepted friendship handle. `groups` contains exactly one group. |
+| 48 | 21 set invitation block | `text` is an active character name. `number` is 1 to block invitations from that account or 0 to unblock. |
+| 50 | 22 look up public main | `text` is an active character name. The view has `public_main_character`, a display name or null. |
 
-The receiver must explicitly accept; sending a reciprocal invitation does not
-accept a pending relationship. An account cannot accept its own outgoing request.
-Only either participant can revoke. Rejected or revoked relationships disappear;
-old session handles cannot select a replacement invitation.
+Group numbers are 1 Close Friends, 2 Friends and 3 Contacts. Each participant
+manages their own grouping, with new friendships defaulting to Friends.
+Public disclosure applies to all viewers. Group disclosure requires acceptance
+and checks the group assigned by the account disclosing its main. Existing
+disclosure defaults to all three accepted groups and no public visibility.
+Public lookup returns null for an unknown or private target, even for friends
+who can see the main character through group disclosure. The main character
+must still belong to the disclosing account and remain active and attached.
 
-Query views contain `account_friends` rows (`handle`, `name`, `state`,
-`main_character`), the owner's selected `main_character`, and `next_friend`.
-Pages contain at most 25 rows. There are at most 200 participating relationships;
-invites fail conservatively when the combined pair reaches that bound. Main names
-are returned only for accepted account friendships, and only while the selected
-character still belongs to the same Account and World and remains active. No main
-character is inferred when none was chosen. No AccountId or raw relation id is
-exposed. Revocation removes disclosure on the next query.
+The receiver must explicitly accept. Reciprocal invitations do not accept a
+pending relationship. Either participant can revoke. Blocking an account
+refuses new incoming invitations with code 10 and cancels its pending inbound
+invitation, if any. It leaves accepted friendships in place. Unblocking never
+restores a cancelled invitation. An account can block up to 200 senders.
 
-Writes reprove session generation, lease, scope, node and recovery fences; current
-ownership is read from the fenced actor, never from prepared account metadata.
-Participant account guards are locked in stable order. New account writes use a
-20-token bucket refilling one token per three seconds and durable immutable command
-receipts. Replay returns the original result without repeating an edit. Query
-handles are tied to the actor and GameSession and allocated monotonically.
+Operation 17 retains `account_friends` rows (`handle`, `name`, `state`,
+`main_character`), the owner's `main_character`, and `next_friend`. Its additive
+fields are `group` in each row and `public_main` and `share_groups` at the top
+level. Pages contain at most 25 rows. New invitations fail conservatively when
+the combined pair reaches 200 participating relationships. Rejected or revoked
+relationships disappear and their handles cannot select a replacement. No
+AccountId, ChannelId or raw relation ID is exposed.
 
-The native client opens this independent consent surface with Ctrl+Alt+F. Selecting
-main uses the current character; selecting another owned character requires entering
-that character first. Successful changes automatically refresh the authoritative
-account Friends query. No provider keys or external account mutation is involved.
+Writes reprove session generation, lease, scope, node and recovery fences.
+The acting World and Channel still identify the current session. Ownership
+is read from the fenced actor. Participant account guards are locked in stable
+order. Account writes use a 20-token bucket refilling one token per three
+seconds and durable immutable command receipts. Replay returns the original
+result without repeating an edit. Query handles are tied to the acting
+character and GameSession and allocated monotonically.
+
+Migration 3567 merges legacy World profiles and relationships. A single active
+main selection survives. An account with conflicting selections must select
+again. Duplicate relationships prefer an accepted row, then lowest relation
+ID. Discarded handles expire and command receipts are retained.
+
+The native client opens Account Friends with Ctrl+Alt+F. Successful changes
+refresh the authoritative query. Public lookup is available by name in the
+same form. The client checks for the presence of the disclosure fields
+before submitting the new operations.

@@ -34,7 +34,7 @@ fn seam_join_tracker_snapshot_retries_busy_holder_without_progression() -> TestR
                     .await
                     .ok_or("initial empty tracker snapshot")?;
                 let observed = {
-                    let held = h.root.try_issue_semantic_pass()?;
+                    let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
                     let mut snapshot = std::pin::pin!(owner.cyclopedia_tracker_snapshot(admitted));
                     std::future::poll_fn(|cx| {
                         use std::future::Future;
@@ -98,7 +98,7 @@ fn seam_join_spell_catalog_retries_busy_holder_without_losing_knowledge() -> Tes
                 .ok_or("initial catalog")?;
             assert!(expected.iter().any(|entry| entry.learned));
             let observed = {
-                let held = h.root.try_issue_semantic_pass()?;
+                let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
                 let mut snapshot = std::pin::pin!(owner.observe_spell_catalog(deps.actor, session));
                 std::future::poll_fn(|cx| {
                     use std::future::Future;
@@ -150,7 +150,7 @@ fn seam_join_named_entities_retry_busy_holder_before_chat_open() -> TestResult {
                 .ok_or("own player")?;
             assert!(player.display_name.is_some());
             let observed = {
-                let held = h.root.try_issue_semantic_pass()?;
+                let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
                 let mut snapshot = std::pin::pin!(owner.observe_named_visible_entities(deps.actor));
                 std::future::poll_fn(|cx| {
                     use std::future::Future;
@@ -176,6 +176,8 @@ fn seam_join_named_entities_retry_busy_holder_before_chat_open() -> TestResult {
 
 #[test]
 fn seam_input_house_transfer_guard_retries_busy_holder_before_dispatch() -> TestResult {
+    use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
+
     super::kill_reward_e2e_fixtures::scenario_thread::run("seam-house-input", || {
         run(async |admin| {
             let h = Harness::create_with_admission_seed(admin, "seam_house_input", false, false)
@@ -203,12 +205,14 @@ fn seam_input_house_transfer_guard_retries_busy_holder_before_dispatch() -> Test
                 .ok_or("house transfer offer")?;
             assert!(owner.house_transfer_input(admitted).await.is_ok());
             {
-                let held = h.root.try_issue_background_semantic_pass()?;
+                let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass())?;
                 let mut missing = admitted;
                 missing.item_fence = None;
                 assert!(matches!(
                     owner.house_transfer_input(missing).await,
-                    Err(crate::durability::DurabilityError::Unavailable)
+                    Err(crate::durability::DurabilityError::SessionUseAuthorization(
+                        GameSessionUseAuthorizationErrorV1::StaleAuthority
+                    ))
                 ));
                 let input = crate::durability::DurabilityRoot::with_holder_owner(
                     owner.house_transfer_input(admitted),
@@ -226,14 +230,13 @@ fn seam_input_house_transfer_guard_retries_busy_holder_before_dispatch() -> Test
                 held.run(|_, _| Box::pin(async { Ok(()) })).await?;
                 for _ in 0..16 {
                     assert!(matches!(
-                        h.root.try_issue_background_semantic_pass(),
-                        Err(crate::durability::DurabilityError::RootUnavailable)
+                        crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass()),
+                        Err(crate::durability::DurabilityError::RootNotReady)
                     ));
                 }
                 assert!(input.await.is_ok());
             }
-            h.root
-                .try_issue_background_semantic_pass()?
+            crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass())?
                 .run(|_, _| Box::pin(async { Ok(()) }))
                 .await?;
             drop(owner);

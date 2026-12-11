@@ -42,6 +42,7 @@ fn console_filters_route_real_notices_store_results_and_private_tabs()
         catalog_revision: "rev-7".into(),
         price: 25,
         currency: "coins".into(),
+        requested_name: None,
     };
     link.store_request(
         185,
@@ -64,13 +65,21 @@ fn console_filters_route_real_notices_store_results_and_private_tabs()
         },
     );
 
+    let offer_unavailable =
+        "This offer is no longer available. Refresh the Store to see current offers.";
     #[cfg(bevy_shell)]
-    assert!(link.take_window_notices().pop_back().is_some_and(|notice| notice.text.contains("OfferUnavailable")));
+    assert_eq!(
+        link.take_window_notices()
+            .pop_back()
+            .map(|notice| notice.text)
+            .as_deref(),
+        Some(offer_unavailable)
+    );
     let terms = [
         "ridge event",
         "safe area",
         "Wait 5 seconds",
-        "OfferUnavailable",
+        offer_unavailable,
         "Meet at the bridge",
     ];
     let original = panel_text(&link.chat_panel());
@@ -135,7 +144,7 @@ fn console_filters_route_real_notices_store_results_and_private_tabs()
     );
     let refreshed = panel_text(&link.chat_panel());
     assert!(refreshed.contains("Store catalogue updated."));
-    assert_eq!(refreshed.matches("OfferUnavailable").count(), 1);
+    assert_eq!(refreshed.matches(offer_unavailable).count(), 1);
 
     Ok(())
 }

@@ -2,6 +2,8 @@
 import hashlib
 import json
 
+from quest_native_witness import source_shard_digest
+
 QUEST = 'oteryn:quest.giant_smithhammer_quest'
 TRACK = 'oteryn:quest-progress/chosen/smith-cache/'
 MAP = 'content/world/placements/region-z08-x128-y125.b3'
@@ -21,7 +23,7 @@ def build(root):
     if (recipe['requirements']['min_level'],recipe['requirements']['premium'],recipe['requirements']['prerequisites'])!=(0,False,[]): raise ValueError('QUESTPC7_SMITH_REQUIREMENTS_DRIFT')
     if [(s['kind'],s['count']) for s in recipe['stages']] != [('explore',1),('kill',1),('use',1),('complete',1)]:
         raise ValueError('QUESTPC7_REUSED_SMITH_RECIPE_DRIFT')
-    sources = [f'canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}',
+    sources = [f'canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}',
         f'reused:questpc8:{PEER}:content/quests/authored-world-callbacks.json:authored-smith-cache',
         'https://tibia.fandom.com/index.php?curid=4377&oldid=748685',MAP+':sha256:'+MAP_SHA]
     position = lambda x,y: dict(x=x,y=y,floor=-8)

@@ -21,6 +21,16 @@ struct AutomaticQueryHandoff {
     serves: Arc<AtomicUsize>,
 }
 impl Stepper for AutomaticQueryHandoff {
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+        let reply = self.feature(command).await?;
+        crate::play::tests::tests_audit::fixture_feature_exchange(command, progress, reply)
+    }
+
     fn daily_reward_selected(&self) -> bool {
         self.capability == 182
     }
@@ -61,6 +71,22 @@ impl Stepper for AutomaticQueryHandoff {
                 payload: Reply::Spells(vec![info])
                     .encode()
                     .ok_or(SessionError::SessionUnusable)?,
+            });
+        }
+        if self.changed
+            && self.capability
+                == oteryn_client_runtime::support_intake::CAPABILITY_SUPPORT_INTAKE_V1
+        {
+            assert_eq!(command.capability, self.capability);
+            assert_eq!(
+                oteryn_client_runtime::support_intake::decode_submission(&command.payload).ok(),
+                Some("Reference: scope-transition test")
+            );
+            return Ok(oteryn_session::GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: oteryn_session::CommandStatus::Accepted,
+                payload: vec![1],
             });
         }
         if command.capability == 451 && !self.feature_selected(451) {
@@ -200,6 +226,8 @@ impl Stepper for AutomaticQueryHandoff {
                     available: true,
                     cooldown_groups: vec![1],
                     rune_item: None,
+                    needs_direction: None,
+                    target_or_direction: None,
                 },
             ])
             .ok();
@@ -306,7 +334,7 @@ fn automatic_query_handoff_continues(capability: u32, activity: bool) -> Result<
 fn query_handoff_continues(
     capability: u32,
     activity: bool,
-    queued: Option<crate::combat_input::PlayCommand>,
+    support: Option<&std::path::Path>,
     dropped_marks: bool,
 ) -> Result<(), String> {
     let mut source = [1; 16];
@@ -334,10 +362,8 @@ fn query_handoff_continues(
     };
     let serves = Arc::new(AtomicUsize::new(0));
     let (link, commands, outbox) = play_channel();
-    if let Some(command) = queued {
-        link.commands
-            .send(command)
-            .map_err(|error| error.to_string())?;
+    if let Some(directory) = support {
+        link.queue_support_at(directory);
     }
     let runtime = ClientRuntime::new().map_err(|error| error.to_string())?;
     runtime
@@ -475,21 +501,17 @@ fn initial_returner_activity_scope_changed_publishes_before_modal_poll() -> Resu
 }
 
 fn support_delivery_handoff_continues(activity: bool) -> Result<(), String> {
-    use oteryn_client_runtime::support_intake::{CAPABILITY_SUPPORT_INTAKE_V1, CRASH};
-    let command = oteryn_client_ui::support_intake::submission(
-        CRASH,
-        "Reference: scope-transition test",
-        true,
-    )
-    .ok_or("valid support submission")?;
+    use oteryn_client_runtime::support_intake::CAPABILITY_SUPPORT_INTAKE_V1;
     let fixture = tempfile::tempdir().map_err(|e| e.to_string())?;
+    std::fs::write(
+        fixture.path().join("approved-crash.txt"),
+        "Reference: scope-transition test",
+    )
+    .map_err(|error| error.to_string())?;
     query_handoff_continues(
         CAPABILITY_SUPPORT_INTAKE_V1,
         activity,
-        Some(crate::combat_input::PlayCommand::SupportDelivery(
-            command,
-            fixture.path().join("scope-transition-report.txt"),
-        )),
+        Some(fixture.path()),
         false,
     )
 }
@@ -634,9 +656,10 @@ fn review_scope_preserves_admission_identity() -> Result<(), Box<dyn std::error:
         .house
         .model
         .selected = true;
+    outbox.scope_initialized();
     link.house_edit(1, "oteryn:content.area.city.thais".into());
     link.house_request(0);
-    let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("expected a house catalogue query".into());
     };
     let query = oteryn_protocol_oteryn::house::decode_house_query(&command.payload)
@@ -647,7 +670,6 @@ fn review_scope_preserves_admission_identity() -> Result<(), Box<dyn std::error:
 
 #[test]
 fn party_notice_refresh_survives_activity_scope_handoff() -> Result<(), String> {
-    use crate::combat_input::PlayCommand;
     use oteryn_client_runtime::party::{PartyCommand, party};
 
     for during_handoff in [false, true] {
@@ -679,10 +701,11 @@ fn party_notice_refresh_survives_activity_scope_handoff() -> Result<(), String> 
         view.tick(&link).map_err(|error| format!("{error:?}"))?;
         assert!(commands.try_recv().is_err());
         outbox.party_initialize(true, false);
+        outbox.scope_initialized();
         view.tick(&link).map_err(|error| format!("{error:?}"))?;
         assert_eq!(
-            commands.try_recv().map_err(|error| error.to_string())?,
-            PlayCommand::Party(PartyCommand::query())
+            outbox.fixture_party_command(commands.try_recv().map_err(|error| error.to_string())?),
+            Some(PartyCommand::query())
         );
     }
     Ok(())

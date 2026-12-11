@@ -58,8 +58,10 @@ mod depot;
 #[path = "features/0037-depot/protocol.rs"]
 mod depot_containers;
 mod domain_dispatch;
+pub use domain_dispatch::decode_stash_reply_with_stack_maximum;
 mod entities;
 mod error;
+pub use error::AdmissionError;
 mod events;
 mod framing;
 mod pvp_expert;
@@ -84,6 +86,19 @@ mod hotkey_equip_transport;
 #[path = "features/0004-item-view-move/protocol.rs"]
 pub mod item_movement;
 mod join;
+/// Negotiated player and own-actor observation codecs used with `Session::gated_command`.
+pub mod live_status {
+    pub use oteryn_protocol_oteryn::actor_spell::{
+        CAPABILITY_ACTOR_LIVE_STATE_V1, COMMAND_TYPE_MANA_SHIELD_REMAINING,
+        decode_mana_shield_remaining,
+    };
+    pub use oteryn_protocol_oteryn::attack::decode_attack_target_intent as decode_follow_state;
+    pub use oteryn_protocol_oteryn::target_move::COMMAND_TYPE_FOLLOW_STATE;
+    pub use oteryn_protocol_oteryn::zones_nologout::{
+        CAPABILITY_PLAYER_STATUS_V1, COMMAND_TYPE_PLAYER_STATUS_QUERY, PlayerPresence,
+        PlayerStatus, decode_player_status_query, encode_player_status_query,
+    };
+}
 mod map_transport;
 mod outcomes;
 mod player_trade_transport;
@@ -92,6 +107,7 @@ mod quest_log_transport;
 mod refusal_details;
 mod replacement_snapshot;
 mod session_access;
+pub use oteryn_protocol_oteryn::premium_refusal;
 pub use oteryn_protocol_oteryn::refusal_detail;
 mod session_commands;
 mod session_exchange;
@@ -108,10 +124,11 @@ pub use oteryn_protocol_oteryn::presentation::{
 mod recovery;
 mod replay_capture;
 use join::JoinAcceptance;
-pub use oteryn_protocol_oteryn::coin_market;
 pub use oteryn_protocol_oteryn::coin_transfer;
 pub use oteryn_protocol_oteryn::depot::{
-    DepotAction, DepotEntry, DepotIntent, DepotOutcome, DepotReply, DepotRequest,
+    CAPABILITY_CROSS_TOWN_DEPOT_V1, CAPABILITY_DEPOT_V1, COMMAND_TYPE_DEPOT_INTENT, DepotAction,
+    DepotEntry, DepotIntent, DepotOutcome, DepotReply, DepotRequest, decode_depot_request,
+    encode_depot_request,
 };
 /// Guild command and query wire values for the selected client feature.
 pub use oteryn_protocol_oteryn::guild;
@@ -125,6 +142,7 @@ pub use oteryn_protocol_oteryn::market_details;
 pub use oteryn_protocol_oteryn::party;
 pub use oteryn_protocol_oteryn::quest_log;
 pub use oteryn_protocol_oteryn::world_clock;
+pub use oteryn_protocol_oteryn::{coin_market, command_receipt};
 #[path = "features/0019-world-light/protocol.rs"]
 mod world_light;
 pub use oteryn_protocol_oteryn::world_weather;
@@ -134,14 +152,14 @@ pub use oteryn_protocol_oteryn::world_event;
 /// Live map snapshot and delta value types and codecs.
 pub use oteryn_protocol_oteryn::world_map;
 pub use oteryn_protocol_oteryn::{
-    animus_mastery, browse_field, daily_boost, daily_reward, depot_search, item_forge, item_view,
-    store,
+    animus_mastery, appearance::familiar, browse_field, container_batch, daily_boost, daily_reward,
+    depot_search, item_forge, item_rotate, item_view, store,
 };
 pub use oteryn_protocol_oteryn::{atelier, prey, wheel};
 pub use oteryn_protocol_oteryn::{creature_push, target_move};
 /// Player-trade wire values for the selected native-client feature.
 pub use oteryn_protocol_oteryn::{player_trade, player_typing};
-pub use recovery::{Recovery, RecoveryState, check_resume_selection};
+pub use recovery::{Recovery, RecoveryState, ResumeReceipt, check_resume_selection};
 pub use replay_capture::{REPLAY_DELTA_LIMIT, RawReplayDelta};
 mod chat_extended;
 mod guild_chat;
@@ -153,15 +171,15 @@ pub use chat_extended::{
     ChannelListExtension, ChannelNotice, ChannelNoticeKind, ChannelParticipants, LineExtra,
     NoticeEntry,
 };
-use oteryn_protocol_oteryn::actor_spell::{
-    self, AimedSpellCastIntent, SpellAimMode, SpellCastIntent,
-};
+use oteryn_protocol_oteryn::actor_spell::{self, AimedSpellCastIntent, SpellAimMode};
 /// Spell types a client names when it casts and draws vitals: re-exported so the client needs no
 /// direct `protocol-oteryn` edge (ADR-0020 section 1).
 pub use oteryn_protocol_oteryn::actor_spell::{
-    ActorVitals, CAPABILITY_SPELL_AIM_MODE_V1, SpellCastDisposition, SpellTarget,
+    ActorVitals, CAPABILITY_SPELL_AIM_MODE_V1, CAPABILITY_SPELL_SELF_ORIGIN_V1,
+    SpellCastDisposition, SpellCastIntent, SpellCastRefusalDetail, SpellTarget,
     SpellTargetPosition,
 };
+pub use oteryn_protocol_oteryn::actor_spell_v2;
 use oteryn_protocol_oteryn::attack::{self, CAPABILITY_ATTACK_V1};
 /// The capability-17 attack types a client sends and draws from, re-exported so it needs no
 /// direct `protocol-oteryn` edge (ADR-0020 section 1).
@@ -199,7 +217,8 @@ pub use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
 pub use oteryn_protocol_oteryn::tutorial_vocation;
 pub use oteryn_protocol_oteryn::{
     arena, boss_difficulty, boss_rewards, character_info, cyclopedia_character, cyclopedia_tracker,
-    premium_overview, weapon_proficiency, weapon_proficiency_state, zones_nologout::ServerMessage,
+    premium_overview, weapon_proficiency, weapon_proficiency_receipt, weapon_proficiency_state,
+    zones_nologout::ServerMessage,
 };
 mod vip_presence;
 pub use oteryn_protocol_oteryn::achievement_notices::{AchievementEarned, AchievementWatermark};
@@ -208,10 +227,13 @@ pub use oteryn_protocol_oteryn::battle_instinct_status;
 pub use oteryn_protocol_oteryn::condition_status;
 pub use oteryn_protocol_oteryn::death_protection;
 pub use oteryn_protocol_oteryn::exiva;
+pub use oteryn_protocol_oteryn::forge_world_open;
 /// Imbuement shrine wire values used by the native client adapter.
 pub use oteryn_protocol_oteryn::imbuement;
 /// The capability-21 logout result a client reads, re-exported so it needs no protocol import.
 pub use oteryn_protocol_oteryn::logout::LogoutResult;
+mod logout_gate;
+pub use logout_gate::{ExchangeProgress, LogoutGate, LogoutGateOwner};
 pub use oteryn_protocol_oteryn::loyalty_skills;
 pub use oteryn_protocol_oteryn::mechanics_status;
 pub use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTradeSide};
@@ -249,11 +271,11 @@ pub use oteryn_protocol_oteryn::world_spatial_entities::{
 pub use oteryn_protocol_oteryn::{
     ADMISSION_REFUSAL_CODES, AdmissionProgression, AdmissionPublicClass, admission_refusal_class,
 };
-pub use oteryn_protocol_oteryn::{CharacterId, CommandStatus};
+pub use oteryn_protocol_oteryn::{CharacterId, CommandStatus, FoundationProtocolError};
 use oteryn_protocol_oteryn::{
-    ClientBootstrapValue, ClientCommandValue, Direction, FoundationProtocolError, FrameLength,
-    GameSessionId, MessageType, ProtocolDisposition, decode_command_result, decode_liveness_probe,
-    decode_protocol_error, decode_server_accepted, decode_snapshot_begin, decode_snapshot_body,
+    ClientBootstrapValue, ClientCommandValue, Direction, FrameLength, GameSessionId, MessageType,
+    ProtocolDisposition, decode_command_result, decode_liveness_probe, decode_protocol_error,
+    decode_server_accepted, decode_snapshot_begin, decode_snapshot_body,
     decode_snapshot_chunk_framing, decode_snapshot_id, decode_state_delta, decode_wire_envelope,
     encode_client_bootstrap, encode_client_command, encode_liveness_ack,
 };
@@ -368,7 +390,11 @@ pub struct GatedDelta {
 /// Dropping the session closes the connection.
 #[derive(Debug)]
 pub struct Session<S> {
+    reconnect_material: Option<recovery::ReconnectProof>,
+    receipt_reconnect: Option<recovery::ReceiptReconnect<S>>,
     bulletin: Option<String>,
+    admission_connection_trace: Option<[u8; 16]>,
+    admission_channel_id: Option<[u8; 16]>,
     stream: S,
     deadline: Duration,
     last_received: tokio::time::Instant,
@@ -390,6 +416,8 @@ pub struct Session<S> {
     world_object_overlay: Vec<WorldObjectOverlayEntry>,
     join_snapshot: JoinSnapshot,
     unusable: bool,
+    logout_gate: LogoutGate,
+    legacy_logout_results: bool,
     last_refusal_detail: Option<item_movement::RefusalDetail>,
     first_command_id: u64,
     duplicates: Vec<DuplicateOutcome>,
@@ -459,6 +487,10 @@ pub use entities::WorldEntities;
 pub use error::SessionError;
 use framing::*;
 pub use framing::{read_frame, write_frame};
+pub use oteryn_protocol_oteryn::{
+    COMMAND_BUSY_REFUSAL,
+    cyclopedia::{CAPABILITY_SUBAREA_V1, COMMAND_TYPE_SUBAREA_QUERY},
+};
 pub use outcomes::*;
 
 /// Optional server-executed Gem modifier presentation.

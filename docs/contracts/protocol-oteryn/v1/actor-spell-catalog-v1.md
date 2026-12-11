@@ -17,6 +17,13 @@ level, learning (when required), premium and rune magic-level eligibility. It do
 a legal target, equipment, sufficient mana/soul or an expired cooldown. Cast admission remains
 authoritative. Mana preserves fixed versus percentage-of-maximum semantics.
 
+With capability 734 (`ACTOR_SPELL_CATALOG_TARGET_OR_DIRECTION_V1`) selected, the server
+includes `ActorSpellCatalogEntryV1.target_or_direction` (optional boolean field 13)
+in snapshots and replacement deltas. It copies the loaded definition's
+`targeting.target_or_direction` value, including explicit false. Without 734 the server
+omits the field and the native action bar falls back to its shipped spell data.
+Capability 734 requires 287 and is independent of capability 731 (`needs_direction`, field 12).
+
 The typed codec enforces the schema bounds, UTF-8, ascending unique indices/groups, booleans,
 and carrier identity consistency. Unknown fields and repeated singular fields fail closed.
 No migration and no new durable writes are introduced.

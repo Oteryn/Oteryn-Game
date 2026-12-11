@@ -1793,7 +1793,7 @@ pub struct ParsedRecord {
 pub struct FirstProductionRuntimeState {
     server_records: Vec<ParsedRecord>,
     client_records: Vec<ParsedRecord>,
-    native_gameplay: Option<super::native_gameplay::NativeGameplayState>,
+    native_gameplay: Option<std::sync::Arc<super::native_gameplay::NativeGameplayState>>,
     native_source_world: Option<std::sync::Arc<[u8]>>,
 }
 
@@ -1806,7 +1806,13 @@ impl FirstProductionRuntimeState {
         self.native_source_world.as_deref()
     }
     pub fn native_gameplay(&self) -> Option<&super::native_gameplay::NativeGameplayState> {
-        self.native_gameplay.as_ref()
+        self.native_gameplay.as_deref()
+    }
+
+    pub(super) fn shared_native_gameplay(
+        &self,
+    ) -> Option<std::sync::Arc<super::native_gameplay::NativeGameplayState>> {
+        self.native_gameplay.clone()
     }
     pub fn server_record_count(&self) -> usize {
         self.server_records.len()
@@ -1987,7 +1993,8 @@ impl StagedGeneration {
             staged.identity.server_body_digest = sha256(server_bytes);
             staged.identity.client_body_digest = sha256(client_bytes);
             if let Some(native) = staged.runtime_state.native_gameplay.as_mut() {
-                native.bind_qualified_outer_artifact(expected.server_artifact_digest)?;
+                std::sync::Arc::make_mut(native)
+                    .bind_qualified_outer_artifact(expected.server_artifact_digest)?;
             }
             staged.runtime_state.native_source_world =
                 Some(std::sync::Arc::from(decoded.source_world));
@@ -2013,7 +2020,7 @@ impl StagedGeneration {
             let mut staged = Self::stage(decoded.baseline, client_bytes, &baseline_expected)?;
             staged.identity.server_artifact_digest = expected.server_artifact_digest;
             staged.identity.server_body_digest = sha256(server_bytes);
-            staged.runtime_state.native_gameplay = Some(decoded.state);
+            staged.runtime_state.native_gameplay = Some(std::sync::Arc::new(decoded.state));
             return Ok(staged);
         }
         check_pair_lengths(server_bytes.len(), client_bytes.len())?;

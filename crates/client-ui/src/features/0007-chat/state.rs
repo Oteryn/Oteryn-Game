@@ -82,6 +82,11 @@ impl ComposerMode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Console {
     cleared: Vec<clear::Cutoff>,
+    unread_local: bool,
+    unread_channels: Vec<ChannelTab>,
+    pub(super) sequences_available: bool,
+    /// Sender and whether Local Chat was unread if no conversation opens for this receipt.
+    pub(super) pending_private_receipts: std::collections::VecDeque<(String, bool)>,
     npc_serial: u64,
     pub display: super::ConsoleDisplay,
     pub metadata: super::Metadata,
@@ -126,6 +131,10 @@ impl Default for Console {
     fn default() -> Self {
         Self {
             cleared: Vec::new(),
+            unread_local: false,
+            unread_channels: Vec::new(),
+            sequences_available: false,
+            pending_private_receipts: Default::default(),
             npc_serial: 0,
             display: Default::default(),
             metadata: Default::default(),
@@ -156,14 +165,110 @@ impl Default for Console {
     }
 }
 impl Console {
-    pub(super) fn reset_transcript_cutoffs(&mut self) {
+    pub(super) fn reset_chat_history(&mut self) {
         self.cleared.clear();
+        self.unread_local = false;
+        self.unread_channels.clear();
+        self.pending_private_receipts.clear();
+    }
+    /// Unread state for an opened channel, or for Local Chat when no channel is given.
+    pub fn tab_unread(&self, channel: Option<&ChannelTab>) -> bool {
+        channel.map_or(self.unread_local, |tab| self.unread_channels.contains(tab))
+    }
+    /// Record an incoming line at receipt time, while the current selection is known.
+    pub fn receive_line(&mut self, line: &oteryn_client_runtime::chat::ChatLine, own_name: &str) {
+        use oteryn_client_runtime::chat::ChatLine;
+        if matches!(line, ChatLine::Dropped)
+            || super::display::speaker(line).is_some_and(|name| name.eq_ignore_ascii_case(own_name))
+            || !self.communication.visible(line)
+            || !self.presentation.shows(line)
+        {
+            return;
+        }
+        let visible = self.filters.visible(self.tab, line);
+        if let Some(channel) = self
+            .channels
+            .iter()
+            .find(|tab| super::view::channel_line(tab, line, None))
+        {
+            if visible
+                && self.current.as_ref() != Some(channel)
+                && !self.unread_channels.contains(channel)
+            {
+                self.unread_channels.push(channel.clone());
+            }
+        } else {
+            let local_unread = visible && (self.current.is_some() || self.tab != ConsoleTab::All);
+            if self.sequences_available
+                && self.filters.auto_private_tabs
+                && let ChatLine::Private { speaker_name, .. } = line
+            {
+                // Chat line events arrive before the extras that can open their conversation.
+                if self.pending_private_receipts.len()
+                    == oteryn_client_runtime::chat::MAX_CHAT_LOG_LINES
+                {
+                    self.pending_private_receipts.pop_front();
+                }
+                self.pending_private_receipts
+                    .push_back((speaker_name.clone(), local_unread));
+            } else {
+                self.unread_local |= local_unread;
+            }
+        }
     }
     pub fn select(&mut self, tab: ConsoleTab) {
         self.tab_filters[self.tab as usize] = self.show_messages;
         self.tab = tab;
         self.current = None;
         self.show_messages = self.tab_filters[tab as usize];
+        if tab == ConsoleTab::All {
+            self.unread_local = false;
+            for (_, local_unread) in &mut self.pending_private_receipts {
+                *local_unread = false;
+            }
+        }
+    }
+    pub(super) fn has_conversation(&self, name: &str) -> bool {
+        self.channels.iter().any(
+            |tab| matches!(tab, ChannelTab::Conversation(open) if open.eq_ignore_ascii_case(name)),
+        )
+    }
+    pub(super) fn finish_private_receipts(&mut self) {
+        self.unread_local |= std::mem::take(&mut self.pending_private_receipts)
+            .into_iter()
+            .any(|(name, local_unread)| local_unread && !self.has_conversation(&name));
+    }
+    pub(super) fn mark_channel_unread(&mut self, tab: ChannelTab) {
+        if self.current.as_ref() != Some(&tab)
+            && self.channels.contains(&tab)
+            && !self.unread_channels.contains(&tab)
+        {
+            self.unread_channels.push(tab);
+        }
+    }
+    /// Retain a notice and notify the most specific open tab that displays it.
+    pub fn push_notice(&mut self, class: super::NoticeClass, text: &str, received: u64) {
+        self.notices.push(class, text, received);
+        if !self.show_server_messages || !self.filters.shows_notice(class) {
+            return;
+        }
+        if class == super::NoticeClass::Loot && self.channels.contains(&ChannelTab::Loot) {
+            self.mark_channel_unread(ChannelTab::Loot);
+        } else if self.channels.contains(&ChannelTab::ServerLog) {
+            self.mark_channel_unread(ChannelTab::ServerLog);
+        } else if self.shows_messages(ConsoleTab::All)
+            && (self.current.is_some() || self.tab != ConsoleTab::All)
+        {
+            self.unread_local = true;
+        }
+    }
+    fn select_channel(&mut self, channel: ChannelTab) {
+        self.unread_channels.retain(|tab| *tab != channel);
+        if let ChannelTab::Conversation(name) = &channel {
+            self.pending_private_receipts
+                .retain(|(sender, _)| !sender.eq_ignore_ascii_case(name));
+        }
+        self.current = Some(channel);
     }
     /// Open a channel tab (once) and select it.
     pub fn open_channel(&mut self, channel: ChannelTab) {
@@ -173,10 +278,10 @@ impl Console {
             }
             _ => **tab == channel,
         }) {
-            self.current = Some(existing.clone());
+            self.select_channel(existing.clone());
         } else {
             self.channels.push(channel.clone());
-            self.current = Some(channel);
+            self.select_channel(channel);
         }
     }
     /// Close the selected channel tab and fall back to its left neighbour. The fixed tabs,
@@ -185,11 +290,13 @@ impl Console {
         let closed = self.current.take()?;
         let at = self.channels.iter().position(|tab| *tab == closed)?;
         self.channels.remove(at);
+        self.unread_channels.retain(|tab| *tab != closed);
         self.cleared
             .retain(|cut| cut.channel.as_ref() != Some(&closed));
-        match at.checked_sub(1) {
-            Some(left) => self.current = self.channels.get(left).cloned(),
-            None => self.select(self.tab),
+        if let Some(left) = at.checked_sub(1) {
+            self.select_channel(self.channels[left].clone());
+        } else {
+            self.select(self.tab);
         }
         self.close_mirror_of(&closed);
         Some(closed)
@@ -200,6 +307,7 @@ impl Console {
             self.close_current();
         } else {
             self.channels.retain(|tab| tab != channel);
+            self.unread_channels.retain(|tab| tab != channel);
             self.cleared
                 .retain(|cut| cut.channel.as_ref() != Some(channel));
             self.close_mirror_of(channel);
@@ -241,7 +349,7 @@ impl Console {
             .get(index.wrapping_sub(FIXED_TABS.len()))
             .cloned()
         {
-            self.current = Some(channel);
+            self.select_channel(channel);
         } else {
             return false;
         }
@@ -277,7 +385,7 @@ impl Console {
             }
             if rooms.contains(room) && self.focus == Some(PendingFocus::Tab(tab.clone())) {
                 self.focus = None;
-                self.current = Some(tab);
+                self.select_channel(tab);
             }
         }
     }
@@ -308,6 +416,21 @@ impl Console {
             self.open_channel(ChannelTab::Private(id));
         }
     }
+    /// Record lines from a fresh talk command, including lines identical to earlier replies.
+    pub fn append_npc_reply(&mut self, lines: &[String], continues: bool) {
+        if !continues {
+            self.npc_lines.clear();
+        }
+        self.npc_lines.extend_from_slice(lines);
+        let limit = usize::from(self.presentation.limit).max(lines.len());
+        self.npc_lines
+            .drain(..self.npc_lines.len().saturating_sub(limit));
+        self.npc_serial = self.npc_serial.saturating_add(lines.len() as u64);
+        if !lines.is_empty() {
+            self.mark_channel_unread(ChannelTab::Npc);
+        }
+    }
+
     /// Keep the NPC tab's lines: an empty update after the conversation closed keeps the
     /// last reply, a new conversation replaces it.
     pub fn sync_npc(&mut self, lines: &[String]) {
@@ -320,6 +443,9 @@ impl Console {
                 .npc_serial
                 .saturating_add((lines.len() - overlap) as u64);
             self.npc_lines = lines.to_vec();
+            if lines.len() > overlap {
+                self.mark_channel_unread(ChannelTab::Npc);
+            }
         }
     }
     /// Select the next (or previous) tab, wrapping around.

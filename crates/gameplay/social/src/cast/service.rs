@@ -2,7 +2,7 @@
 //! neither world locks nor native actors are retained across storage/network IO.
 use super::*;
 use oteryn_gameplay_durability::durability::{
-    DurabilityError, DurabilityRoot, runtime_scope_assignment::NodeIncarnationProof,
+    DurabilityRoot, runtime_scope_assignment::NodeIncarnationProof,
 };
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot};
@@ -48,6 +48,10 @@ pub enum Operation {
         Vec<(CharacterId, CastConsent)>,
     ),
     Slate(TargetFacts),
+    Withhold(
+        GameSessionId,
+        oteryn_gameplay_foundation::foundation::AuthenticatedTransportRefV1,
+    ),
     Gone(GameSessionId),
     TransportGone(
         GameSessionId,
@@ -142,8 +146,8 @@ async fn run(
             .await
         {
             Ok(worker) => break worker,
-            Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable)
-                if tokio::time::Instant::now() < deadline =>
+            Err(error)
+                if error.is_holder_unavailable() && tokio::time::Instant::now() < deadline =>
             {
                 let now = tokio::time::Instant::now();
                 root.wait_holder_retry(
@@ -424,6 +428,17 @@ pub(super) fn apply(
         Operation::Kick(f, r, id) => owner.kick(f, r, id).map(|()| Reply::Applied),
         Operation::Consent(id, v) => owner.consent(id, v).map(|()| Reply::Applied),
         Operation::Slate(f) => owner.slate(f, now).map(|()| Reply::Applied),
+        Operation::Withhold(target, transport) => {
+            owner.poll(now)?;
+            if owner
+                .casts
+                .get(&target)
+                .is_some_and(|cast| cast.facts.authority.current_transport() == Some(transport))
+            {
+                owner.withhold_picture(target, now)?;
+            }
+            Ok(Reply::Applied)
+        }
         Operation::Capture(f) => {
             owner.refresh(f);
             let target = f.authority.current_game_session_id();
@@ -667,7 +682,9 @@ async fn apply_durable_attempt(
                 match root.cast_account_banned(node, *account, a.account).await {
                     Ok(true) => return Err(Error::Unavailable),
                     Ok(false) => {}
-                    Err(DurabilityError::RootUnavailable) => return Ok(DurablePreflight::Busy),
+                    Err(error) if error.is_holder_unavailable() => {
+                        return Ok(DurablePreflight::Busy);
+                    }
                     Err(_) => return Err(Error::Unavailable),
                 }
             }
@@ -688,7 +705,9 @@ async fn apply_durable_attempt(
                 };
                 match root.ban_cast_account(node, account, subject, record).await {
                     Ok(()) => {}
-                    Err(DurabilityError::RootUnavailable) => return Ok(DurablePreflight::Busy),
+                    Err(error) if error.is_holder_unavailable() => {
+                        return Ok(DurablePreflight::Busy);
+                    }
                     Err(_) => return Err(Error::Unavailable),
                 }
                 for held in accounts

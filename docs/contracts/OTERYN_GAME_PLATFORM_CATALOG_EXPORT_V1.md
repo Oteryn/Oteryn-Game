@@ -192,7 +192,15 @@ game-platform-catalog.json.sha256
 The sidecar is lowercase SHA-256 over the exact JSON artifact bytes including final LF. It protects transport bytes independently of the in-document semantic payload digest.
 
 This profile is suitable for repository/CI compatibility work and inactive Platform import. It is **not** an authenticated production publication channel.
-## 12. Production gate
+## 12. Authenticated publication profile
+
+**Provenance status:** pending. This profile is proposed by PR #3832 and is not yet canonical.
+
+Testing and pre-production publication reuses the `GAME-CHAR-CMD-0` internal mutual-TLS profile defined by `OTERYN_GAME_CHARACTER_AUTHORITY_COMMANDS_V1.md` §3, **Transport and identity**: HTTP/1.1 over TLS 1.3, a purpose-specific client certificate, configured issuer trust, and routing behind `internal-mtls`. This profile introduces no bearer, signature, API-key or other authentication scheme. The catalogue publisher identity is purpose-specific and MUST be refused on character-command and all other internal routes; character-command identities MUST likewise be refused on catalogue-publication routes.
+
+This acceptance fixes authentication reuse only. The publication operation, compiled internal path, request and response wire, bounds, retry behavior, atomicity, retention and rollback evidence remain open and therefore no network publication endpoint is enabled by this revision. Production credentials and publication still require the separate authority in §13.
+
+## 13. Production gate
 
 Schema support does not authorize production activation.
 
@@ -200,7 +208,7 @@ Production publication remains blocked until a separately reviewed Game transpor
 
 An authenticated transport profile may wrap these exact snapshot bytes. It must not rewrite their semantic identity or silently substitute another authority.
 
-## 13. Current implementation and fixture status
+## 14. Current implementation and fixture status
 
 Reference implementation:
 
@@ -214,14 +222,14 @@ Unit tests may use synthetic supported records solely to exercise validation and
 
 `fixtures/supported-native-input.json` contains a sample of admitted public records. It declares partial coverage for the sampled capabilities and exercises the Game payload revision below. Platform can use it to test wiki lists, search and version switching (F21). The opt-in `build.py --preproduction` path exports the WorldProject from the selected checkout’s committed HEAD.
 
-## 14. Consumer obligations
+## 15. Consumer obligations
 
 A Platform consumer for schema `1.0.0` must verify contract/schema/authority identity, exact payload digest, capability/completeness manifests, stable keys, endpoint integrity and its own resource limits before persisting an inactive candidate.
 
 Unknown required capabilities fail closed. Unsupported, partial or unknown capabilities must remain visibly non-authoritative and cannot create public not-found/removed truth.
 
 Automatic import does not mean automatic activation. Exact candidate activation/rollback remains Platform-owned and separately gated.
-## 15. Capability payload evolution gate
+## 16. Capability payload evolution gate
 
 Schema v1 freezes the envelope and bounded record carriers, not every future capability payload field.
 
@@ -247,7 +255,7 @@ Entity keys and the `definition_revision` strings come from the admitted definit
 
 For the opt-in preproduction export, Game derives each manifest entry from the same admitted project and public output. A capability has support once at least one contracted record is emitted. It is complete when every source record of that kind in the admitted project is emitted, including all linked rows for a relation capability, with no omissions due to wire bounds. An omitted source record makes an otherwise supported capability partial. If expanding a relation capability would exceed the artifact's row or byte limit, Game omits that capability as a unit so a truncated prefix cannot hide an ambiguous relation key. Zero emitted records give `unsupported/unknown`. The scope is the admitted WorldProject, so separate spell and quest loaders and uncontracted declaration families confer no support. Both producer and verifier reject records assigned to unsupported capabilities. The profile has no tombstone history source.
 
-## 16. Cross-repository operational semantics
+## 17. Cross-repository operational semantics
 
 ### Authentication, audience, expiry, replay and revocation
 

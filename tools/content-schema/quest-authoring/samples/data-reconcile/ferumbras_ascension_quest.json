@@ -1,0 +1,22 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.ferumbras_ascension_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "Multiple independent boss seals share operands across encounter and puzzle scripts. The donors have code for individual callbacks, but a complete mapping of the flower, room, recipient and boss-stage operands is unverified. The wiki gives routes without the donor bindings."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Multiple independent boss seals share operands across encounter and puzzle scripts. The donors have code for individual callbacks, but a complete mapping of the flower, room, recipient and boss-stage operands is unverified. The wiki gives routes without the donor bindings."
+    },
+    {
+      "hold": "source_kind_log_flag_conflict",
+      "target": null,
+      "reason": "zimbadev/crystalserver at 201189f871d23597b82caf88fd611454a2ddefb8, data-global/npc/mazarius.lua:101, sets the access storage after the essence exchange. That line does not establish the quest classification or quest-log registration needed to resolve the conflict."
+    }
+  ]
+}

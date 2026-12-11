@@ -1,5 +1,5 @@
-use crate::content::channel_content_pin::ChannelContentPin;
 use super::fixture::{Harness, debug, id, run};
+use crate::content::channel_content_pin::ChannelContentPin;
 
 use super::{Dependencies, TestResult, prepare_current_session};
 
@@ -7,7 +7,7 @@ use crate::foundation::{
     ChannelRuntimeV1, MessageType, MovementLocalPosition, decode_wire_envelope,
 };
 
-use crate::gameplay_transport::connection::{AdmittedSession, FirstEntryOutcome};
+use crate::gameplay_transport::connection::{AdmittedSession, ConnectionEnd, FirstEntryOutcome};
 
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
@@ -53,13 +53,31 @@ pub(super) async fn with_moving_bystander<T>(
         let session = crate::foundation::GameSessionId::decode(&id(211)).map_err(debug)?;
         let reserved = runtime.reserve_fresh_session(session).map_err(debug)?;
         let actor = runtime.commit_fresh_session(reserved).map_err(debug)?;
-        runtime.initialize_pinned_test_position(actor, MovementLocalPosition {
-            x: 300, y: 300, floor: 0,
-        }).map_err(debug)?;
+        runtime
+            .initialize_pinned_test_position(
+                actor,
+                MovementLocalPosition {
+                    x: 300,
+                    y: 300,
+                    floor: 0,
+                },
+            )
+            .map_err(debug)?;
         actor
     };
-    let result = observe_blocked(owner, h, lock, operation, Some((actor, hold_after_unlock))).await?;
-    assert_eq!(owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position().x, 301);
+    let result =
+        observe_blocked(owner, h, lock, operation, Some((actor, hold_after_unlock))).await?;
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position()
+            .x,
+        301
+    );
     Ok(result)
 }
 
@@ -72,7 +90,9 @@ async fn observe_blocked<T>(
 ) -> TestResult<T> {
     let mut blocker = h.pool.begin().await?;
     sqlx::query(lock).execute(&mut *blocker).await?;
-    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *blocker).await?;
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *blocker)
+        .await?;
     let observe = async {
         let waited = tokio::time::timeout(std::time::Duration::from_secs(5), async {
             loop {
@@ -83,16 +103,29 @@ async fn observe_blocked<T>(
                 tokio::task::yield_now().await;
             }
         }).await;
-        let available = owner.runtime.try_lock().is_ok() && owner.states.spell_states.try_lock().is_ok();
+        let available =
+            owner.runtime.try_lock().is_ok() && owner.states.spell_states.try_lock().is_ok();
         waited??;
         if let Some((actor, hold)) = bystander {
-            let mut runtime = owner.runtime.try_lock().map_err(|_| "runtime held during encounter write")?;
+            let mut runtime = owner
+                .runtime
+                .try_lock()
+                .map_err(|_| "runtime held during encounter write")?;
             let context = runtime.encounter_position_context();
             let (carrier, continuity) = runtime.encounter_parts_mut();
             let before = carrier.read_position(continuity, actor.0).map_err(debug)?;
-            carrier.compare_commit_position(continuity, before, context, crate::domain::carrier_values::LocalPosition {
-                x: 301, y: 300, floor: 0,
-            }).map_err(debug)?;
+            carrier
+                .compare_commit_position(
+                    continuity,
+                    before,
+                    context,
+                    crate::domain::carrier_values::LocalPosition {
+                        x: 301,
+                        y: 300,
+                        floor: 0,
+                    },
+                )
+                .map_err(debug)?;
             if hold.is_zero() {
                 drop(runtime);
                 blocker.rollback().await?;
@@ -104,7 +137,10 @@ async fn observe_blocked<T>(
         } else {
             blocker.rollback().await?;
         }
-        assert!(available, "channel owners unavailable while waiting on {lock}");
+        assert!(
+            available,
+            "channel owners unavailable while waiting on {lock}"
+        );
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     let (observed, outcome) = tokio::join!(observe, operation);
@@ -114,7 +150,8 @@ async fn observe_blocked<T>(
 
 pub(super) fn callback(name: &str) -> TestResult<Callback> {
     // The Stampede entry is an authored binding of the content catalogue.
-    if name == "m01b/asura-palace/s1/entry" || name == super::m01c_stampede_entry_fixtures::CALLBACK {
+    if name == "m01b/asura-palace/s1/entry" || name == super::m01c_stampede_entry_fixtures::CALLBACK
+    {
         let label = if name == super::m01c_stampede_entry_fixtures::CALLBACK {
             "content-1"
         } else {
@@ -127,7 +164,9 @@ pub(super) fn callback(name: &str) -> TestResult<Callback> {
             .find(|callback| callback.key.ends_with(name))
             .ok_or_else(|| "authored Asura callback".into());
     }
-    if name == "engitem-native-seal-paint" || name == super::engitem_seal_paint_lost_ack_fixtures::NAME {
+    if name == "engitem-native-seal-paint"
+        || name == super::engitem_seal_paint_lost_ack_fixtures::NAME
+    {
         return oteryn_gameplay_quests::quest::ice_islands_seals::callbacks::definition(
             super::engitem_seal_paint_fixtures::SEALS[0],
         )
@@ -174,6 +213,10 @@ pub(super) async fn offering(
     input_item(owner, fence, offering, n, false).await
 }
 
+pub(super) const fn input_item_transfer_ordinal(n: u64) -> u64 {
+    1000 + n * 10
+}
+
 pub(super) async fn input_item(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
@@ -181,11 +224,84 @@ pub(super) async fn input_item(
     n: u64,
     carried: bool,
 ) -> TestResult {
+    input_item_with_transfer_ordinal(
+        owner,
+        fence,
+        offering,
+        n,
+        carried,
+        input_item_transfer_ordinal(n),
+    )
+    .await
+}
+
+pub(super) async fn input_item_with_transfer_ordinal(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    offering: &oteryn_gameplay_quests::quest::world_callbacks::Offering,
+    n: u64,
+    carried: bool,
+    transfer_ordinal: u64,
+) -> TestResult {
+    input_item_with_revision(owner, fence, offering, n, carried, transfer_ordinal, "definition-r1")
+        .await
+}
+
+pub(super) async fn input_item_with_revision(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    offering: &oteryn_gameplay_quests::quest::world_callbacks::Offering,
+    n: u64,
+    carried: bool,
+    transfer_ordinal: u64,
+    revision_ref: &str,
+) -> TestResult {
+    input_item_seed(
+        owner, fence, offering, n, carried, transfer_ordinal, revision_ref, None,
+    )
+    .await
+}
+
+pub(super) async fn input_item_on_live_wire(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    offering: &oteryn_gameplay_quests::quest::world_callbacks::Offering,
+    n: u64,
+    budget: &crate::gameplay_transport::AdmissionRetryBudget<'_>,
+) -> TestResult {
+    input_item_seed(
+        owner,
+        fence,
+        offering,
+        n,
+        true,
+        input_item_transfer_ordinal(n),
+        "definition-r1",
+        Some(budget),
+    )
+    .await
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "preserve the seed's exact custody and occurrence inputs"
+)]
+async fn input_item_seed(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    offering: &oteryn_gameplay_quests::quest::world_callbacks::Offering,
+    n: u64,
+    carried: bool,
+    transfer_ordinal: u64,
+    revision_ref: &str,
+    budget: Option<&crate::gameplay_transport::AdmissionRetryBudget<'_>>,
+) -> TestResult {
     use crate::durability::{
         DurabilityError,
         item_loop_move::{LoopDestination, LoopGround, LoopMoveRequest},
         item_mint::{
-            GroundPlacement, ItemMintCause, ItemMintOutcome, ItemMintRequest, TypedDefinitionRef,
+            GroundPlacement, ItemMintCause, ItemMintError, ItemMintOutcome, ItemMintRequest,
+            TypedDefinitionRef,
         },
         item_transfer::{
             ItemTransferDestination, ItemTransferError, ItemTransferOutcome, ItemTransferRequest,
@@ -199,7 +315,7 @@ pub(super) async fn input_item(
     let definition = TypedDefinitionRef {
         family: "Item".into(),
         production_key: offering.item.clone(),
-        revision_ref: "definition-r1".into(),
+        revision_ref: revision_ref.into(),
     };
     let facts = generation_item_facts(native, &definition)
         .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
@@ -218,48 +334,59 @@ pub(super) async fn input_item(
             .map(|b| format!("{b:02x}"))
             .collect::<String>()
     );
-    let mut candidate = owner
-        .root
-        .freeze_item_mint(
-            owner.character,
-            owner.holder,
-            ItemMintRequest {
-                cause: ItemMintCause::for_test(
-                    owner.world_id,
-                    owner.channel_id,
-                    fence.scope_ownership_generation,
-                    1,
-                    n,
-                    TypedDefinitionRef {
-                        family: "LootTable".into(),
-                        production_key: "fixture:quest-callbacks".into(),
-                        revision_ref: "definition-r1".into(),
-                    },
-                    "fixture:quest-callbacks".into(),
-                    0,
-                ),
-                item: definition,
-                quantity: u32::from(offering.count),
-                ground: GroundPlacement {
-                    spatial_position:
-                        crate::durability::map_item_mint_audit::map_item_spatial_position(
-                            offering.position.x,
-                            offering.position.y,
-                            offering.position.floor,
-                        ),
-                    corpse_ref: id(3).to_vec(),
-                    map_revision: crate::map::overlay::map_revision(map.overlay.base()),
-                    content_revision: revision.clone(),
-                    native_room_placement_context: frame.to_vec(),
-                },
-                content_revision: "content-1".into(),
-                ruleset_revision: "ruleset-1".into(),
-                sim_revision: "sim-1".into(),
+    let request = ItemMintRequest {
+        cause: ItemMintCause::for_test(
+            owner.world_id,
+            owner.channel_id,
+            fence.scope_ownership_generation,
+            1,
+            n,
+            TypedDefinitionRef {
+                family: "LootTable".into(),
+                production_key: "fixture:quest-callbacks".into(),
+                revision_ref: "definition-r1".into(),
             },
-        )
-        .await
-        .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+            "fixture:quest-callbacks".into(),
+            0,
+        ),
+        item: definition,
+        quantity: u32::from(offering.count),
+        ground: GroundPlacement {
+            spatial_position: crate::durability::map_item_mint_audit::map_item_spatial_position(
+                offering.position.x,
+                offering.position.y,
+                offering.position.floor,
+            ),
+            corpse_ref: id(3).to_vec(),
+            map_revision: crate::map::overlay::map_revision(map.overlay.base()),
+            content_revision: revision.clone(),
+            native_room_placement_context: frame.to_vec(),
+        },
+        content_revision: "content-1".into(),
+        ruleset_revision: "ruleset-1".into(),
+        sim_revision: "sim-1".into(),
+    };
+    let mut candidate = loop {
+        let freeze = owner
+            .root
+            .freeze_item_mint(owner.character, owner.holder, request.clone());
+        let attempt = match budget {
+            Some(budget) => crate::durability::with_holder_deadline(budget.deadline, freeze).await,
+            None => freeze.await,
+        };
+        // A refused checkout did not issue the reservation. Keep the same cause
+        // and wait for the holder without replaying any item write.
+        match (&attempt, budget) {
+            (Err(ItemMintError::Unavailable(error)), Some(budget))
+                if error.is_holder_unavailable()
+                    && budget
+                        .retries_unavailable(crate::gameplay_transport::AdmissionRefusal::Unavailable)
+                        .await => {}
+            _ => break attempt,
+        }
+    }
+    .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let ItemMintOutcome::Committed(item) = owner
         .root
         .commit_item_mint(&permit, owner.character, owner.holder, &mut candidate)
@@ -271,7 +398,7 @@ pub(super) async fn input_item(
     let command = |offset| -> TestResult<_> {
         Ok(crate::foundation::CommandRef::new(
             fence.game_session_id,
-            crate::foundation::CommandId::new(1000 + n * 10 + offset)
+            crate::foundation::CommandId::new(transfer_ordinal + offset)
                 .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?,
         ))
     };
@@ -308,15 +435,17 @@ pub(super) async fn input_item(
         .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
     let weights = NativeItemWeights(native);
     let commit = async |transfer: &mut _| {
-        owner.root.commit_item_transfer(
-            &permit,
-            owner.character,
-            owner.holder,
-            fence,
-            transfer,
-            &weights,
-        )
-        .await
+        owner
+            .root
+            .commit_item_transfer(
+                &permit,
+                owner.character,
+                owner.holder,
+                fence,
+                transfer,
+                &weights,
+            )
+            .await
     };
     let transfer_outcome = match commit(&mut transfer).await {
         Err(ItemTransferError::Unavailable(DurabilityError::CommitOutcomeUnknown)) => {
@@ -459,7 +588,10 @@ pub(super) fn world_cells(
         callback.native_rule,
         Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::IceSealPaint { seal: 122 })
     );
-    if callback.key.ends_with(super::serpentine_tower_fixtures::NAME) {
+    if callback
+        .key
+        .ends_with(super::serpentine_tower_fixtures::NAME)
+    {
         // Scene evacuation requires source-aware tile facts at its landings.
         data.manifest.palette[0].key = "oteryn:terrain.tibia.i423".into();
     } else if callback.key == oteryn_gameplay_quests::quest::targuna_ram::KEY {
@@ -829,7 +961,10 @@ pub(super) fn world_cells(
                 cells.entry((-15, x, y)).or_default();
             }
         }
-        for (appearance, position) in super::l6_ancient_tombs_fixtures::INSTRUMENTS.into_iter().skip(1) {
+        for (appearance, position) in super::l6_ancient_tombs_fixtures::INSTRUMENTS
+            .into_iter()
+            .skip(1)
+        {
             let palette = u32::try_from(data.manifest.palette.len())?;
             data.manifest.palette.push(bundle::PaletteEntry {
                 key: format!("oteryn:terrain.tibia.i{appearance}"),
@@ -1250,6 +1385,22 @@ pub(super) fn world_cells(
     .map_err(debug)
 }
 
+// Construct the whole connection future outside the shared quest scenario's poll frame.
+#[inline(never)]
+pub(super) fn boxed_quest_connection<'wire>(
+    server: &'wire mut (impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin),
+    admitted: AdmittedSession,
+    owner: &'wire crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+) -> std::pin::Pin<
+    Box<
+        impl std::future::Future<Output = crate::gameplay_transport::connection::ConnectionEnd> + 'wire,
+    >,
+> {
+    use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
+
+    Box::pin(serve_admitted(server, admitted, owner, IDLE_LIVENESS))
+}
+
 pub(super) async fn wire(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -1257,7 +1408,50 @@ pub(super) async fn wire(
     kind: u32,
     payload: Vec<u8>,
 ) -> TestResult<Vec<u8>> {
-    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    wire_with_server(owner, admitted, id, kind, payload, |server| server).await
+}
+
+/// Drive the original wire after this fixture's post-snapshot holder is ready.
+pub(super) async fn wire_when_ready(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    payload: Vec<u8>,
+) -> TestResult<Vec<u8>> {
+    wire_with_server(owner, admitted, id, kind, payload, |server| {
+        super::wire_ready_fixtures::ready_input(server, owner.root)
+    })
+    .await
+}
+
+#[derive(Debug)]
+pub(super) struct NoCommandResult {
+    id: u64,
+    kind: u32,
+    pub(super) end: ConnectionEnd,
+}
+
+impl std::fmt::Display for NoCommandResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "quest wire command={} type={} end={:?}: no command result",
+            self.id, self.kind, self.end,
+        )
+    }
+}
+
+impl std::error::Error for NoCommandResult {}
+
+async fn wire_with_server<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    payload: Vec<u8>,
+    serve_on: impl FnOnce(tokio::io::DuplexStream) -> S,
+) -> TestResult<Vec<u8>> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let frame = oteryn_protocol_oteryn::encode_client_command(
         admitted.continuity.connection_generation,
@@ -1268,7 +1462,7 @@ pub(super) async fn wire(
         },
     )
     .map_err(debug)?;
-    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let (server, mut client) = tokio::io::duplex(1 << 20);
     client
         .write_all(&u32::try_from(frame.len())?.to_be_bytes())
         .await?;
@@ -1279,11 +1473,10 @@ pub(super) async fn wire(
         let mut result = None;
         loop {
             let mut prefix = [0; 4];
-            match client.read_exact(&mut prefix).await {
-                Ok(_) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
-                Err(error) => return Err(error.into()),
+            if client.read(&mut prefix[..1]).await? == 0 {
+                break;
             }
+            client.read_exact(&mut prefix[1..]).await?;
             let mut frame = vec![0; u32::from_be_bytes(prefix) as usize];
             client.read_exact(&mut frame).await?;
             let envelope = decode_wire_envelope(&frame).map_err(debug)?;
@@ -1295,24 +1488,29 @@ pub(super) async fn wire(
                 client.shutdown().await?;
             }
         }
-        result.ok_or_else(|| "no command result".into())
+        Ok(result)
     };
     let reader = tokio::spawn(async move {
-        let result: TestResult<_> = receiving.await;
+        let result: TestResult<Option<Vec<u8>>> = receiving.await;
         result.map_err(|error| error.to_string())
     });
-    let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
+    let mut server = serve_on(server);
+    let end = boxed_quest_connection(&mut server, *admitted, owner).await;
     if let ConnectionEnd::AdmittedThenClosed(_, error) = &end {
         eprintln!("quest wire command={id} type={kind} closed={error:?}");
     }
     drop(server);
-    let result = reader.await?.map_err(Into::into);
+    let result = reader.await?;
     if let ConnectionEnd::AdmittedThenDisconnected(a) | ConnectionEnd::AdmittedThenClosed(a, _) =
         end
     {
         *admitted = a;
     }
-    result
+    match result {
+        Ok(Some(payload)) => Ok(payload),
+        Ok(None) => Err(NoCommandResult { id, kind, end }.into()),
+        Err(error) => Err(format!("quest wire command={id} type={kind} end={end:?}: {error}").into()),
+    }
 }
 
 pub(super) use scenario::scenario;

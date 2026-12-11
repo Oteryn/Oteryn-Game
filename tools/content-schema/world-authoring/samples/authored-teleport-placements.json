@@ -1,0 +1,17 @@
+{
+  "revision": "pocaro-approach-r1",
+  "inert_anchors": [
+    {"position": [34066, 32483, 6], "items": [486]},
+    {"position": [34072, 32504, 6], "items": [16487, 8710]},
+    {"position": [34066, 32482, 6], "items": [486]}
+  ],
+  "placements": [
+    {
+      "position": [34069, 32503, 6],
+      "ground": 16489,
+      "appearance": 1949,
+      "insert": true,
+      "attributes": {"teleport": [34066, 32482, 6]}
+    }
+  ]
+}

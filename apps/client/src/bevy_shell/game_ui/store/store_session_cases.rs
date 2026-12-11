@@ -31,6 +31,99 @@ fn store_history_page() -> ResultTest {
     assert_eq!(command(&mut rx)?.command_type, 184);
     Ok(())
 }
+
+#[test]
+fn store_coin_history_announces_success_and_refusal() -> ResultTest {
+    let (mut app, mut rx, outbox) = fixture(250)?;
+    click(&mut app, Kind::Ledger(false))?;
+    let sent = command(&mut rx)?;
+    assert_eq!((sent.capability, sent.command_type), (154, 184));
+    assert_eq!(
+        sent.payload,
+        wire::encode_coin_history_request(&wire::StoreHistoryRequest {
+            page_cursor: String::new(),
+        })
+        .map_err(|e| format!("{e:?}"))?
+    );
+    reply(
+        &outbox,
+        wire::encode_coin_history_page(&wire::CoinHistoryPage {
+            entries: Vec::new(),
+            next_page_cursor: String::new(),
+        })
+        .map_err(|e| format!("{e:?}"))?,
+        CommandStatus::Accepted,
+    );
+    app.update();
+    let console = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .chat_panel()
+        .console;
+    assert!(
+        console
+            .notices
+            .text(console.filters, console.display)
+            .contains("Coin history updated.")
+    );
+    click(&mut app, Kind::Ledger(false))?;
+    assert_eq!(command(&mut rx)?, sent);
+    reply(&outbox, Vec::new(), CommandStatus::Rejected);
+    app.update();
+    assert!(text(&mut app).contains("Could not load coin history. Try refreshing it."));
+    Ok(())
+}
+
+#[test]
+fn reordered_store_receipt_balance_history_and_reconnect_do_not_duplicate_value_actions()
+-> ResultTest {
+    // audit row L13-233
+    let (mut app, mut rx, outbox) = fixture(250)?;
+    click(&mut app, Kind::History(false))?;
+    assert_eq!(command(&mut rx)?.command_type, 501);
+    click(&mut app, Kind::Products)?;
+    assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE);
+    reply(
+        &outbox,
+        page(250).encode().map_err(|e| format!("{e:?}"))?,
+        CommandStatus::Accepted,
+    );
+    app.update();
+    click(&mut app, Kind::Buy)?;
+    let confirm = app
+        .world_mut()
+        .query::<(Entity, &Action)>()
+        .iter(app.world())
+        .find_map(|(entity, action)| (action.kind == Kind::Confirm).then_some(entity))
+        .ok_or("confirm")?;
+    app.world_mut().trigger(Activate { entity: confirm });
+    app.update();
+    let purchase = command(&mut rx)?;
+    assert!(matches!(purchase.command_type, 185 | 6188));
+    // An authoritative catalogue is allowed to overtake the terminal receipt.
+    reply(
+        &outbox,
+        page(200).encode().map_err(|e| format!("{e:?}"))?,
+        CommandStatus::Accepted,
+    );
+    reply(&outbox, vec![], CommandStatus::DuplicateReplay);
+    app.update();
+    assert!(
+        rx.try_recv().is_err(),
+        "one terminal receipt cannot enqueue a second purchase"
+    );
+    app.world_mut().non_send_mut::<HostOwner>().cancel();
+    app.update();
+    assert!(
+        rx.try_recv().is_err(),
+        "re-entry does not replay purchase or transfer commands"
+    );
+    Ok(())
+}
 #[test]
 fn store_stale_confirmation_and_closed_window_cannot_purchase() -> ResultTest {
     let (mut app, mut rx, outbox) = fixture(250)?;
@@ -478,6 +571,71 @@ fn native_admission_wires_store_checkout_to_the_selected_character() -> ResultTe
         account_services::test_server::{CHARACTER, MockPlatform, coins::PACKAGE, test_thread},
         native_entry::test_support::Stack,
     };
+    test_thread(|| {
+        let stack = Stack::start_two_channels()?;
+        let mock = MockPlatform::start()?;
+        let mut app = App::new();
+        crate::bevy_shell::account_services::install(&mut app);
+        let (mut app, _, _) = fixture_in(app, 250)?;
+        let mut config = stack.config();
+        config.platform_url.clone_from(&mock.base);
+        app.world()
+            .non_send::<HostOwner>()
+            .services
+            .configure(&mut config);
+
+        let client = crate::ClientBootstrap::new()?.with_native_login(config);
+        let admitted = client.request_gameplay_entry()?;
+        assert_eq!(admitted.character_id(), CHARACTER);
+        let (view, link) = client.start_play(admitted)?;
+        assert!(Snapshot::read(&link).coin_checkout);
+        assert!(link.open_coin_checkout());
+        app.world_mut().non_send_mut::<HostOwner>().play =
+            Some(crate::bevy_shell::owner::ActivePlay { view, link });
+
+        let package = format!("coin.package.{PACKAGE}");
+        let mut opened = false;
+        for _ in 0..100_000 {
+            app.update();
+            let world = app.world_mut();
+            if world
+                .query::<&Name>()
+                .iter(world)
+                .any(|name| name.as_str() == package)
+            {
+                opened = true;
+                break;
+            }
+            std::thread::yield_now();
+        }
+        if !opened {
+            return Err("admitted Store launcher did not open the coin catalogue".into());
+        }
+        let request = format!(
+            "GET /api/v1/native-account/coin-purchases/catalogue?character_id={CHARACTER} "
+        );
+        assert!(
+            mock.authority
+                .lock()
+                .map_err(|_| "authority")?
+                .requests
+                .iter()
+                .any(|line| line.starts_with(&request))
+        );
+        drop(app);
+        client.shutdown();
+        stack.finish();
+        Ok(())
+    })
+}
+
+#[test]
+fn hireling_modal_scope_replacement_clears_lock_and_rejects_old_answer() -> ResultTest {
+    // audit row L10-019
+    use crate::{
+        account_services::test_server::{CHARACTER, MockPlatform, coins::PACKAGE, test_thread},
+        native_entry::test_support::Stack,
+    };
     use std::time::{Duration, Instant};
 
     test_thread(|| {
@@ -535,4 +693,16 @@ fn native_admission_wires_store_checkout_to_the_selected_character() -> ResultTe
         stack.finish();
         Ok(())
     })
+}
+
+#[test]
+fn store_history_tab_queues_its_read_during_admission() -> ResultTest {
+    let (mut app, mut rx, outbox) = fixture(250)?;
+    outbox.fixture_begin_admission();
+    click(&mut app, Kind::History(false))?;
+    assert!(rx.try_recv().is_err(), "History reached the retiring command channel");
+    outbox.fixture_finish_admission();
+    let sent = command(&mut rx)?;
+    assert_eq!((sent.capability, sent.command_type), (285, 501));
+    Ok(())
 }

@@ -1,0 +1,132 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.cave_explorer_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "coverage_check": "questlog/manifest.json#/source_checks/npc_only_quests/2",
+            "semantics": {
+              "minimum_fame": 100,
+              "outfit_by_sex": {
+                "0": 575,
+                "otherwise": 574
+              },
+              "choices": [
+                {
+                  "keyword": "basic",
+                  "level": 25,
+                  "addon": 0,
+                  "gold": 1000
+                },
+                {
+                  "keyword": "first",
+                  "level": 50,
+                  "addon": 1,
+                  "gold": 2000
+                },
+                {
+                  "keyword": "second",
+                  "level": 80,
+                  "addon": 2,
+                  "gold": 3000
+                }
+              ],
+              "operation": "The worthy keyword checks fame. A selected offer checks level and prior entitlement, and each addon requires the base outfit. At the purchase topic, the donor attempts payment only for a yes response and cancels if that payment fails. The grant and 100-fame deduction run after that conditional, including for a different response while in the purchase topic."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnommander.lua",
+                "line": 86
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnommander.lua",
+                "line": 91
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnommander.lua",
+                "line": 99
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnommander.lua",
+                "line": 109
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnommander.lua",
+                "line": 117
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnommander.lua",
+                "line": 127
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnommander.lua",
+                "line": 137
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnommander.lua",
+                "line": 139
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnommander.lua",
+                "line": 144
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnommander.lua",
+                "line": 150
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnommander.lua",
+                "line": 155
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnommander.lua",
+                "line": 161
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/gnommander.lua",
+                "line": 166
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/npc/gnommander.lua",
+        "line": 75
+      }
+    }
+  ],
+  "unresolved": []
+}

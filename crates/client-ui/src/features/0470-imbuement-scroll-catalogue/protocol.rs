@@ -23,6 +23,7 @@ pub fn apply_result(panel: &mut ImbuePanel, response: &ImbueResponse) {
             Vec::new()
         };
         panel.details = None;
+        panel.details_affordable.clear();
         panel.details_pending = None;
         panel.details_attempted = false;
         panel.details_feedback = None;
@@ -36,6 +37,7 @@ pub fn apply_result(panel: &mut ImbuePanel, response: &ImbueResponse) {
         panel.window = None;
         panel.success.clear();
         panel.details = None;
+        panel.details_affordable.clear();
         panel.details_pending = None;
         panel.details_attempted = false;
         panel.refresh_required = true;

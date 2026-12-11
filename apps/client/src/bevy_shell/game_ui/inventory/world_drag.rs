@@ -374,7 +374,7 @@ fn before(
             if let Some(play) = &owner.play {
                 if let Some(item) = item
                     && destination.is_some()
-                    && play.link.item_drag_begin(item)
+                    && play.link.item_drag_refresh(item)
                 {
                     let NormalizedInputEvent::MouseButton { modifiers, .. } = event else {
                         return false;

@@ -20,6 +20,16 @@ struct Peer {
     exchanges: Arc<Script>,
 }
 impl Stepper for Peer {
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+        let reply = self.feature(command).await?;
+        crate::play::tests::tests_audit::fixture_feature_exchange(command, progress, reply)
+    }
+
     fn feature_selected(&self, capability: u32) -> bool {
         capability == 57
     }
@@ -69,10 +79,11 @@ impl Stepper for Peer {
 }
 async fn ready(link: &PlayLink) -> Result<(), Error> {
     tokio::time::timeout(Duration::from_secs(3), async {
-        while !link.cyclopedia_map_panel().selected
-            || link.cyclopedia_map_panel().pending
-            || link.cyclopedia_map_panel().speed_pending
-        {
+        while {
+            let mailbox = crate::play::mailbox::lock(&link.mailbox);
+            let panel = &mailbox.properties.cyclopedia_map;
+            mailbox.scope_initialize || !panel.selected || panel.pending || panel.speed_pending
+        } {
             tokio::task::yield_now().await;
         }
     })
@@ -308,19 +319,22 @@ fn pc06_cyclopedia_map_scenario() -> Result<(), Error> {
                     .checked()?;
                     assert!(link.cyclopedia_map_panel().feedback.contains("refused"));
                     assert_eq!(link.cyclopedia_map_panel().summary, summary);
-                    send(
-                        &link,
-                        &exchanges,
-                        intent,
-                        72,
-                        payload.clone(),
-                        CommandStatus::Accepted,
-                        vec![255],
-                    )
-                    .await
-                    .checked()?;
-                    assert!(link.cyclopedia_map_panel().feedback.contains("Invalid"));
-                    assert_eq!(link.cyclopedia_map_panel().summary, summary);
+                    // The reducer leaves the last good summary intact. The wire
+                    // path below exercises the fatal decode and reconnect.
+                    let mut invalid = link.cyclopedia_map_panel();
+                    assert!(invalid.begin(72));
+                    crate::play::feature_0057_cyclopedia_map::protocol::apply(
+                        &mut invalid,
+                        &FeatureCommand { capability: 57, kind: 72, payload: payload.clone() },
+                        &GatedCommandResult {
+                            command_id: 1,
+                            server_sequence: 1,
+                            status: CommandStatus::Accepted,
+                            payload: vec![255],
+                        },
+                    );
+                    assert!(invalid.feedback.contains("Invalid"));
+                    assert_eq!(invalid.summary, summary);
                     send(
                         &link,
                         &exchanges,
@@ -333,7 +347,9 @@ fn pc06_cyclopedia_map_scenario() -> Result<(), Error> {
                     .await
                     .checked()?;
                     assert_eq!(link.cyclopedia_map_panel().summary, summary);
-                    // An unexpected transport end while a request is in flight resets every session field.
+                    // A malformed accepted reply in flight ends the transport and resets every session field.
+                    exchanges.entries.lock().unwrap_or_else(PoisonError::into_inner)
+                        .push_back((72, reconnect_payload.clone(), CommandStatus::Accepted, vec![255]));
                     link.cyclopedia_map_request(intent);
                     assert!(link.cyclopedia_map_panel().pending);
                     exchanges.release.add_permits(1);
@@ -345,12 +361,7 @@ fn pc06_cyclopedia_map_scenario() -> Result<(), Error> {
                     assert!(ended.feedback.contains("ended"));
                     link.cyclopedia_map_request(intent);
                     assert!(!link.cyclopedia_map_panel().pending);
-                    let (commands, receiver) = tokio::sync::mpsc::unbounded_channel();
-                    let reconnected = PlayLink {
-                        owns_session: true,
-                        commands,
-                        mailbox: Arc::clone(&link.mailbox),
-                    };
+                    let (reconnected, receiver, outbox) = play_channel();
                     let reconnect = tokio::spawn(run_session(
                         Peer {
                             exchanges: Arc::clone(&exchanges),

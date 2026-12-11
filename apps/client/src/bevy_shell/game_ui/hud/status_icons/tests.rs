@@ -237,6 +237,28 @@ fn status_icons_include_rest_and_battle_instinct() -> TestResult {
 }
 
 #[test]
+fn activity_scope_handoff_clears_delayed_supplemental_status() -> TestResult {
+    // audit row L12-188
+    let (mut app, _commands, _outbox) = super::super::tests::app()?;
+    publish(
+        &app,
+        conditions(&[(1, 0), (17, 0)]),
+        default(),
+        default(),
+        default(),
+    )?;
+    app.update();
+    assert_eq!(keys(&mut app)?, ["Poison", "Mana Shield"]);
+    app.world_mut().non_send_mut::<HostOwner>().close();
+    app.update();
+    assert!(
+        keys(&mut app)?.is_empty(),
+        "old-scope icons cannot survive handoff"
+    );
+    Ok(())
+}
+
+#[test]
 fn status_icon_badge_only_above_one() -> TestResult {
     let (mut app, _commands, _outbox) = super::super::tests::app()?;
     for (entries, expected) in [
@@ -464,5 +486,27 @@ fn review_hud_conditions_follow_independent_visibility() -> TestResult {
         .find(|(name, _)| name.as_str() == "HUD condition icons")
         .ok_or("HUD row lost its condition")?;
     assert_eq!(hud.1.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn server_in_fight_flag_projects_and_clears_crossed_swords() -> TestResult {
+    use oteryn_session::{ActorCombatState, FightModes};
+
+    let (mut app, _commands, outbox) = super::super::tests::app()?;
+    assert!(art_keys(&mut app)?.is_empty());
+    for (in_fight, expected) in [(true, &["player-state-flags-7"][..]), (false, &[][..])] {
+        outbox.battle_publish(
+            Some(ActorCombatState {
+                target: None,
+                modes: FightModes::DEFAULT,
+                in_fight,
+            }),
+            Some(7),
+            &[],
+        );
+        app.update();
+        assert_eq!(art_keys(&mut app)?, expected);
+    }
     Ok(())
 }

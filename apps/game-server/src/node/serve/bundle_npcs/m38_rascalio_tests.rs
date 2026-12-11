@@ -21,7 +21,7 @@ pub(crate) fn m38_rascalio_postgres_case() -> crate::bestiary_postgres_harness::
                         x: 32302, y: 32538, floor: -7, direction: MovementFacing::North,
                     }).map_err(|e| format!("{e:?}"))?;
                     let mut timed = TimedNpcSpawns::from_boot(Some(&boot))
-                        .with_seasonal(Some(&boot), &[], |_| true);
+                        .with_seasonal(Some(&boot), &[], |_| true, None);
                     for (epoch, enabled) in [(1u64, false), (2, true), (3, false)] {
                         let stamp = format!("2026-05-{epoch:02} 06:00:00+00");
                         let digest = [38u8;32];

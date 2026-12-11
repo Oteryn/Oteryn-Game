@@ -278,3 +278,60 @@ fn wheel_presentation_actual_session_graph_selection_exact_save_and_reset() -> R
         .join()
         .map_err(|_| "Wheel presentation session thread panicked")?
 }
+
+#[test]
+fn wheel_view_drops_expired_gift_of_life_cooldown() -> Result<(), Error> {
+    use crate::play::{
+        feature_0148_wheel_allocation::input::due_gift_status, mailbox::lock,
+    };
+    use oteryn_client_ui::wheel_allocation::gift_status_query;
+    use std::time::Instant;
+
+    let (link, _, outbox) = play_channel();
+    outbox.wheel_initialize(true, false, false);
+    let command = {
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.wheel.open = true;
+        gift_status_query(&mut mailbox.wheel).ok_or("status query")?
+    };
+    let kind = command.kind;
+    let reply = |millis: u64, activation| {
+        let mut payload = vec![2];
+        payload.extend_from_slice(&millis.to_le_bytes());
+        Ok::<_, Error>(WheelResponse {
+            kind,
+            status: CommandStatus::Accepted,
+            payload,
+            wheel: None,
+            atelier: None,
+            gift_activation: Some(Ok(wheel::GiftActivationReply(activation)
+                .encode()
+                .ok_or("activation encoding")?)),
+            resources: None,
+        })
+    };
+
+    outbox.wheel_result(&reply(0, None)?);
+    let ready = link.wheel_panel();
+    assert_eq!(ready.gift_status, Some((2, 0)));
+    let recheck = ready.gift_status_refresh_at.ok_or("ready recheck")?;
+    {
+        let mut mailbox = lock(&link.mailbox);
+        assert!(due_gift_status(&mut mailbox.wheel, recheck - Duration::from_secs(1)).is_none());
+        assert_eq!(due_gift_status(&mut mailbox.wheel, recheck), Some(command.clone()));
+        assert!(due_gift_status(&mut mailbox.wheel, recheck).is_none());
+    }
+    outbox.wheel_result(&reply(90_001, Some([7; 16]))?);
+    let active = link.wheel_panel();
+    assert_eq!(active.gift_status, Some((2, 91)));
+    assert_eq!(active.gift_activation, Some(wheel::GiftActivationReply(Some([7; 16]))));
+
+    // Age the confirmed observation so the ordinary view and frame poll encounter expiry.
+    let expired = Instant::now();
+    lock(&link.mailbox).wheel.gift_status_refresh_at = Some(expired);
+    assert_eq!(link.wheel_panel().gift_status, None);
+    assert_eq!(due_gift_status(&mut lock(&link.mailbox).wheel, expired), Some(command));
+    outbox.wheel_result(&reply(0, Some([7; 16]))?);
+    assert_eq!(link.wheel_panel().gift_status, Some((2, 0)));
+    Ok(())
+}

@@ -1,3 +1,9 @@
+#[path = "../0590-player-trade-artwork/protocol.rs"]
+mod artwork;
+#[path = "../0590-player-trade-artwork/view.rs"]
+mod artwork_view;
+pub use artwork::apply_projection;
+pub use artwork_view::offer_artwork;
 pub use oteryn_client_runtime::player_trade::*;
 use oteryn_input_actions::{ButtonState, Modifier, NormalizedInputEvent};
 
@@ -65,15 +71,28 @@ pub fn request(panel: &mut PlayerTradePanel, intent: Intent) -> Option<PlayerTra
 
 pub fn apply_result(panel: &mut PlayerTradePanel, response: &PlayerTradeResponse) {
     panel.pending = false;
-    panel.state = Some(response.state.clone());
-    panel.feedback = match response.status {
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
-            let message = response.result.message();
-            (!message.is_empty()).then_some(message)
+    if let Some(state) = &response.state {
+        panel.state = Some(state.clone());
+    }
+    let message = match response.result {
+        player_trade::ResultCode::NotSupported => {
+            tr!("This trade action is unavailable in this session.")
         }
-        _ => Some(response.result.message())
-            .filter(|message| !message.is_empty())
-            .or(Some(tr!("Sorry, not possible."))),
+        player_trade::ResultCode::Rejected => tr!("The server refused the trade action."),
+        player_trade::ResultCode::Stale => {
+            tr!("The trade offer changed or is no longer available.")
+        }
+        result => result.message(),
+    };
+    panel.feedback = if !message.is_empty() {
+        Some(message)
+    } else if matches!(
+        response.status,
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay
+    ) {
+        None
+    } else {
+        Some(tr!("The server refused the trade action."))
     };
 }
 
@@ -131,7 +150,7 @@ mod tests {
             &PlayerTradeResponse {
                 status: CommandStatus::Accepted,
                 result: player_trade::ResultCode::TooFar,
-                state: player_trade::State::default(),
+                state: Some(player_trade::State::default()),
             },
         );
         if !panel_text(&panel).contains("Move closer") {

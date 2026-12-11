@@ -1,7 +1,7 @@
 //! W21: one session-fenced transaction for a private difficulty draft and its replay receipt.
 use super::admission_authority_guards::AdmissionGuardStore;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::character_progression::assert_item_only_fence;
+use super::character_progression::{assert_item_only_fence, observe_item_only_fence};
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
@@ -60,6 +60,11 @@ impl DurabilityRoot {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
+            let receipt_query = || sqlx::query_as::<_, (Vec<u8>, Vec<u8>)>(
+                "SELECT request,reply FROM game_boss_difficulty_receipts WHERE character_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid AND connection_generation=$3::text::numeric AND command_id=$4::text::numeric"
+            ).bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice())
+                .bind(fence.connection_generation.get().to_string()).bind(command_id.to_string());
+            let mut previous = receipt_query().fetch_optional(&mut *tx).await?;
             let character_id = crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
                 .map_err(|_| DurabilityError::InvalidStoredState)?;
             if !admissions.committed_session_use(&mut tx, character_id, fence.game_session_id).await? {
@@ -78,15 +83,16 @@ impl DurabilityRoot {
                     Err(error) => return Err(error),
                 }
             }
-            if assert_item_only_fence(&mut tx, &fence, &node).await?.is_err() { return Ok(None); }
-            // Serializes initial receipt absence and the one-open-context replacement together.
-            let root: Option<i32> = sqlx::query_scalar("SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
-                .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
-            if root.is_none() { return Ok(None); }
-            let previous: Option<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
-                "SELECT request,reply FROM game_boss_difficulty_receipts WHERE character_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid AND connection_generation=$3::text::numeric AND command_id=$4::text::numeric"
-            ).bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice())
-                .bind(fence.connection_generation.get().to_string()).bind(command_id.to_string()).fetch_optional(&mut *tx).await?;
+            if previous.is_some() {
+                if observe_item_only_fence(&mut tx, &fence, &node).await?.is_err() { return Ok(None); }
+            } else {
+                if assert_item_only_fence(&mut tx, &fence, &node).await?.is_err() { return Ok(None); }
+                // Lock initial receipt absence and the one-open-context replacement together.
+                let root: Option<i32> = sqlx::query_scalar("SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
+                    .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
+                if root.is_none() { return Ok(None); }
+                previous = receipt_query().fetch_optional(&mut *tx).await?;
+            }
             if let Some((old_request, reply)) = previous {
                 if old_request != payload {
                     return Ok(Some(encode(&Reply::Refused { context: request.context(), reason: Refusal::ReplayConflict })?));

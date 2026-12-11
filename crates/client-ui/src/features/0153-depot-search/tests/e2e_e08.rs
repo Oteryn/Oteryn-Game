@@ -25,6 +25,8 @@ fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
         depot: 1,
         stash: 0,
         inbox: 0,
+        locations: Vec::new(),
+        locations_truncated: false,
         tiers: vec![TierCount { tier: 0, count: 1 }],
     };
     Ok((
@@ -103,7 +105,7 @@ fn e08_real_server_payloads_replay_into_depot_search_panel()
     assert_eq!(
         panel_text(&panel),
         format!(
-            "Depot Search\nItem id: {item}\nSelected tier: {tier}\nRetrieve one retrieves one unit. Retrieve all includes every tier of the selected item.\nResult: Found\nRetrieved: 0\n\nRow 0 | Item {item}: depot {depot}, stash {stash}, inbox {inbox}; total {total}; tier {tier_no} x{count}"
+            "Depot Search\nItem id: {item}\nSelected tier: {tier}\nRetrieve one retrieves one unit. Retrieve all includes every tier of the selected item.\nResult: Item found\nRetrieved: 0\n\nRow 0 | Item {item}: depot {depot}, stash {stash}, inbox {inbox}; total {total}; tier {tier_no} x{count}"
         )
     );
     assert_eq!(panel.feedback, None);
@@ -155,7 +157,7 @@ fn e08_real_server_payloads_replay_into_depot_search_panel()
     assert_eq!(panel.reply, before);
     assert_eq!(
         panel.feedback.as_deref(),
-        Some("Server refused depot search: Rejected")
+        Some("The server refused the depot search.")
     );
     request(&mut panel, command(vec![])).ok_or("invalid request not issued")?;
     apply_result(&mut panel, &response(6, vec![0xff, 0xff]));

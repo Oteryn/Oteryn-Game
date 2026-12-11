@@ -3,6 +3,21 @@
 use super::*;
 
 mod composed;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use composed::HOUSE_MOVE_PROBE_BUSY;
+
+fn command_binding_matches(admitted: AdmittedSession) -> bool {
+    admitted.runtime_actor.is_some_and(|actor| {
+        actor.runtime_scope().world_id() == admitted.world_id
+            && actor
+                .channel_id()
+                .is_none_or(|id| id == admitted.channel_id)
+    }) && admitted.item_fence.is_none_or(|fence| {
+        fence.game_session_id == admitted.game_session_id
+            && fence.connection_generation.get() == admitted.continuity.connection_generation
+            && fence.runtime_scope.world_id() == admitted.world_id
+    })
+}
 
 /// One bounded read of the account's immutable achievement facts and its watermark.
 /// Production supplies all keys, with names and points resolved by the active catalogue.
@@ -25,9 +40,68 @@ pub struct DepotObservation {
 /// The owning fresh-admission authority. Production composes the real owners;
 /// nothing on the transport side can mark a connection admitted.
 pub trait FreshAdmissionAuthority {
+    /// Check the exact controller before command ingress reaches any owner hooks.
+    fn command_controller_current(&self, admitted: AdmittedSession) -> impl Future<Output = bool> {
+        async move {
+            command_binding_matches(admitted)
+                // For a transport-only admission, the issuing authority owns actor
+                // validation and there is no controller or retained command binding.
+                || (admitted.runtime_actor.is_some()
+                    && admitted.controller.is_none()
+                    && admitted.item_fence.is_none()
+                    && self.session_commands().is_none())
+        }
+    }
+
+    /// Returns only the proof durably bound to this admitted controller.
+    fn reconnect_controller_current(
+        &self,
+        _admitted: AdmittedSession,
+    ) -> impl Future<Output = bool> {
+        async { true }
+    }
+
+    fn replay_or_fence(
+        &self,
+        _admitted: AdmittedSession,
+        _command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> impl Future<
+        Output = Result<
+            Option<crate::durability::command_replay::CommandReceipt>,
+            crate::durability::DurabilityError,
+        >,
+    > {
+        async { Ok(None) }
+    }
+
+    fn issue_reconnect_proof(
+        &self,
+        _admitted: AdmittedSession,
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, AdmissionRefusal>> {
+        async { Ok(None) }
+    }
+
     /// Complete only the final spell participant under this connection's admitted fence.
     fn repair_pending_spells(&self, _admitted: AdmittedSession) -> impl Future<Output = bool> {
         async { false }
+    }
+
+    #[doc(hidden)]
+    fn settle_unpublished_join(
+        &self,
+        pending: &mut UnpublishedJoin,
+        ended: AdmittedSession,
+    ) -> impl Future<Output = Result<AdmittedSession, ()>> {
+        let _ = pending;
+        async move { Ok(ended) }
+    }
+
+    fn deferred_appearance(
+        &self,
+        _empty_outfit: bool,
+        _entities: &[WireEntityRef],
+    ) -> Option<super::super::appearance_change::observation::Observation> {
+        None
     }
 
     /// One bounded cadence body; production retains its root's fairness grant across passes.
@@ -74,6 +148,10 @@ pub trait FreshAdmissionAuthority {
     /// Read-only current native presentation source; never an offer for casting.
     fn native_world_presentation_available(&self) -> impl Future<Output = bool> {
         async { false }
+    }
+
+    fn item_move_holder_root(&self) -> Option<&crate::durability::DurabilityRoot> {
+        None
     }
 
     #[cfg(test)]
@@ -202,13 +280,21 @@ pub trait FreshAdmissionAuthority {
     ) -> impl Future<Output = Option<UseOutcome>> {
         async { None }
     }
-    /// Holder unavailability/deadline refuses this command; every other error
-    /// means the admitted authority was lost and still closes the connection.
+    /// A busy holder can defer dispatch. Serve loops distinguish contention and
+    /// deadlines from lost authority and preserve work that may have been issued.
     fn activity_transfer_input(
         &self,
         _admitted: AdmittedSession,
     ) -> impl Future<Output = Result<(), crate::durability::DurabilityError>> {
         async { Ok(()) }
+    }
+    fn reauthorize_retained_reply(
+        &self,
+        _admitted: AdmittedSession,
+        target: Option<[u8; 16]>,
+        _badges: &[oteryn_protocol_oteryn::cyclopedia_character::Badge],
+    ) -> impl Future<Output = Result<bool, crate::durability::DurabilityError>> {
+        async move { Ok(cfg!(test) && target.is_none()) }
     }
     fn activity_scope_snapshot(
         &self,
@@ -244,7 +330,7 @@ pub trait FreshAdmissionAuthority {
         _command: u64,
         _body: &[u8],
     ) -> impl Future<Output = super::super::house_transfer::TransferResult> {
-        async { Some((None, Vec::new())) }
+        async { crate::gameplay_transport::ReceiptOutcome::Committed((None, Vec::new())) }
     }
     fn gameplay_idle_policy(&self) -> super::GameplayIdlePolicy {
         super::GameplayIdlePolicy::default()
@@ -299,6 +385,12 @@ pub trait FreshAdmissionAuthority {
         &self,
         _session: GameSessionId,
     ) -> impl Future<Output = Option<InputPermit<'_>>> {
+        async { Some(InputPermit::ungated()) }
+    }
+
+    /// Drain an original command under the shutdown gate without admitting its replacement
+    /// as gameplay input or running the replacement's callback reconciliation.
+    fn enter_receipt_recovery(&self) -> impl Future<Output = Option<InputPermit<'_>>> {
         async { Some(InputPermit::ungated()) }
     }
 
@@ -589,6 +681,10 @@ pub trait FreshAdmissionAuthority {
         ""
     }
 
+    fn leader_monster_killed_available(&self) -> bool {
+        false
+    }
+
     fn server_messages_joined(&self, _admitted: AdmittedSession) -> bool {
         true
     }
@@ -604,6 +700,20 @@ pub trait FreshAdmissionAuthority {
 
     fn server_messages_changed(&self, _admitted: AdmittedSession) -> impl Future<Output = ()> {
         std::future::pending()
+    }
+
+    fn set_raid_subscription(&self, _admitted: AdmittedSession, _subscribed: bool) -> Option<bool> {
+        None
+    }
+
+    fn record_delivered_raid_notice(&self, _admitted: AdmittedSession) {}
+
+    fn acknowledge_delivered_raid_notice(
+        &self,
+        _admitted: AdmittedSession,
+        _revision: Option<u64>,
+    ) -> Option<bool> {
+        None
     }
 
     /// Channel-local revision for deadline changes that may affect inventory.
@@ -679,6 +789,14 @@ pub trait FreshAdmissionAuthority {
 
     /// A live map handle can reach a specific world owner without being treated as carried.
     /// Unknown map uses retain the ordinary fail-closed container/item path.
+    fn use_multi_training_statue(
+        &self,
+        _admitted: AdmittedSession,
+        _target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+    ) -> impl Future<Output = Option<UseOutcome>> + Send {
+        async { None }
+    }
+
     fn use_map_item(
         &self,
         _actor: ExactActorRef,
@@ -750,7 +868,8 @@ pub trait FreshAdmissionAuthority {
         _intent: UseIntent,
         _source: Option<ItemKey>,
         _visible_target: bool,
-    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
+    ) -> impl Future<Output = Result<Option<UseOutcome>, crate::gameplay_transport::ReceiptOutcome>>
+    {
         async { Ok(None) }
     }
 
@@ -761,8 +880,8 @@ pub trait FreshAdmissionAuthority {
         _intent: UseIntent,
         _source: Option<ItemKey>,
         _target: Option<ItemKey>,
-    ) -> impl Future<Output = Option<UseOutcome>> {
-        async { None }
+    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
+        async { Ok(None) }
     }
 
     fn use_coin_converter(
@@ -799,6 +918,11 @@ pub trait FreshAdmissionAuthority {
                 ..UseOutcome::rejected()
             }
         }
+    }
+
+    /// Machine USE reaches its receipt before the other carried-item owners.
+    fn is_mount_taming_machine(&self, _intent: &UseIntent) -> bool {
+        false
     }
 
     /// MOUNTTAME: replay is resolved before current item and creature visibility.
@@ -838,7 +962,7 @@ pub trait FreshAdmissionAuthority {
         _actor: ExactActorRef,
         _command: UseCommand,
         _input: crate::durability::house_furniture_destroy::HouseDestroyCommand,
-    ) -> impl Future<Output = Option<UseOutcome>> {
+    ) -> impl Future<Output = Option<Result<UseOutcome, crate::durability::DurabilityError>>> {
         async { None }
     }
 
@@ -993,6 +1117,15 @@ pub trait FreshAdmissionAuthority {
         async { Some(UseOutcome::rejected()) }
     }
 
+    /// Whether this projected source can terminalize when the initial USE receipt is unreadable.
+    /// An unknown definition leaves the ordinal retryable.
+    fn use_receipt_read_failure_is_terminal(
+        &self,
+        _definition: std::num::NonZeroU32,
+    ) -> impl Future<Output = bool> {
+        async { false }
+    }
+
     /// ITEM-VIEW-1b: the admitted Character's main backpack and its direct entries
     /// (`read_character_backpack`) for domain 9, read for the snapshot and after each committed
     /// `USE`. `None` when it cannot be read: a session that selected capability 4 then fails
@@ -1017,14 +1150,32 @@ pub trait FreshAdmissionAuthority {
     }
 
     /// EQUIP-WIRE-1 replay first: the equipment receipt of this command 9's CommandRef, read
-    /// after the TRANSFER replay and before its handle is resolved. `None` when it cannot be
-    /// read: the connection ends before the CommandId is sequenced.
+    /// after the TRANSFER replay and before its handle is resolved.
     fn committed_equipment_move(
         &self,
         _actor: ExactActorRef,
         _command: UseCommand,
-    ) -> impl Future<Output = Option<EquipmentMoveReplay>> {
-        async { Some(EquipmentMoveReplay::Absent) }
+    ) -> impl Future<
+        Output = crate::gameplay_transport::ReceiptOutcome<
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome,
+        >,
+    > {
+        async { crate::gameplay_transport::ReceiptOutcome::not_issued() }
+    }
+
+    fn probe_equipment_move_receipt(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> impl Future<
+        Output = Result<
+            crate::gameplay_transport::ReceiptOutcome<
+                oteryn_protocol_oteryn::item_view::ItemMoveOutcome,
+            >,
+            crate::gameplay_transport::HolderBusy,
+        >,
+    > {
+        async move { Ok(self.committed_equipment_move(actor, command).await) }
     }
 
     /// EQUIP-WIRE-1 (ITEM-MOVE-WIRE-1 §4): one equip or unequip through the equipment owner,
@@ -1060,12 +1211,19 @@ pub trait FreshAdmissionAuthority {
         filter: Option<oteryn_protocol_oteryn::stash::StashFilter>,
         item: Option<ItemKey>,
         row_open: bool,
-    ) -> impl Future<Output = Option<oteryn_protocol_oteryn::stash::StashReply>> {
+    ) -> impl Future<
+        Output = Result<
+            oteryn_protocol_oteryn::stash::StashReply,
+            crate::durability::DurabilityError,
+        >,
+    > {
         async move {
             if filter.is_some() {
-                return None;
+                return Err(crate::durability::DurabilityError::Unavailable);
             }
-            self.stash(actor, command, intent, item, row_open).await
+            self.stash(actor, command, intent, item, row_open)
+                .await
+                .ok_or(crate::durability::DurabilityError::Unavailable)
         }
     }
 
@@ -1127,14 +1285,48 @@ pub trait FreshAdmissionAuthority {
     }
 
     /// ITEM-LOOP-1 replay: the item loop receipt of this command 9's CommandRef, read after the
-    /// equipment replay and before its handle is resolved. `None` when it cannot be read: the
-    /// connection ends before the CommandId is sequenced.
+    /// equipment replay and before its handle is resolved.
     fn committed_loop_move(
         &self,
         _actor: ExactActorRef,
         _command: UseCommand,
-    ) -> impl Future<Output = Option<LoopMoveReplay>> {
-        async { Some(LoopMoveReplay::Absent) }
+    ) -> impl Future<
+        Output = crate::gameplay_transport::ReceiptOutcome<
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome,
+        >,
+    > {
+        async { crate::gameplay_transport::ReceiptOutcome::not_issued() }
+    }
+
+    fn probe_loop_move_receipt(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> impl Future<
+        Output = Result<
+            crate::gameplay_transport::ReceiptOutcome<
+                oteryn_protocol_oteryn::item_view::ItemMoveOutcome,
+            >,
+            crate::gameplay_transport::HolderBusy,
+        >,
+    > {
+        async move { Ok(self.committed_loop_move(actor, command).await) }
+    }
+
+    /// The exact receipt probe for a named-House command. An authority outside
+    /// a named House has no House receipt to qualify.
+    fn committed_house_loop_move(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _wire: &[u8],
+    ) -> impl Future<
+        Output = Result<
+            Option<crate::gameplay_transport::item_move::LoopMoveReplay>,
+            crate::durability::DurabilityError,
+        >,
+    > {
+        async { Ok(None) }
     }
 
     /// ITEM-LOOP-1 (CP D1438): one move, merge, drop or pickup of the carried tree through the
@@ -1160,6 +1352,17 @@ pub trait FreshAdmissionAuthority {
         self.move_loop_item(actor, command, request)
     }
 
+    fn move_loop_item_from_wire(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: LoopMove,
+        house_capacity_v2: bool,
+        _binding: crate::durability::item_loop_move::HouseMoveBinding<'_>,
+    ) -> impl Future<Output = LoopMoveResult> {
+        self.move_loop_item_with_house_capacity(actor, command, request, house_capacity_v2)
+    }
+
     /// ITEM-VIEW-1b: the Channel owner's view of the item a `USE` handle resolved to, with the
     /// actor's position, read together. `None` when it cannot be observed (`STALE_STATE`).
     fn observe_item_target(
@@ -1177,8 +1380,8 @@ pub trait FreshAdmissionAuthority {
         _fence: Option<CurrentCharacterItemFence>,
         _views: &SessionItemView,
         _target: oteryn_protocol_oteryn::item_view::ItemHandle,
-    ) -> impl Future<Output = ItemLookResult> {
-        async { ItemLookResult::Refused(ItemLookRefusal::NotAvailable) }
+    ) -> impl Future<Output = LookReply> {
+        async { LookReply::plain(ItemLookResult::Refused(ItemLookRefusal::NotAvailable)) }
     }
 
     fn look_world_object(
@@ -1186,8 +1389,8 @@ pub trait FreshAdmissionAuthority {
         _actor: ExactActorRef,
         _game_session_id: GameSessionId,
         _target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
-    ) -> impl Future<Output = ItemLookResult> {
-        async { ItemLookResult::Refused(ItemLookRefusal::NotAvailable) }
+    ) -> impl Future<Output = LookReply> {
+        async { LookReply::plain(ItemLookResult::Refused(ItemLookRefusal::NotAvailable)) }
     }
 
     fn look_creature(
@@ -1220,9 +1423,9 @@ pub trait FreshAdmissionAuthority {
         _command: UseCommand,
         _corpse: ItemKey,
         _entry: ItemKey,
-    ) -> impl Future<Output = Result<ItemTransferOutcome, GroundPickupError>> {
+    ) -> impl Future<Output = Result<ItemTransferOutcome, CorpsePickupError>> {
         async {
-            Err(GroundPickupError::Transfer(
+            Err(CorpsePickupError::Transfer(
                 ItemTransferError::AuthorityRejected,
             ))
         }
@@ -1333,6 +1536,14 @@ pub trait FreshAdmissionAuthority {
         async { QuestLogObservation::Unavailable }
     }
 
+    /// Chat and NPC dialogue share a speaker entry required for the join.
+    fn prepare_chat(
+        &self,
+        _session: GameSessionId,
+    ) -> impl Future<Output = Result<(), AdmissionRefusal>> {
+        async { Ok(()) }
+    }
+
     /// CHAT-WIRE-1: a session with capability 7 starts chatting. Returns the rooms it has open
     /// (CHAT-2B); the authority loads the speaker name and drops undelivered lines.
     fn chat_admit(
@@ -1341,6 +1552,45 @@ pub trait FreshAdmissionAuthority {
         _session: GameSessionId,
     ) -> impl Future<Output = ChatRoomSet> {
         async { ChatRoomSet::default() }
+    }
+
+    /// Initializes the shared chat and NPC state for a snapshot's transport.
+    fn prepare_snapshot_chat(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+        chat: bool,
+        npc: bool,
+    ) -> impl Future<Output = Result<ChatRoomSet, AdmissionRefusal>> {
+        async move {
+            let session = admitted.game_session_id;
+            self.prepare_chat(session).await?;
+            let rooms = if chat {
+                self.chat_admit(actor, session).await
+            } else {
+                ChatRoomSet::default()
+            };
+            if npc {
+                self.npc_session_open(session).await;
+            }
+            Ok(rooms)
+        }
+    }
+
+    fn snapshot_player_trade(
+        &self,
+        admitted: AdmittedSession,
+    ) -> impl Future<Output = Option<(u64, oteryn_protocol_oteryn::player_trade::State, bool)>>
+    {
+        self.player_trade_observation(admitted.game_session_id)
+    }
+
+    fn snapshot_player_trade_delivered(
+        &self,
+        admitted: AdmittedSession,
+        revision: u64,
+    ) -> impl Future<Output = ()> {
+        async move { self.player_trade_delivered(admitted.game_session_id, revision) }
     }
 
     /// CHAT-WIRE-1: one `CHAT_INTENT` (command 13) of the admitted actor.
@@ -1611,8 +1861,8 @@ pub trait FreshAdmissionAuthority {
         }
     }
 
-    /// Reconcile only the original pending CommandRef at connection entry. Replacement wire
-    /// bytes cannot cancel accepted Bank work. This is not dispatch of a new client command.
+    /// Reconcile an explicitly identified NPC command. Connection admission uses
+    /// the original pending receipt and wire from the inactive command stream.
     fn resume_npc_bank(
         &self,
         _actor: ExactActorRef,
@@ -1683,6 +1933,16 @@ pub trait FreshAdmissionAuthority {
         }
     }
 
+    /// Wait for any recovery decision and confirm the snapshot still belongs
+    /// to this transport. Hold the resulting fence throughout publication.
+    fn join_snapshot_fence(
+        &self,
+        _actor: ExactActorRef,
+        _admitted: AdmittedSession,
+    ) -> impl Future<Output = Option<super::super::spell_cooldowns::JoinSnapshotFence>> {
+        async { Some(Default::default()) }
+    }
+
     fn cooldown_clock_us(&self) -> u64 {
         0
     }
@@ -1693,6 +1953,10 @@ pub trait FreshAdmissionAuthority {
         admitted: AdmittedSession,
     ) -> impl Future<Output = Option<(u64, ActorVitals)>> {
         self.observe_vitals(actor, admitted.game_session_id)
+    }
+
+    fn retry_house_login_awards(&self, _admitted: AdmittedSession) -> impl Future<Output = ()> {
+        async {}
     }
 
     fn tick_house_vitals(
@@ -1728,6 +1992,16 @@ pub trait FreshAdmissionAuthority {
         _intent: SpellCastIntent,
     ) -> impl Future<Output = SpellCastOutcome> {
         async { SpellCastOutcome::rejected() }
+    }
+
+    fn cast_core_spell_completion(
+        &self,
+        actor: ExactActorRef,
+        admitted: &AdmittedSession,
+        command_id: u64,
+        intent: SpellCastIntent,
+    ) -> impl Future<Output = Option<SpellCastOutcome>> {
+        self.cast_spell_completion(actor, admitted.game_session_id, command_id, intent)
     }
 
     /// None keeps an ambiguously committed original spell outstanding. It is
@@ -1795,6 +2069,16 @@ pub trait FreshAdmissionAuthority {
         async { HighscoresReply::Rejected }
     }
 
+    fn loyalty_highscores_v2(
+        &self,
+        _world: WorldId,
+        _session: GameSessionId,
+        _query: HighscoresQuery,
+        _kind: Option<oteryn_protocol_oteryn::highscores_catalogue::WorldType>,
+    ) -> impl Future<Output = HighscoresReply> {
+        async { HighscoresReply::Rejected }
+    }
+
     fn highscores_catalogue(
         &self,
         _world: WorldId,
@@ -1851,7 +2135,9 @@ pub trait FreshAdmissionAuthority {
     /// The periodic Serene evaluation of the admitted actor (SPELL-D8 §8.2), run every
     /// [`SERENE_EVALUATION`] while it has `ACTOR_VITALS`: the new revision and value when Serene
     /// changed, which the loop publishes as a delta. Continuity records the vitals revision
-    /// already sent to this transport.
+    /// already sent to this transport. With death occurrence negotiation, a lethal value here
+    /// has been qualified by the death owner. Its ID may be absent if settlement definitively
+    /// found no durable death. An undecided death can appear only in the raw observation.
     fn tick_vitals(
         &self,
         _actor: ExactActorRef,
@@ -1874,6 +2160,21 @@ pub trait FreshAdmissionAuthority {
         async { AttackIntentDisposition::Rejected }
     }
 
+    fn attack_target_with_refusal(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        target: Option<WireEntityRef>,
+    ) -> impl Future<
+        Output = Result<
+            AttackIntentDisposition,
+            oteryn_protocol_oteryn::refusal_detail::RefusalDetail,
+        >,
+    > {
+        async move { Ok(self.attack_target(actor, session, command_id, target).await) }
+    }
+
     /// ATTACK-1b: one `FIGHT_MODES_INTENT` (command 12) of the admitted actor.
     fn fight_modes(
         &self,
@@ -1893,6 +2194,25 @@ pub trait FreshAdmissionAuthority {
     ) -> impl Future<Output = Result<AttackIntentDisposition, crate::durability::DurabilityError>>
     {
         async { Ok(AttackIntentDisposition::Rejected) }
+    }
+
+    fn expert_fight_modes_with_refusal(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command_id: u64,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    ) -> impl Future<
+        Output = Result<
+            Result<AttackIntentDisposition, oteryn_protocol_oteryn::refusal_detail::RefusalDetail>,
+            crate::durability::DurabilityError,
+        >,
+    > {
+        async move {
+            self.expert_fight_modes(actor, session, command_id, modes)
+                .await
+                .map(Ok)
+        }
     }
 
     fn observe_expert_modes(

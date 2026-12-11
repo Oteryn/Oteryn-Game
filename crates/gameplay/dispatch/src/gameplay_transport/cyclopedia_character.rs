@@ -6,6 +6,10 @@ mod holdings;
 use super::{AdmissionRetryBudget, ComposedFreshAdmission, connection::{AdmissionRefusal, AdmittedSession}};
 use crate::durability::{DurabilityError, character_authority::CharacterAuthorityError};
 use oteryn_protocol_oteryn::cyclopedia_character as wire;
+use wire::achievements::{
+    CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1,
+    COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER, Completion,
+};
 
 macro_rules! authority_methods {
     () => {
@@ -58,6 +62,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             current,
             base: u16::try_from(state.owned_base_speed()).ok()?,
         })
+    }
+
+    async fn cyclopedia_achievement_page(
+        &self,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        target: Option<[u8; 16]>,
+        page: u8,
+        completion: Option<Completion>,
+    ) -> Result<Vec<u8>, ()> {
+        let target = match target {
+            Some(bytes) => crate::domain::CharacterId::from_bytes(bytes).map_err(|_| ())?,
+            None => fence.character_id,
+        };
+        let (name, facts) = self
+            .root
+            .read_cyclopedia_achievement_facts(
+                self.character,
+                self.holder,
+                fence,
+                target,
+                completion.is_some(),
+            )
+            .await
+            .map_err(|_| ())?;
+        let page = self
+            .achievements
+            .achievement_page(
+                &facts,
+                u32::from(page),
+                completion.unwrap_or(Completion::Completed),
+            )
+            .map_err(|_| ())?;
+        wire::achievements::AchievementPage {
+            character: *target.as_bytes(),
+            name,
+            page,
+        }
+        .encode()
+        .map_err(|_| ())
     }
 
     pub(super) async fn cyclopedia_character_wire(
@@ -125,6 +168,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     .map_err(|_| ())?;
                 wire::blessings_dialog::encode_holdings(&holdings).ok_or(())
+            }
+            COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER => {
+                if !admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1)
+                {
+                    return Err(());
+                }
+                let request = wire::achievements::FilteredRequest::decode(payload).map_err(|_| ())?;
+                self.cyclopedia_achievement_page(
+                    fence,
+                    request.target,
+                    request.page,
+                    Some(request.completion),
+                )
+                .await
             }
             wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB => {
                 if payload.first() == Some(&wire::blessings_dialog::SELECTOR) {
@@ -253,33 +313,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 if payload.first() == Some(&wire::achievements::SELECTOR) {
                     let request = wire::achievements::decode_request(payload).map_err(|_| ())?;
-                    let target = match request.target {
-                        Some(bytes) => {
-                            crate::domain::CharacterId::from_bytes(bytes).map_err(|_| ())?
-                        }
-                        None => fence.character_id,
-                    };
-                    let (name, facts) = self
-                        .root
-                        .read_cyclopedia_achievement_facts(
-                            self.character,
-                            self.holder,
-                            fence,
-                            target,
-                        )
-                        .await
-                        .map_err(|_| ())?;
-                    let page = self
-                        .achievements
-                        .account_achievements_page(&facts, u32::from(request.page))
-                        .map_err(|_| ())?;
-                    return wire::achievements::AchievementPage {
-                        character: *target.as_bytes(),
-                        name,
-                        page,
-                    }
-                    .encode()
-                    .map_err(|_| ());
+                    return self
+                        .cyclopedia_achievement_page(fence, request.target, request.page, None)
+                        .await;
                 }
                 let request = wire::decode_tab_request(payload).map_err(|_| ())?;
                 let target = match request.target {
@@ -314,7 +350,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             )
                             .await
                             .map_err(|error| match error {
-                                CharacterAuthorityError::Unavailable(DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded) => AdmissionRefusal::Unavailable,
+                                CharacterAuthorityError::Unavailable(error) if error.is_holder_unavailable() || matches!(error, DurabilityError::RootPassDeadlineExceeded) => AdmissionRefusal::Unavailable,
                                 _ => AdmissionRefusal::Rejected,
                             })
                     })

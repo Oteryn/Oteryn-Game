@@ -65,14 +65,15 @@ impl SkillProgressPanel {
                 return true;
             }
             self.error = Some(tr!("Skill display could not be refreshed. Try Refresh."));
-            return false;
-        }
-        if accepted && let Some(snapshot) = SkillProgressSnapshot::decode(payload) {
+        } else if accepted && let Some(snapshot) = SkillProgressSnapshot::decode(payload) {
             self.snapshot = Some(snapshot);
             self.error = None;
             return true;
+        } else {
+            self.error = Some(tr!("Skill progress could not be refreshed. Try Refresh."));
         }
-        self.error = Some(tr!("Skill progress could not be refreshed. Try Refresh."));
+        self.snapshot = None;
+        self.complete = None;
         false
     }
 }

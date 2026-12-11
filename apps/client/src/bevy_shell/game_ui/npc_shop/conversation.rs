@@ -20,6 +20,7 @@ pub(super) enum Kind {
     ChatMode,
     Send,
     Trade,
+    Repair,
     Keyword(String),
 }
 #[derive(Default)]
@@ -90,6 +91,11 @@ fn activate(
             }
         }
         Kind::Send => submission::request(&owner, &mut state, event.entity, widgets.message, actor),
+        Kind::Repair => {
+            if let Some(play) = &owner.play {
+                play.link.timed_item_open_repair(actor, &control.lines);
+            }
+        }
         Kind::Trade | Kind::Keyword(_) => {
             let text = match &control.kind {
                 Kind::Trade => "trade",
@@ -213,6 +219,17 @@ pub(super) fn project(
             Display::None
         };
     }
+    if let Ok(mut node) = nodes.get_mut(widgets.repair) {
+        node.display = if visible
+            && dialogue
+                .target
+                .is_some_and(|target| play.link.timed_item_repair_available(target))
+        {
+            Display::Flex
+        } else {
+            Display::None
+        };
+    }
     let generation = owner.generation();
     let changed = state.conversation.generation != Some(generation)
         || state.conversation.target != dialogue.target
@@ -235,6 +252,7 @@ pub(super) fn project(
         for (entity, kind) in [
             (widgets.send, Kind::Send),
             (widgets.trade, Kind::Trade),
+            (widgets.repair, Kind::Repair),
             (widgets.chat_mode, Kind::ChatMode),
         ] {
             commands.entity(entity).insert(Control {

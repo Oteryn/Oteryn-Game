@@ -165,10 +165,22 @@ fn party_rejections_preserve_disposition_and_retry_delay() {
     use crate::play::{mailbox::lock, play_channel};
     use oteryn_session::{ChatDisposition, ChatIntent, ChatOutcome};
     let (_link, _commands, outbox) = play_channel();
-    for disposition in [
-        ChatDisposition::Muted,
-        ChatDisposition::Exhausted,
-        ChatDisposition::NotAllowed,
+    for (disposition, wait_seconds, expected) in [
+        (
+            ChatDisposition::Muted,
+            17,
+            "Wait 17 seconds before speaking (Muted)",
+        ),
+        (
+            ChatDisposition::Exhausted,
+            17,
+            "Wait 17 seconds before speaking",
+        ),
+        (
+            ChatDisposition::NotAllowed,
+            0,
+            "You are not allowed in this room (No party)",
+        ),
     ] {
         lock(&outbox.0).chat_party_room.pending = true;
         outbox.chat_result(
@@ -179,14 +191,50 @@ fn party_rejections_preserve_disposition_and_retry_delay() {
                 command_id: 1,
                 status: oteryn_session::CommandStatus::Rejected,
                 disposition,
-                wait_seconds: 17,
+                wait_seconds,
                 result_server_sequence: 1,
             },
         );
         let mailbox = lock(&outbox.0);
         assert!(!mailbox.chat_party_room.pending);
-        let feedback = mailbox.chat_party_room.feedback.as_deref().unwrap_or("");
-        assert!(feedback.contains(&format!("{disposition:?}")), "{feedback}");
-        assert!(feedback.contains("17"), "{feedback}");
+        assert_eq!(mailbox.chat_party_room.feedback.as_deref(), Some(expected));
     }
+}
+
+#[test]
+fn party_chat_opens_from_the_channel_dialog_when_negotiated() -> Result<(), &'static str> {
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    let party_row = |link: &crate::play::PlayLink| {
+        link.chat_channel_dialog()
+            .1
+            .iter()
+            .position(|caption| caption == "Party Chat")
+    };
+    assert_eq!(party_row(&link), None);
+    outbox.chat_party_room_initialize(true);
+    link.chat_channel_dialog_open();
+    let row = party_row(&link).ok_or("missing Party Chat row")?;
+    link.chat_channel_dialog_select(row);
+    assert!(link.chat_channel_dialog_confirm());
+    assert!(link.chat_party_room_panel().open);
+    assert!(!link.chat_channel_dialog().0.open);
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
+fn lane03_party_chat_send_blocks_a_character_with_no_party() {
+    use crate::play::{mailbox::lock, play_channel};
+    let (link, mut commands, outbox) = play_channel();
+    outbox.chat_party_room_initialize(true);
+    lock(&outbox.0).party.state = Some(oteryn_client_runtime::party::party::PartyResult::refused(
+        oteryn_client_runtime::party::party::PartyDisposition::Ok,
+    ));
+    link.chat_party_room_text("hello".into());
+    link.chat_party_room_send();
+    assert!(commands.try_recv().is_err());
+    let panel = link.chat_party_room_panel();
+    assert!(!panel.pending);
+    assert_eq!(panel.text, "hello");
+    assert_eq!(panel.feedback.as_deref(), Some("No party"));
 }

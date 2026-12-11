@@ -84,6 +84,8 @@ fn npc_shop_actions_reach_the_session_and_render_real_encoded_replies()
             let runtime = oteryn_client_runtime::ClientRuntime::new()?;
             runtime.block_on(async {
                 let (link, incoming, outbox) = play_channel();
+                let intent = npc_shop::NpcShopIntent { offer_index: 0, ..offer() };
+                outbox.push(vec![lifecycle::catalogue(intent.catalogue_revision)]);
                 let task = tokio::spawn(run_session(Peer, incoming, outbox));
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while !link.npc_shop_panel().selected {
@@ -91,14 +93,14 @@ fn npc_shop_actions_reach_the_session_and_render_real_encoded_replies()
                     }
                 })
                 .await?;
-                link.npc_shop_request(Intent::Look(offer()));
+                link.npc_shop_request(Intent::Look(intent));
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while !panel_text(&link.npc_shop_panel()).contains("polished") {
                         tokio::task::yield_now().await;
                     }
                 })
                 .await?;
-                link.npc_shop_request(Intent::SellAll(offer()));
+                link.npc_shop_request(Intent::SellAll(intent));
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while !panel_text(&link.npc_shop_panel()).contains("3 units") {
                         tokio::task::yield_now().await;
@@ -145,7 +147,9 @@ fn closed_server_shop_retains_inline_refusal_and_removes_tradeable_quotes() {
     let panel = link.npc_shop_panel();
     assert!(panel.open);
     assert!(panel.live.quotes().is_empty());
-    assert!(panel.live.text().contains("NotInRange"));
+    let text = panel.live.text();
+    assert_eq!(text.lines().nth(1), Some("NPC shop refused: not in range"));
+    assert_eq!(text.lines().nth(2), Some("Trade refused: Move closer to the NPC"));
 }
 
 struct HouseViewsPeer {
@@ -223,3 +227,156 @@ fn npc_shop_retains_twenty_fifth_container_source_only_when_negotiated()
 }
 
 include!("options.rs");
+
+#[test]
+fn packed_quotes_reach_the_live_shop() -> Result<(), String> {
+    use oteryn_protocol_oteryn::trade_details::{NpcPackedQuote, NpcQuoteDetails};
+    use oteryn_session::{AppliedDelta, npc_service as wire};
+    let (link, _, outbox) = play_channel();
+    crate::play::mailbox::lock(&outbox.0).npc_shop.live.options_selected = true;
+    let window = wire::NpcTradeWindow {
+        open: Some((offer().npc_actor, 7)),
+        offers: vec![wire::NpcOffer {
+            item_definition_ref: 42,
+            side: wire::NpcTradeSide::Buy,
+            count: 1,
+            unit_price: 3,
+        }],
+        details: vec![NpcQuoteDetails {
+            name: "meat".into(),
+            maximum_quantity: 2_000,
+            packed: Some(NpcPackedQuote {
+                maximum_quantity: 4_000,
+                stack_maximum: 100.try_into().map_err(|_| "stack size")?,
+            }),
+        }],
+    };
+    let payload = wire::encode_npc_trade_window_selected(&window, true, true)
+        .map_err(|error| format!("{error:?}"))?;
+    let value = wire::decode_npc_trade_window_selected(&payload, true, true)
+        .map_err(|error| format!("{error:?}"))?;
+    outbox.push(vec![SessionEvent::NpcTradeWindow(AppliedDelta {
+        server_sequence: 1,
+        base_revision: 0,
+        new_revision: 1,
+        value,
+    })]);
+    let mut shop = link.npc_shop_panel().live;
+    let quote = *shop.quotes().first().ok_or("packed quote")?;
+    assert_eq!(shop.maximum_amount(quote), 2_000);
+    assert!(shop.set_options(oteryn_client_ui::npc_shop::ShopOptions {
+        buy_in_backpacks: true,
+        ..Default::default()
+    }));
+    assert_eq!(shop.maximum_amount(quote), 4_000);
+    assert_eq!(shop.total(quote, 2_000), "2000 items; 6020 gold (bags: 1, fee: 20 gold)");
+    assert_eq!(shop.total(quote, 2_001), "2001 items; 6043 gold (bags: 2, fee: 40 gold)");
+    assert!(!shop.valid_amount(quote, 4_001));
+    Ok(())
+}
+
+mod lifecycle {
+    include!("lifecycle.rs");
+}
+
+#[test]
+fn npc_sell_all_reads_original_receipt_after_readmission()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use crate::play::{PlayLink, tests::tests_audit::wire_admission};
+    use oteryn_protocol_oteryn as wire;
+    use oteryn_session::{read_frame, write_frame};
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let world = "00000000-0000-7000-8000-000000000014";
+                    for selected in [false, true] {
+                        let mut caps = vec![3, 6, 81];
+                        if selected {
+                            caps.push(npc_shop::CAPABILITY_NPC_SHOP_RECEIPT_V1);
+                        }
+                        let (session, mut peer) = wire_admission(1, &caps, None).await?;
+                        let session = session?;
+                        let original = session.next_command_receipt_key()?;
+                        let (link, incoming, outbox) =
+                            PlayLink::admitted_play_channel(world, "receipt-sale");
+                        outbox.push(vec![lifecycle::catalogue(7)]);
+                        let task = tokio::spawn(run_session(session, incoming, outbox));
+                        tokio::time::timeout(Duration::from_secs(2), async {
+                            while !link.npc_shop_panel().selected {
+                                tokio::task::yield_now().await;
+                            }
+                        })
+                        .await?;
+                        link.npc_shop_request(Intent::SellAll(npc_shop::NpcShopIntent {
+                            offer_index: 0,
+                            ..offer()
+                        }));
+                        let frame =
+                            tokio::time::timeout(Duration::from_secs(2), read_frame(&mut peer))
+                                .await??;
+                        let sale = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+                        assert_eq!(sale.command_id, original.original_command_id.get());
+                        assert_eq!(
+                            npc_shop::decode_npc_shop_intent(sale.payload)
+                                .map_err(|e| format!("{e:?}"))?
+                                .action,
+                            npc_shop::NpcShopAction::SellAll
+                        );
+                        drop(peer);
+                        task.await?;
+
+                        let (session, mut peer) = wire_admission(2, &caps, None).await?;
+                        let (link, incoming, outbox) =
+                            PlayLink::admitted_play_channel(world, "receipt-sale");
+                        let task = tokio::spawn(run_session(session?, incoming, outbox));
+                        let query =
+                            tokio::time::timeout(Duration::from_millis(250), read_frame(&mut peer))
+                                .await;
+                        if selected {
+                            let frame = query
+                                .map_err(|_| "negotiated sale receipt was never queried")??;
+                            let query = wire::decode_wire_envelope(&frame)?.client_command(2)?;
+                            assert_eq!(query.command_type, npc_shop::COMMAND_TYPE_NPC_SHOP);
+                            assert_eq!(
+                                npc_shop::decode_receipt_query(query.payload),
+                                Some(original)
+                            );
+                            let body = npc_shop::ReceiptReply::Sold { units: 3, gold: 36 }.encode();
+                            write_frame(
+                                &mut peer,
+                                &wire::encode_command_result(
+                                    2,
+                                    41,
+                                    query.command_id,
+                                    CommandStatus::Accepted,
+                                    &body,
+                                )?,
+                            )
+                            .await?;
+                            tokio::time::timeout(Duration::from_secs(2), async {
+                                while !panel_text(&link.npc_shop_panel()).contains("3 units") {
+                                    tokio::task::yield_now().await;
+                                }
+                            })
+                            .await?;
+                        } else {
+                            assert!(query.is_err(), "legacy admission sent a receipt query");
+                            assert!(link.npc_shop_panel().result.is_none());
+                        }
+                        drop(link);
+                        task.await?;
+                    }
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "NPC shop receipt scenario panicked")?
+}
+
+#[path = "receipt_repairs.rs"]
+mod receipt_repairs;

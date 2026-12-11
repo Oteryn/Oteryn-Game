@@ -33,8 +33,8 @@ impl Stepper for Peer {
             .map_err(|_| SessionError::SessionUnusable)?;
         Ok(TaskBoardResponse {
             status: CommandStatus::Accepted,
-            reply: task_board::decode_task_board_reply(&payload)
-                .map_err(|_| SessionError::SessionUnusable)?,
+            reply: Some(task_board::decode_task_board_reply(&payload)
+                .map_err(|_| SessionError::SessionUnusable)?),
         })
     }
     async fn feature(

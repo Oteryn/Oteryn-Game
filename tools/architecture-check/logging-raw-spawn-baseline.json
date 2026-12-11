@@ -1,4 +1,10 @@
 {
+  "apps/game-server": [
+    "apps/game-server/src/qualification.rs:1638"
+  ],
+  "crates/gameplay/durability": [
+    "crates/gameplay/durability/src/durability/db.rs:1674"
+  ],
   "crates/identity": [
     "crates/identity/src/lib.rs:241"
   ]

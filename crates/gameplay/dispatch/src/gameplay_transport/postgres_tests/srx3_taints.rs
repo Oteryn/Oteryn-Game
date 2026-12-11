@@ -7,12 +7,19 @@ use crate::gameplay_transport::item_fence_of;
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1;
 
+#[path = "client_e2e/w11.rs"]
+mod client_e2e;
+
 #[test]
 fn srx3_taints_postgres_native_query_private_expiry_and_session_fence() -> TestResult {
+    taints(false)
+}
+
+fn taints(client: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("srx3-taints", || {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("srx3-taints", move || {
         run(async |admin| {
             reset();
             let h = Harness::create_with_admission_seed(admin, "srx3_taints", true, false).await?;
@@ -86,6 +93,14 @@ fn srx3_taints_postgres_native_query_private_expiry_and_session_fence() -> TestR
             sqlx::query("INSERT INTO game_character_rotten_blood(character_id,regular_taints,child_flags,final_taint,completed,last_cleanse_at) VALUES(encode($1,'hex')::uuid,3,15,true,false,NULL)")
                 .bind(character.as_bytes().as_slice()).execute(&mut *historical).await?;
             historical.commit().await?;
+            if client {
+                let result = client_e2e::exercise(&h, &owner, admitted).await;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                h.cleanup().await?;
+                return result;
+            }
             let (status, bytes) =
                 super::boss_encounter_fixtures::exchange_kind(&owner, &mut admitted, 2, 133, &[16, 1])
                     .await?;
@@ -209,7 +224,7 @@ fn srx3_taints_postgres_census_over_one_work_page_keeps_every_current_player() -
                 .await
                 .map_err(|_| "unresolved actual scope lane")?;
             let mut context = (&h.root, &recovery, &h.node, &runtime, &permit, &actors);
-            let facts = h.root.try_issue_semantic_pass()?.run_with_context(&mut context,
+            let facts = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?.run_with_context(&mut context,
                 move |holder, deadline, context| Box::pin(async move {
                     use crate::durability::spell_item_transaction::{
                         assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
@@ -312,7 +327,7 @@ fn srx3_taints_postgres_visible_grace_keeps_data_without_restoring_input() -> Te
                     .await,
                 crate::gameplay_transport::connection::ControlLossResult::Recorded
             );
-            let permit = owner.spell_lane_permit().await.ok_or("actual scope lane")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("actual scope lane")?;
             let runtime = deps.runtime.lock().await;
             {
                 let states = owner.states.spell_states.lock().await;
@@ -327,7 +342,7 @@ fn srx3_taints_postgres_visible_grace_keeps_data_without_restoring_input() -> Te
             }
             let actors = [(deps.actor, deps.admitted.game_session_id)];
             let mut context = (&owner, &*runtime, &permit, &actors);
-            let facts = h.root.try_issue_semantic_pass()?.run_with_context(&mut context,
+            let facts = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?.run_with_context(&mut context,
                 move |holder, deadline, context| Box::pin(async move {
                     use crate::durability::spell_item_transaction::{assert_spell_item_scope_in_transaction, begin_spell_owner_transaction};
                     let (owner, runtime, permit, actors) = context;

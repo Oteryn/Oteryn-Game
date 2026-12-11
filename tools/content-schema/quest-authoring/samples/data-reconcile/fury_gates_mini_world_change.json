@@ -1,0 +1,160 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.fury_gates_mini_world_change",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "coverage_check": "questlog/manifest.json#/source_checks/script_coverage_holds/1",
+            "semantics": {
+              "operation": "At startup choose one configured gate uniformly, load its map and store its index in GlobalStorage.FuryGates. Schedule the configured announcement after 60000 ms. A player step-in first requires a valid active gate index. On action 9710 require premium, promotion and level 60 or higher or return the player to their prior tile. On action 9715 send the player to the active gate exit.",
+              "entry_action_id": 9710,
+              "entry_destination": [
+                33290,
+                31786,
+                13
+              ],
+              "exit_action_id": 9715,
+              "exits_by_map": {
+                "abdendriel": [
+                  32680,
+                  31720,
+                  7
+                ],
+                "ankrahmun": [
+                  33269,
+                  32841,
+                  7
+                ],
+                "carlin": [
+                  32263,
+                  31848,
+                  7
+                ],
+                "darashia": [
+                  33304,
+                  32371,
+                  7
+                ],
+                "edron": [
+                  33221,
+                  31923,
+                  7
+                ],
+                "kazordoon": [
+                  32575,
+                  31981,
+                  7
+                ],
+                "libertybay": [
+                  32348,
+                  32693,
+                  7
+                ],
+                "porthope": [
+                  32530,
+                  32712,
+                  7
+                ],
+                "thais": [
+                  32265,
+                  32164,
+                  7
+                ],
+                "venore": [
+                  32834,
+                  32082,
+                  7
+                ]
+              }
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/world_changes/fury_gates.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/world_changes/fury_gates.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/world_changes/fury_gates.lua",
+                "line": 28
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/world_changes/fury_gates.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/world_changes/fury_gates.lua",
+                "line": 32
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/world_changes/fury_gates.lua",
+                "line": 46
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/world_changes/fury_gates.lua",
+                "line": 51
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/world_changes/fury_gates.lua",
+                "line": 52
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/world_changes/fury_gates.lua",
+                "line": 53
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/world_changes/fury_gates.lua",
+                "line": 60
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/world_changes/fury_gates.lua",
+                "line": 62
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/world_changes/fury_gates.lua",
+                "line": 64
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/world_changes/fury_gates.lua",
+        "line": 20
+      }
+    }
+  ],
+  "unresolved": []
+}

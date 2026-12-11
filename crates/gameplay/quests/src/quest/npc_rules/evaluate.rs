@@ -452,6 +452,7 @@ fn plan_with_teleport(
                             | NpcRuleEffect::EndConversation { .. }
                             | NpcRuleEffect::Experience { .. }
                             | NpcRuleEffect::Achievement { .. }
+                            | NpcRuleEffect::BigfootSoulMelody
                     )
                 {
                     return Err(NpcRuleError::MissingNativeResolution(rule.key.clone()));
@@ -557,6 +558,10 @@ fn plan_with_teleport(
     Ok(None)
 }
 
+pub(super) fn soul_melody_track(note: u8) -> String {
+    format!("oteryn:quest-progress/quest/u9_60/bigfoots_burden/melody_tone{note}")
+}
+
 fn resolve_native<'a>(
     effect: &NpcRuleEffect,
     rule: &str,
@@ -574,9 +579,9 @@ fn resolve_native<'a>(
             if track == &format!("{prefix}matchmaker_id_needed") && (15809..=15815).contains(value)),
         NpcRuleEffect::BigfootSoulMelody => {
             resolved.len() == 7
-                && resolved.iter().enumerate().all(|(index, effect)| {
+                && (1..=7).zip(resolved.iter()).all(|(note, effect)| {
                     matches!(effect, NpcRuleEffect::Set { track, value }
-                if track == &format!("{prefix}melody_tone{}", index + 1) && (1..=4).contains(value))
+                if track == &soul_melody_track(note) && (1..=4).contains(value))
                 })
         }
         _ => false,

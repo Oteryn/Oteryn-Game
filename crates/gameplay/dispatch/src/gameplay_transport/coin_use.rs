@@ -4,12 +4,14 @@ use super::item_ref_admission::NativeItemWeights;
 use super::{ComposedFreshAdmission, item_view::ItemKey};
 use crate::domain::currency::Coin;
 use crate::domain::timed_item::TimedValues;
+use crate::durability::DurabilityError;
 use crate::durability::coin_exchange::{
-    CoinConverter, CoinExchangeRequest, MAGIC_CONVERTER_ACTIVE, MAGIC_CONVERTER_INACTIVE,
+    CoinConverter, CoinExchangeFailure, CoinExchangeRequest, MAGIC_CONVERTER_ACTIVE,
+    MAGIC_CONVERTER_INACTIVE,
 };
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_timed_state::TimedDefinitionFacts;
-use crate::durability::item_use::ItemUseInventory;
+use crate::durability::item_use::{ItemUseError, ItemUseInventory};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
 use oteryn_gameplay_economy::coin_exchange::CoinExchange;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -67,6 +69,23 @@ fn not_possible() -> UseOutcome {
         disposition: UseDisposition::NotPossible,
         ..UseOutcome::rejected()
     }
+}
+
+fn exchange_refusal(failure: CoinExchangeFailure) -> Option<UseOutcome> {
+    if failure.retained_item_use
+        || (failure.issued
+            && !matches!(
+                failure.error,
+                DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout
+            ))
+    {
+        super::command_write::record_unresolved();
+        return None;
+    }
+    if !failure.issued {
+        super::command_write::record_prewrite_read_error(&failure.error);
+    }
+    Some(UseOutcome::rejected())
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -136,11 +155,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(UseOutcome::rejected());
         }
-        let permit = self.spell_lane_permit().await?;
+        let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+            super::CheckoutOutcome::Acquired(permit) => permit,
+            super::CheckoutOutcome::Busy(busy) => {
+                super::park_command(busy);
+                return None;
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                super::report_checkout_failure(&error);
+                return Some(UseOutcome::rejected());
+            }
+        };
         let transaction = super::npc_trade_command::derived(
             b"oteryn:magic-converter-toggle:v1",
             command.game_session_id,
             command.command_id,
+        );
+        self.mark_use_receipt(
+            command,
+            Some(super::session_ingress::UseReceipt::MagicConverter {
+                transaction,
+                converter,
+            }),
         );
         match self
             .root
@@ -175,6 +211,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
             }
             Ok(None) => Some(not_possible()),
+            Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout) => {
+                Some(UseOutcome::rejected())
+            }
+            Err(DurabilityError::CommitOutcomeUnknown) => {
+                // Keep the exact toggle receipt binding for recovery. Retrying the
+                // intent as a fresh toggle could reverse the committed operation.
+                super::command_write::record_unresolved();
+                None
+            }
             Err(_) => None,
         }
     }
@@ -248,7 +293,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let runtime = self.runtime.lock().await;
             super::npc_command::bank_coin_definitions(self, &runtime).map(|(a, b, c)| [a, b, c])
         };
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return true;
         };
         let request = CoinExchangeRequest {
@@ -270,7 +315,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 CommandRef::new(session, command_id),
                 Some(request),
                 Some(source),
-                Some(&NativeItemWeights(native).with_wheel(self.premium_coordinator)),
+                Some(&NativeItemWeights(native).for_admission(self)),
                 coins,
                 Some((CoinConverter::Magic(converter.item.item_instance_id), facts)),
             )
@@ -340,7 +385,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
             };
             let facts = converter_facts(&definition)?;
-            let permit = self.spell_lane_permit().await?;
+            let permit = self.optional_spell_lane_permit().await?;
             let coins = {
                 let runtime = self.runtime.lock().await;
                 super::npc_command::bank_coin_definitions(self, &runtime).map(|(a, b, c)| [a, b, c])
@@ -349,6 +394,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 command.game_session_id,
                 CommandId::new(command.command_id).ok()?,
             );
+            if !self.bind_use_receipt_owner(command, Some(super::session_ingress::UseReceipt::Coin))
+            {
+                return Some(Err(()));
+            }
             match self
                 .root
                 .exchange_carried_coins(
@@ -359,7 +408,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     reference,
                     None,
                     Some(coin_item),
-                    Some(&NativeItemWeights(native).with_wheel(self.premium_coordinator)),
+                    Some(&NativeItemWeights(native).for_admission(self)),
                     coins,
                     Some((CoinConverter::Gold(converter), facts)),
                 )
@@ -376,7 +425,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }));
                 }
                 Ok(None) => {}
-                Err(_) => return Some(Err(())),
+                Err(error) => return Some(exchange_refusal(error).ok_or(())),
             }
         }
         let converter_definition = converter_definition?;
@@ -416,7 +465,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.1.notified().await;
         }
         // Checkpoint savers hold the spell lane before taking runtime.
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let runtime = self.runtime.lock().await;
         {
             let states = self.states.spell_states.lock().await;
@@ -425,7 +474,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(Ok(UseOutcome::rejected()));
             }
         }
-        let content = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let content = NativeItemWeights(native).for_admission(self);
         let coins =
             super::npc_command::bank_coin_definitions(self, &runtime).map(|(a, b, c)| [a, b, c]);
         let request = CoinExchangeRequest {
@@ -441,6 +490,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command.game_session_id,
             CommandId::new(command.command_id).ok()?,
         );
+        if !self.bind_use_receipt_owner(command, Some(super::session_ingress::UseReceipt::Coin)) {
+            return Some(Err(()));
+        }
         match self
             .root
             .exchange_carried_coins(
@@ -465,8 +517,85 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
                 ..UseOutcome::rejected()
             })),
-            Ok(None) | Err(_) => Some(Err(())),
+            Err(error) => Some(exchange_refusal(error).ok_or(())),
+            Ok(None) => Some(Err(())),
         }
+    }
+
+    pub(super) async fn recover_coin_use(
+        &self,
+        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        reference: CommandRef,
+    ) -> Option<UseDisposition> {
+        use crate::durability::coin_exchange::CoinUseReceipt;
+
+        let receipt = self
+            .root
+            .read_coin_use_receipt(self.character, fence, reference)
+            .await
+            .ok()?;
+        let changed = match receipt {
+            None => return Some(UseDisposition::Rejected),
+            Some(CoinUseReceipt::Finalized(changed)) => changed,
+            // Acceptance commits before conversion for plain coin USE as well.
+            Some(CoinUseReceipt::Pending { source, converter }) => {
+                let native = self.active_generation?.native_gameplay()?;
+                let converter = match converter {
+                    None => None,
+                    Some(tool @ CoinConverter::Gold(id)) => {
+                        let inventory = self
+                            .root
+                            .read_item_use_inventory(self.character, self.holder, fence)
+                            .await
+                            .ok()?;
+                        let definition = inventory
+                            .backpack
+                            .iter()
+                            .flat_map(|bag| &bag.entries)
+                            .find(|entry| entry.item.item_instance_id == id)
+                            .map(|entry| entry.item.definition.clone());
+                        let definition = match definition {
+                            Some(definition) => definition,
+                            None => TypedDefinitionRef {
+                                family: "Item".into(),
+                                production_key: GOLD_CONVERTER.into(),
+                                revision_ref: native.item_index()?.revision(GOLD_CONVERTER)?.into(),
+                            },
+                        };
+                        Some((tool, converter_facts(&definition)?))
+                    }
+                    Some(CoinConverter::Magic(_)) => return None,
+                };
+                let content = NativeItemWeights(native).for_admission(self);
+                let coins = {
+                    let runtime = self.runtime.lock().await;
+                    super::npc_command::bank_coin_definitions(self, &runtime)
+                        .map(|(gold, platinum, crystal)| [gold, platinum, crystal])
+                };
+                self.root
+                    .exchange_carried_coins(
+                        permit,
+                        self.character,
+                        self.holder,
+                        fence,
+                        reference,
+                        None,
+                        Some(source),
+                        Some(&content),
+                        coins,
+                        converter,
+                    )
+                    .await
+                    .ok()??
+                    .changed
+            }
+        };
+        Some(if changed {
+            UseDisposition::Committed
+        } else {
+            UseDisposition::NotPossible
+        })
     }
 
     pub(super) async fn use_coin(
@@ -486,10 +615,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.states
             .command_ingress
             .set_use_receipt(reference, Some(super::session_ingress::UseReceipt::Coin));
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return Some(None);
         };
-        let content = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let content = NativeItemWeights(native).for_admission(self);
         let outcome = |changed| {
             Some(Some(UseOutcome {
                 disposition: if changed {
@@ -528,7 +657,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return None;
             }
             Ok(None) => {}
-            Err(_) => return Some(None),
+            Err(error) => {
+                if !error.issued && !error.retained_item_use {
+                    self.states.command_ingress.set_use_receipt(reference, None);
+                }
+                return Some(exchange_refusal(error));
+            }
         }
         // A carried non-coin is not ours, whatever its fence; its own owner refuses it.
         if let Ok(Some(backpack)) = self
@@ -549,7 +683,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(inventory) => inventory,
-            Err(_) => return Some(None),
+            Err(ItemUseError::AuthorityRejected) => {
+                // A failed live fence is distinct from a known conversion refusal.
+                self.states.command_ingress.set_use_receipt(reference, None);
+                return Some(None);
+            }
+            Err(_) => {
+                self.states.command_ingress.set_use_receipt(reference, None);
+                super::command_write::record_read_failed();
+                return Some(Some(UseOutcome::rejected()));
+            }
         };
         let coin = inventory
             .backpack
@@ -588,6 +731,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let coins = super::npc_command::bank_coin_definitions(self, &runtime)
             .map(|(gold, platinum, crystal)| [gold, platinum, crystal]);
+        drop(runtime);
         // These legacy columns are inert for item origin; 0336 constrains their sentinel shape.
         let request = CoinExchangeRequest {
             exchange,
@@ -615,12 +759,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(Some(receipt)) => outcome(receipt.changed),
-            _ => Some(None),
+            Err(error) => Some(exchange_refusal(error)),
+            Ok(None) => Some(None),
         }
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -634,6 +779,30 @@ mod tests {
 
     fn charges(semantics: &serde_json::Value) -> Option<u64> {
         semantics["charges"]["value"]["count"]["value"].as_u64()
+    }
+
+    #[test]
+    fn definitive_rollback_keeps_a_retained_coin_use_recoverable() {
+        for (issued, retained_item_use, expected) in [
+            (true, false, Some(UseDisposition::Rejected)),
+            (true, true, None),
+            (false, true, None),
+        ] {
+            for error in [
+                DurabilityError::CommitRejected,
+                DurabilityError::CommitTransactionTimeout,
+            ] {
+                assert_eq!(
+                    exchange_refusal(CoinExchangeFailure {
+                        error,
+                        issued,
+                        retained_item_use,
+                    })
+                    .map(|outcome| outcome.disposition),
+                    expected,
+                );
+            }
+        }
     }
 
     #[test]

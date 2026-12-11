@@ -1,4 +1,5 @@
 //! The original familiar clean end must settle before logout or loss can pass its guard.
+use super::kill_reward_e2e_fixtures::scenario_thread::{self, pin_future};
 use super::*;
 use crate::durability::character_familiar::{FamiliarCleanEndResolution, FamiliarStateOccurrence};
 use crate::durability::fresh_admission::ExpiredLossReleaseV1;
@@ -20,9 +21,17 @@ fn familiar_logout_uncommitted_busy_retries_logout_after_proven_absence_postgres
     scenario(false, Finish::Logout)
 }
 
+// Keep the existing loss regression name for test-list continuity. A committed
+// clean end now observes Terminal when the loss path asks for reconnect grace.
 #[test]
 fn familiar_logout_committed_unknown_allows_loss_and_grace_without_replay_postgres() -> TestResult {
     scenario(true, Finish::Loss)
+}
+
+#[test]
+fn familiar_kept_logout_queues_for_holder_before_later_foreground_checkout_postgres() -> TestResult
+{
+    scenario(true, Finish::ContendedLoss)
 }
 
 #[test]
@@ -50,19 +59,23 @@ fn logout_training_refusal_releases_kill_hold_before_retry_postgres() -> TestRes
 enum Finish {
     Logout,
     Loss,
+    ContendedLoss,
     TrainingRefused,
     Terminal,
     RetiredOwner,
 }
 
 fn scenario(committed: bool, finish: Finish) -> TestResult {
-    // This helper owns a 64 MiB scenario thread and skips only route-less lanes.
-    kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario_thread::run_async_with_stack(scenario_thread::LARGE_STACK_BYTES, async move |admin| {
         let name = match (committed, finish) {
             (true, Finish::Logout) => "familiar_logout_known_retry",
             (false, Finish::Logout) => "familiar_logout_absent_retry",
             (true, Finish::Loss) => "familiar_logout_known_loss",
             (false, Finish::Loss) => "familiar_logout_absent_loss",
+            (_, Finish::ContendedLoss) => "familiar_logout_contended_loss",
             (_, Finish::TrainingRefused) => "logout_training_kill_hold",
             (_, Finish::Terminal) => "familiar_logout_terminal",
             (_, Finish::RetiredOwner) => "familiar_logout_retired",
@@ -128,9 +141,19 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
         // physical familiar. Hide only a real commit acknowledgement, or hold
         // the real root precisely after retention and before the write attempt.
         let (first, writes) = owner
-            .test_familiar_clean_end_probe(owner.logout_session(admitted), Some(committed))
+            .test_familiar_clean_end_probe(
+                pin_future(|| owner.logout_session(admitted)),
+                Some(committed),
+            )
             .await;
-        assert_eq!(first, LogoutReply::Result(LogoutResult::Busy));
+        assert_eq!(
+            first,
+            if committed {
+                LogoutReply::Unknown
+            } else {
+                LogoutReply::Result(LogoutResult::Busy)
+            }
+        );
         assert_eq!(
             writes, 1,
             "the first logout reaches the real familiar writer"
@@ -168,7 +191,7 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
 
         // Neither a missing holder nor another actor end is proof that this
         // original disappeared. Both must leave its exact snapshot retained.
-        let held = h.root.try_issue_semantic_pass()?;
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
         assert!(
             !owner
                 .reconcile_pending_familiar_logout(actor, session)
@@ -184,16 +207,11 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
             vec![original.clone()]
         );
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        let other_end =
+            FamiliarActorEnd::Logout(transport, attempt.checked_add(1).ok_or("attempt overflow")?);
         let (other, writes) = owner
             .test_familiar_clean_end_probe(
-                owner.save_familiar_logout(
-                    actor,
-                    session,
-                    FamiliarActorEnd::Logout(
-                        transport,
-                        attempt.checked_add(1).ok_or("attempt overflow")?,
-                    ),
-                ),
+                pin_future(|| owner.save_familiar_logout(actor, session, other_end)),
                 None,
             )
             .await;
@@ -277,7 +295,7 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
                         GameSessionState::Active
                     );
                 }
-                Finish::Logout | Finish::Loss | Finish::TrainingRefused => {
+                Finish::Logout | Finish::Loss | Finish::ContendedLoss | Finish::TrainingRefused => {
                     return Err("not a refusal case".into());
                 }
             }
@@ -303,9 +321,49 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
         }
 
         match finish {
+            Finish::ContendedLoss => {
+                let holder =
+                    crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+                let registered = std::sync::Arc::new(tokio::sync::Notify::new());
+                let finishing = crate::gameplay_transport::HOLDER_TICKET_REGISTERED.scope(
+                    std::sync::Arc::clone(&registered),
+                    crate::durability::DurabilityRoot::with_holder_owner(pin_future(|| {
+                        owner.lose_control(admitted, Duration::ZERO, None)
+                    })),
+                );
+                tokio::pin!(finishing);
+                tokio::select! {
+                    registered = tokio::time::timeout(Duration::from_secs(1), registered.notified()) => registered?,
+                    result = &mut finishing => return Err(format!("kept logout ended before ticket registration: {result:?}").into()),
+                }
+                holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                assert!(
+                    h.root.holder_contended(),
+                    "returned holder must be reserved for logout"
+                );
+                assert!(matches!(
+                    crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass()),
+                    Err(crate::durability::DurabilityError::RootNotReady)
+                ));
+                assert_eq!(finishing.await, ControlLossResult::Terminal);
+                eprintln!("FAMILIAR_KEPT_LOGOUT_FIFO POSTGRES_CASE_COMPLETED");
+            }
+            Finish::Logout | Finish::Loss if committed => {
+                let (loss, writes) = owner
+                    .test_familiar_clean_end_probe(
+                        pin_future(|| owner.lose_control(admitted, Duration::ZERO, None)),
+                        None,
+                    )
+                    .await;
+                assert_eq!(loss, ControlLossResult::Terminal);
+                assert_eq!(writes, 0);
+            }
             Finish::Logout => {
                 let (reply, writes) = owner
-                    .test_familiar_clean_end_probe(owner.logout_session(admitted), None)
+                    .test_familiar_clean_end_probe(
+                        pin_future(|| owner.logout_session(admitted)),
+                        None,
+                    )
                     .await;
                 assert_eq!(reply, LogoutReply::Result(LogoutResult::Accepted));
                 assert_eq!(writes, if committed { 0 } else { 1 });
@@ -322,9 +380,12 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
                 let mut unbound = admitted;
                 unbound.item_fence = None;
                 let (reply, writes) = owner
-                    .test_familiar_clean_end_probe(owner.logout_session(unbound), None)
+                    .test_familiar_clean_end_probe(
+                        pin_future(|| owner.logout_session(unbound)),
+                        None,
+                    )
                     .await;
-                assert_eq!(reply, LogoutReply::Result(LogoutResult::Busy));
+                assert_eq!(reply, LogoutReply::Unknown);
                 assert_eq!(
                     writes, 1,
                     "this retry must reach the writer after the kill seal"
@@ -349,18 +410,21 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
                     assert_eq!(attack.kills().holders(principal), None);
                     assert_eq!(attack.kills().parked(principal), None);
                 }
-                // The precommit refusal must not retain a committing kill mark
-                // for this still-active principal or replay its familiar write.
-                let (reply, writes) = owner
-                    .test_familiar_clean_end_probe(owner.logout_session(admitted), None)
+                // The terminal release takes over the fence without replaying
+                // the familiar write or requiring the client to retry logout.
+                let (loss, writes) = owner
+                    .test_familiar_clean_end_probe(
+                        pin_future(|| owner.lose_control(admitted, Duration::ZERO, None)),
+                        None,
+                    )
                     .await;
-                assert_eq!(reply, LogoutReply::Result(LogoutResult::Accepted));
+                assert_eq!(loss, ControlLossResult::Terminal);
                 assert_eq!(writes, 0);
             }
             Finish::Loss => {
                 let (loss, writes) = owner
                     .test_familiar_clean_end_probe(
-                        owner.lose_control(admitted, Duration::ZERO, None),
+                        pin_future(|| owner.lose_control(admitted, Duration::ZERO, None)),
                         None,
                     )
                     .await;
@@ -413,7 +477,7 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
                 let (released, writes) = tokio::time::timeout(
                     wait,
                     owner.test_familiar_clean_end_probe(
-                        owner.release_after_grace(admitted),
+                        pin_future(|| owner.release_after_grace(admitted)),
                         Some(true),
                     ),
                 )

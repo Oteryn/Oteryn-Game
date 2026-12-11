@@ -62,7 +62,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(())
     }
     async fn apply_claustrophobic_cue(&self, cue: &ClaustrophobicRaidCue) -> Result<(), ()> {
-        let permit = self.spell_lane_permit().await.ok_or(())?;
+        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let mut runtime = self.runtime.lock().await;
         let room = self.effective_rooms().gate_monster_ai().ok_or(())?;
         let active = self.active_generation.ok_or(())?;
@@ -78,7 +78,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Err(());
         };
-        let pass = self.root.try_issue_semantic_pass().map_err(|_| ())?;
+        let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                Err(())
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                Err(())
+            }
+        })?;
         let mut work = (
             self,
             &mut *runtime,

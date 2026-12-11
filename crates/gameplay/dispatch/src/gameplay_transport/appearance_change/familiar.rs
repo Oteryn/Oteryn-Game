@@ -20,7 +20,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let active = self.active_generation?.native_gameplay()?;
         let (_, content) = self.appearance_context()?;
-        let _permit = self.spell_lane_permit().await?;
+        let _permit = self.optional_spell_lane_permit().await?;
         let fence =
             super::super::character_gameplay_fence::current(self, command.game_session_id, false)
                 .await?;

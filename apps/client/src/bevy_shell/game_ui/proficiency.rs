@@ -13,10 +13,15 @@ use super::{
     GameModal,
     modal::ModalGuard,
 };
-use crate::play::feature_0195_weapon_proficiency::view::ProficiencyAction as ModelAction;
+use crate::play::feature_0195_weapon_proficiency::{
+    protocol::receipt::{RecoveryGuidance, RecoveryPresentation},
+    view::ProficiencyAction as ModelAction,
+};
 #[derive(Clone, Copy)]
 enum Kind {
     Close,
+    AcknowledgeNotice,
+    LogoutToReconnect,
     Refresh,
     Filter(filters::Change),
     Weapon(usize),
@@ -32,7 +37,7 @@ enum Kind {
     Modify(usize),
     Shape(oteryn_client_ui::weapon_proficiency::Intent),
 }
-use bevy::{prelude::*, ui_widgets::Activate};
+use bevy::{prelude::*, ui::InteractionDisabled, ui_widgets::Activate};
 use oteryn_client_ui::weapon_proficiency::WeaponProficiencyPanel;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -55,6 +60,8 @@ struct Search;
 struct State {
     key: Key,
     snapshot: Option<WeaponProficiencyPanel>,
+    recovery_notice: Option<RecoveryPresentation>,
+    recovery_guidance: Option<RecoveryGuidance>,
     root: Option<widgets::Widgets>,
     draft: draft::Draft,
     dirty: bool,
@@ -75,17 +82,22 @@ fn project(
     mut state: ResMut<State>,
     fields: Query<&bevy::text::EditableText, With<Search>>,
 ) {
-    let panel = owner
+    let presentation = owner
         .play
         .as_ref()
         .filter(|_| owner.phase == Phase::Playing)
         .and_then(|play| {
-            if play.link.weapon_proficiency_is_open() && !state.draft.applying {
+            if !play.link.weapon_proficiency_is_open() {
+                return None;
+            }
+            if !state.draft.applying {
                 play.link.weapon_proficiency_tick(std::time::Instant::now());
             }
-            let panel = play.link.weapon_proficiency_panel();
-            panel.open.then_some(panel)
+            play.link.weapon_proficiency_presentation()
         });
+    let (panel, recovery_notice, recovery_guidance) = presentation
+        .map(|(panel, notice, guidance)| (Some(panel), notice, guidance))
+        .unwrap_or_default();
     if state.key.generation != owner.generation() || panel.is_none() {
         state.search.clear();
         state.filters = default();
@@ -101,7 +113,12 @@ fn project(
         state.dirty = true;
     }
     draft::advance(&owner, &mut state, panel.as_ref());
-    if !state.dirty && state.key.generation == owner.generation() && state.snapshot == panel {
+    if !state.dirty
+        && state.recovery_notice == recovery_notice
+        && state.recovery_guidance == recovery_guidance
+        && state.key.generation == owner.generation()
+        && state.snapshot == panel
+    {
         return;
     }
     if (state.key.generation != owner.generation() || panel.is_none())
@@ -110,6 +127,8 @@ fn project(
         commands.entity(widgets.overlay).despawn();
     }
     state.dirty = false;
+    state.recovery_notice = recovery_notice;
+    state.recovery_guidance = recovery_guidance;
     state.key = Key {
         generation: owner.generation(),
         serial: state.key.serial.saturating_add(1),
@@ -124,12 +143,23 @@ fn project(
         let widgets = state
             .root
             .get_or_insert_with(|| widgets::build(&mut commands, &skins));
-        widgets::render(&mut commands, &skins, widgets, key, &projected, filters);
+        widgets::render(
+            &mut commands,
+            &skins,
+            widgets,
+            key,
+            &projected,
+            filters,
+            state
+                .recovery_notice
+                .as_ref()
+                .map(|record| record.text.as_ref()),
+        );
         draft::render(&mut commands, &skins, widgets, key, draft_controls);
     }
     state.snapshot = panel;
 }
-fn perform(owner: &HostOwner, state: &mut State, control: Control) {
+fn perform(owner: &mut HostOwner, state: &mut State, control: Control) {
     if owner.phase != Phase::Playing || owner.modal_active() || state.key != control.key {
         return;
     }
@@ -138,26 +168,26 @@ fn perform(owner: &HostOwner, state: &mut State, control: Control) {
         && (matches!(control.kind, Kind::Close) || !play.view.gameplay_input_blocked(&play.link))
     {
         let expected = expected.clone();
-        draft::perform(&play.link, state, &expected, control.kind);
+        draft::perform(owner, state, &expected, control.kind);
     }
 }
 fn activate(
     event: On<Activate>,
-    controls: Query<&Control>,
-    owner: NonSend<HostOwner>,
+    controls: Query<&Control, Without<InteractionDisabled>>,
+    mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<State>,
     guard: ModalGuard,
 ) {
     if guard.allows(event.entity)
         && let Ok(control) = controls.get(event.entity)
     {
-        perform(&owner, &mut state, *control);
+        perform(&mut owner, &mut state, *control);
     }
 }
 fn keyboard(
     mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,
     overlays: Query<Entity, With<Overlay>>,
-    owner: NonSend<HostOwner>,
+    mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<State>,
     guard: ModalGuard,
 ) {
@@ -171,7 +201,7 @@ fn keyboard(
                 key: state.key,
                 kind: Kind::Close,
             };
-            perform(&owner, &mut state, control);
+            perform(&mut owner, &mut state, control);
         }
     }
 }

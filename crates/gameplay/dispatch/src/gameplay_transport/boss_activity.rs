@@ -48,6 +48,12 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         difficulty_start: bool,
     ) -> BossActivityResult {
         let malformed = || Some((CommandStatus::Rejected, Vec::new()));
+        let detail_selected = kind == wire::COMMAND_TYPE_BOSS_LEVER
+            && !difficulty_start
+            && oteryn_protocol_oteryn::refusal_detail::command_refusal_detail_selected(
+                admitted.continuity.selected_capabilities.as_slice(),
+            );
+        let refusal = |reason| activity_refusal(reason, detail_selected);
         if id == 0
             || !admitted
                 .continuity
@@ -124,7 +130,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .map_err(log_native_activity_error)
                 .ok()?
         {
-            return self.boss_activity_result(retained);
+            return self.boss_activity_result(retained, detail_selected);
         }
         let (origin_pin, source_activation_sequence) = {
             let runtime = self.runtime.lock().await;
@@ -198,7 +204,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             };
         }
         let owner = ActivityHandoffOwner::new(self.root.clone());
-        let definition = match owner
+        let definition = owner
             .read_boss_room_with_pin(
                 self.character,
                 self.holder,
@@ -206,11 +212,17 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 &intent.boss_key,
                 origin_pin,
             )
-            .await
-        {
+            .await;
+        #[cfg(test)]
+        let definition = if BOSS_ROOM_READ_DEADLINE.try_with(|()| ()).is_ok() {
+            Err(DurabilityError::RootPassDeadlineExceeded)
+        } else {
+            definition
+        };
+        let definition = match definition {
             Ok(Some(definition)) => definition,
             Ok(None) => return refusal(ActivityRefusal::ContentUnavailable),
-            Err(error) => return boss_room_read_error(kind, error),
+            Err(error) => return boss_room_read_error(kind, error, detail_selected),
         };
         if kind == wire::COMMAND_TYPE_BOSS_LEVER
             && !staged_room_admission::matches_source_policy(&definition)
@@ -278,7 +290,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .await
                 .ok()
                 .or_else(|| activity_unavailable("native_handoff_return"))?;
-            return self.boss_activity_result(result);
+            return self.boss_activity_result(result, detail_selected);
         }
         if !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. }) {
             return refusal(ActivityRefusal::AuthorityRejected);
@@ -513,12 +525,17 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .await
                 .map_err(log_native_activity_error)
                 .ok()?,
+            detail_selected,
         )
     }
 
-    fn boss_activity_result(&self, result: NativeActivityOutcome) -> BossActivityResult {
+    fn boss_activity_result(
+        &self,
+        result: NativeActivityOutcome,
+        detail_selected: bool,
+    ) -> BossActivityResult {
         match result {
-            NativeActivityOutcome::Refused(reason) => refusal(reason),
+            NativeActivityOutcome::Refused(reason) => activity_refusal(reason, detail_selected),
             NativeActivityOutcome::Committed(commit) => {
                 self.publish_activity_commit(&commit)
                     .ok()
@@ -555,21 +572,27 @@ fn activity_unavailable<T>(stage: &str) -> Option<T> {
     None
 }
 
-fn boss_room_read_error(kind: u32, error: DurabilityError) -> BossActivityResult {
+fn boss_room_read_error(
+    kind: u32,
+    error: DurabilityError,
+    detail_selected: bool,
+) -> BossActivityResult {
     if kind == wire::COMMAND_TYPE_BOSS_LEVER
-        && matches!(
-            error,
-            DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded
-        )
+        && (error.is_holder_unavailable()
+            || matches!(error, DurabilityError::RootPassDeadlineExceeded))
     {
-        return refusal(ActivityRefusal::ContentUnavailable);
+        return activity_refusal(ActivityRefusal::Busy, detail_selected);
     }
     activity_unavailable("room_read")
 }
 
-fn refusal(reason: ActivityRefusal) -> BossActivityResult {
+fn activity_refusal(reason: ActivityRefusal, detail_selected: bool) -> BossActivityResult {
     use wire::BossActivityRefusal as Refusal;
     let reason = match reason {
+        ActivityRefusal::Busy if detail_selected => {
+            return Some((CommandStatus::Rejected, wire::COMMAND_BUSY_REFUSAL.to_vec()));
+        }
+        ActivityRefusal::Busy => Refusal::ContentUnavailable,
         ActivityRefusal::InvalidInput => Refusal::InvalidInput,
         ActivityRefusal::AuthorityRejected => Refusal::AuthorityRejected,
         ActivityRefusal::NoCapacity => Refusal::NoCapacity,
@@ -595,14 +618,14 @@ fn refusal(reason: ActivityRefusal) -> BossActivityResult {
 #[path = "boss_activity/source_extra.rs"]
 mod source_extra;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 
     #[test]
     fn native_handoff_diagnostic_distinguishes_holder_and_stored_state() {
         for (error, cause) in [
-            (DurabilityError::RootUnavailable, "holder_unavailable"),
+            (DurabilityError::RootNotReady, "holder_unavailable"),
             (DurabilityError::RootPassDeadlineExceeded, "pass_deadline"),
             (DurabilityError::InvalidStoredState, "invalid_stored_state"),
             (
@@ -616,14 +639,28 @@ mod tests {
     }
 
     #[test]
+    fn boss_lever_selected_preflight_uses_busy_payload() -> Result<(), Box<dyn std::error::Error>> {
+        let (status, payload) = boss_room_read_error(
+            wire::COMMAND_TYPE_BOSS_LEVER,
+            DurabilityError::RootPassDeadlineExceeded,
+            true,
+        )
+        .ok_or("boss lever must return a result")?;
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(payload, wire::COMMAND_BUSY_REFUSAL);
+        Ok(())
+    }
+
+    #[test]
     fn boss_lever_transient_room_read_returns_typed_refusal()
     -> Result<(), Box<dyn std::error::Error>> {
         for error in [
-            DurabilityError::RootUnavailable,
+            DurabilityError::RootNotReady,
             DurabilityError::RootPassDeadlineExceeded,
         ] {
-            let (status, payload) = boss_room_read_error(wire::COMMAND_TYPE_BOSS_LEVER, error)
-                .ok_or("boss lever must return a result")?;
+            let (status, payload) =
+                boss_room_read_error(wire::COMMAND_TYPE_BOSS_LEVER, error, false)
+                    .ok_or("boss lever must return a result")?;
             assert_eq!(status, CommandStatus::Rejected);
             assert_eq!(
                 wire::decode_boss_activity_reply(&payload),
@@ -636,16 +673,47 @@ mod tests {
             boss_room_read_error(
                 wire::COMMAND_TYPE_BOSS_LEVER,
                 DurabilityError::InvalidStoredState,
+                true,
             )
             .is_none()
         );
         assert!(
             boss_room_read_error(
                 wire::COMMAND_TYPE_BOSS_DEFEATED,
-                DurabilityError::RootUnavailable,
+                DurabilityError::RootNotReady,
+                true,
             )
             .is_none()
         );
         Ok(())
     }
+
+    #[tokio::test]
+    async fn boss_lever_dispatch_root_not_ready_returns_exact_refusal()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(1);
+        let read = super::super::within_operation(deadline, async {
+            Err::<(), _>(DurabilityError::RootNotReady)
+        })
+        .await?
+        .err()
+        .ok_or("boss lever dispatch must preserve the durability error")?;
+        let (status, payload) = boss_room_read_error(wire::COMMAND_TYPE_BOSS_LEVER, read, false)
+            .ok_or("boss lever dispatch must return a reply")?;
+
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(
+            wire::decode_boss_activity_reply(&payload),
+            Ok(wire::BossActivityReply::Refused(
+                wire::BossActivityRefusal::ContentUnavailable,
+            )),
+        );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static BOSS_ROOM_READ_DEADLINE: ();
+    pub(super) static PRE_BOSS_PAD_QUALIFICATION: super::logout::RetryBarrier;
 }

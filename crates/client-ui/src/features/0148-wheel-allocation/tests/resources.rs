@@ -29,7 +29,7 @@ fn live_balances_follow_receipt_replay_and_display_all_seven_resources() -> Resu
         &wheel,
         &atelier,
     )?;
-    reply.resources = Some(encode_reply(&balances()));
+    reply.resources = Some(Ok(encode_reply(&balances())));
     assert!(apply_result(&mut panel, &reply));
     assert_eq!(panel.confirmed_resources, Some(balances()));
     assert_eq!(panel.confirmed_atelier, Some(atelier));
@@ -56,7 +56,7 @@ fn absent_or_malformed_optional_balances_clear_old_values_without_blocking_legac
             &wheel,
             &atelier,
         )?;
-        reply.resources = bytes;
+        reply.resources = bytes.map(Ok);
         assert!(apply_result(&mut panel, &reply));
         assert_eq!(panel.confirmed_resources, None);
         assert!(panel.ready());
@@ -83,7 +83,7 @@ fn stale_core_projection_cannot_publish_a_partial_resource_refresh() -> Result<(
         &wheel,
         &atelier,
     )?;
-    reply.resources = Some(encode_reply(&ResourceBalances::default()));
+    reply.resources = Some(Ok(encode_reply(&ResourceBalances::default())));
     assert!(!apply_result(&mut panel, &reply));
     assert_eq!(
         (
@@ -116,5 +116,34 @@ fn displayed_balances_never_become_client_payment_authority() -> Result<(), Erro
         Some(ResourceBalances::default()),
         "submitting an intent cannot spend a displayed balance optimistically"
     );
+    Ok(())
+}
+
+#[test]
+fn gem_details_offer_a_refresh_when_resource_balances_are_missing() -> Result<(), Error> {
+    let mut panel = panel();
+    for (resources, message) in [
+        (
+            Some(Err(CommandStatus::Rejected)),
+            "The server refused the resource balance query.",
+        ),
+        (None, "Live resource balances are unavailable."),
+    ] {
+        let command = request(&mut panel, Intent::Refresh, [0; 16]).ok_or("refresh")?;
+        let (wheel, atelier) = current(5);
+        let mut reply = response(
+            command.kind,
+            CommandStatus::Accepted,
+            wire(wheel::encode_wheel_reply(&wheel))?,
+            &wheel,
+            &atelier,
+        )?;
+        reply.resources = resources;
+        assert!(apply_result(&mut panel, &reply));
+        let details = gems::view::details(&panel);
+        assert!(details.contains(message));
+        assert!(details.contains("Select Refresh to check again."));
+        assert!(panel.confirmed_resources.is_none());
+    }
     Ok(())
 }

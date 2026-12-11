@@ -23,12 +23,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         }
         let wake = self.states.spell_states.lock().await.owner_wake.clone();
-        let mut npc_voices = {
+        let (mut npc_voices, primary_channel) = {
             let runtime = self.runtime.lock().await;
-            self.states
-                .chat
-                .npc_talk()
-                .map(|book| super::npc_voice::NpcVoiceCycle::new(&runtime, book))
+            (
+                self.states
+                    .chat
+                    .npc_talk()
+                    .map(|book| super::npc_voice::NpcVoiceCycle::new(&runtime, book)),
+                runtime.binding().runtime_scope().channel_id().is_some(),
+            )
         };
         loop {
             let mut notified = pin!(wake.notified());
@@ -99,6 +102,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // drain only after that stronger shared quiescence boundary.
                 return;
             }
+            let tick_started = primary_channel.then(std::time::Instant::now);
             // Keep the population sweep outside any operation. Multi-pass
             // units such as equipment checkpoints scope their own grants.
             {
@@ -247,6 +251,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Some(cycle) = npc_voices.as_mut() {
                 self.emit_npc_voices(cycle, self.owner_now().get()).await;
             }
+            if let Some(tick_started) = tick_started {
+                super::node_metrics::record_channel_tick(tick_started.elapsed());
+            }
         }
     }
 
@@ -330,7 +337,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return false;
         };
         // Lock order (§1.2): the lane before any Channel guard.
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
         let runtime = self.runtime.lock().await;
@@ -415,7 +422,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         };
         // Lock order (§1.2): the lane before any Channel guard.
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         let (scope, generation) = {

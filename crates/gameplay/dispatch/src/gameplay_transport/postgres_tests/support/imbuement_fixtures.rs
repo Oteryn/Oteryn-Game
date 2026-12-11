@@ -31,6 +31,10 @@ const CRYSTAL: &str = "oteryn:item.tibia.i3043";
 /// Strike tier 1 consumes 20 protective charms (Canary `imbuements.xml`).
 const CHARM: &str = "oteryn:item.tibia.i11444";
 
+const SABRE_TOOTH: &str = "oteryn:item.tibia.i10311";
+
+const GOLD_INGOT: &str = "oteryn:item.tibia.i9058";
+
 const ETCHER: &str = "oteryn:item.tibia.i51443";
 
 #[path = "imbuement/catalogue.rs"]
@@ -42,10 +46,152 @@ pub(super) mod elapsed;
 /// The test map holds the sword's bag at x 6, where the actor stands, and at x 7 either a
 /// loose gold coin or an imbuing shrine.
 pub(super) fn details_scenario() -> TestResult {
-    scenario(false, false, true, false)
+    scenario(false, None, true, false, false)
 }
 
-pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bool) -> TestResult {
+pub(super) fn lost_ack_scenario() -> TestResult {
+    lost_ack_variant(ImbuementAction::Apply { slot: 1, imbuement: 0 })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ImbuementFault {
+    LostAck,
+    Combined,
+    PrewriteRead,
+    ParkedWriterTargetRead,
+}
+
+pub(super) fn imbuement_prewrite_read_failure() -> TestResult {
+    scenario_with_lost_ack_action(true, None, false, false,
+        Some((ImbuementAction::Apply { slot: 1, imbuement: 0 }, ImbuementFault::PrewriteRead)))
+}
+
+pub(super) fn imbuement_parked_writer_target_read_failure() -> TestResult {
+    scenario_with_lost_ack_action(true, None, false, false,
+        Some((ImbuementAction::Apply { slot: 1, imbuement: 0 }, ImbuementFault::ParkedWriterTargetRead)))
+}
+
+pub(super) fn combined_imbuement_fault() -> TestResult {
+    scenario_with_lost_ack_action(true, None, false, false,
+        Some((ImbuementAction::Apply { slot: 1, imbuement: 0 }, ImbuementFault::Combined)))
+}
+
+pub(super) fn clear_lost_ack_scenario() -> TestResult {
+    lost_ack_variant(ImbuementAction::Clear { slot: 0 })
+}
+
+pub(super) fn inscribe_lost_ack_scenario() -> TestResult {
+    scenario_with_lost_ack_action(
+        true,
+        None,
+        false,
+        true,
+        Some((ImbuementAction::Apply { slot: 0, imbuement: 0 }, ImbuementFault::LostAck)),
+    )
+}
+
+pub(super) fn u7_targeted_use_lost_ack_scenario(source: &'static str) -> TestResult {
+    scenario_with_targeted_use_lost_ack(source)
+}
+
+fn scenario_with_targeted_use_lost_ack(source: &'static str) -> TestResult {
+    run(async move |admin| {
+        // Reuse the production-shaped catalogue fixture; its setup is deliberately kept in one
+        // place so the targeted USE proof has the same item fence, runtime and carried view as
+        // the ordinary scroll catalogue coverage.
+        let harness = Harness::create_with_admission_seed(admin, "u7_targeted_use", true, false).await?;
+        super::reset();
+        prepare_current_session(&harness).await?;
+        let seal = harness.recovery.seal_current().map_err(debug)?;
+        let authority = harness.root.open_character_authority(&seal).await.map_err(debug)?;
+        let recovery = super::house_transfer_fixtures::RecoverySource::start(&harness).await?;
+        let mut deps = Dependencies::new()?;
+        let (controller, pin) = crate::content::native_gameplay::test_support::activated_with_loot_tables(deps.admitted.world_id, None);
+        let active = controller.active().ok_or("active")?;
+        let native = active.native_gameplay().ok_or("native")?;
+        let index = native.item_index().ok_or("index")?;
+        let bag = "oteryn:item.tibia.i2854";
+        let shrine = SHRINE;
+        let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
+        let (bytes, pins) = crate::map::boot::tests::bundle_with_item_ids(
+            (bag, reference(bag).ok_or("bag")?.get() - 1),
+            (shrine, reference(shrine).ok_or("shrine")?.get() - 1),
+        );
+        let base = crate::map::load(&bytes, &pins).map_err(debug)?;
+        let map = crate::map::boot::boot(
+            &bytes,
+            &crate::map::boot::BootPins {
+                map_revision: crate::map::overlay::map_revision(&base),
+                bundle: pins,
+                start: crate::map::overlay::TilePos { x: 6, y: 0, floor: -7 },
+            },
+            deps.admitted.world_id,
+            deps.admitted.channel_id,
+            |key| {
+                if key == SHRINE {
+                    return Some(crate::map::facts::ItemDefinition {
+                        reference: reference(key)?, solid: Some(true), blocks_projectile: true,
+                        pickupable: false, door: false,
+                    });
+                }
+                let policy = native.item_policy(key, "definition-r1")?.record();
+                let crate::content::ReferenceItemField::Known(physical) = &policy.semantics.physical else { return None; };
+                Some(crate::map::facts::ItemDefinition {
+                    reference: reference(key)?, solid: policy.attributes.blocks_movement,
+                    blocks_projectile: policy.attributes.blocks_projectile.unwrap_or(true),
+                    pickupable: physical.pickupable == crate::content::ReferenceItemField::Known(true), door: false,
+                })
+            },
+        ).map_err(debug)?;
+        let cells = map.movement_cells(deps.room.movement_cells()).map_err(debug)?;
+        super::arena_match_fixtures::fixture::runtime_at(&mut deps, active, &pin, &map, MovementLocalPosition { x: 6, y: 0, floor: 7 })?;
+        let mut owner = deps.owner(&harness, &authority);
+        owner.evidence = &recovery.evidence;
+        owner.active_generation = Some(active);
+        owner.movement_cells = (&cells).into();
+        deps.initialize(&owner).await;
+        let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(harness.root.clone()).current_session_at(deps.admitted.game_session_id).await?.0;
+        deps.runtime.lock().await.bind_attacker_lease(deps.actor, deps.admitted.game_session_id, current.current_character_lease()).map_err(debug)?;
+        let fence = crate::gameplay_transport::item_fence_of(current).ok_or("fence")?;
+        sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
+        sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(map.frame_binding_digest(deps.admitted.world_id).as_slice()).execute(&harness.pool).await?;
+        super::item_look_fixtures::seed_main_backpack(&harness, &[(SWORD, 1), (source, 1)]).await?;
+        seed_imbuement(&harness).await?;
+        let mut admitted = deps.admitted;
+        admitted.runtime_actor = Some(deps.actor);
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        admitted.item_fence = Some(fence);
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 12, 14, 15, 18, CAPABILITY_IMBUE_V1, CAPABILITY_IMBUEMENT_SCROLL_CATALOGUE_V1]).ok_or("capabilities")?;
+        targeted_item_lost_ack(&harness, &owner, admitted, reference(SWORD).ok_or("sword")?, reference(source).ok_or("source")?, source).await?;
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        harness.cleanup().await
+    })
+}
+
+fn lost_ack_variant(action: ImbuementAction) -> TestResult {
+    scenario_with_lost_ack_action(true, None, false, false, Some((action, ImbuementFault::LostAck)))
+}
+
+pub(super) fn scenario(
+    shrine: bool,
+    elapsed: Option<elapsed::Case>,
+    details: bool,
+    catalogue: bool,
+    lost_ack: bool,
+) -> TestResult {
+    scenario_with_lost_ack_action(shrine, elapsed, details, catalogue, lost_ack.then_some((ImbuementAction::Apply { slot: 1, imbuement: 0 }, ImbuementFault::LostAck)))
+}
+
+fn scenario_with_lost_ack_action(
+    shrine: bool,
+    elapsed: Option<elapsed::Case>,
+    details: bool,
+    catalogue: bool,
+    lost_ack: Option<(ImbuementAction, ImbuementFault)>,
+) -> TestResult {
     run(async move |admin| {
         let name = if details {
             "imbuement_details"
@@ -67,6 +213,11 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
+        let recovery = if lost_ack.is_some() {
+            Some(super::house_transfer_fixtures::RecoverySource::start(&harness).await?)
+        } else {
+            None
+        };
         let mut deps = Dependencies::new()?;
         let (controller, pin) =
             crate::content::native_gameplay::test_support::activated_with_loot_tables(
@@ -190,6 +341,9 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
                 Some(harness.root.clone()),
             );
         let mut owner = deps.owner(&harness, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         if catalogue {
             owner.premium_coordinator = Some(&premium);
             owner.admit_premium(id(40), deps.admitted.game_session_id);
@@ -203,11 +357,14 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
         .current_session_at(deps.admitted.game_session_id)
         .await?
         .0;
+        deps.runtime.lock().await.bind_attacker_lease(
+            deps.actor, deps.admitted.game_session_id, current.current_character_lease(),
+        ).map_err(debug)?;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("fence")?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
-        if catalogue {
+        if catalogue && lost_ack.is_none() {
             super::item_look_fixtures::seed_main_backpack(
                 &harness,
                 &[
@@ -217,8 +374,26 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
                 ],
             )
             .await?;
+        } else if catalogue {
+            super::item_look_fixtures::seed_main_backpack(
+                &harness,
+                &[
+                    (SWORD, 1),
+                    ("oteryn:item.tibia.i51442", 1),
+                    (CHARM, 25),
+                    (SABRE_TOOTH, 25),
+                    (CRYSTAL, 6),
+                ],
+            )
+            .await?;
         } else if details {
             super::item_look_fixtures::seed_main_backpack(&harness, &[(SWORD, 1), (CRYSTAL, 1)]).await?;
+        } else if elapsed.is_some() {
+            super::item_look_fixtures::seed_main_backpack(
+                &harness,
+                &[(SWORD, 1), (GOLD_INGOT, 1), (GOLD_INGOT, 1)],
+            )
+            .await?;
         } else if shrine {
             super::item_look_fixtures::seed_main_backpack(
                 &harness,
@@ -228,7 +403,7 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
         } else {
             super::item_look_fixtures::seed_main_backpack(&harness, &[(SWORD, 1), (coin, 100)]).await?;
         }
-        if !catalogue {
+        if !catalogue || lost_ack.is_some() {
             seed_imbuement(&harness).await?;
         }
         let mut admitted = deps.admitted;
@@ -239,6 +414,9 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
         if catalogue {
             capabilities.push(CAPABILITY_IMBUEMENT_SCROLL_CATALOGUE_V1);
         }
+        if elapsed.is_some() {
+            capabilities.push(oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1);
+        }
         if details {
             use oteryn_protocol_oteryn::imbuement_details::*;
             capabilities.extend([CAPABILITY_IMBUEMENT_DETAILS_V1, CAPABILITY_IMBUEMENT_AFFORDABILITY_V1]);
@@ -246,12 +424,19 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
                 .ok_or("imbuement capability selectable")?;
-        if catalogue {
+        if let Some((action, combined)) = lost_ack {
+            let target = if catalogue {
+                reference("oteryn:item.tibia.i51442").ok_or("blank scroll")?
+            } else {
+                sword_ref
+            };
+            imbuement_lost_ack(&harness, &owner, target, admitted, action, catalogue, combined).await?;
+        } else if catalogue {
             catalogue::exercise(&harness, &owner, admitted, index).await?;
         } else if details {
             super::imbuement_details_fixtures::exercise(&harness, &owner, admitted).await?;
-        } else if elapsed {
-            elapsed::exercise(&harness, &mut owner, sword_ref, admitted, deps.actor).await?;
+        } else if let Some(case) = elapsed {
+            elapsed::exercise(&harness, &mut owner, sword_ref, admitted, deps.actor, case).await?;
         } else if shrine {
             at_the_shrine(&harness, &owner, sword_ref, etcher_ref, admitted).await?;
         } else {
@@ -332,6 +517,238 @@ async fn out_of_reach(
     .await?;
     assert_eq!(status, CommandStatus::Rejected);
     assert_eq!(snapshot(harness).await?, before);
+    Ok(())
+}
+
+async fn imbuement_lost_ack(
+    harness: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    sword_ref: NonZeroU32,
+    mut admitted: AdmittedSession,
+    action: ImbuementAction,
+    inscribe: bool,
+    fault: ImbuementFault,
+) -> TestResult {
+    let combined = fault == ImbuementFault::Combined;
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::session_ingress::UseReceipt;
+    use sha2::{Digest, Sha256};
+
+    if fault == ImbuementFault::ParkedWriterTargetRead {
+        use crate::gameplay_transport::{ROPE_HOLDER_REGISTRATIONS, RopeHolderRegistration, fixture_checkout, imbuement::IMBUEMENT_WRITE_CHECKOUT_BARRIER};
+        use crate::gameplay_transport::store::{STORE_LOOKUP_PROBE, StoreLookupProbe};
+        use tokio::sync::Notify;
+
+        let barrier = std::sync::Arc::new((Notify::new(), Notify::new()));
+        let (registrations, mut parked) = tokio::sync::mpsc::unbounded_channel();
+        let teardown = std::sync::Arc::new(StoreLookupProbe::default());
+        let command = IMBUEMENT_WRITE_CHECKOUT_BARRIER.scope(
+            barrier.clone(),
+            ROPE_HOLDER_REGISTRATIONS.scope(registrations,
+                STORE_LOOKUP_PROBE.scope(
+                    teardown.clone(), exchange(owner, sword_ref, admitted, 1, Some(action), true),
+                ),
+            ),
+        );
+        let contention = async {
+            barrier.0.notified().await;
+            let held = fixture_checkout(harness.root.checkout_semantic_pass())?;
+            barrier.1.notify_one();
+            let writer_parked = loop {
+                tokio::select! {
+                    () = teardown.actor_ended.notified() => break false,
+                    registration = parked.recv() => match registration {
+                        Some(RopeHolderRegistration::Command) => break true,
+                        Some(RopeHolderRegistration::Inner) => {}
+                        None => break false,
+                    },
+                }
+            };
+            if !writer_parked {
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                teardown.continue_teardown.notify_one();
+                return Err("shrine Apply disconnected before its busy writer could park".into());
+            }
+            eprintln!("IMBUEMENT_PG valid Apply parked before its writer acquired a holder");
+            sqlx::query("ALTER TABLE game_item_imbuements RENAME TO unreadable_imbuement_target")
+                .execute(&harness.pool).await?;
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            teardown.continue_teardown.notify_one();
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (result, contention) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            tokio::join!(command, contention)
+        }).await?;
+        contention?;
+        sqlx::query("ALTER TABLE unreadable_imbuement_target RENAME TO game_item_imbuements")
+            .execute(&harness.pool).await?;
+        let (next, status, _) = result?;
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(next.continuity.next_command_id, 2);
+        assert!(owner.states.command_ingress.resumable(&next));
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_imbuement_records")
+            .fetch_one(&harness.pool).await?, 0);
+        return Ok(());
+    }
+    if fault == ImbuementFault::PrewriteRead {
+        sqlx::query("ALTER TABLE game_item_imbuement_records RENAME TO unreadable_imbuement_records")
+            .execute(&harness.pool).await?;
+        let result = exchange(owner, sword_ref, admitted, 1, Some(action), true).await;
+        sqlx::query("ALTER TABLE unreadable_imbuement_records RENAME TO game_item_imbuement_records")
+            .execute(&harness.pool).await?;
+        let (next, status, _) = result?;
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(next.continuity.next_command_id, 2);
+        assert!(owner.states.command_ingress.resumable(&next));
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_imbuement_records").fetch_one(&harness.pool).await?, 0);
+        return Ok(());
+    }
+    if combined {
+        sqlx::raw_sql("CREATE FUNCTION reject_imbuement_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'test imbuement rollback' USING ERRCODE='25P04'; END $$;
+            CREATE CONSTRAINT TRIGGER reject_imbuement_commit AFTER INSERT ON game_item_imbuement_records
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_imbuement_commit()")
+            .execute(&harness.pool).await?;
+        let (next, status, _) = exchange(owner, sword_ref, admitted, 1, Some(action), true).await?;
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(next.continuity.next_command_id, 2);
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_imbuement_records").fetch_one(&harness.pool).await?, 0);
+        sqlx::query("DROP TRIGGER reject_imbuement_commit ON game_item_imbuement_records")
+            .execute(&harness.pool).await?;
+        super::maintain_ready(owner.root).await?;
+        admitted = next;
+    }
+    let ordinal = admitted.continuity.next_command_id;
+    let last_sequence = admitted.continuity.server_sequence;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let client_task = async {
+        let mut sword = None;
+        loop {
+            let raw = super::item_look_fixtures::read_frame(&mut client).await?;
+            let envelope = crate::foundation::decode_wire_envelope(&raw)?;
+            if envelope.message_type() == crate::foundation::MessageType::SnapshotChunk {
+                let (_, domains) =
+                    oteryn_protocol_oteryn::decode_snapshot_chunk(envelope.payload())?;
+                for domain in domains {
+                    if domain.domain_id == STATE_DOMAIN_CHARACTER_INVENTORY {
+                        let inventory =
+                            decode_character_inventory_with_equip_drop(domain.payload, true)
+                                .map_err(debug)?;
+                        sword = inventory
+                            .entries
+                            .iter()
+                            .find(|entry| entry.item_definition_ref == sword_ref)
+                            .map(|entry| entry.handle);
+                    }
+                }
+            }
+            if envelope.message_type() == crate::foundation::MessageType::SnapshotCommit {
+                break;
+            }
+        }
+        let payload = encode_imbuement_request(&ImbuementRequest {
+            item: sword.ok_or("carried sword")?,
+            action,
+        })
+        .map_err(debug)?;
+        send(&mut client, ordinal, COMMAND_TYPE_IMBUEMENT, &payload).await?;
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(payload)
+    };
+    let serving = async {
+        let serve = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+        if combined {
+            crate::gameplay_transport::command_write::with_lost_use_ack(serve).await
+        } else {
+            crate::gameplay_transport::imbuement::IMBUEMENT_LOST_ACK.scope((), serve).await
+        }
+    };
+    let (end, payload) = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        async { tokio::join!(serving, client_task) },
+    )
+    .await?;
+    let payload = payload?;
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err(format!("lost imbuement acknowledgement ended with {end:?}").into());
+    };
+    let reference = CommandRef::new(lost.game_session_id, CommandId::new(ordinal).map_err(debug)?);
+    let binding: [u8; 32] = Sha256::digest(&payload).into();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM game_item_imbuement_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric"
+        )
+        .bind(lost.game_session_id.as_bytes().as_slice())
+        .bind(ordinal.to_string())
+        .fetch_one(&harness.pool)
+        .await?,
+        1
+    );
+    let ingress = &owner.states.command_ingress;
+    assert!(ingress.pending_reconciliation(reference));
+    let (pending, original, receipt) = ingress
+        .pending_use_receipt(lost.game_session_id, lost.item_fence)
+        .flatten()
+        .ok_or("imbuement receipt")?;
+    assert_eq!(pending, reference);
+    assert_eq!(original, payload);
+    assert!(matches!(receipt, UseReceipt::Imbuement { binding: retained } if retained == binding));
+    if combined {
+        super::maintain_ready(owner.root).await?;
+    }
+    owner.root.await_ready().await?;
+    assert_eq!(
+        owner
+            .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
+            .await,
+        crate::gameplay_transport::connection::ControlLossResult::Recorded
+    );
+    if combined {
+        sqlx::query("ALTER TABLE game_item_imbuement_records RENAME TO unreadable_imbuement_records")
+            .execute(&harness.pool).await?;
+        let unavailable = owner.recover_pending_use_receipt(&lost).await;
+        sqlx::query("ALTER TABLE unreadable_imbuement_records RENAME TO game_item_imbuement_records")
+            .execute(&harness.pool).await?;
+        assert_eq!(unavailable, None);
+        assert!(ingress.pending_reconciliation(reference));
+    }
+    let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
+        owner,
+        lost,
+        reference,
+        COMMAND_TYPE_IMBUEMENT,
+        &payload,
+        last_sequence,
+    )
+    .await?;
+    assert_eq!(resumed.continuity.next_command_id, ordinal + 1);
+    assert!(!ingress.pending_reconciliation(reference));
+    assert_eq!(decode_imbuement_reply(&replay).map_err(debug)?.result, ImbuementResult::Ok);
+    match action {
+        ImbuementAction::Apply { .. } => {
+            if inscribe {
+                assert_eq!(snapshot(harness).await?.0, [(0, 1, 1_000)]);
+                assert_eq!(coin_value(harness).await?, 0);
+            } else {
+                assert_eq!(snapshot(harness).await?.0, [(0, 1, 1_000), (1, 1, 72_000_000)]);
+                assert_eq!(coin_value(harness).await?, 22_500);
+            }
+            assert_eq!(charms(harness).await?, 5);
+        }
+        ImbuementAction::Clear { .. } => {
+            assert_eq!(snapshot(harness).await?.0, []);
+            assert_eq!(charms(harness).await?, 25);
+            assert_eq!(coin_value(harness).await?, 15_000);
+        }
+        ImbuementAction::Query => return Err("lost-ack query cannot commit".into()),
+    }
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_fee_burns")
+            .fetch_one(&harness.pool)
+            .await?,
+        1
+    );
+    eprintln!("IMBUEMENT_LOST_ACK_OK");
     Ok(())
 }
 
@@ -539,6 +956,93 @@ async fn at_the_shrine(
             .map_err(debug)?,
         Some(ImbuementResult::Ok)
     );
+    Ok(())
+}
+
+async fn targeted_item_lost_ack(
+    harness: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    target_ref: NonZeroU32,
+    source_ref: NonZeroU32,
+    source_key: &str,
+) -> TestResult {
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::session_ingress::UseReceipt;
+    use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget};
+
+    let last_sequence = admitted.continuity.server_sequence;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let client_task = async {
+        let (mut source, mut target) = (None, None);
+        loop {
+            let raw = super::item_look_fixtures::read_frame(&mut client).await?;
+            let envelope = crate::foundation::decode_wire_envelope(&raw)?;
+            if envelope.message_type() == crate::foundation::MessageType::SnapshotChunk {
+                let (_, domains) = oteryn_protocol_oteryn::decode_snapshot_chunk(envelope.payload())?;
+                for domain in domains {
+                    if domain.domain_id == STATE_DOMAIN_CHARACTER_INVENTORY {
+                        let inventory = decode_character_inventory_with_equip_drop(domain.payload, true).map_err(debug)?;
+                        source = inventory.entries.iter().find(|entry| entry.item_definition_ref == source_ref).map(|entry| entry.handle);
+                        target = inventory.entries.iter().find(|entry| entry.item_definition_ref == target_ref).map(|entry| entry.handle);
+                    }
+                }
+            }
+            if envelope.message_type() == crate::foundation::MessageType::SnapshotCommit { break; }
+        }
+        let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&UseIntent {
+            target: UseTarget::Item(source.ok_or("source handle")?),
+            use_with: None,
+            use_with_map_item: Some(MapUseTarget::Item(target.ok_or("target handle")?)),
+            use_with_position: None,
+        }).map_err(debug)?;
+        send(&mut client, 1, oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT, &payload).await?;
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(payload)
+    };
+    let serving = crate::gameplay_transport::imbuement::IMBUEMENT_ITEM_LOST_ACK.scope(
+        (),
+        serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+    );
+    let (end, payload) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::join!(serving, client_task)
+    }).await?;
+    let payload = payload?;
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err(format!("targeted USE lost acknowledgement ended with {end:?}").into());
+    };
+    let reference = CommandRef::new(lost.game_session_id, CommandId::new(1).map_err(debug)?);
+    let ingress = &owner.states.command_ingress;
+    assert!(ingress.pending_reconciliation(reference));
+    let (_, retained_wire, receipt) = ingress.pending_use_receipt(lost.game_session_id, lost.item_fence).flatten().ok_or("targeted USE receipt")?;
+    assert_eq!(retained_wire, payload);
+    assert!(matches!(receipt, UseReceipt::ImbuementItem { .. }));
+    owner.root.await_ready().await?;
+    assert_eq!(owner.lose_control_for_cause(lost, std::time::Duration::ZERO, None).await, crate::gameplay_transport::connection::ControlLossResult::Recorded);
+    let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
+        owner,
+        lost,
+        reference,
+        oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+        &payload,
+        last_sequence,
+    ).await?;
+    assert_eq!(resumed.continuity.next_command_id, 2);
+    assert!(!ingress.pending_reconciliation(reference));
+    assert_eq!(oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?, UseDisposition::Committed);
+    let (receipts, remaining_source, applied): (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_item_imbuement_item_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=1), \
+                (SELECT count(*) FROM game_item_instances WHERE definition_production_key=$2 AND quantity > 0), \
+                (SELECT count(*) FROM game_item_imbuements b JOIN game_item_instances i USING(item_instance_id) WHERE i.definition_production_key=$3)"
+    ).bind(lost.game_session_id.as_bytes().as_slice()).bind(source_key).bind(SWORD).fetch_one(&harness.pool).await?;
+    assert_eq!(receipts, 1, "one durable targeted USE receipt");
+    assert_eq!(remaining_source, 0, "the one-shot source is consumed once");
+    assert_eq!(
+        applied,
+        i64::from(source_key != ETCHER) * 2,
+        "apply preserves the seeded slot and installs one more; etcher clears the seeded slot"
+    );
+    eprintln!("U7_TARGETED_USE_LOST_ACK_OK source={source_key}");
     Ok(())
 }
 
@@ -787,13 +1291,20 @@ pub(super) async fn exchange_raw(
         }
         let payload = encode_payload(sword)?;
         send(&mut client, command_id, command_type, &payload).await?;
-        client.shutdown().await?;
+        let wait_for_writer_retry = crate::gameplay_transport::imbuement::IMBUEMENT_WRITE_CHECKOUT_BARRIER
+            .try_with(|_| ()).is_ok();
+        if !wait_for_writer_retry {
+            client.shutdown().await?;
+        }
         loop {
             let raw = super::item_look_fixtures::read_frame(&mut client).await?;
             let envelope = crate::foundation::decode_wire_envelope(&raw)?;
             if envelope.message_type() == crate::foundation::MessageType::CommandResult {
                 let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
                 if result.command_id == command_id {
+                    if wait_for_writer_retry {
+                        client.shutdown().await?;
+                    }
                     return Ok::<_, Box<dyn std::error::Error>>((result.status, result.payload.to_vec()));
                 }
             }

@@ -2,15 +2,21 @@
   "mechanic": "0588-market-catalogue-presentation",
   "kind": "handlers",
   "id": "0588-market-catalogue-presentation-negotiation",
-  "status": "unsupported",
+  "status": "supported",
   "commands": [],
-  "direction": "bidirectional",
-  "reason": "The client lane wires this negotiated extension into its existing trade panel.",
+  "direction": "client_to_server",
+  "capability": 588,
+  "entry_owner": "native",
+  "entry": "bevy_shell/game_ui/market/offers.rs::finish_filter",
+  "test": "bevy_shell/game_ui/market/tests/offers/catalogue_tier.rs::market_catalogue_applies_exact_tier_independently_of_class",
+  "shared_commands": [
+    6126
+  ],
   "not_applicable": {
-    "state": "The existing trade state remains the owner.",
-    "protocol": "The capability extends the existing trade protocol.",
-    "view": "The existing trade panel owns presentation.",
-    "input": "The existing trade panel owns input.",
+    "state": "Market catalogue state retains the selected extension and exact tier.",
+    "protocol": "The Market details route still owns command 6126.",
+    "view": "The native Market window shows the tier editor for selected peers.",
+    "input": "Apply filters submits the exact tier separately from forge class.",
     "settings": "The extension has no application setting."
   }
 }

@@ -18,4 +18,6 @@ message ActorSpellCatalogEntryV1 {
   bool available = 9; // Eligibility, not target/equipment/pool/cooldown readiness.
   repeated uint32 cooldown_groups = 10 [packed = false]; // Sorted unique S9 ordinals 1..16.
   optional uint32 rune_item = 11; // Positive native rune item identity, absent for instant.
+  optional bool needs_direction = 12; // Capability 731.
+  optional bool target_or_direction = 13; // Capability 734; value from the loaded spell definition.
 }

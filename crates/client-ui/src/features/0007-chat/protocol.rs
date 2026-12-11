@@ -189,6 +189,7 @@ pub fn open_entry(
     use crate::chat_private_channel::{Intent, request};
     let (id, intent) = match entry {
         ChannelEntry::Room(room) => return open_room(chat, public, *room),
+        ChannelEntry::Party => return None, // The play controller owns the Party Chat window.
         ChannelEntry::Local(tab) => {
             chat.console.open_channel(tab.clone());
             return None;

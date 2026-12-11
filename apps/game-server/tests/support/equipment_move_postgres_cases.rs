@@ -20,6 +20,7 @@ use crate::durability::equipment_policy_abi::{
     EquipmentClaims, EquipmentPolicyLookup, QualifiedEquipmentPolicy, policy_registration,
 };
 use crate::durability::item_transfer::{ItemDefinitionFacts, ItemStackClass, ItemTransferOutcome};
+use crate::durability::{CheckoutOutcome, DurabilityError};
 use crate::item_transfer_postgres_cases::{
     BACKPACK, CHANNEL, CHARACTER, Harness, SESSION, TestResult, WORLD, command, configured_admin,
     debug, fence, id, runtime, to_backpack,
@@ -289,11 +290,17 @@ fn an_item_is_equipped_and_unequipped_once_and_every_refusal_writes_nothing() ->
             (other, 10, EquipmentMoveReplay::Conflicting),
         ] {
             assert_eq!(
-                harness
+                match harness
                     .root
-                    .read_equipment_move_receipt(&authority, who, command(n)?)
+                    .checkout_equipment_move_receipt(&authority, who, command(n)?)
                     .await
-                    .map_err(debug)?,
+                    .checkout_outcome()
+                {
+                    CheckoutOutcome::Acquired(replay) => replay,
+                    CheckoutOutcome::Busy(busy) =>
+                        return Err(debug(DurabilityError::HolderBusy(busy)).into()),
+                    CheckoutOutcome::Failed(error) => return Err(debug(error).into()),
+                },
                 expected
             );
         }
@@ -386,11 +393,18 @@ fn an_item_is_equipped_and_unequipped_once_and_every_refusal_writes_nothing() ->
                 holder.rollback().await
             }
         });
-        let read = harness
+        let read = match harness
             .root
-            .read_equipment_move_receipt(&authority, character, command(23)?)
+            .checkout_equipment_move_receipt(&authority, character, command(23)?)
             .await
-            .map_err(debug)?;
+            .checkout_outcome()
+        {
+            CheckoutOutcome::Acquired(replay) => replay,
+            CheckoutOutcome::Busy(busy) => {
+                return Err(debug(DurabilityError::HolderBusy(busy)).into());
+            }
+            CheckoutOutcome::Failed(error) => return Err(debug(error).into()),
+        };
         let read = Ok::<_, Box<dyn std::error::Error>>((
             read,
             released.load(std::sync::atomic::Ordering::SeqCst),

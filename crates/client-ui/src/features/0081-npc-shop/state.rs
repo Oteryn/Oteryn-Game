@@ -18,6 +18,9 @@ pub struct Quote {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LiveShop {
     pub options: ShopOptions,
+    pub options_selected: bool,
+    /// Captures the packed option until the queued trade and its follow-ups finish.
+    pub pending_pack_in_backpacks: Option<bool>,
     pub weights: std::collections::BTreeMap<u32, Option<u32>>,
     pub weight_pending: Option<Quote>,
     pub inspection_selected: bool,
@@ -38,7 +41,9 @@ impl LiveShop {
             self.weights.clear();
         }
         self.window = window;
-        self.pending = false;
+        if self.window.open.is_none() {
+            self.finish_trade();
+        }
     }
     pub fn quotes(&self) -> Vec<Quote> {
         let Some((npc, revision)) = self.window.open else {
@@ -69,7 +74,7 @@ impl LiveShop {
             .filter(|quote| {
                 !self.options.only_owned
                     || quote.side == NpcTradeSide::Buy
-                    || self.owned(quote.item) > 0
+                    || self.sale_owned(quote.item) > 0
             })
             .collect()
     }
@@ -98,10 +103,15 @@ impl LiveShop {
         let Some(index) = self.quote_index(quote) else {
             return 0;
         };
-        self.window
-            .details
-            .get(index)
-            .map_or(100, |detail| detail.maximum_quantity)
+        self.window.details.get(index).map_or(100, |detail| {
+            if self.packs_purchase(quote.side) {
+                detail
+                    .packed
+                    .map_or(detail.maximum_quantity, |packed| packed.maximum_quantity)
+            } else {
+                detail.maximum_quantity
+            }
+        })
     }
     pub fn quote_name(&self, quote: Quote) -> Option<&str> {
         Some(&self.window.details.get(self.quote_index(quote)?)?.name)
@@ -116,19 +126,58 @@ impl LiveShop {
             name,
             quote.count,
             quote.price,
-            self.inventory
-                .as_ref()
-                .map_or_else(|| "unknown".into(), |_| self.owned(quote.item).to_string()),
+            self.inventory.as_ref().map_or_else(
+                || "unknown".into(),
+                |_| {
+                    if quote.side == NpcTradeSide::Sell {
+                        self.sale_owned(quote.item)
+                    } else {
+                        self.owned(quote.item)
+                    }
+                    .to_string()
+                }
+            ),
             self.maximum_amount(quote)
         )
     }
     pub fn total(&self, quote: Quote, amount: u32) -> String {
-        lfmt!(
-            "{} items; {} gold",
-            u64::from(quote.count) * u64::from(amount),
-            u64::from(quote.price) * u64::from(amount)
-        )
+        use npc_service::NPC_SHOPPING_BAG_PRICE;
+        let units = u64::from(quote.count) * u64::from(amount);
+        let price = u64::from(quote.price) * u64::from(amount);
+        if self.packs_purchase(quote.side) && units != 0 {
+            let bags = self
+                .quote_index(quote)
+                .and_then(|index| self.window.details.get(index))
+                .and_then(|detail| detail.packed)
+                .map_or(1, |packed| packed.bags(units));
+            let fee = bags * NPC_SHOPPING_BAG_PRICE;
+            lfmt!(
+                "{} items; {} gold (bags: {}, fee: {} gold)",
+                units,
+                u128::from(price) + u128::from(fee),
+                bags,
+                fee
+            )
+        } else {
+            lfmt!("{} items; {} gold", units, price)
+        }
     }
+    pub fn matches_offer(
+        &self,
+        npc: EntityRef,
+        revision: u64,
+        index: u32,
+        side: NpcTradeSide,
+        price: u32,
+    ) -> bool {
+        self.window.open == Some((npc, revision))
+            && self
+                .window
+                .offers
+                .get(index as usize)
+                .is_some_and(|offer| offer.side == side && offer.unit_price == price)
+    }
+
     pub fn look(&self, quote: Quote) -> Option<super::npc_shop::NpcShopIntent> {
         let index = self.quote_index(quote)?;
         Some(super::npc_shop::NpcShopIntent {
@@ -162,8 +211,11 @@ impl LiveShop {
         };
         (1..=100).contains(&amount) && u64::from(quote.price) * u64::from(amount) <= maximum
     }
+    pub fn is_pending(&self) -> bool {
+        self.pending || self.pending_pack_in_backpacks.is_some()
+    }
     pub fn trade(&mut self, quote: Quote, amount: u32) -> Option<npc_service::NpcTradeIntent> {
-        if !self.selected || self.pending {
+        if !self.selected || self.is_pending() {
             return None;
         }
         if !self.valid_amount(quote, amount) {
@@ -183,17 +235,46 @@ impl LiveShop {
             quantity: amount,
             expected_unit_price: quote.price,
         };
-        npc_service::encode_npc_trade_intent(&intent).ok()?;
+        let packed = self.packs_purchase(quote.side);
+        npc_service::encode_npc_trade_intent_for(&intent, packed).ok()?;
+        self.pending_pack_in_backpacks = self.options_selected.then_some(packed);
         self.pending = true;
         self.feedback = tr!("Trade pending").into();
         Some(intent)
     }
-    pub fn result(&mut self, result: NpcIntentDisposition) {
+    pub fn finish_trade(&mut self) {
         self.pending = false;
-        self.feedback = if result == NpcIntentDisposition::Ok {
-            tr!("Trade completed; inventory updated by server").into()
-        } else {
-            lfmt!("Trade refused: {result:?}", result = result)
+        self.pending_pack_in_backpacks = None;
+    }
+    pub fn result(&mut self, result: NpcIntentDisposition) {
+        self.finish_trade();
+        self.feedback = match result {
+            NpcIntentDisposition::Ok | NpcIntentDisposition::InsufficientFunds => {
+                crate::npc_dialogue::intent_feedback(result).into()
+            }
+            NpcIntentDisposition::Stale => format!(
+                "{}\n{}",
+                tr!("NPC shop refused: stale catalogue or price"),
+                tr!("The shop quote changed. Check the new price before trading")
+            ),
+            NpcIntentDisposition::InsufficientCapacity => {
+                tr!("Trade refused: insufficient backpack space or carrying capacity").into()
+            }
+            _ => {
+                let reason = match result {
+                    NpcIntentDisposition::NotInRange => tr!("NPC shop refused: not in range"),
+                    NpcIntentDisposition::NoConversation => {
+                        tr!("NPC shop refused: no open conversation")
+                    }
+                    NpcIntentDisposition::RateLimited => tr!("NPC shop refused: rate limited"),
+                    _ => tr!("NPC shop request rejected"),
+                };
+                let guidance = lfmt!(
+                    "Trade refused: {}",
+                    crate::npc_dialogue::intent_feedback(result)
+                );
+                format!("{reason}\n{guidance}")
+            }
         };
     }
     pub fn text(&self) -> String {
@@ -223,7 +304,11 @@ impl LiveShop {
         format!(
             "{state}\n{}\n{gold}\n{slots}\n{}",
             self.feedback,
-            "Purchases go into the main backpack. Sales use its direct entries; move equipped items there first."
+            if self.options_selected {
+                "Pack purchases for 20 gold. Sell All can include equipped items."
+            } else {
+                "Purchases go into the main backpack. Sales use its direct entries; move equipped items there first."
+            }
         )
     }
 }

@@ -5,6 +5,12 @@ mod buffered_step_recovery;
 #[path = "tests/capability_tests.rs"]
 mod capability_tests;
 
+#[path = "tests/command_gate.rs"]
+mod command_gate;
+
+#[path = "tests/forge_world_open.rs"]
+mod forge_world_open;
+
 #[path = "tests/guard_deferral.rs"]
 mod guard_deferral;
 
@@ -66,6 +72,7 @@ include!("tests/bank_resume.rs");
 include!("tests/liveness.rs");
 include!("tests/steps_pacing.rs");
 include!("tests/admission.rs");
+include!("tests/premium_trigger.rs");
 include!("tests/overlay.rs");
 include!("tests/use_commit.rs");
 include!("tests/spell_vitals.rs");
@@ -197,5 +204,64 @@ async fn malformed_frame_yields_protocol_error_then_close() -> Result<(), Box<dy
         task.await?,
         ConnectionEnd::AdmittedThenClosed(_, FoundationProtocolError::MalformedFrame)
     ));
+    Ok(())
+}
+
+#[test]
+fn expired_join_wait_for_runtime_mutex_uses_db_pass_floor() -> Result<(), Box<dyn Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async {
+                tokio::time::pause();
+                let runtime = std::sync::Arc::new(tokio::sync::Mutex::new(()));
+                let held = runtime.clone().lock_owned().await;
+                let release_after = std::time::Duration::from_millis(10);
+                let release = tokio::spawn(async move {
+                    tokio::time::sleep(release_after).await;
+                    drop(held);
+                });
+                let expired = tokio::time::Instant::now() - std::time::Duration::from_millis(1);
+                let started = tokio::time::Instant::now();
+                let acquired = crate::durability::with_holder_deadline(expired, async {
+                    join_leaf_wait(crate::durability::DB_PASS_DEADLINE, runtime.lock()).await
+                })
+                .await;
+                assert!(acquired.is_some(), "the runtime lock must become available");
+                let elapsed = started.elapsed();
+                assert!(
+                    elapsed >= release_after
+                        && elapsed <= release_after + std::time::Duration::from_millis(1),
+                    "lock acquired at {elapsed:?}"
+                );
+                release.await.map_err(|error| error.to_string())?;
+                drop(acquired);
+
+                let _never_freed = runtime.clone().lock_owned().await;
+                let expired = tokio::time::Instant::now() - std::time::Duration::from_millis(1);
+                let started = tokio::time::Instant::now();
+                let acquired = crate::durability::with_holder_deadline(expired, async {
+                    join_leaf_wait(crate::durability::DB_PASS_DEADLINE, runtime.lock()).await
+                })
+                .await;
+                assert!(
+                    acquired.is_none(),
+                    "a never-freed lock must end at the pass floor"
+                );
+                let elapsed = started.elapsed();
+                assert!(
+                    elapsed >= crate::durability::DB_PASS_DEADLINE
+                        && elapsed
+                            <= crate::durability::DB_PASS_DEADLINE
+                                + std::time::Duration::from_millis(1),
+                    "never-freed lock ended at {elapsed:?}"
+                );
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })
+        .map_err(|error| error.to_string())?
+        .join()
+        .map_err(|_| "runtime mutex floor test thread panicked".to_owned())??;
     Ok(())
 }

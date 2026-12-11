@@ -346,3 +346,20 @@ fn bulk_filter_can_read_mailbox_and_rejects_a_changed_source()
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+#[cfg(bevy_shell)]
+impl Outbox {
+    pub(crate) fn bevy_container_closed(&self, view_id: u8) {
+        self.container_view_result(
+            Some(oteryn_session::container_tree::ContainerViewIntent::Close { view_id }),
+            Some(oteryn_session::container_tree::ContainerViewOutcome::Closed),
+        );
+    }
+}
+
+#[cfg(bevy_shell)]
+impl crate::play::Outbox {
+    pub(crate) fn bevy_container_opened(&self, intent: oteryn_session::container_tree::ContainerViewIntent) {
+        self.container_view_result(Some(intent), Some(oteryn_session::container_tree::ContainerViewOutcome::Opened));
+    }
+}

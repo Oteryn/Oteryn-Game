@@ -20,7 +20,7 @@ fn offer() -> oteryn_client_runtime::market::market::MarketRow {
         anonymous: true,
     }
 }
-fn book(app: &mut App, commands: &mut CommandsReceiver, outbox: &Outbox) -> TestResult {
+fn install_book_ui(app: &mut App) {
     app.world_mut().non_send_mut::<HostOwner>().phase = crate::bevy_shell::owner::Phase::Playing;
     app.init_resource::<InputFocus>()
         .insert_resource(Skins {
@@ -37,6 +37,9 @@ fn book(app: &mut App, commands: &mut CommandsReceiver, outbox: &Outbox) -> Test
         .add_systems(Update, project);
     app.world_mut().resource_mut::<State>().seen = None;
     app.update();
+}
+fn book(app: &mut App, commands: &mut CommandsReceiver, outbox: &Outbox) -> TestResult {
+    install_book_ui(app);
     let select = app
         .world_mut()
         .query::<(Entity, &Action)>()
@@ -44,6 +47,14 @@ fn book(app: &mut App, commands: &mut CommandsReceiver, outbox: &Outbox) -> Test
         .find_map(|(entity, action)| matches!(action.kind, Kind::Item(0)).then_some(entity))
         .ok_or("named catalogue row")?;
     app.world_mut().trigger(Activate { entity: select });
+    publish_book(app, commands, outbox, false)
+}
+fn publish_book(
+    app: &mut App,
+    commands: &mut CommandsReceiver,
+    outbox: &Outbox,
+    shortcut: bool,
+) -> TestResult {
     let command = feature(commands)?;
     outbox.bevy_market_reply(
         &command,
@@ -59,6 +70,17 @@ fn book(app: &mut App, commands: &mut CommandsReceiver, outbox: &Outbox) -> Test
             },
         })?,
     );
+    if shortcut {
+        assert!(
+            app.world()
+                .non_send::<HostOwner>()
+                .play
+                .as_ref()
+                .ok_or("play")?
+                .link
+                .market_finish_open_book(true)
+        );
+    }
     super::super::purchase::install(app);
     app.update();
     Ok(())
@@ -105,29 +127,163 @@ fn sell_offer_actions_fit_in_a_wrapping_row() -> TestResult {
 fn native_named_sell_row_quantity_confirmation_submits_original_offer_once() -> TestResult {
     let (mut app, mut commands, outbox, _) = app()?;
     book(&mut app, &mut commands, &outbox)?;
-    let row = find(&mut app, "market.purchase.row")?;
+    assert_purchase(&mut app, &mut commands, "Test blade")
+}
+
+#[test]
+fn normal_market_loads_catalogue_after_an_abandoned_or_refused_shortcut() -> TestResult {
+    fn link(app: &App) -> Result<&crate::play::PlayLink, &'static str> {
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .map(|play| &play.link)
+            .ok_or("play")
+    }
+
+    let empty_catalogue = wire::Reply::Catalogue {
+        items: vec![],
+        categories: vec![],
+        page: 0,
+        has_next: false,
+    };
+    enum BeforeReply {
+        CloseBoard,
+        OpenMarket,
+        Stay,
+    }
+    for navigation in [
+        BeforeReply::CloseBoard,
+        BeforeReply::OpenMarket,
+        BeforeReply::Stay,
+    ] {
+        let abandoned = !matches!(navigation, BeforeReply::Stay);
+        let (mut app, mut commands, outbox, _) = app_with_catalogue(&empty_catalogue)?;
+        link(&app)?.market_set_open(false);
+        install_book_ui(&mut app);
+        outbox.bevy_task_board_fixture(oteryn_client_ui::task_board::TaskBoardPanel {
+            open: true,
+            open_weekly: true,
+            ..default()
+        });
+        assert!(link(&app)?.market_open_book(42));
+        let shortcut = feature(&mut commands)?;
+        if matches!(navigation, BeforeReply::CloseBoard) {
+            link(&app)?.task_board_set_open(false);
+        }
+        if abandoned {
+            open(&mut app.world_mut().non_send_mut::<HostOwner>());
+            app.update();
+            assert!(link(&app)?.market_panel().open);
+            assert!(link(&app)?.market_shortcut_waiting());
+            assert!(link(&app)?.market_panel().details.pending.is_none());
+            assert_eq!(
+                link(&app)?.task_board_panel().open,
+                matches!(navigation, BeforeReply::OpenMarket)
+            );
+            assert!(
+                commands.try_recv().is_err(),
+                "the abandoned query still owns the slot"
+            );
+        }
+        let reply = if abandoned {
+            wire::Reply::Book {
+                definition: 42,
+                page: 0,
+                rows: vec![offer()],
+                statistics: wire::Statistics {
+                    definition: 42,
+                    as_of_us: 2_592_000_000_000,
+                    ..default()
+                },
+                has_next: false,
+            }
+        } else {
+            wire::Reply::Refused { code: 11 }
+        };
+        outbox.bevy_market_reply(&shortcut, &result(&reply)?);
+        if !abandoned {
+            assert!(
+                link(&app)?
+                    .task_board_panel()
+                    .weekly_market_feedback
+                    .is_some()
+            );
+            link(&app)?.task_board_set_open(false);
+            open(&mut app.world_mut().non_send_mut::<HostOwner>());
+        }
+        assert!(link(&app)?.market_panel().details.feedback.is_none());
+        assert!(link(&app)?.market_panel().rows.is_empty());
+        app.update();
+        let command = feature(&mut commands)?;
+        assert_eq!(
+            wire::decode_query(&command.payload).map_err(|error| format!("{error:?}"))?,
+            MarketQuery::Catalogue {
+                filter: Filter::default(),
+                page: 0,
+            }
+        );
+        outbox.bevy_market_reply(&command, &result(&empty_catalogue)?);
+        app.update();
+        app.update();
+        assert!(
+            commands.try_recv().is_err(),
+            "an empty catalogue reply must not loop"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn native_shortcut_book_without_catalogue_item_submits_original_offer_once() -> TestResult {
+    let (mut app, mut commands, outbox, _) = app_with_catalogue(&wire::Reply::Catalogue {
+        items: vec![],
+        categories: vec![],
+        page: 0,
+        has_next: false,
+    })?;
+    install_book_ui(&mut app);
+    outbox.bevy_task_board_fixture(oteryn_client_ui::task_board::TaskBoardPanel {
+        open: true,
+        ..default()
+    });
+    assert!(
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .market_open_book(42)
+    );
+    publish_book(&mut app, &mut commands, &outbox, true)?;
+    assert_purchase(&mut app, &mut commands, "Item 42")
+}
+
+fn assert_purchase(app: &mut App, commands: &mut CommandsReceiver, item: &str) -> TestResult {
+    let row = find(app, "market.purchase.row")?;
     app.world_mut().trigger(Activate { entity: row });
     app.update();
-    let amount = find(&mut app, "market.purchase.quantity")?;
+    let amount = find(app, "market.purchase.quantity")?;
     app.world_mut()
         .entity_mut(amount)
         .insert(EditableText::new("2"));
-    let review = find(&mut app, "market.purchase.review")?;
+    let review = find(app, "market.purchase.review")?;
     app.world_mut().trigger(Activate { entity: review });
     app.update();
-    let confirmation = find(&mut app, "market.purchase.confirmation")?;
+    let confirmation = find(app, "market.purchase.confirmation")?;
     assert_eq!(
         app.world()
             .get::<Text>(confirmation)
             .ok_or("confirmation text")?
             .0,
-        "Buy 2 × Test blade at 100 gold each (total 200 gold)?"
+        format!("Buy 2 × {item} at 100 gold each (total 200 gold)?")
     );
     assert!(
         commands.try_recv().is_err(),
         "reviewing must not settle a purchase"
     );
-    let confirm = find(&mut app, "market.purchase.confirm")?;
+    let confirm = find(app, "market.purchase.confirm")?;
     app.world_mut().trigger(Activate { entity: confirm });
     let PlayCommand::Market(command) = commands.try_recv()? else {
         return Err("purchase command missing".into());
@@ -258,6 +414,100 @@ fn consent_rejects_removed_replaced_repriced_reduced_or_changed_side_books() -> 
             "{change}: refusal must not mutate retained data"
         );
     }
+    Ok(())
+}
+
+#[test]
+// DEFECT L12-194: expected the reconciled book to release a lost purchase receipt without blocking personal pages.
+fn recovered_partial_fill_agrees_across_book_own_offers_and_history_observed_defect_l12_194()
+-> TestResult {
+    // audit row L12-194
+    use oteryn_client_runtime::market::{MarketResponse, market};
+    use oteryn_client_ui::market::{Intent, MarketView};
+    let (mut app, mut commands, outbox, confirm) = ready("2")?;
+    app.world_mut().trigger(Activate { entity: confirm });
+    let PlayCommand::Market(purchase) = commands.try_recv()? else {
+        return Err("purchase command".into());
+    };
+    assert_eq!(purchase.0.action, 8);
+    assert_eq!(purchase.0.amount, 2);
+    assert_eq!(purchase.0.offer, offer().offer);
+    let mut reduced = offer();
+    reduced.amount = 3;
+    replace_book(&app, &mut commands, &outbox, vec![reduced.clone()])?;
+    let link = &app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link;
+    let panel = link.market_panel();
+    assert_eq!(
+        panel
+            .rows
+            .iter()
+            .map(|row| (row.offer, row.amount))
+            .collect::<Vec<_>>(),
+        [(reduced.offer, 3)]
+    );
+    assert_eq!(panel.pending.as_ref(), Some(&purchase));
+    for intent in [Intent::OwnOffers, Intent::History] {
+        link.market_request(intent);
+        assert!(commands.try_recv().is_err());
+        assert_eq!(link.market_panel().pending.as_ref(), Some(&purchase));
+    }
+
+    let (mut reconnected, mut reconnect_commands, reconnect_outbox, _) = super::app()?;
+    book(&mut reconnected, &mut reconnect_commands, &reconnect_outbox)?;
+    replace_book(
+        &reconnected,
+        &mut reconnect_commands,
+        &reconnect_outbox,
+        vec![reduced.clone()],
+    )?;
+    let reconnect_link = &reconnected
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("reconnected play")?
+        .link;
+    assert_eq!(
+        reconnect_link.market_panel().rows,
+        std::slice::from_ref(&reduced)
+    );
+    assert!(reconnect_link.market_panel().pending.is_none());
+    let fill = market::MarketRow {
+        amount: 2,
+        ..reduced
+    };
+    for (intent, action, view, rows) in [
+        (Intent::OwnOffers, 3, MarketView::Own, vec![]),
+        (Intent::History, 4, MarketView::History, vec![fill]),
+    ] {
+        reconnect_link.market_request(intent);
+        let PlayCommand::Market(query) = reconnect_commands.try_recv()? else {
+            return Err("personal market query".into());
+        };
+        assert_eq!(query.0.action, action);
+        let reply = market::MarketReply {
+            action,
+            code: 1,
+            offer: [0; 16],
+            rows,
+        };
+        let payload = market::encode_reply(&reply).map_err(|error| format!("{error:?}"))?;
+        reconnect_outbox.bevy_market_response(&MarketResponse {
+            status: oteryn_session::CommandStatus::Accepted,
+            reply: Some(market::decode_reply(&payload).map_err(|error| format!("{error:?}"))?),
+        });
+        let panel = reconnect_link.market_panel();
+        assert_eq!(panel.view, view);
+        assert_eq!(panel.rows, reply.rows);
+        assert!(panel.pending.is_none());
+    }
+    assert!(reconnect_commands.try_recv().is_err());
     Ok(())
 }
 #[test]

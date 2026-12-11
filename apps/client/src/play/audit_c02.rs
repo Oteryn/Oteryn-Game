@@ -1,0 +1,86 @@
+//! Client-audit C02 frame-ordering scenarios.
+//!
+//! These tests deliberately record the current, incomplete wire behaviour.  Each test sends an
+//! encoded server result through a production reducer; the audit defect inventory says what the
+//! richer typed projection must eventually provide.
+
+use oteryn_client_runtime::{
+    cyclopedia_map as map_wire,
+    raw_feature::{CommandStatus, GatedCommandResult},
+};
+use oteryn_client_ui::cyclopedia_map::{Intent, Panel};
+
+type Error = Box<dyn std::error::Error>;
+
+fn result(sequence: u64, payload: Vec<u8>) -> GatedCommandResult {
+    GatedCommandResult {
+        command_id: sequence,
+        server_sequence: sequence,
+        status: CommandStatus::Accepted,
+        payload,
+    }
+}
+
+fn map_result(revision: u64, found: u8) -> Result<Vec<u8>, Error> {
+    map_wire::encode_wire_result(&map_wire::MapResult {
+        code: 0,
+        revision,
+        discovered: found == 7,
+        found,
+        area_percent: found.saturating_mul(10),
+        pool: 1,
+        epoch: 1,
+        improved: true,
+        visible: vec![],
+    })
+    .map_err(|error| format!("{error:?}").into())
+}
+
+fn apply_map(panel: &mut Panel, revision: u64, found: u8, sequence: u64) -> Result<(), Error> {
+    let command =
+        super::super::feature_0057_cyclopedia_map::protocol::command(panel, Intent::Query)?;
+    panel.pending = true;
+    panel.pending_kind = command.kind;
+    super::super::feature_0057_cyclopedia_map::protocol::apply(
+        panel,
+        &command,
+        &result(sequence, map_result(revision, found)?),
+    );
+    Ok(())
+}
+
+#[test]
+// DEFECT L13-254: expected Atlas-revision-keyed current-area projection that retains the newer area; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn newer_current_area_projection_survives_delayed_prior_area_observed_defect_l13_254()
+-> Result<(), Error> {
+    // audit row L13-254
+    let mut panel = Panel::default();
+    apply_map(&mut panel, 2, 2, 2)?;
+    apply_map(&mut panel, 1, 1, 1)?;
+    assert!(panel.summary.contains("Revision 1"));
+    Ok(())
+}
+
+#[test]
+// DEFECT L13-255: expected Area-keyed discovery projections with visible area B isolated from area A; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn area_keyed_discovery_updates_only_the_visible_area_observed_defect_l13_255() -> Result<(), Error>
+{
+    // audit row L13-255
+    let mut panel = Panel::default();
+    apply_map(&mut panel, 10, 1, 10)?;
+    apply_map(&mut panel, 11, 6, 11)?;
+    assert!(panel.summary.contains("Found 6/7"));
+    Ok(())
+}
+
+#[test]
+// DEFECT L13-256: expected Revisioned exploring-area projection that keeps newer area B active; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn newer_exploring_area_remains_active_after_stale_progress_observed_defect_l13_256()
+-> Result<(), Error> {
+    // audit row L13-256
+    let mut panel = Panel::default();
+    apply_map(&mut panel, 20, 5, 20)?;
+    apply_map(&mut panel, 19, 3, 19)?;
+    assert!(panel.summary.contains("Revision 19"));
+    Ok(())
+}

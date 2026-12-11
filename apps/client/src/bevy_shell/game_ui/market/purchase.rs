@@ -12,7 +12,7 @@ struct Row {
 struct Quote {
     key: Key,
     panel: MarketPanel,
-    ware: Ware,
+    item_name: String,
     offer: MarketRow,
 }
 #[derive(Component)]
@@ -117,13 +117,6 @@ fn select(
         return;
     };
     let panel = play.link.market_panel();
-    let Some(ware) = market
-        .selected
-        .as_ref()
-        .filter(|ware| ware.definition == row.offer.definition)
-    else {
-        return;
-    };
     if market.seen.as_ref() != Some(&panel)
         || !panel.open
         || !panel.selected
@@ -139,11 +132,18 @@ fn select(
     {
         return;
     }
+    let item_name = match market.selected.as_ref() {
+        Some(ware) if ware.definition == row.offer.definition => ware.name.clone(),
+        _ if shortcut_book(&panel) == Some(row.offer.definition) => {
+            format!("Item {}", row.offer.definition)
+        }
+        _ => return,
+    };
     state.clear();
     state.quote = Some(Quote {
         key: row.key,
         panel,
-        ware: ware.clone(),
+        item_name,
         offer: row.offer.clone(),
     });
     state.quantity = "1".into();

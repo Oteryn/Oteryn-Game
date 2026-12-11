@@ -1,0 +1,464 @@
+{
+  "scope": "Authoring candidates for the five Banner's Nemesis equipment drops. Production admission requires verified appearance membership in an approved Winter client pack. Each canonical_item_key is the target binding for its candidate. spell_augments uses the native ItemSpellAugment representation in hundredths of one percent.",
+  "sources": {
+    "appearance_file": "appearances-aa086346daa9234d721e4170848095ad83f3ee9d28ea9e62c1bd06216016174e.dat",
+    "client_version": "15.33.dd0955 (TibiaExternal, identity only)",
+    "release_stats_url": "https://tibiawiki.com.br/wiki/Winter_Update_2026",
+    "official_changes": "docs/reference/winter-update-2026-testserver/forum-content.md#gear-corrupted-moonsilver-thread-570",
+    "qualification": "The 16 November holy resistance change and the Scorchsteps augment correction take precedence over older test values. Forge class 4 uses the repository tier cap; delivery eligibility follows the current Crystal delivery list."
+  },
+  "boss_loot_evidence": {
+    "boss_name": "Banner's Nemesis",
+    "rarity_as_published": "Muito Raro",
+    "loot_source_url": "https://www.tibiawiki.com.br/index.php?title=Banner%27s_Nemesis&oldid=451793",
+    "test_server_rules": "docs/reference/winter-update-2026-testserver/forum-content.md#boss-banners-nemesis-thread-569",
+    "roll_notes": "The test-server notes describe pity until the first gear drop, then base chance plus boss bonus and boss scaling loot. Exact rates are unverified.",
+    "equipment_drop_item_keys": [
+      "oteryn:item.tibia.i55131",
+      "oteryn:item.tibia.i55132",
+      "oteryn:item.tibia.i55228",
+      "oteryn:item.tibia.i55229",
+      "oteryn:item.tibia.i55230"
+    ]
+  },
+  "records": [
+    {
+      "appearance_id": 55131,
+      "canonical_item_key": "oteryn:item.tibia.i55131",
+      "appearance_record_sha256": "1bcef638f01fd21d2c94e8f7a8e15396b1d7c6b729642c4174d6bdc83e0a9d58",
+      "reference_url": "https://tibia.gg/en/wiki/corrupted-moonsilver-sabatons",
+      "item": {
+        "identity": {
+          "key": "candidate:wu26.item.55131",
+          "revision": "definition-r1"
+        },
+        "display_name": "Corrupted Moonsilver Sabatons",
+        "family_profile": "equipment_armor",
+        "delivery_task_eligible": false,
+        "taxonomy": {
+          "item_class": "equipment",
+          "primary": "boots"
+        },
+        "physical": {
+          "weight": {
+            "value": "18.20",
+            "unit": "oz"
+          },
+          "movable": true,
+          "pickupable": true
+        },
+        "equipment": {
+          "slot": "feet",
+          "hands": 0,
+          "min_level": 700,
+          "vocations": [
+            "knight"
+          ]
+        },
+        "protection": {
+          "armor": 5,
+          "resistances": [
+            {
+              "damage_type": "energy",
+              "reduction_percent": {
+                "numerator": 5,
+                "denominator": 1
+              },
+              "scope": "direct"
+            },
+            {
+              "damage_type": "holy",
+              "reduction_percent": {
+                "numerator": 4,
+                "denominator": 1
+              },
+              "scope": "direct"
+            },
+            {
+              "damage_type": "physical",
+              "reduction_percent": {
+                "numerator": 7,
+                "denominator": 1
+              },
+              "scope": "direct"
+            }
+          ]
+        },
+        "modifiers": {
+          "skill_boost": [
+            {
+              "skill": "axe",
+              "amount": 2
+            },
+            {
+              "skill": "club",
+              "amount": 2
+            },
+            {
+              "skill": "sword",
+              "amount": 2
+            }
+          ],
+          "movement_speed": {
+            "flat": 20,
+            "unit": "speed_points"
+          }
+        },
+        "imbuement": {
+          "slot_count": 1
+        },
+        "forge": {
+          "classification": 4,
+          "max_tier": 10
+        },
+        "trade": {
+          "tradeable": true,
+          "marketable": true
+        }
+      },
+      "spell_augments": [
+        {
+          "spell": "groundshaker",
+          "kind": "critical_extra_damage",
+          "value": 1200
+        }
+      ]
+    },
+    {
+      "appearance_id": 55132,
+      "canonical_item_key": "oteryn:item.tibia.i55132",
+      "appearance_record_sha256": "cfc2933394d69f22139a62c6622d7ab11ec8fd2f0fb277d2e39fc40c02552566",
+      "reference_url": "https://tibia.gg/en/wiki/corrupted-moonsilver-scorchsteps",
+      "item": {
+        "identity": {
+          "key": "candidate:wu26.item.55132",
+          "revision": "definition-r1"
+        },
+        "display_name": "Corrupted Moonsilver Scorchsteps",
+        "family_profile": "equipment_armor",
+        "delivery_task_eligible": false,
+        "taxonomy": {
+          "item_class": "equipment",
+          "primary": "boots"
+        },
+        "physical": {
+          "weight": {
+            "value": "16.40",
+            "unit": "oz"
+          },
+          "movable": true,
+          "pickupable": true
+        },
+        "equipment": {
+          "slot": "feet",
+          "hands": 0,
+          "min_level": 700,
+          "vocations": [
+            "paladin"
+          ]
+        },
+        "protection": {
+          "armor": 4,
+          "resistances": [
+            {
+              "damage_type": "holy",
+              "reduction_percent": {
+                "numerator": 4,
+                "denominator": 1
+              },
+              "scope": "direct"
+            },
+            {
+              "damage_type": "physical",
+              "reduction_percent": {
+                "numerator": 5,
+                "denominator": 1
+              },
+              "scope": "direct"
+            }
+          ]
+        },
+        "modifiers": {
+          "skill_boost": [
+            {
+              "skill": "distance",
+              "amount": 2
+            }
+          ],
+          "movement_speed": {
+            "flat": 20,
+            "unit": "speed_points"
+          }
+        },
+        "imbuement": {
+          "slot_count": 1
+        },
+        "forge": {
+          "classification": 4,
+          "max_tier": 10
+        },
+        "trade": {
+          "tradeable": true,
+          "marketable": true
+        }
+      },
+      "spell_augments": [
+        {
+          "spell": "ethereal barrage",
+          "kind": "critical_extra_damage",
+          "value": 800
+        }
+      ]
+    },
+    {
+      "appearance_id": 55228,
+      "canonical_item_key": "oteryn:item.tibia.i55228",
+      "appearance_record_sha256": "5b0f3feddf8e057405ede21de3c2fd3e44e0e08d4e9605c38e5b38d8608de498",
+      "reference_url": "https://tibia.gg/en/wiki/corrupted-moonsilver-footwraps",
+      "item": {
+        "identity": {
+          "key": "candidate:wu26.item.55228",
+          "revision": "definition-r1"
+        },
+        "display_name": "Corrupted Moonsilver Footwraps",
+        "family_profile": "equipment_armor",
+        "delivery_task_eligible": false,
+        "taxonomy": {
+          "item_class": "equipment",
+          "primary": "boots"
+        },
+        "physical": {
+          "weight": {
+            "value": "15.70",
+            "unit": "oz"
+          },
+          "movable": true,
+          "pickupable": true
+        },
+        "equipment": {
+          "slot": "feet",
+          "hands": 0,
+          "min_level": 700,
+          "vocations": [
+            "monk"
+          ]
+        },
+        "protection": {
+          "armor": 3,
+          "resistances": [
+            {
+              "damage_type": "holy",
+              "reduction_percent": {
+                "numerator": 4,
+                "denominator": 1
+              },
+              "scope": "direct"
+            },
+            {
+              "damage_type": "physical",
+              "reduction_percent": {
+                "numerator": 4,
+                "denominator": 1
+              },
+              "scope": "direct"
+            }
+          ]
+        },
+        "modifiers": {
+          "skill_boost": [
+            {
+              "skill": "fist",
+              "amount": 4
+            }
+          ],
+          "movement_speed": {
+            "flat": 20,
+            "unit": "speed_points"
+          }
+        },
+        "imbuement": {
+          "slot_count": 1
+        },
+        "forge": {
+          "classification": 4,
+          "max_tier": 10
+        },
+        "trade": {
+          "tradeable": true,
+          "marketable": true
+        }
+      },
+      "spell_augments": [
+        {
+          "spell": "thousand fist blows",
+          "kind": "critical_extra_damage",
+          "value": 1200
+        }
+      ]
+    },
+    {
+      "appearance_id": 55229,
+      "canonical_item_key": "oteryn:item.tibia.i55229",
+      "appearance_record_sha256": "0d64e4357e8bac7cedcef21fcb72940d1bfc5f6c93ed14ea72e06b971f846bcb",
+      "reference_url": "https://tibia.gg/en/wiki/corrupted-moonsilver-flamestrider",
+      "item": {
+        "identity": {
+          "key": "candidate:wu26.item.55229",
+          "revision": "definition-r1"
+        },
+        "display_name": "Corrupted Moonsilver Flamestrider",
+        "family_profile": "equipment_armor",
+        "delivery_task_eligible": false,
+        "taxonomy": {
+          "item_class": "equipment",
+          "primary": "legs"
+        },
+        "physical": {
+          "weight": {
+            "value": "35.20",
+            "unit": "oz"
+          },
+          "movable": true,
+          "pickupable": true
+        },
+        "equipment": {
+          "slot": "legs",
+          "hands": 0,
+          "min_level": 700,
+          "vocations": [
+            "sorcerer"
+          ]
+        },
+        "protection": {
+          "armor": 12,
+          "resistances": [
+            {
+              "damage_type": "holy",
+              "reduction_percent": {
+                "numerator": 4,
+                "denominator": 1
+              },
+              "scope": "direct"
+            },
+            {
+              "damage_type": "ice",
+              "reduction_percent": {
+                "numerator": 9,
+                "denominator": 1
+              },
+              "scope": "direct"
+            }
+          ]
+        },
+        "modifiers": {
+          "magic_level": [
+            {
+              "combat_type": "all",
+              "amount": 4
+            }
+          ]
+        },
+        "imbuement": {
+          "slot_count": 0
+        },
+        "forge": {
+          "classification": 4,
+          "max_tier": 10
+        },
+        "trade": {
+          "tradeable": true,
+          "marketable": true
+        }
+      },
+      "spell_augments": [
+        {
+          "spell": "death echo",
+          "kind": "critical_extra_damage",
+          "value": 800
+        }
+      ]
+    },
+    {
+      "appearance_id": 55230,
+      "canonical_item_key": "oteryn:item.tibia.i55230",
+      "appearance_record_sha256": "fe2ab764cab7255ff8975da562232b8b49fd02c08a6738533fc63502f5fa6a9d",
+      "reference_url": "https://tibia.gg/en/wiki/corrupted-moonsilver-ashstrider",
+      "item": {
+        "identity": {
+          "key": "candidate:wu26.item.55230",
+          "revision": "definition-r1"
+        },
+        "display_name": "Corrupted Moonsilver Ashstrider",
+        "family_profile": "equipment_armor",
+        "delivery_task_eligible": false,
+        "taxonomy": {
+          "item_class": "equipment",
+          "primary": "legs"
+        },
+        "physical": {
+          "weight": {
+            "value": "35.80",
+            "unit": "oz"
+          },
+          "movable": true,
+          "pickupable": true
+        },
+        "equipment": {
+          "slot": "legs",
+          "hands": 0,
+          "min_level": 700,
+          "vocations": [
+            "druid"
+          ]
+        },
+        "protection": {
+          "armor": 12,
+          "resistances": [
+            {
+              "damage_type": "earth",
+              "reduction_percent": {
+                "numerator": 9,
+                "denominator": 1
+              },
+              "scope": "direct"
+            },
+            {
+              "damage_type": "holy",
+              "reduction_percent": {
+                "numerator": 4,
+                "denominator": 1
+              },
+              "scope": "direct"
+            }
+          ]
+        },
+        "modifiers": {
+          "magic_level": [
+            {
+              "combat_type": "all",
+              "amount": 4
+            }
+          ]
+        },
+        "imbuement": {
+          "slot_count": 0
+        },
+        "forge": {
+          "classification": 4,
+          "max_tier": 10
+        },
+        "trade": {
+          "tradeable": true,
+          "marketable": true
+        }
+      },
+      "spell_augments": [
+        {
+          "spell": "forked glacier",
+          "kind": "critical_extra_damage",
+          "value": 800
+        }
+      ]
+    }
+  ]
+}

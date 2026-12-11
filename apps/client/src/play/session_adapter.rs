@@ -3,6 +3,12 @@ mod own_actor;
 use super::*;
 
 impl<S: SessionStream + Send> Stepper for Session<S> {
+    fn poison_registered_exchange(&mut self, error: &SessionError) {
+        Session::poison_registered_exchange(self, error);
+    }
+    fn set_logout_gate(&mut self, gate: oteryn_session::LogoutGate) {
+        Session::set_legacy_logout_gate(self, gate);
+    }
     fn game_session_id(&self) -> Option<[u8; 16]> {
         Some(*self.join_snapshot().game_session_id.as_bytes())
     }
@@ -28,6 +34,9 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         request: oteryn_client_runtime::inventory::MoveRequest,
     ) -> Result<Option<oteryn_client_runtime::inventory::MoveResponse>, SessionError> {
         oteryn_client_runtime::inventory::send(self, request).await
+    }
+    fn open_corpse(&self) -> Option<oteryn_session::OpenContainer> {
+        self.open_container().cloned()
     }
     fn container_views(&self) -> Option<oteryn_client_runtime::container_tree::ContainerViews> {
         oteryn_client_runtime::container_tree::initial(self)
@@ -56,6 +65,12 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     ) -> Result<Option<oteryn_client_runtime::depot::ContainerViewOutcome>, SessionError> {
         oteryn_client_runtime::depot::open_container(self, handle).await
     }
+    async fn depot_cross_town(
+        &mut self,
+        request: oteryn_session::DepotRequest,
+    ) -> Result<Option<oteryn_session::DepotReply>, SessionError> {
+        self.depot_request(request).await
+    }
     fn depot_items(&self) -> oteryn_client_runtime::depot::Items {
         oteryn_client_runtime::depot::items(self)
     }
@@ -72,13 +87,6 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         position: oteryn_session::ActorPosition,
     ) -> Result<oteryn_client_runtime::target_move::WalkResponse, SessionError> {
         oteryn_client_runtime::target_move::send(self, position).await
-    }
-
-    async fn account_achievements(
-        &mut self,
-        page: u32,
-    ) -> Result<oteryn_client_runtime::account_achievements::Response, SessionError> {
-        oteryn_client_runtime::account_achievements::send(self, page).await
     }
 
     fn inventory(&self) -> Option<oteryn_session::CharacterInventory> {
@@ -118,6 +126,14 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         request: &oteryn_client_runtime::wheel_allocation::WheelCommand,
     ) -> Result<oteryn_client_runtime::wheel_allocation::WheelResponse, SessionError> {
         oteryn_client_runtime::wheel_allocation::send(self, request).await
+    }
+    async fn wheel_with_refresh(
+        &mut self,
+        request: &oteryn_client_runtime::wheel_allocation::WheelCommand,
+        refresh_allowed: impl Fn() -> bool + Send,
+    ) -> Result<oteryn_client_runtime::wheel_allocation::WheelResponse, SessionError> {
+        oteryn_client_runtime::wheel_allocation::send_with_refresh(self, request, refresh_allowed)
+            .await
     }
     fn exiva_selected(&self) -> bool {
         self.is_selected(147)
@@ -232,6 +248,16 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     ) -> Result<oteryn_client_runtime::npc_shop::NpcShopResponse, SessionError> {
         oteryn_client_runtime::npc_shop::send(self, command).await
     }
+    async fn npc_shop_sell_all(
+        &mut self,
+        command: &oteryn_client_runtime::npc_shop::NpcShopCommand,
+        include_equipped: bool,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<oteryn_client_runtime::npc_shop::NpcShopResponse, SessionError> {
+        use oteryn_client_runtime::npc_shop::{shop_command, shop_reply};
+        let command = shop_command(command, include_equipped)?;
+        shop_reply(self.feature_exchange(&command, None, progress).await?)
+    }
     fn boss_rewards_selected(&self) -> bool {
         self.is_selected(oteryn_session::boss_rewards::CAPABILITY_BOSS_REWARDS_V1)
     }
@@ -263,12 +289,6 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     }
     fn imbue_selected(&self) -> bool {
         self.is_selected(oteryn_session::imbuement::CAPABILITY_IMBUE_V1)
-    }
-    async fn imbue(
-        &mut self,
-        command: &oteryn_client_runtime::imbue::ImbueCommand,
-    ) -> Result<oteryn_client_runtime::imbue::ImbueResponse, SessionError> {
-        oteryn_client_runtime::imbue::send(self, command).await
     }
     fn player_trade_items(&self) -> oteryn_client_runtime::player_trade::TradeItems {
         super::super::feature_0060_player_trade::protocol::initial_items(self)
@@ -306,12 +326,6 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     fn party_selected(&self) -> bool {
         self.is_selected(oteryn_client_runtime::party::party::CAPABILITY_PARTY_V1)
     }
-    async fn party(
-        &mut self,
-        request: &oteryn_client_runtime::party::PartyCommand,
-    ) -> Result<oteryn_client_runtime::party::PartyResponse, SessionError> {
-        oteryn_client_runtime::party::send(self, request).await
-    }
     fn hireling_selected(&self) -> bool {
         self.is_selected(oteryn_client_runtime::hireling::hireling::CAPABILITY_HIRELING_V1)
     }
@@ -348,8 +362,53 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
         oteryn_client_runtime::raw_feature::send(self, command).await
     }
+    async fn step_exchange(
+        &mut self,
+        direction: oteryn_session::StepDirection,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<oteryn_session::StepOutcome, SessionError> {
+        Session::step_exchange(self, direction, progress).await
+    }
+    async fn move_item_exchange(
+        &mut self,
+        request: oteryn_session::item_movement::MoveRequest,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<(u64, oteryn_session::item_movement::MoveResponse), SessionError> {
+        Session::move_item_exchange(self, request, progress).await
+    }
+    async fn account_achievements_exchange(
+        &mut self,
+        page: u32,
+        completion: Option<oteryn_session::account_achievements::AchievementCompletion>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<(u64, oteryn_session::account_achievements::Response), SessionError> {
+        Session::account_achievements_exchange(self, page, completion, progress).await
+    }
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        stamp: Option<
+            crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp,
+        >,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
+        self.gated_exchange_if(
+            command.capability,
+            command.kind,
+            &command.payload,
+            Some(move || match stamp {
+                Some(stamp) => Some(Some(stamp.acquire()?)),
+                None => Some(None),
+            }),
+            progress,
+        )
+        .await
+    }
     fn actor_cooldown_snapshot(&self) -> Option<oteryn_session::ActorCooldownUpdate> {
         Session::actor_cooldown_snapshot(self).cloned()
+    }
+    fn next_receipt_key(&self) -> Option<oteryn_session::command_receipt::ReceiptKey> {
+        self.next_command_receipt_key().ok()
     }
     fn feature_snapshot(&self, domain: u32) -> Option<Vec<u8>> {
         self.gated_snapshot(domain)
@@ -398,6 +457,16 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         }
         self.gated_command(request.capability, request.command_type, &request.payload)
             .await
+    }
+    fn receipt_resume_available(&self, kind: oteryn_session::ResumeReceipt) -> bool {
+        oteryn_session::Session::receipt_resume_available(self, kind)
+    }
+    async fn recover_receipt(
+        &mut self,
+        kind: oteryn_session::ResumeReceipt,
+        key: oteryn_session::command_receipt::ReceiptKey,
+    ) -> Result<Option<oteryn_session::GatedCommandResult>, SessionError> {
+        oteryn_session::Session::recover_receipt(self, kind, key).await
     }
     fn market_selected(&self) -> bool {
         self.is_selected(oteryn_client_runtime::market::market::CAPABILITY_MARKET_V1)
@@ -466,6 +535,13 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
                     .collect()
             }),
         }
+    }
+    async fn chat_exchange(
+        &mut self,
+        intent: &oteryn_session::ChatIntent,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<oteryn_session::ChatOutcome, SessionError> {
+        Session::chat_exchange(self, intent, progress).await
     }
     async fn chat_public(
         &mut self,

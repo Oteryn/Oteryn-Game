@@ -203,7 +203,7 @@ pub fn dispatch(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     fn rules() -> Vec<Rule<'static>> {
@@ -439,7 +439,7 @@ pub(super) fn destroy_remains(item_id: u32) -> Option<DestroyRemains> {
         _ => None,
     }
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod destroy_tests {
     use super::*;
 

@@ -63,6 +63,7 @@ WORLD = ROOT / "content/world"
 PIN_PATH = "apps/game-server/tests/content_world_project_repository.rs"
 PIN_TEST = ROOT / PIN_PATH
 CLIENT_WORLD = "crates/client-assets/src/world.rs"
+WORLD_BASE_CAPTURE = "tools/content-schema/world-authoring/samples/world-base-capture-v1.json"
 NOMADS_WINDOW = "docs/reference/content-prep/qmech/nomads-land-window.json"
 NOMADS_WINDOW_REPORTS = (
     ("docs/reference/content-prep/SRVWLD-M02.md", "Region SHA256"),
@@ -90,7 +91,7 @@ EXTRA_DERIVED = (
     "content/quests/grizzly-boss-rooms.json",
     "content/quests/last-creep-native.json",
     "tools/world-bundle-compiler/scoped-spawn-ground.json",
-    "tools/content-schema/world-authoring/samples/world-base-capture-v1.json",
+    WORLD_BASE_CAPTURE,
     "tools/content-schema/native-gameplay/prey-model-results.json",
     "tools/content-schema/native-gameplay/questpc8-equipment-custody-census.json",
     "tools/content-schema/quest-authoring/samples/binding_packets/index.json",
@@ -111,6 +112,33 @@ EXTRA_DERIVED = (
 WORLD_LAYER_OUTPUTS = (
     ":(glob)content/world/placements/region-*.b3",
     ":(glob)content/world/spawns/spawns-*.json",
+)
+# The final world and quest producers refresh these records or their source digests.
+# Keep them out of the conflict inventory: a digest refresh cannot rebuild conflicting rows.
+WORLD_FINAL_OUTPUTS = {
+    "content/quests/missions/quest-state.json",
+    "content/quests/native-death-bindings/qmech-m24-targuna-herald.json",
+    "content/quests/questpc7-world-callbacks.json",
+    "content/world/areas/islands/index.json",
+    "content/world/transitions/index.json",
+    "tools/content-schema/world-authoring/samples/islands-capture-v1.json",
+    "tools/content-schema/world-authoring/samples/source-capture-v1.json",
+    "tools/content-schema/quest-authoring/samples/server-completion/explore-area-candidates.json",
+    *(
+        f"tools/content-schema/quest-authoring/samples/donor-source/{path}"
+        for path in (
+            "components248/crosswalk.json",
+            "components248/dialogue.json.gz",
+            "components248/summary.json",
+            "coverage.json",
+            "npc-dependencies.json",
+            "npc-index.json",
+            "npc.json.gz",
+        )
+    ),
+}
+WORLD_FINAL_SHARD = re.compile(
+    r"content/world/(?:transitions/teleports|npc-placements/placements)-[0-9]{5}-[0-9]{5}\.json"
 )
 # Rewritten by the steps below but holding hand-maintained rows: the TibiaWiki import-only
 # sources and batches (read back by world_project_v2_to_tree), hand-captured import records, and
@@ -199,6 +227,9 @@ CHECKS = (
     ],
     ["python3", "tools/content-schema/world-object-authoring/crystal_delta_ground.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/last_creep_arena.py", "--check"],
+    ["python3", "tools/content-schema/world-authoring/drift_watch_warrens.py", "--check"],
+    ["python3", "tools/content-schema/world-authoring/drift_watch_quarry.py", "--check"],
+    ["python3", "tools/content-schema/world-authoring/test_banner_survey_room.py"],
     ["python3", "tools/content-schema/world-authoring/quest_key_door_bindings.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/qh_jimmy_stub.py", "--check"],
     ["python3", "tools/content-schema/world-authoring/spirit_will_pickups.py", "--check"],
@@ -226,6 +257,11 @@ CHECKS = (
     [
         "python3",
         "tools/content-schema/world-object-authoring/blood_vestibule_ground.py",
+        "--check",
+    ],
+    [
+        "python3",
+        "tools/content-schema/world-object-authoring/cradle_arena_ground.py",
         "--check",
     ],
     [
@@ -285,9 +321,12 @@ def run(command: list[str]) -> None:
     subprocess.run(command, cwd=ROOT, check=True)
 
 
-def refresh_starter_attack_profiles() -> None:
+def refresh_starter_attack_profiles(*, defer_item_tree=False) -> None:
     run(["python3", "tools/content-schema/native-gameplay/build_newhaven_starter_profiles.py"])
-    run(["python3", "tools/content-migration/ranged_item_profiles.py"])
+    command = ["python3", "tools/content-migration/ranged_item_profiles.py"]
+    if defer_item_tree:
+        command.append("--report-only")
+    run(command)
 
 
 def refresh_world_metadata() -> None:
@@ -556,6 +595,23 @@ def merge_spells_manifest(keys: dict) -> None:
     (ROOT / SPELLS_MANIFEST).write_text(text + "\n", encoding="utf-8")
 
 
+def stage_generated_outputs(conflicted: list[str]) -> None:
+    outputs = derived_paths() | WORLD_FINAL_OUTPUTS | {
+        PIN_PATH,
+        NOMADS_WINDOW,
+        *(path for path, _ in NOMADS_WINDOW_REPORTS),
+        "apps/game-server/tests/content_npc_catalogue.rs",
+        "apps/game-server/tests/content_npc_service_model.rs",
+    }
+    changed = git("ls-files", "-z", "--modified", "--others", "--exclude-standard").split("\0")
+    stage_paths = sorted(
+        set(conflicted)
+        | {path for path in changed if path in outputs or WORLD_FINAL_SHARD.fullmatch(path)}
+    )
+    if stage_paths:
+        run(["git", "add", "-A", "--", *stage_paths])
+
+
 def needs_person(path: str, derived: set[str]) -> bool:
     if path.startswith(HAND_MAINTAINED_PREFIXES) or path in HAND_MAINTAINED:
         return True
@@ -567,7 +623,9 @@ def needs_person(path: str, derived: set[str]) -> bool:
     return path not in derived and path != PIN_PATH
 
 
-def resolve_conflicts() -> list[str]:
+def resolve_conflicts(
+    *, write: bool = True, preserve_quarry_capture: bool = False
+) -> list[str]:
     conflicted = git("diff", "--name-only", "--diff-filter=U").splitlines()
     derived = derived_paths()
     manual = [path for path in conflicted if needs_person(path, derived)]
@@ -592,7 +650,11 @@ def resolve_conflicts() -> list[str]:
         for path in manual:
             print(f"  {path}", file=sys.stderr)
         sys.exit(2)
+    if not write:
+        return conflicted
     for path in conflicted:
+        if preserve_quarry_capture and path == WORLD_BASE_CAPTURE:
+            continue  # The Quarry receipt verified and restored this capture.
         if path == SPELLS_MANIFEST:
             continue  # hashed below, once the files it names are resolved
         if path == PIN_PATH:
@@ -730,7 +792,8 @@ def bootstrap_item_index() -> None:
 
 
 def materialize_world() -> None:
-    bootstrap_item_index()
+    if "OTERYN_STAGED_ITEM_ROOT" not in os.environ:
+        bootstrap_item_index()
     with tempfile.TemporaryDirectory() as temp:
         output = Path(temp) / "world"
         predecessor = Path(temp) / "predecessor"
@@ -903,6 +966,9 @@ def source_cohort_extent(world: Path) -> dict[str, int | str]:
         "sources": len(provenance["sources"]),
         "imports": len(imports["batches"]),
         "creatures": sum(row["kind"] == "Creature" for row in records),
+        "creature_bindings": sum(
+            row["target"]["family"] == "Creature" for row in provenance["source_identity_bindings"]
+        ),
         "creature_records": sum(
             row["kind"] != "Item" and reference_id(row) not in npc_profiles for row in records
         ),
@@ -963,6 +1029,12 @@ def refresh_source_cohort_extent(world: Path = WORLD, root: Path = ROOT) -> None
     rewrite_source_cohort_field(
         pin_test, r"max_import_records: [^,\n]+,", f"max_import_records: {measured['sources']:_},"
     )
+    shared_bindings = measured["creature_bindings"] - measured["creatures"]
+    rewrite_source_cohort_field(
+        pin_test,
+        r"const CREATURE_SOURCE_BINDINGS: usize = CREATURES \+ [\d_]+;",
+        f"const CREATURE_SOURCE_BINDINGS: usize = CREATURES + {shared_bindings:_};",
+    )
     rewrite_source_cohort_field(
         pin_test,
         r"assert_eq!\(project\.imports\(\)\.len\(\), [\d_]+\);",
@@ -1009,13 +1081,20 @@ def refresh_quest_callback_proof() -> None:
     receipt = json.loads(receipt_path.read_bytes())
     if approval["compiler_inputs"] != receipt["compiler_inputs"]:
         raise ValueError("source approval/receipt compiler inventory differs")
+    sys.path.insert(0, str(directory.parents[1]))
+    from source_fix_guard import frozen_compiler_path
+
     for document in (approval, receipt):
         for descriptor in document["compiler_inputs"]:
             relative = Path(descriptor["path"])
-            source = (ROOT / relative).resolve()
+            compiler_path = Path(frozen_compiler_path(ROOT, relative.as_posix()))
+            source = (ROOT / compiler_path).resolve()
             if relative.is_absolute() or ".." in relative.parts or not source.is_relative_to(ROOT):
                 raise ValueError("source compiler input escapes repository")
-            descriptor["sha256"] = hashlib.sha256(source.read_bytes()).hexdigest()
+            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            if compiler_path != relative and digest != descriptor["sha256"]:
+                raise ValueError(f"frozen source compiler input drift: {compiler_path}")
+            descriptor["sha256"] = digest
     callback_path = "content/quests/world-callbacks.json"
     digest = hashlib.sha256((ROOT / callback_path).read_bytes()).hexdigest()
     for document in (approval, receipt):
@@ -1135,11 +1214,31 @@ def main() -> int:
             if command[0] != "python3" or (ROOT / command[1]).is_file():
                 run(command)
         return 0
-    if args.no_stage and unresolved_worktree_paths():
-        raise SystemExit("--no-stage requires a conflict-free worktree")
-    conflicted = resolve_conflicts() if args.resolve and not args.no_stage else []
+    receipt = ROOT / "tmp/drift-watch-quarry-recovery.json"
+    pending = receipt.exists()
+    if (args.no_stage or (args.resolve and pending)) and unresolved_worktree_paths():
+        if args.no_stage:
+            raise SystemExit("--no-stage requires a conflict-free worktree")
+        raise SystemExit("Quarry recovery requires a conflict-free worktree")
+    conflicted = []
+    resolve = args.resolve and not args.no_stage
+    if resolve:
+        # Check resolver ownership before changing any pending publication bytes.
+        conflicted = resolve_conflicts(write=not pending)
+    # Earlier placement producers also read the index and base capture.
+    if pending or receipt.with_suffix(".stage").exists():
+        run(
+            [
+                "python3",
+                "tools/content-schema/world-authoring/drift_watch_quarry.py",
+                "--recover",
+            ]
+        )
+    if resolve and pending:
+        # The receipt covers the base capture, and other paths still need resolution.
+        conflicted = resolve_conflicts(preserve_quarry_capture=True)
     bootstrap_item_index()
-    refresh_starter_attack_profiles()
+    refresh_starter_attack_profiles(defer_item_tree=True)
     run(["python3", "tools/content-schema/quest-authoring/arena_completion.py"])
     run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
     run(["python3", "tools/content-schema/world-authoring/classic_quest_placements.py"])
@@ -1194,14 +1293,20 @@ def main() -> int:
     )
     # The materializer validates ranged facts against the complete Item tree.
     # Repair that derived prerequisite through its normal owner before reading it.
-    run(
-        [
-            "python3",
-            "tools/content-migration/world_project_v2_to_tree.py",
-            "--items-only",
-        ]
-    )
-    materialize_world()
+    with tempfile.TemporaryDirectory(prefix="oteryn-item-prerequisites-") as stage:
+        previous = os.environ.get("OTERYN_STAGED_ITEM_ROOT")
+        os.environ["OTERYN_STAGED_ITEM_ROOT"] = stage
+        try:
+            run([
+                "python3", "tools/content-migration/world_project_v2_to_tree.py",
+                "--items-only",
+            ])
+            materialize_world()
+        finally:
+            if previous is None:
+                del os.environ["OTERYN_STAGED_ITEM_ROOT"]
+            else:
+                os.environ["OTERYN_STAGED_ITEM_ROOT"] = previous
     run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])
     run(["python3", "tools/content-schema/world-object-authoring/spawn_ground.py"])
     run(["python3", "tools/content-schema/world-authoring/scoped_spawn_ground.py"])
@@ -1209,10 +1314,13 @@ def main() -> int:
         ["python3", "tools/content-schema/world-authoring/fathers_burden_containers.py"]
     )
     run(["python3", "tools/content-schema/world-object-authoring/spawn_map_ground.py"])
+    run(["python3", "tools/content-schema/world-authoring/banner_survey_room.py", "--apply"])
+    run(["python3", "tools/content-schema/world-authoring/drift_watch_warrens.py"])
+    run(["python3", "tools/content-schema/world-authoring/drift_watch_quarry.py"])
     run(["python3", "tools/world-bundle-compiler/convert_spawns.py"])
     refresh_source_cohort_extent()
     repin_rust_inventory()
-    run(["python3", "tools/content-migration/import_cyclopedia_global.py"])
+    run(["python3", "tools/content-migration/import_cyclopedia_global.py", "--defer-item-tree"])
     run(["python3", "tools/content-migration/world_project_v2_to_tree.py"])
     run(["python3", "tools/content-schema/npc-authoring/convert_placements.py"])
     # Native policies seal the complete regenerated creature root. Keep their
@@ -1231,6 +1339,7 @@ def main() -> int:
     run(["python3", "tools/content-schema/world-object-authoring/crystal_spawn_ground.py"])
     run(["python3", "tools/content-schema/world-object-authoring/alawar_static.py"])
     run(["python3", "tools/content-schema/world-object-authoring/blood_vestibule_ground.py"])
+    run(["python3", "tools/content-schema/world-object-authoring/cradle_arena_ground.py"])
     run(["python3", "tools/content-schema/world-object-authoring/activity_static.py"])
     run(["python3", "tools/content-schema/world-authoring/quest_startup_bindings.py", "--apply"])
     run(["python3", "tools/content-schema/world-authoring/m01c_key_doors.py"])
@@ -1252,15 +1361,14 @@ def main() -> int:
     # Lower the final Quest tree before its kill bindings and container closure
     # are consumed by native qualification. Completion evidence must see the
     # branch-owned chest transitions in the resulting Claim bodies.
-    run(
-        [
-            "python3",
-            "tools/content-schema/quest-authoring/quest_tree_authoring.py",
-            "content",
-            "--source-packet",
-            "tools/content-schema/quest-authoring/samples/migration/quest-source-packet.json",
-        ]
-    )
+    quest_tree = [
+        "python3",
+        "tools/content-schema/quest-authoring/quest_tree_authoring.py",
+        "content",
+        "--source-packet",
+        "tools/content-schema/quest-authoring/samples/migration/quest-source-packet.json",
+    ]
+    run(quest_tree)
     run(
         [
             "python3",
@@ -1288,7 +1396,7 @@ def main() -> int:
     run(["python3", "tools/content-schema/quest-authoring/qmech_m24_kill_bindings.py"])
     # Claims above may add complete native container recipes. Rebuild their
     # Item closure only after those final claims exist, before census and pins.
-    run(["python3", "tools/content-migration/register_spell_families.py"])
+    run(["python3", "tools/content-migration/register_spell_families.py", "--finalise-items"])
     # Store admission checks the regenerated native Item profiles.
     run(
         [
@@ -1342,6 +1450,7 @@ def main() -> int:
             "tools/content-schema/reward-claim-authoring/reward_claim_variant_migration.py",
         ]
     )
+    run(quest_tree)
     for script in (
         "quest_rollout_authoring",
         "quest_binding_authoring",
@@ -1364,26 +1473,13 @@ def main() -> int:
             if command[0] != "python3" or (ROOT / command[1]).is_file():
                 run(command)
     if args.resolve:
-        derived = derived_paths() | {
-            PIN_PATH,
-            NOMADS_WINDOW,
-            *(path for path, _ in NOMADS_WINDOW_REPORTS),
-            "apps/game-server/tests/content_npc_catalogue.rs",
-            "apps/game-server/tests/content_npc_service_model.rs",
-        }
-        changed = [
-            path
-            for path in git("ls-files", "--modified", "--others", "--exclude-standard").splitlines()
-            if path in derived
-        ]
-        stage_paths = sorted(set(conflicted) | set(changed))
-        if not args.no_stage and stage_paths:
-            run(["git", "add", "-A", "--", *stage_paths])
+        if not args.no_stage:
+            stage_generated_outputs(conflicted)
         # Refresh the bundle pin last; the input digest is a staged-tree diagnostic only.
         run(
             [
                 "cargo",
-                "+1.100.0",
+                "+1.100.1",
                 "run",
                 "--locked",
                 "--release",

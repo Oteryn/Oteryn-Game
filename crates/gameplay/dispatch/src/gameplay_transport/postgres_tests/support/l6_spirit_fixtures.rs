@@ -509,7 +509,7 @@ async fn move_will(
             LoopDestination::Ground(ground)
         },
     };
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let result = owner
         .root
         .commit_item_loop_move(

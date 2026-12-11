@@ -4,9 +4,9 @@
     {
       "closure_rule": "actual MonsterType named alternatives in reached birth/transform files; generic progression-table names do not imply births; source-defined aliases are not fabricated",
       "counts": {
-        "creatures": 62,
-        "event_names": 25,
-        "literal_registered_event_names": 22,
+        "creatures": 70,
+        "event_names": 26,
+        "literal_registered_event_names": 23,
         "missing_event_sources": 0
       },
       "creatures": [
@@ -167,6 +167,13 @@
           "sha256": "f36151740d9a506651bcc7ae4a91b284a96f10f43e39dbde7f094545559a46e6"
         },
         {
+          "events": [],
+          "git_blob": "d49b82f845b592ab56071b71c56b31a3aa5492b2",
+          "name": "Dragonking Zyrtarch",
+          "path": "data-otservbr-global/monster/quests/forgotten_knowledge/bosses/dragonking_zyrtarch.lua",
+          "sha256": "fbfd5ebd2c77544d206583184d961acbcc86cf67823836ae6fccbcb733240453"
+        },
+        {
           "events": [
             "ForgottenKnowledgeBossDeath",
             "HealthForgotten"
@@ -185,6 +192,15 @@
           "name": "Mounted Thorn Knight",
           "path": "data-otservbr-global/monster/quests/forgotten_knowledge/bosses/mounted_thorn_knight.lua",
           "sha256": "bf101974b7383040b9c6b9e0c0438733d031d132d46b27eabe16796980bb59bc"
+        },
+        {
+          "events": [
+            "ForgottenKnowledgeBossDeath"
+          ],
+          "git_blob": "c45a1fc4ef06b22b6597f924c7ec645cba15003f",
+          "name": "Soul of Dragonking Zyrtarch",
+          "path": "data-otservbr-global/monster/quests/forgotten_knowledge/bosses/soul_of_dragonking_zyrtarch.lua",
+          "sha256": "4cf906972f33e76fe06a7627866c8e4b52b028142352094c20d941b680f2d518"
         },
         {
           "events": [
@@ -257,11 +273,27 @@
           "sha256": "ec2a07a778f7bb973faf184ff4286c6963015823288e9bd236849e9930f91073"
         },
         {
+          "events": [
+            "PossessedTree"
+          ],
+          "git_blob": "c8e0fb70d21e9438c2124f3e70972720a90f4f64",
+          "name": "Possessed Tree",
+          "path": "data-otservbr-global/monster/quests/forgotten_knowledge/possessed_tree.lua",
+          "sha256": "2cf2db75589b58cd4f022f69af802fabd91431ac37eb0b67c47f7ff1db1fbb1f"
+        },
+        {
           "events": [],
           "git_blob": "28855f25f5fc09cda3ee3cdfb36a8aa5dd57a53f",
           "name": "Shadow Fiend",
           "path": "data-otservbr-global/monster/quests/forgotten_knowledge/shadow_fiend.lua",
           "sha256": "b406cf2b8d55280b1c41539a3d42dfb08a5efcac94cb39caa9822a5d53db6235"
+        },
+        {
+          "events": [],
+          "git_blob": "28b4c15be47c6ff9de09a481690664d4b122602d",
+          "name": "Shadow Tentacle",
+          "path": "data-otservbr-global/monster/quests/forgotten_knowledge/shadow_tentacle.lua",
+          "sha256": "3a38a029552ec465fd261cad029e2133b8343d237b96d834fa8d6a30dd082163"
         },
         {
           "events": [
@@ -285,6 +317,34 @@
           "name": "Time Waster",
           "path": "data-otservbr-global/monster/quests/forgotten_knowledge/time_waster.lua",
           "sha256": "48f91bc5f96ae7223d8a8694176b6cd58169801d1df54174083f9c579ba50e54"
+        },
+        {
+          "events": [],
+          "git_blob": "20a4f41591da8ad3468afa8723bce312046d02e1",
+          "name": "Unbound Blightwalker",
+          "path": "data-otservbr-global/monster/quests/forgotten_knowledge/unbound_blightwalker.lua",
+          "sha256": "4d343b30cb82f612404c3a54d4f3f63ad4c985b1da1859152440311282d309a9"
+        },
+        {
+          "events": [],
+          "git_blob": "1073f5121b198a4ba035e4b43ee83e6515b98336",
+          "name": "Unbound Defiler",
+          "path": "data-otservbr-global/monster/quests/forgotten_knowledge/unbound_defiler.lua",
+          "sha256": "cf4c7da27d2719b2da3663d647766aac8799a2562dd91c5214a285928fb55287"
+        },
+        {
+          "events": [],
+          "git_blob": "e9c8e24197daa2f87120d2bfe8342d1a1e9c48ca",
+          "name": "Unbound Demon",
+          "path": "data-otservbr-global/monster/quests/forgotten_knowledge/unbound_demon.lua",
+          "sha256": "2987f5105f05ef954747dde8a407960c66f22b25a65a325daf95133d7e96a915"
+        },
+        {
+          "events": [],
+          "git_blob": "5900c593b28e91d7e23084fe27ea977acd7d896a",
+          "name": "Unbound Demon Outcast",
+          "path": "data-otservbr-global/monster/quests/forgotten_knowledge/unbound_demon_outcast.lua",
+          "sha256": "01e8e6f5b742a9ba34afb08ad465dee7d82ed46ae2fdac7ae09d40e725e5296d"
         },
         {
           "events": [
@@ -2476,6 +2536,7 @@
           "name": "ForgottenKnowledgeBossDeath",
           "registered_by": [
             "data-otservbr-global/monster/quests/forgotten_knowledge/bosses/lady_tenebris.lua",
+            "data-otservbr-global/monster/quests/forgotten_knowledge/bosses/soul_of_dragonking_zyrtarch.lua",
             "data-otservbr-global/monster/quests/forgotten_knowledge/bosses/the_blazing_time_guardian.lua",
             "data-otservbr-global/monster/quests/forgotten_knowledge/bosses/the_enraged_thorn_knight.lua",
             "data-otservbr-global/monster/quests/forgotten_knowledge/bosses/the_freezing_time_guardian.lua",
@@ -4344,6 +4405,103 @@
         {
           "attachment_status": "literal-monster-events",
           "implementation_status": "requires-current-production-caller-audit",
+          "name": "PossessedTree",
+          "registered_by": [
+            "data-otservbr-global/monster/quests/forgotten_knowledge/possessed_tree.lua"
+          ],
+          "sources": [
+            {
+              "birth_expressions": [
+                {
+                  "expression": "local monster = Game.createMonster(monsters[math.random(#monsters)], targetMonster:getPosition(), true, true)",
+                  "line": 9
+                }
+              ],
+              "callbacks": [
+                {
+                  "line": 3,
+                  "signature": "function possessedTree.onDeath(creature, corpse, lasthitkiller, mostdamagekiller, lasthitunjustified, mostdamageunjustified)"
+                }
+              ],
+              "git_blob": "708e04d878e5e9a995261a852066779f64f6adfe",
+              "lines": [
+                {
+                  "line": 1,
+                  "text": "local monsters = { \"unbound blightwalker\", \"unbound demon\", \"unbound demon outcast\", \"unbound defiler\" }"
+                },
+                {
+                  "line": 2,
+                  "text": "local possessedTree = CreatureEvent(\"PossessedTree\")"
+                },
+                {
+                  "line": 3,
+                  "text": "function possessedTree.onDeath(creature, corpse, lasthitkiller, mostdamagekiller, lasthitunjustified, mostdamageunjustified)"
+                },
+                {
+                  "line": 4,
+                  "text": "\tlocal targetMonster = creature:getMonster()"
+                },
+                {
+                  "line": 5,
+                  "text": "\tif not targetMonster then"
+                },
+                {
+                  "line": 6,
+                  "text": "\t\treturn true"
+                },
+                {
+                  "line": 7,
+                  "text": "\tend"
+                },
+                {
+                  "line": 8,
+                  "text": "\ttargetMonster:getPosition():sendMagicEffect(CONST_ME_SMALLPLANTS)"
+                },
+                {
+                  "line": 9,
+                  "text": "\tlocal monster = Game.createMonster(monsters[math.random(#monsters)], targetMonster:getPosition(), true, true)"
+                },
+                {
+                  "line": 10,
+                  "text": "\tif monster then"
+                },
+                {
+                  "line": 11,
+                  "text": "\t\tmonster:say(\"The destruction of the tree unleashes the \" .. monster:getName():lower() .. \"!\", TALKTYPE_MONSTER_SAY)"
+                },
+                {
+                  "line": 12,
+                  "text": "\tend"
+                },
+                {
+                  "line": 13,
+                  "text": "\taddEvent(Game.createMonster, 60 * 1000, \"possessed tree\", targetMonster:getPosition(), true, true)"
+                },
+                {
+                  "line": 14,
+                  "text": "\treturn true"
+                },
+                {
+                  "line": 15,
+                  "text": "end"
+                },
+                {
+                  "line": 16,
+                  "text": ""
+                },
+                {
+                  "line": 17,
+                  "text": "possessedTree:register()"
+                }
+              ],
+              "path": "data-otservbr-global/scripts/quests/forgotten_knowledge/creaturescripts_possessed_tree.lua",
+              "sha256": "094afc3b236833eca3017cf097c0658b07c146c7da991e17217d665e96f4c570"
+            }
+          ]
+        },
+        {
+          "attachment_status": "literal-monster-events",
+          "implementation_status": "requires-current-production-caller-audit",
           "name": "RathletonBossDeath",
           "registered_by": [
             "data-otservbr-global/monster/quests/hero_of_rathleton/professor_maxxen.lua"
@@ -5312,9 +5470,9 @@
     {
       "closure_rule": "actual MonsterType named alternatives in reached birth/transform files; generic progression-table names do not imply births; source-defined aliases are not fabricated",
       "counts": {
-        "creatures": 63,
-        "event_names": 25,
-        "literal_registered_event_names": 22,
+        "creatures": 71,
+        "event_names": 26,
+        "literal_registered_event_names": 23,
         "missing_event_sources": 0
       },
       "creatures": [
@@ -5482,6 +5640,13 @@
           "sha256": "f36151740d9a506651bcc7ae4a91b284a96f10f43e39dbde7f094545559a46e6"
         },
         {
+          "events": [],
+          "git_blob": "d49b82f845b592ab56071b71c56b31a3aa5492b2",
+          "name": "Dragonking Zyrtarch",
+          "path": "data-global/monster/quests/forgotten_knowledge/bosses/dragonking_zyrtarch.lua",
+          "sha256": "fbfd5ebd2c77544d206583184d961acbcc86cf67823836ae6fccbcb733240453"
+        },
+        {
           "events": [
             "ForgottenKnowledgeBossDeath",
             "HealthForgotten"
@@ -5500,6 +5665,15 @@
           "name": "Mounted Thorn Knight",
           "path": "data-global/monster/quests/forgotten_knowledge/bosses/mounted_thorn_knight.lua",
           "sha256": "bf101974b7383040b9c6b9e0c0438733d031d132d46b27eabe16796980bb59bc"
+        },
+        {
+          "events": [
+            "ForgottenKnowledgeBossDeath"
+          ],
+          "git_blob": "0d20aa117e482cff15094bdd20cc6620741acaf8",
+          "name": "Soul of Dragonking Zyrtarch",
+          "path": "data-global/monster/quests/forgotten_knowledge/bosses/soul_of_dragonking_zyrtarch.lua",
+          "sha256": "600ec7d9f48beebb4a5611f22013da513f633e57a13ec6fa2929d8f2e45367c1"
         },
         {
           "events": [
@@ -5572,11 +5746,27 @@
           "sha256": "ec2a07a778f7bb973faf184ff4286c6963015823288e9bd236849e9930f91073"
         },
         {
+          "events": [
+            "PossessedTree"
+          ],
+          "git_blob": "c8e0fb70d21e9438c2124f3e70972720a90f4f64",
+          "name": "Possessed Tree",
+          "path": "data-global/monster/quests/forgotten_knowledge/possessed_tree.lua",
+          "sha256": "2cf2db75589b58cd4f022f69af802fabd91431ac37eb0b67c47f7ff1db1fbb1f"
+        },
+        {
           "events": [],
           "git_blob": "28855f25f5fc09cda3ee3cdfb36a8aa5dd57a53f",
           "name": "Shadow Fiend",
           "path": "data-global/monster/quests/forgotten_knowledge/shadow_fiend.lua",
           "sha256": "b406cf2b8d55280b1c41539a3d42dfb08a5efcac94cb39caa9822a5d53db6235"
+        },
+        {
+          "events": [],
+          "git_blob": "28b4c15be47c6ff9de09a481690664d4b122602d",
+          "name": "Shadow Tentacle",
+          "path": "data-global/monster/quests/forgotten_knowledge/shadow_tentacle.lua",
+          "sha256": "3a38a029552ec465fd261cad029e2133b8343d237b96d834fa8d6a30dd082163"
         },
         {
           "events": [
@@ -5600,6 +5790,34 @@
           "name": "Time Waster",
           "path": "data-global/monster/quests/forgotten_knowledge/time_waster.lua",
           "sha256": "48f91bc5f96ae7223d8a8694176b6cd58169801d1df54174083f9c579ba50e54"
+        },
+        {
+          "events": [],
+          "git_blob": "20a4f41591da8ad3468afa8723bce312046d02e1",
+          "name": "Unbound Blightwalker",
+          "path": "data-global/monster/quests/forgotten_knowledge/unbound_blightwalker.lua",
+          "sha256": "4d343b30cb82f612404c3a54d4f3f63ad4c985b1da1859152440311282d309a9"
+        },
+        {
+          "events": [],
+          "git_blob": "1073f5121b198a4ba035e4b43ee83e6515b98336",
+          "name": "Unbound Defiler",
+          "path": "data-global/monster/quests/forgotten_knowledge/unbound_defiler.lua",
+          "sha256": "cf4c7da27d2719b2da3663d647766aac8799a2562dd91c5214a285928fb55287"
+        },
+        {
+          "events": [],
+          "git_blob": "e9c8e24197daa2f87120d2bfe8342d1a1e9c48ca",
+          "name": "Unbound Demon",
+          "path": "data-global/monster/quests/forgotten_knowledge/unbound_demon.lua",
+          "sha256": "2987f5105f05ef954747dde8a407960c66f22b25a65a325daf95133d7e96a915"
+        },
+        {
+          "events": [],
+          "git_blob": "5900c593b28e91d7e23084fe27ea977acd7d896a",
+          "name": "Unbound Demon Outcast",
+          "path": "data-global/monster/quests/forgotten_knowledge/unbound_demon_outcast.lua",
+          "sha256": "01e8e6f5b742a9ba34afb08ad465dee7d82ed46ae2fdac7ae09d40e725e5296d"
         },
         {
           "events": [
@@ -7783,6 +8001,7 @@
           "name": "ForgottenKnowledgeBossDeath",
           "registered_by": [
             "data-global/monster/quests/forgotten_knowledge/bosses/lady_tenebris.lua",
+            "data-global/monster/quests/forgotten_knowledge/bosses/soul_of_dragonking_zyrtarch.lua",
             "data-global/monster/quests/forgotten_knowledge/bosses/the_blazing_time_guardian.lua",
             "data-global/monster/quests/forgotten_knowledge/bosses/the_enraged_thorn_knight.lua",
             "data-global/monster/quests/forgotten_knowledge/bosses/the_freezing_time_guardian.lua",
@@ -9651,6 +9870,103 @@
         {
           "attachment_status": "literal-monster-events",
           "implementation_status": "requires-current-production-caller-audit",
+          "name": "PossessedTree",
+          "registered_by": [
+            "data-global/monster/quests/forgotten_knowledge/possessed_tree.lua"
+          ],
+          "sources": [
+            {
+              "birth_expressions": [
+                {
+                  "expression": "local monster = Game.createMonster(monsters[math.random(#monsters)], targetMonster:getPosition(), true, true)",
+                  "line": 9
+                }
+              ],
+              "callbacks": [
+                {
+                  "line": 3,
+                  "signature": "function possessedTree.onDeath(creature, corpse, lasthitkiller, mostdamagekiller, lasthitunjustified, mostdamageunjustified)"
+                }
+              ],
+              "git_blob": "708e04d878e5e9a995261a852066779f64f6adfe",
+              "lines": [
+                {
+                  "line": 1,
+                  "text": "local monsters = { \"unbound blightwalker\", \"unbound demon\", \"unbound demon outcast\", \"unbound defiler\" }"
+                },
+                {
+                  "line": 2,
+                  "text": "local possessedTree = CreatureEvent(\"PossessedTree\")"
+                },
+                {
+                  "line": 3,
+                  "text": "function possessedTree.onDeath(creature, corpse, lasthitkiller, mostdamagekiller, lasthitunjustified, mostdamageunjustified)"
+                },
+                {
+                  "line": 4,
+                  "text": "\tlocal targetMonster = creature:getMonster()"
+                },
+                {
+                  "line": 5,
+                  "text": "\tif not targetMonster then"
+                },
+                {
+                  "line": 6,
+                  "text": "\t\treturn true"
+                },
+                {
+                  "line": 7,
+                  "text": "\tend"
+                },
+                {
+                  "line": 8,
+                  "text": "\ttargetMonster:getPosition():sendMagicEffect(CONST_ME_SMALLPLANTS)"
+                },
+                {
+                  "line": 9,
+                  "text": "\tlocal monster = Game.createMonster(monsters[math.random(#monsters)], targetMonster:getPosition(), true, true)"
+                },
+                {
+                  "line": 10,
+                  "text": "\tif monster then"
+                },
+                {
+                  "line": 11,
+                  "text": "\t\tmonster:say(\"The destruction of the tree unleashes the \" .. monster:getName():lower() .. \"!\", TALKTYPE_MONSTER_SAY)"
+                },
+                {
+                  "line": 12,
+                  "text": "\tend"
+                },
+                {
+                  "line": 13,
+                  "text": "\taddEvent(Game.createMonster, 60 * 1000, \"possessed tree\", targetMonster:getPosition(), true, true)"
+                },
+                {
+                  "line": 14,
+                  "text": "\treturn true"
+                },
+                {
+                  "line": 15,
+                  "text": "end"
+                },
+                {
+                  "line": 16,
+                  "text": ""
+                },
+                {
+                  "line": 17,
+                  "text": "possessedTree:register()"
+                }
+              ],
+              "path": "data-global/scripts/quests/forgotten_knowledge/creaturescripts_possessed_tree.lua",
+              "sha256": "094afc3b236833eca3017cf097c0658b07c146c7da991e17217d665e96f4c570"
+            }
+          ]
+        },
+        {
+          "attachment_status": "literal-monster-events",
+          "implementation_status": "requires-current-production-caller-audit",
           "name": "RathletonBossDeath",
           "registered_by": [
             "data-global/monster/quests/hero_of_rathleton/professor_maxxen.lua"
@@ -10627,6 +10943,18 @@
     },
     {
       "disposition": "EXACT",
+      "external_id": "quests/forgotten_knowledge/baby_dragon",
+      "identity_namespace": "canary/monster-file",
+      "source_key": "oteryn:source.canary",
+      "source_revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+      "target": {
+        "family": "Creature",
+        "key": "oteryn:creature.baby_dragon",
+        "revision": "definition-r1"
+      }
+    },
+    {
+      "disposition": "EXACT",
       "external_id": "quests/ferumbras_ascension/traps/bone_capsule",
       "identity_namespace": "canary/monster-file",
       "source_key": "oteryn:source.canary",
@@ -10759,6 +11087,18 @@
     },
     {
       "disposition": "EXACT",
+      "external_id": "quests/forgotten_knowledge/bosses/dragonking_zyrtarch",
+      "identity_namespace": "canary/monster-file",
+      "source_key": "oteryn:source.canary",
+      "source_revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+      "target": {
+        "family": "Creature",
+        "key": "oteryn:creature.dragonking_zyrtarch",
+        "revision": "definition-r1"
+      }
+    },
+    {
+      "disposition": "EXACT",
       "external_id": "quests/hero_of_rathleton/energy_pulse",
       "identity_namespace": "canary/monster-file",
       "source_key": "oteryn:source.canary",
@@ -10778,6 +11118,18 @@
       "target": {
         "family": "Creature",
         "key": "oteryn:creature.eradicator",
+        "revision": "definition-r1"
+      }
+    },
+    {
+      "disposition": "EXACT",
+      "external_id": "quests/heart_of_destruction/eradicator2",
+      "identity_namespace": "canary/monster-file",
+      "source_key": "oteryn:source.canary",
+      "source_revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+      "target": {
+        "family": "Creature",
+        "key": "oteryn:creature.eradicator2",
         "revision": "definition-r1"
       }
     },
@@ -10963,6 +11315,18 @@
     },
     {
       "disposition": "EXACT",
+      "external_id": "quests/forgotten_knowledge/possessed_tree",
+      "identity_namespace": "canary/monster-file",
+      "source_key": "oteryn:source.canary",
+      "source_revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+      "target": {
+        "family": "Creature",
+        "key": "oteryn:creature.possessed_tree",
+        "revision": "definition-r1"
+      }
+    },
+    {
+      "disposition": "EXACT",
       "external_id": "quests/hero_of_rathleton/professor_maxxen",
       "identity_namespace": "canary/monster-file",
       "source_key": "oteryn:source.canary",
@@ -11071,6 +11435,18 @@
     },
     {
       "disposition": "EXACT",
+      "external_id": "quests/forgotten_knowledge/shadow_tentacle",
+      "identity_namespace": "canary/monster-file",
+      "source_key": "oteryn:source.canary",
+      "source_revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+      "target": {
+        "family": "Creature",
+        "key": "oteryn:creature.shadow_tentacle",
+        "revision": "definition-r1"
+      }
+    },
+    {
+      "disposition": "EXACT",
       "external_id": "quests/ferumbras_ascension/bosses/shulgrax",
       "identity_namespace": "canary/monster-file",
       "source_key": "oteryn:source.canary",
@@ -11102,6 +11478,18 @@
       "target": {
         "family": "Creature",
         "key": "oteryn:creature.smelly_cheese",
+        "revision": "definition-r1"
+      }
+    },
+    {
+      "disposition": "EXACT",
+      "external_id": "quests/forgotten_knowledge/bosses/soul_of_dragonking_zyrtarch",
+      "identity_namespace": "canary/monster-file",
+      "source_key": "oteryn:source.canary",
+      "source_revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+      "target": {
+        "family": "Creature",
+        "key": "oteryn:creature.soul_of_dragonking_zyrtarch",
         "revision": "definition-r1"
       }
     },
@@ -11155,6 +11543,18 @@
     },
     {
       "disposition": "EXACT",
+      "external_id": "quests/forgotten_knowledge/bosses/the_enraged_thorn_knight",
+      "identity_namespace": "canary/monster-file",
+      "source_key": "oteryn:source.canary",
+      "source_revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+      "target": {
+        "family": "Creature",
+        "key": "oteryn:creature.the_enraged_thorn_knight",
+        "revision": "definition-r1"
+      }
+    },
+    {
+      "disposition": "EXACT",
       "external_id": "quests/forgotten_knowledge/bosses/the_freezing_time_guardian",
       "identity_namespace": "canary/monster-file",
       "source_key": "oteryn:source.canary",
@@ -11191,6 +11591,18 @@
     },
     {
       "disposition": "EXACT",
+      "external_id": "quests/forgotten_knowledge/bosses/the_shielded_thorn_knight",
+      "identity_namespace": "canary/monster-file",
+      "source_key": "oteryn:source.canary",
+      "source_revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+      "target": {
+        "family": "Creature",
+        "key": "oteryn:creature.the_shielded_thorn_knight",
+        "revision": "definition-r1"
+      }
+    },
+    {
+      "disposition": "EXACT",
       "external_id": "quests/forgotten_knowledge/bosses/the_time_guardian",
       "identity_namespace": "canary/monster-file",
       "source_key": "oteryn:source.canary",
@@ -11210,6 +11622,18 @@
       "target": {
         "family": "Creature",
         "key": "oteryn:creature.thorn_minion",
+        "revision": "definition-r1"
+      }
+    },
+    {
+      "disposition": "EXACT",
+      "external_id": "quests/forgotten_knowledge/bosses/thorn_steed",
+      "identity_namespace": "canary/monster-file",
+      "source_key": "oteryn:source.canary",
+      "source_revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+      "target": {
+        "family": "Creature",
+        "key": "oteryn:creature.thorn_steed",
         "revision": "definition-r1"
       }
     },
@@ -11239,6 +11663,54 @@
     },
     {
       "disposition": "EXACT",
+      "external_id": "quests/forgotten_knowledge/unbound_blightwalker",
+      "identity_namespace": "canary/monster-file",
+      "source_key": "oteryn:source.canary",
+      "source_revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+      "target": {
+        "family": "Creature",
+        "key": "oteryn:creature.unbound_blightwalker",
+        "revision": "definition-r1"
+      }
+    },
+    {
+      "disposition": "EXACT",
+      "external_id": "quests/forgotten_knowledge/unbound_defiler",
+      "identity_namespace": "canary/monster-file",
+      "source_key": "oteryn:source.canary",
+      "source_revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+      "target": {
+        "family": "Creature",
+        "key": "oteryn:creature.unbound_defiler",
+        "revision": "definition-r1"
+      }
+    },
+    {
+      "disposition": "EXACT",
+      "external_id": "quests/forgotten_knowledge/unbound_demon",
+      "identity_namespace": "canary/monster-file",
+      "source_key": "oteryn:source.canary",
+      "source_revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+      "target": {
+        "family": "Creature",
+        "key": "oteryn:creature.unbound_demon",
+        "revision": "definition-r1"
+      }
+    },
+    {
+      "disposition": "EXACT",
+      "external_id": "quests/forgotten_knowledge/unbound_demon_outcast",
+      "identity_namespace": "canary/monster-file",
+      "source_key": "oteryn:source.canary",
+      "source_revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+      "target": {
+        "family": "Creature",
+        "key": "oteryn:creature.unbound_demon_outcast",
+        "revision": "definition-r1"
+      }
+    },
+    {
+      "disposition": "EXACT",
       "external_id": "quests/heart_of_destruction/world_devourer",
       "identity_namespace": "canary/monster-file",
       "source_key": "oteryn:source.canary",
@@ -11262,5 +11734,5 @@
       }
     }
   ],
-  "source_definitions_sha256": "5e72bdb573c69dd4ca96d3e77290fe074f8798b8d031ceb6e77e7f516f4afb19"
+  "source_definitions_sha256": "10637738902701c36434ce6743d903ffce318e158f98c521a53132609c71d155"
 }

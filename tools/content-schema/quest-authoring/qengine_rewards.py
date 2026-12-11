@@ -31,6 +31,7 @@ import taming_cosmetics
 import token_exchanges
 import wizard_cosmetics
 from jsonschema import Draft202012Validator
+from quest_native_witness import source_shard_digest
 
 ROOT = Path(__file__).resolve().parents[3]
 PIN = "9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d"
@@ -92,7 +93,8 @@ def reward_greetings(callbacks, inputs, *, root=None):
 
     greetings = []
     npcs = {c["npc"] for c in callbacks} | {
-        "oteryn:npc." + npc for npc in ("alesar", "yaman", "haroun", "nah_bob", "arito", "gnomux")
+        "oteryn:npc." + npc
+        for npc in ("alesar", "yaman", "haroun", "nah_bob", "arito", "gnomux")
     }
     for npc in sorted(npcs - owners.keys() - NATIVE_DIALOGUE_GREETING_NPCS):
         path = "data-global/npc/" + npc.removeprefix("oteryn:npc.") + ".lua"
@@ -677,17 +679,7 @@ def build():
     earned_outfit_catalogue.append_consumptive_outfit_grants(item_packet, outfits)
     # Retain every source row, but bind construction costs to the existing atomic
     # pieces owner. The ordinary one-item taming path cannot execute these rows.
-    native_taming = json.loads((ROOT / "content/cosmetics/taming.json").read_bytes())
-    recipes = {
-        f"oteryn:item.tibia.i{r['item_id']}": r
-        for r in item_packet["rules"]
-        if r["mode"] == "pieces"
-    }
-    for rule in native_taming:
-        if recipe := recipes.get(rule["item_key"]):
-            rule["required_items"] = [
-                f"oteryn:item.tibia.i{item}" for item in recipe["required_items"]
-            ]
+    native_taming = taming_cosmetics.native_taming(ROOT, item_packet)
     for outfit in outfits:
         key = outfit["key"]
         for addon in range(outfit["addon_count"] + 1):
@@ -1121,7 +1113,9 @@ def build():
             "keywords": ["old backpack", "backpack"],
             "topic": 0,
             "next_topic": 1,
-            "reply": ["What? Are you telling me you found my old adventurer's backpack that I lost years ago??"],
+            "reply": [
+                "What? Are you telling me you found my old adventurer's backpack that I lost years ago??"
+            ],
             "storage": callbacks[-1]["storage"],
         },
         {
@@ -1564,8 +1558,12 @@ def build():
         ("bear-report", "96-105"),
         ("mammoth-report", "107-115"),
     ]:
-        callback = next(c for c in callbacks if c["key"] == "oteryn:quest-reward/sven-" + name)
-        callback.update(sources=[barbarian_and_library_source("sven", lines)], requires_premium=True)
+        callback = next(
+            c for c in callbacks if c["key"] == "oteryn:quest-reward/sven-" + name
+        )
+        callback.update(
+            sources=[barbarian_and_library_source("sven", lines)], requires_premium=True
+        )
     feathers = prefix + "u11_02/the_first_dragon/feathers"
     first_dragon_victory = (
         "oteryn:quest-progress/chosen-source/the_first_dragon_quest/s5"
@@ -3303,7 +3301,7 @@ def build():
     base = "oteryn:outfit.golden"
     golden_sources = [
         f"crystal:{PIN}:{GOLDEN_NPC_SOURCE}:131-200:sha256:{sha(inputs[GOLDEN_NPC_SOURCE])}",
-        f"canonical:{path}:1#/records/{index}/definition:sha256:{sha(raw)}",
+        f"canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}",
     ]
     for bit, (suffix, topic, word) in enumerate(
         [
@@ -4143,24 +4141,44 @@ def build():
             ]
         )
         request = offers[-2]
-        targets = {"upper": "demon skeletons", "middle": "crystalcrushers", "lower": "drillworms"}
-        offers.extend([
-            {
-                "npc": request["npc"], "keywords": [report], "crystal_keyword": True,
-                "topic": 1, "next_topic": 0, "storage": [storage(phase, 0, 0, preserve=True)],
-                "reply": ["You have not started that mission."],
-            },
-            {
-                "npc": request["npc"], "keywords": [report], "crystal_keyword": True,
-                "topic": 1, "next_topic": 0,
-                "storage": [storage(phase, 1, 1, preserve=True), storage(kills, 0, 0, maximum=6, preserve=True)],
-                "reply": [f"Gnowful! Just go out to the caves and kill at least seven {targets[tier]}."],
-            },
-            {
-                **request, "next_topic": 0, "storage": [storage(phase, 1, 1, preserve=True)],
-                "reply": ["You have already started that mission."],
-            },
-        ])
+        targets = {
+            "upper": "demon skeletons",
+            "middle": "crystalcrushers",
+            "lower": "drillworms",
+        }
+        offers.extend(
+            [
+                {
+                    "npc": request["npc"],
+                    "keywords": [report],
+                    "crystal_keyword": True,
+                    "topic": 1,
+                    "next_topic": 0,
+                    "storage": [storage(phase, 0, 0, preserve=True)],
+                    "reply": ["You have not started that mission."],
+                },
+                {
+                    "npc": request["npc"],
+                    "keywords": [report],
+                    "crystal_keyword": True,
+                    "topic": 1,
+                    "next_topic": 0,
+                    "storage": [
+                        storage(phase, 1, 1, preserve=True),
+                        storage(kills, 0, 0, maximum=6, preserve=True),
+                    ],
+                    "reply": [
+                        f"Gnowful! Just go out to the caves and kill at least seven {targets[tier]}."
+                    ],
+                },
+                {
+                    **request,
+                    "next_topic": 0,
+                    "storage": [storage(phase, 1, 1, preserve=True)],
+                    "reply": ["You have already started that mission."],
+                },
+            ]
+        )
         add(
             "l12-spike-" + tier + "-accept",
             "spike_task",
@@ -4340,11 +4358,19 @@ def build():
     token_exchanges.append(add, callbacks, offers)
     exchange_callbacks = callbacks[exchange_start:]
     del callbacks[exchange_start:]
-    exchange_document = {"schema": 1, "tracks": [],
-                         # The stable sort retains Jorge's authored table order.
-                         "callbacks": sorted(exchange_callbacks, key=lambda c:
-                             c["key"] if c["npc"] != "oteryn:npc.jorge"
-                             else "oteryn:quest-reward/jorge-exchange-")}
+    exchange_document = {
+        "schema": 1,
+        "tracks": [],
+        # The stable sort retains Jorge's authored table order.
+        "callbacks": sorted(
+            exchange_callbacks,
+            key=lambda c: (
+                c["key"]
+                if c["npc"] != "oteryn:npc.jorge"
+                else "oteryn:quest-reward/jorge-exchange-"
+            ),
+        ),
+    }
     validate_callbacks(exchange_document)
     l13_callbacks = [c for c in callbacks if c["key"].split("/")[-1].startswith("l13-")]
     callbacks = [c for c in callbacks if c not in l13_callbacks]
@@ -4493,18 +4519,24 @@ def build():
             else:
                 callbacks.append(finishing)
     numbered_keys = json.loads(
-        (ROOT / "tools/content-schema/quest-authoring/cwdoor-npc-keys.json").read_bytes()
+        (
+            ROOT / "tools/content-schema/quest-authoring/cwdoor-npc-keys.json"
+        ).read_bytes()
     )
     offers.extend(numbered_keys["offers"])
     callbacks.sort(key=lambda c: c["key"])
     free_glove_offers.sort(key=lambda offer: (offer["npc"], offer["topic"]))
     # Cledwyn's and Gnomally's overlapping early replies retain source order.
-    offers.sort(key=lambda offer: (
-        offer["npc"],
-        offer["topic"],
-        [] if offer["npc"] in ("oteryn:npc.cledwyn", "oteryn:npc.gnomally")
-        and offer.get("reward_order") == "before" else offer["keywords"],
-    ))
+    offers.sort(
+        key=lambda offer: (
+            offer["npc"],
+            offer["topic"],
+            []
+            if offer["npc"] in ("oteryn:npc.cledwyn", "oteryn:npc.gnomally")
+            and offer.get("reward_order") == "before"
+            else offer["keywords"],
+        )
+    )
     item_disguises = load_module(
         "quest_item_disguises",
         "tools/content-schema/quest-authoring/quest_item_disguises.py",
@@ -4620,7 +4652,9 @@ def build():
         "content/quests/npc-callbacks/warrior-completions.json": encoded(
             warrior_document
         ),
-        "content/quests/npc-callbacks/numbered-keys.json": encoded(numbered_key_document),
+        "content/quests/npc-callbacks/numbered-keys.json": encoded(
+            numbered_key_document
+        ),
         "content/quests/npc-callbacks/fibula.json": encoded(
             {"schema": 1, "tracks": fibula_tracks, "callbacks": fibula_callbacks}
         ),
@@ -4642,7 +4676,9 @@ def build():
             validate_callbacks(document)
         generated[path] = encoded(document)
     generated[token_exchanges.SHARD] = encoded(exchange_document)
-    generated[token_exchanges.VAMPIRE_OFFERS] = encoded(token_exchanges.vampire_offers(ROOT))
+    generated[token_exchanges.VAMPIRE_OFFERS] = encoded(
+        token_exchanges.vampire_offers(ROOT)
+    )
     generated["content/quests/npc-callbacks/l2-ready-stories.json"] = encoded(
         {"schema": 1, "tracks": [], "callbacks": ready_callbacks}
     )
@@ -4752,27 +4788,37 @@ def build():
     # one service per NPC. Keep the published service identity and retain the
     # exact mission guards where the two captures describe the same offer.
     gnomux = json.loads(Path(__file__).with_name("gnomux-shop.json").read_bytes())
-    guarded = next(shop for shop in ape_and_rook["shops"] if shop["npc"] == gnomux["npc"])
+    guarded = next(
+        shop for shop in ape_and_rook["shops"] if shop["npc"] == gnomux["npc"]
+    )
 
     def offer_key(offer):
         return offer["item"]["key"], offer["direction"]
 
     by_key = {offer_key(offer): offer for offer in gnomux["offers"]}
     guarded_by_key = {offer_key(offer): offer for offer in guarded["offers"]}
-    if len(by_key) != len(gnomux["offers"]) or len(guarded_by_key) != len(guarded["offers"]):
+    if len(by_key) != len(gnomux["offers"]) or len(guarded_by_key) != len(
+        guarded["offers"]
+    ):
         raise ValueError("GNOMUX_SHOP_DUPLICATE_SOURCE_STOCK")
     for key, offer in guarded_by_key.items():
         published = by_key.get(key)
         if published is None or any(
             published.get(field, default) != offer.get(field, default)
-            for field, default in (("item", None), ("unit_price", None), ("count", 1), ("sub_type", None))
+            for field, default in (
+                ("item", None),
+                ("unit_price", None),
+                ("count", 1),
+                ("sub_type", None),
+            )
         ):
             raise ValueError("GNOMUX_SHOP_SOURCE_PRICE_OR_STOCK_DRIFT")
         by_key[key] = published | offer
     gnomux["offers"] = list(by_key.values())
     gnomux["sources"] = sorted(set(gnomux["sources"] + guarded["sources"]))
     quest_shops.extend(
-        gnomux if shop["npc"] == gnomux["npc"] else shop for shop in ape_and_rook["shops"]
+        gnomux if shop["npc"] == gnomux["npc"] else shop
+        for shop in ape_and_rook["shops"]
     )
     quest_shops.append(lost_brother_shop())
     quest_shops.append(
@@ -4780,14 +4826,14 @@ def build():
             (ROOT / "tools/content-schema/quest-authoring/cael-shop.json").read_bytes()
         )
     )
-    service = 'oteryn:service.trade.black_bert'
+    service = "oteryn:service.trade.black_bert"
     stock = next(
         row["declaration"]["offers"]
         for shard in sorted((ROOT / "content/services/trade").glob("trade-*.json"))
         for row in json.loads(shard.read_bytes())["records"]
         if row["declaration"]["identity"]["key"] == service
     )
-    bert_source = inputs['data-global/npc/black_bert.lua']
+    bert_source = inputs["data-global/npc/black_bert.lua"]
     # The corpus copy is byte-identical to the chosen 201189f8 shop source.
     if (
         sha(bert_source)

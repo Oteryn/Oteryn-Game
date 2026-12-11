@@ -447,7 +447,7 @@ async fn join_party(
     other_session: GameSessionId,
 ) -> TestResult {
     use crate::foundation::PartyAction;
-    let permit = owner.spell_lane_permit().await.ok_or("party spell lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("party spell lane")?;
     let mut party = None;
     for (member, command) in [(session, 800), (other_session, 800), (session, 801)] {
         let fence = owner

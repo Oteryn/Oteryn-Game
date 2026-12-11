@@ -47,7 +47,7 @@ pub(in super::super) async fn qualify_talisman(
 
     // Retain one qualified snapshot only for choosing deterministic test occurrences;
     // production drains below independently read the actual changed durable owner.
-    let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
     let active = owner
         .bounty_talisman_for_session(session)
         .await

@@ -7,6 +7,7 @@ use crate::durability::task_board::BountyTalismanSnapshot;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::spell::combat_batch::{OwnerCombatBatch, OwnerCombatChange};
+use oteryn_gameplay_combat_rules::elite_bounty;
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
@@ -112,13 +113,8 @@ pub(in crate::gameplay_transport) fn apply_spell_bonuses_with_leech(
             continue;
         };
         let race = &creature.state.policy.definition_key;
-        let [extra_damage, extra_life] = hit_bonuses(
-            snapshot,
-            race,
-            root,
-            occurrence,
-            effect.sub_ordinal,
-        )?;
+        let [extra_damage, extra_life] =
+            hit_bonuses(snapshot, race, root, occurrence, effect.sub_ordinal)?;
         let elite = snapshot.elite(race);
         let prey = states.prey_percent(
             runtime,
@@ -145,7 +141,11 @@ pub(in crate::gameplay_transport) fn apply_spell_bonuses_with_leech(
         };
         let finish = |amount| {
             let amount = damage(amount, extra_damage);
-            if elite { amount / 2 } else { amount }
+            if elite {
+                elite_bounty::outgoing_component(amount)
+            } else {
+                amount
+            }
         };
         *magnitude = parts.map_or_else(
             || {
@@ -243,7 +243,7 @@ impl crate::gameplay_transport::actor_spell::ChannelSpellStates {
             })
         };
         if elite {
-            amount.saturating_mul(2)
+            elite_bounty::incoming(amount)
         } else {
             amount
         }
@@ -313,6 +313,8 @@ mod tests {
         let mut board = TaskBoardData::default();
         board.bounty.state = BountyStatus::Active;
         board.bounty.active = Some(BountyTask {
+            content_generation: None,
+            rarity_bonus_raised_grade: None,
             elite: false,
             dust: 0,
             race: "oteryn:creature.rat".into(),
@@ -358,7 +360,7 @@ mod tests {
     }
 
     #[test]
-    fn elite_spell_batch_halves_actual_hp_and_replay() {
+    fn elite_spell_batch_scales_actual_hp_and_replay() {
         timer_batch_case(true);
     }
 
@@ -491,6 +493,8 @@ mod tests {
         let mut board = TaskBoardData::default();
         board.bounty.state = BountyStatus::Active;
         board.bounty.active = Some(BountyTask {
+            content_generation: None,
+            rarity_bonus_raised_grade: None,
             elite,
             dust: 0,
             race: "fixture:rat".into(),
@@ -587,7 +591,7 @@ mod tests {
         .expect("qualified effects");
         assert!(matches!(
             batch.effects[0].change,
-            OwnerCombatChange::Damage { magnitude, .. } if magnitude == if elite { 18 } else { 37 }
+            OwnerCombatChange::Damage { magnitude, .. } if magnitude == if elite { 27 } else { 37 }
         ));
         assert!(matches!(
             batch.effects[1].change,
@@ -595,7 +599,7 @@ mod tests {
                 damage,
                 healing: 3,
                 ..
-            } if damage == if elite { 2 } else { 5 }
+            } if damage == if elite { 3 } else { 5 }
         ));
         assert_eq!(leech, vec![(first, 0, 5000)]);
         // Completing the bounty cannot alter the already resolved physical hit.
@@ -625,15 +629,15 @@ mod tests {
         let first_health = receipt.effects[0].health.expect("first HP receipt");
         assert_eq!(
             (first_health.health_before, first_health.health_after),
-            (20, if elite { 2 } else { 0 })
+            (20, 0)
         );
         assert_eq!(
             runtime.live_creature_health(second),
-            Some(if elite { 11 } else { 8 })
+            Some(if elite { 10 } else { 8 })
         );
         // The selected Global profile uses pre-overkill source damage and ceilings:
         // non-elite: ceil(37 * 53% * 0.55) + ceil(5 * 3% * 0.55) = 12;
-        // elite: ceil(18 * 53% * 0.55) + ceil(2 * 3% * 0.55) = 7.
+        // elite: ceil(27 * 53% * 0.55) + ceil(3 * 3% * 0.55) = 9.
         // Ordinary Leech remains on the non-proccing target, and DamageWithHealing
         // changes its physical HP without changing the retained damage basis.
         assert_eq!(
@@ -641,7 +645,7 @@ mod tests {
                 .get(&runtime, caster, session)
                 .expect("player")
                 .health,
-            if elite { 17 } else { 22 }
+            if elite { 19 } else { 22 }
         );
         let staged = runtime.stage_spell_batch(&batch).expect("stage replay");
         let before_replay = states
@@ -657,11 +661,11 @@ mod tests {
                 .get(&runtime, caster, session)
                 .expect("player")
                 .health,
-            if elite { 17 } else { 22 }
+            if elite { 19 } else { 22 }
         );
         assert_eq!(
             runtime.live_creature_health(second),
-            Some(if elite { 11 } else { 8 })
+            Some(if elite { 10 } else { 8 })
         );
     }
 }

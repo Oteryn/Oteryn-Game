@@ -34,7 +34,53 @@ pub struct ContentActivationRecord {
     pub frame_binding_digest: [u8; 32],
 }
 
+pub struct ActivationTempleCatalogue {
+    pub world: WorldId,
+    pub channel: ChannelId,
+    pub sequence: u64,
+    pub artifact: [u8; 32],
+    pub map: [u8; 32],
+    pub frame: [u8; 32],
+    pub bundle: [u8; 32],
+    pub default_town: u32,
+    pub temples: serde_json::Value,
+}
+
 impl DurabilityRoot {
+    pub async fn record_activation_temples(
+        &self,
+        proof: &super::runtime_scope_assignment::NodeIncarnationProof,
+        catalogue: ActivationTempleCatalogue,
+    ) -> Result<()> {
+        let proof = proof.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                let fact = proof.fact();
+                sqlx::query(
+                    "SELECT game_content_record_activation_temples(
+                     encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,
+                     $4,$5,$6,$7,$8,$9,encode($10,'hex')::uuid,$11::text::numeric,$12)",
+                )
+                .bind(catalogue.world.as_bytes().as_slice())
+                .bind(catalogue.channel.as_bytes().as_slice())
+                .bind(catalogue.sequence.to_string())
+                .bind(catalogue.artifact.as_slice())
+                .bind(catalogue.map.as_slice())
+                .bind(catalogue.frame.as_slice())
+                .bind(catalogue.bundle.as_slice())
+                .bind(i64::from(catalogue.default_town))
+                .bind(catalogue.temples)
+                .bind(fact.node_id().as_bytes().as_slice())
+                .bind(fact.registration_revision().to_string())
+                .bind(proof.sql_possession_secret())
+                .execute(&mut *tx)
+                .await?;
+                commit_semantic_transaction(tx, deadline).await
+            }))
+            .await
+    }
+
     /// Control-plane: durably record one activation issuance. An exact replay succeeds; a
     /// conflicting replay, stale predecessor, non-newer sequence or missing exact-scope grant
     /// is a definitive refusal, `Ok(false)`.

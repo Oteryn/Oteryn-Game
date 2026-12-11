@@ -1,0 +1,8 @@
+{
+  "name": "Zella Fenwick",
+  "greet": ["I keep the yard's signal book. Ask about the {lantern} if you can spare a moment."],
+  "farewell": ["Keep to the path."],
+  "walkaway": ["Mind the lantern."],
+  "outfit": 140,
+  "palette": {"Head": 95, "Body": 87, "Legs": 27, "Feet": 19}
+}

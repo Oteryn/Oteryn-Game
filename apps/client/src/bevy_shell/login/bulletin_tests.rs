@@ -73,11 +73,14 @@ fn retained_bulletin_projects_news_calendar_and_survives_dismissal_and_invalid_u
     assert!(app.world().non_send::<HostOwner>().modal_active());
     assert!(app.world().resource::<InputFocus>().get().is_some());
     // Fix only the calendar cursor after verifying the retained publication was rendered.
+    let january_2027 = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_798_761_600);
+    let mut browser = crate::bulletin::Browser::default_at(january_2027);
+    browser.replace(DOCUMENT)?;
     app.world_mut()
         .non_send_mut::<HostOwner>()
         .login
         .bulletin
-        .browser = Some(crate::bulletin::Browser::new(2027, 1, DOCUMENT)?);
+        .browser = Some(browser);
     activate_action(&mut app, Action::Calendar)?;
     assert!(body(&mut app)?.contains("12: Winter gathering — Meet at the town square"));
     activate_action(&mut app, Action::Next)?;

@@ -2,7 +2,14 @@ use super::*;
 
 #[test]
 fn a_step_error_ends_the_task_with_its_public_class() -> Result<(), String> {
-    let (link, _serves, runtime) = task(true, usize::MAX)?;
+    let (link, serves, runtime) = task(true, usize::MAX)?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while serves.load(Ordering::SeqCst) == 0 {
+        if std::time::Instant::now() >= deadline {
+            return Err("session did not finish admission".into());
+        }
+        std::thread::yield_now();
+    }
     link.request(StepDir::North);
     assert!(matches!(
         wait_for(&link),
@@ -63,9 +70,9 @@ fn a_refused_logout_shows_its_line_and_an_accepted_one_ends_play() -> Result<(),
         }
         Ok(())
     };
-    view.logout();
+    view.logout(&link);
     // A second press before the tick is the same logout.
-    view.logout();
+    view.logout(&link);
     assert_eq!(
         tick_until(&mut view, &|view| view.combat_status().contains("fight")),
         Ok(())
@@ -75,12 +82,12 @@ fn a_refused_logout_shows_its_line_and_an_accepted_one_ends_play() -> Result<(),
         "spells 1-4 You may not logout during a fight (3 s)"
     );
     assert_eq!(lock_logouts(&logouts).len(), 2);
-    view.logout();
+    view.logout(&link);
     assert_eq!(
         tick_until(&mut view, &|view| view.combat_status().contains("again")),
         Ok(())
     );
-    view.logout();
+    view.logout(&link);
     assert_eq!(tick_until(&mut view, &|_| false), Err(PlayEnd::LoggedOut));
     runtime.shutdown(Duration::from_millis(250));
     Ok(())
@@ -162,4 +169,53 @@ fn pushes_older_than_a_step_outcome_are_delivered_before_it() {
         Some(PlayEvent::Pushed(pushed)) if pushed.own.is_some_and(|position| position.x == 60)
     ));
     assert!(link.poll().is_none());
+}
+
+#[test]
+fn cgap_0021_logout() -> Result<(), Box<dyn std::error::Error>> {
+    a_refused_logout_shows_its_line_and_an_accepted_one_ends_play()
+        .map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0021-logout", "supported", &[23])
+}
+
+#[test]
+fn a_connection_closed_without_a_logout_reply_reports_an_unconfirmed_logout()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::feature_0011_world_interaction::protocol::use_receipts as peer;
+    use oteryn_protocol_oteryn::{decode_wire_envelope, logout};
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), peer::Error> {
+            let (link, commands, outbox) = crate::play::play_channel();
+            link.request_logout();
+            let mut view = view().map_err(|error| format!("{error:?}"))?;
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let caps = [4, 6, logout::CAPABILITY_LOGOUT_V1];
+                    let (client, mut server) = tokio::io::duplex(4096);
+                    let peer = tokio::spawn(async move {
+                        peer::admit_peer(&mut server, &caps).await?;
+                        let frame = oteryn_session::read_frame(&mut server).await?;
+                        let command = decode_wire_envelope(&frame)?.client_command(1)?;
+                        assert_eq!(command.command_type, logout::COMMAND_TYPE_LOGOUT_INTENT);
+                        Ok::<_, peer::Error>(())
+                    });
+                    let session = peer::admit(client, &caps).await?;
+                    tokio::time::timeout(
+                        Duration::from_secs(5),
+                        crate::play::run_session(session, commands, outbox),
+                    )
+                    .await?;
+                    peer.await??;
+                    Ok::<_, peer::Error>(())
+                })?;
+            assert_eq!(view.tick(&link), Err(PlayEnd::LogoutUnconfirmed));
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "unconfirmed logout test panicked")?
+        .map_err(|error| error.to_string().into())
 }

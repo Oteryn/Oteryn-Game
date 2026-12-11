@@ -7,13 +7,19 @@ mod runtime_gate;
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::foundation::{MessageType, decode_wire_envelope};
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::capabilities::{
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+};
 use crate::gameplay_transport::connection::{
     AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
     serve_admitted,
 };
 use crate::gameplay_transport::{ComposedFreshAdmission, item_fence_of};
 use oteryn_protocol_oteryn::house as wire;
+use oteryn_protocol_oteryn::refusal_detail::{
+    CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
+    split_command_refusal_detail,
+};
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
 };
@@ -161,7 +167,16 @@ fn house_wire_postgres_real_dispatch_acl_notice_replay_reload_and_fences() -> Te
         .map_err(|_| "house wire PG thread panicked")??;
     Ok(())
 }
+#[test]
+fn house_acl_recovers_lost_ack_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario_with_fault(true))
+}
+
 fn scenario() -> TestResult {
+    scenario_with_fault(false)
+}
+
+fn scenario_with_fault(lose_ack: bool) -> TestResult {
     run(async |admin| {
         reset();
         let h =
@@ -253,6 +268,17 @@ fn scenario() -> TestResult {
             "the fixture must reproduce S7's settled, served owner"
         );
         super::journal_inventory::runtime_role(&h.root).await?;
+        if lose_ack {
+            let payload = super::guild_wire_fixtures::lost_ack(&owner, admitted, 56, &body, &h.pool, "game_house_management_receipts").await?;
+            assert_eq!(payload, ok);
+            let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_management_receipts")
+                .fetch_one(&h.pool).await?;
+            assert_eq!(rows, 1);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         assert_eq!(
             send(&owner, &mut admitted, 56, &body).await?,
             (CommandStatus::Accepted, ok.clone())
@@ -393,6 +419,7 @@ fn scenario() -> TestResult {
                     item_fence: stale.item_fence,
                 },
                 wire::decode_house_intent(&acl(false, 4, &[])).map_err(debug)?,
+                &[],
             )
             .await;
         assert_eq!(
@@ -446,7 +473,8 @@ fn scenario() -> TestResult {
                 wire::decode_house_acl_snapshot(&response).map_err(debug)?,
                 wire::HouseAclSnapshot {
                     revision: 5,
-                    members
+                    members,
+                    guild_selectors: None,
                 }
             );
             let wrong_world = wire::encode_house_acl_read_query(
@@ -501,14 +529,61 @@ fn scenario() -> TestResult {
                 .1,
             wire::encode_house_result(wire::HouseDisposition::Rejected, 0)
         );
+        let legacy = admitted.continuity.selected_capabilities;
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &[
+                6,
+                49,
+                CAPABILITY_REFUSAL_DETAIL_V1,
+                CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+            ],
+        )
+        .ok_or("House refusal selection")?;
+        assert!(
+            admitted
+                .continuity
+                .selected_capabilities
+                .contains(CAPABILITY_COMMAND_REFUSAL_DETAIL_V1)
+        );
+        for (body, expected) in [
+            (intent(3, &[]), RefusalDetail::NoCancellableNotice),
+            (Vec::new(), RefusalDetail::InvalidRequest),
+            (acl(false, 5, &[id(99)]), RefusalDetail::InvalidRequest),
+        ] {
+            let next = admitted.continuity.next_command_id;
+            let (status, detailed) = send(&restarted, &mut admitted, 56, &body).await?;
+            assert_eq!(status, CommandStatus::Accepted);
+            let (legacy_body, reason) = split_command_refusal_detail(&detailed).map_err(debug)?;
+            assert_eq!(
+                legacy_body,
+                wire::encode_house_result(wire::HouseDisposition::Rejected, 0)
+            );
+            assert_eq!(reason, Some(expected));
+            assert_eq!(
+                resend(&restarted, &mut admitted, next, 56, &body).await?,
+                (CommandStatus::DuplicateReplay, detailed)
+            );
+        }
+        assert_eq!(
+            send(&restarted, &mut admitted, 56, &acl(false, 4, &[])).await?,
+            (
+                CommandStatus::Accepted,
+                wire::encode_house_result(wire::HouseDisposition::Conflict, 0)
+            ),
+        );
+        let detailed = admitted.continuity.selected_capabilities;
+        admitted.continuity.selected_capabilities = legacy;
         // A later global revision never changes an already committed command's result:
         // a new directory replays the durable receipts for commands 1 and 9.
         let replayed = deps.owner(&h, &authority);
         let mut replay = initial;
+        replay.continuity.selected_capabilities = detailed;
         assert_eq!(
             send(&replayed, &mut replay, 56, &body).await?,
             (CommandStatus::Accepted, ok)
         );
+        replay.continuity.selected_capabilities = legacy;
         reach(&replayed, &mut replay, cancel_command).await?;
         assert_eq!(
             send(&replayed, &mut replay, 56, &intent(3, &[])).await?.1,
@@ -608,6 +683,58 @@ async fn verify_guild_acl(
     );
     assert_eq!(guild_house_lists(h, actor).await?, ["door:6:0:-7", "guest"]);
 
+    let query = wire::encode_house_acl_read_query(
+        id(42),
+        "oteryn:content.area.city.liberty_bay",
+        &wire::HouseAclRead {
+            house: HOUSE.into(),
+            selector: wire::HouseAclSelector::Guest,
+        },
+    )
+    .map_err(debug)?;
+    assert_eq!(
+        send(owner, admitted, 57, &query).await?,
+        (CommandStatus::Accepted, vec![8, 1, 16, 9, 42, 0])
+    );
+    let snapshot_cap = wire::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1;
+    let offers = owner.offered_capabilities();
+    let without_guild_acl =
+        SelectedCapabilities::select(offers, &[6, 49, snapshot_cap]).ok_or("House selection")?;
+    assert!(!without_guild_acl.contains(snapshot_cap));
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(offers, &[6, 49, 515, snapshot_cap])
+            .ok_or("House guild selectors capability")?;
+    assert!(
+        admitted
+            .continuity
+            .selected_capabilities
+            .contains(snapshot_cap)
+    );
+    let mut expected = wire::encode_house_result(wire::HouseDisposition::Ok, 9);
+    let mut nested = Vec::new();
+    bytes(&mut nested, 1, b"Member@House Guild");
+    let mut snapshot = Vec::new();
+    bytes(&mut snapshot, 2, &nested);
+    bytes(&mut expected, 5, &snapshot);
+    let read_command = admitted.continuity.next_command_id;
+    assert_eq!(
+        send(owner, admitted, 57, &query).await?,
+        (CommandStatus::Accepted, expected.clone())
+    );
+    // A retained House query reply carries the ACL read under the permission of
+    // that moment. A duplicate of the same ordinal must not hand it out again
+    // without a fresh permission check, e.g. after the reader lost its role.
+    let (status, replayed) = resend(owner, admitted, read_command, 57, &query).await?;
+    assert_eq!(status, CommandStatus::DuplicateReplay);
+    assert_ne!(replayed, expected);
+    assert!(
+        !replayed
+            .windows(b"Member@House Guild".len())
+            .any(|window| window == b"Member@House Guild"),
+        "a duplicate House query must not replay the retained ACL"
+    );
+    verify_guild_acl_write_fence(h, admitted).await?;
+
     let mut tx = h.pool.begin().await?;
     // Administrative fixture edits reproduce a rename and a replacement at
     // the same rank level without involving a second guild transport session.
@@ -618,6 +745,51 @@ async fn verify_guild_acl(
         .bind(id(90).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
     assert_eq!(guild_house_role(h, actor).await?.as_deref(), Some("GUEST"));
+    assert_eq!(guild_house_lists(h, actor).await?, ["door:6:0:-7", "guest"]);
+
+    let guest = guild_snapshot(owner, admitted, wire::HouseAclSelector::Guest).await?;
+    let rules = guest
+        .guild_selectors
+        .as_deref()
+        .ok_or("missing guest selectors")?;
+    assert_eq!(rules, ["Veteran@House Guild"]);
+    let rules = rules.iter().map(String::as_str).collect::<Vec<_>>();
+    let body = wire::encode_house_guild_acl(id(42), HOUSE, false, guest.revision, &rules)
+        .map_err(debug)?;
+    assert_eq!(
+        send(owner, admitted, 6252, &body).await?,
+        (
+            CommandStatus::Accepted,
+            wire::encode_house_result(wire::HouseDisposition::Ok, guest.revision + 1)
+        )
+    );
+
+    let door_selector = wire::HouseAclSelector::Door {
+        x: 6,
+        y: 0,
+        floor: 7,
+    };
+    let snapshot = guild_snapshot(owner, admitted, door_selector).await?;
+    let rules = snapshot.guild_selectors.ok_or("missing door selectors")?;
+    assert_eq!(rules, ["Veteran@House Guild"]);
+    let mut door = Vec::new();
+    bytes(&mut door, 1, &position);
+    scalar(&mut door, 2, snapshot.revision);
+    for member in &snapshot.members {
+        bytes(&mut door, 3, member);
+    }
+    let mut selectors = Vec::new();
+    for rule in rules {
+        bytes(&mut selectors, 1, rule.as_bytes());
+    }
+    bytes(&mut door, 4, &selectors);
+    assert_eq!(
+        send(owner, admitted, 56, &intent(5, &door)).await?,
+        (
+            CommandStatus::Accepted,
+            wire::encode_house_result(wire::HouseDisposition::Ok, snapshot.revision + 1)
+        )
+    );
     assert_eq!(guild_house_lists(h, actor).await?, ["door:6:0:-7", "guest"]);
 
     let mut tx = h.pool.begin().await?;
@@ -633,7 +805,57 @@ async fn verify_guild_acl(
     tx.commit().await?;
     assert_eq!(guild_house_role(h, actor).await?, None);
     assert!(guild_house_lists(h, actor).await?.is_empty());
-    verify_guild_acl_write_fence(h, admitted).await
+    for selector in [wire::HouseAclSelector::Guest, door_selector] {
+        assert_eq!(
+            guild_snapshot(owner, admitted, selector)
+                .await?
+                .guild_selectors,
+            Some(vec![])
+        );
+    }
+
+    let subowner = guild_snapshot(owner, admitted, wire::HouseAclSelector::Subowner).await?;
+    let body =
+        wire::encode_house_guild_acl(id(42), HOUSE, true, subowner.revision, &["@House Guild"])
+            .map_err(debug)?;
+    assert_eq!(
+        send(owner, admitted, 6252, &body).await?,
+        (
+            CommandStatus::Accepted,
+            wire::encode_house_result(wire::HouseDisposition::Ok, subowner.revision + 1)
+        )
+    );
+    let snapshot = guild_snapshot(owner, admitted, wire::HouseAclSelector::Subowner).await?;
+    assert_eq!(snapshot.members, vec![id(41)]);
+    assert_eq!(
+        snapshot.guild_selectors,
+        Some(vec!["@House Guild".to_owned()])
+    );
+    assert_eq!(
+        guild_house_role(h, actor).await?.as_deref(),
+        Some("SUBOWNER")
+    );
+    eprintln!("HOUSE_GUILD_ACL_SNAPSHOT_POSTGRES_EXECUTED");
+    Ok(())
+}
+
+async fn guild_snapshot(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    selector: wire::HouseAclSelector,
+) -> TestResult<wire::HouseAclSnapshot> {
+    let body = wire::encode_house_acl_read_query(
+        id(42),
+        "oteryn:content.area.city.liberty_bay",
+        &wire::HouseAclRead {
+            house: HOUSE.into(),
+            selector,
+        },
+    )
+    .map_err(debug)?;
+    let (status, payload) = send(owner, admitted, 57, &body).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    wire::decode_house_acl_snapshot(&payload).map_err(debug)
 }
 
 async fn guild_house_role(h: &Harness, actor: [u8; 16]) -> TestResult<Option<String>> {

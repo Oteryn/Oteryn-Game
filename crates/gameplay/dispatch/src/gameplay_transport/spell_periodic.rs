@@ -108,8 +108,8 @@ fn combine_elements(
     }
 }
 impl ChannelSpellStates {
-    /// A preview is read-only. Canonical Creature-origin damage is consumed by
-    /// the existing HP/conditions/death owner, including after its creator dies.
+    /// A preview is read-only. Creature-origin and self-inflicted damage use
+    /// the existing HP, conditions and death owner.
     /// Player/unknown provenance continues through the independent PvP path.
     pub(in crate::gameplay_transport) fn tick_current_creature_field_damage(
         &mut self,
@@ -132,12 +132,11 @@ impl ChannelSpellStates {
         // CONDITIONS-0 §3.5: an agony hit the cycle could not deal (lethal) is a creature hit
         // for this death-capable owner as well.
         let hit = |kind: TickKind| matches!(kind, TickKind::Damage { .. } | TickKind::Agony { .. });
-        // PAR-M10: environment drown damage has no source actor and no PvP legality; this
-        // death-capable owner deals it like Creature-origin damage.
+        // Drowning and self-inflicted damage carry no attack authority.
         let environment = |t: &oteryn_gameplay_foundation::foundation::condition::ConditionTick<
             String,
         >| {
-            t.provenance.is_unattributed() || (matches!(t.kind, TickKind::Damage { .. })
+            t.provenance.is_unattributed() || t.provenance.is_self_inflicted() || (matches!(t.kind, TickKind::Damage { .. })
                 && crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
                     &t.provenance,
                 ))
@@ -359,12 +358,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         clock: impl FnOnce() -> oteryn_simulation_determinism::SemanticTimeMicros,
     ) -> Option<(u64, ActorVitals)> {
+        let deadline = crate::gameplay_transport::operation_deadline(
+            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        );
+        crate::gameplay_transport::within_operation(
+            deadline,
+            self.tick_spell_periodic_until(actor, session, clock),
+        )
+        .await
+        .ok()?
+    }
+
+    async fn tick_spell_periodic_until(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        clock: impl FnOnce() -> oteryn_simulation_determinism::SemanticTimeMicros,
+    ) -> Option<(u64, ActorVitals)> {
+        match self.drain_step_publication(actor, session).await {
+            Ok(_) => {}
+            // Periodic ticks are opportunistic: the pending STEP keeps its phase and
+            // its own command retries it through the FIFO; this tick is skipped.
+            Err(
+                crate::gameplay_transport::paced_movement::StepDrainError::HolderBusy(_)
+                | crate::gameplay_transport::paced_movement::StepDrainError::Unavailable,
+            ) => return None,
+        }
         let cake_deadline = self.cake_regeneration_deadline();
         // Lock order (§1.2): the lane before any Channel guard.
-        let mut permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
-        if states.has_pending_spell_commit(actor, session) {
+        // The paid lever reserves these actors until the encounter owner publishes.
+        if self.source_boss_publishing(session) || states.has_pending_spell_commit(actor, session) {
             return None;
         }
         // Keep the condition timestamp and remaining world window on the same turn.
@@ -406,6 +432,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let target =
             SpellGroundTarget::from_native_owner(room, &runtime, position.position()).ok()?;
         let content_digest = runtime.content_pin().server_artifact_digest();
+        let scope = runtime.binding().runtime_scope();
+        let scope_generation = runtime.binding().scope_generation();
+        let lease = runtime.bound_attacker_lease(actor, session).ok()?;
+        let connection_generation = states.cooldown_transport_generation(actor, session);
+        let before = state.clone();
+        let lane = permit.read_fence();
+        drop((states, runtime, permit));
         let current = FreshAdmissionStore::from_root(self.root.clone())
             .current_session_at(session)
             .await
@@ -425,8 +458,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             runtime_scope: current.current_runtime_scope(),
             scope_ownership_generation: current.current_scope_generation(),
         };
-        if states
-            .get(&runtime, actor, session)?
+        if fence.runtime_scope != scope
+            || fence.scope_ownership_generation != scope_generation
+            || fence.character_lease_generation != lease.generation()
+            || fence.character_id.as_bytes() != lease.character_id().as_bytes()
+            || fence.connection_generation.get() != connection_generation
+        {
+            return None;
+        }
+        let still_current = |runtime: &ChannelRuntimeV1, states: &ChannelSpellStates| {
+            runtime.binding().runtime_scope() == scope
+                && runtime.binding().scope_generation() == scope_generation
+                && runtime.content_pin().server_artifact_digest() == content_digest
+                && runtime.bound_attacker_lease(actor, session) == Ok(lease)
+                && runtime.read_actor_position(actor) == Ok(position)
+                && states.current_cooldown_transport(actor, session, connection_generation)
+                && states.get(runtime, actor, session) == Some(&before)
+                && !states.has_pending_spell_commit(actor, session)
+                && !self.source_boss_publishing(session)
+        };
+        if before
             .owned_conditions()
             .instances()
             .iter()
@@ -441,19 +492,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
         {
             return self
-                .tick_player_fields(
-                    &mut permit,
-                    &mut runtime,
-                    &mut states,
-                    actor,
-                    session,
-                    now,
-                    fence,
-                    target,
-                )
+                .tick_player_fields(actor, session, now, fence, target, lane, before, position)
                 .await;
         }
-        let read = match self
+        let permit = self.spell_lane.try_resume_read(&lane)?;
+        let read = self
             .root
             .read_standing_player_tile(
                 &permit,
@@ -463,24 +506,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 content_digest,
                 target,
             )
-            .await
-        {
-            Ok(read) => read,
-            Err(_) => {
-                return states.tick_in_environment(
-                    &mut runtime,
-                    self.movement_cells(),
-                    actor,
-                    session,
-                    now,
-                );
-            }
-        };
-        // The live owner locks have stayed held; nevertheless compare the full
-        // position/context and every generation again before consuming ticks.
-        if runtime.borrow_movement_position().read(actor).ok()? != position {
+            .await;
+        let mut runtime = self.runtime.try_lock().ok()?;
+        let mut states = self.states.spell_states.try_lock().ok()?;
+        if !still_current(&runtime, &states) {
             return None;
         }
+        let Ok(read) = read else {
+            return states.tick_in_environment(
+                &mut runtime,
+                self.movement_cells(),
+                actor,
+                session,
+                now,
+            );
+        };
         states.tick_with_standing_read(
             &mut runtime,
             self.movement_cells(),
@@ -493,49 +533,215 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "captured position, session and condition predecessors are independent"
+    )]
     async fn tick_player_fields(
         &self,
-        permit: &mut crate::durability::spell_owner_commit::SpellLanePermit,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
         actor: ExactActorRef,
         session: GameSessionId,
         now: oteryn_simulation_determinism::SemanticTimeMicros,
         fence: CurrentCharacterItemFence,
         target: SpellGroundTarget,
+        lane: crate::durability::spell_owner_commit::SpellLaneReadFence,
+        before: crate::spell::cast::PlayerSpellState,
+        origin: crate::foundation::MovementPositionSnapshot,
     ) -> Option<(u64, ActorVitals)> {
+        use crate::durability::{DurabilityError, spell_item_transaction as storage};
         let source = self.active_generation?.native_gameplay()?;
-        let pass = self.root.try_issue_semantic_pass().ok()?;
-        let mut context = (self, runtime, states, permit);
-        pass.run_with_context(&mut context,|holder,deadline,context|Box::pin(async move {
-            let (owner,runtime,states,permit)=context;
-            let mut tx=crate::durability::spell_item_transaction::begin_field_owner_transaction(holder,deadline).await?;
-            let read=crate::durability::spell_item_transaction::read_standing_player_tile_in_transaction(&mut tx,permit,owner.root,owner.character,owner.holder,&fence,source.source_digest(),&target).await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-            let position=runtime.read_actor_position(actor).map_err(|_|crate::durability::DurabilityError::Unavailable)?.position();
-            let pz=qualified_protection_zone(runtime,owner.movement_cells(),actor).ok_or(crate::durability::DurabilityError::Unavailable)?;
-            let static_tile=owner.movement_cells().spell_tiles().lookup(owner.movement_cells().scope(),crate::content::LogicalCell{x:position.x,y:position.y,z:i32::from(position.floor)}).ok();
-            let standing=if pz {None} else {combine_elements(standing_element(&read,source),static_tile.map_or(Some(None),|tile|static_element(&tile,source))).ok_or(crate::durability::DurabilityError::Unavailable)?};
-            let before=states.get(runtime,actor,session).ok_or(crate::durability::DurabilityError::Unavailable)?.clone();
-            let cycle=crate::spell::actor_conditions::stage_source_owner_cycle(&before,now,Some(TickFacts{in_protection_zone:pz,standing_on_field:standing}),None).map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-            let Some(cycle)=cycle else {return Ok(None)};
-            let pending=owner.stage_player_field_ticks(&mut tx,permit,runtime,states,&read,actor,session,position,now.get(),false,before,cycle.next,cycle.combat_ticks).await?;
-            let mut window=permit.open_commit_window(pending,super::player_field::park);
-            #[cfg(test)]
-            if super::super::field_removal::faults::take(super::super::field_removal::faults::PLAYER,false) {
-                window.mark_already_committed();tx.into_inner().rollback().await?;return Err(crate::durability::DurabilityError::Unavailable);
+        let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                None
             }
-            crate::durability::pvp_live::commit_live_pvp_transaction(tx.into_inner(),deadline,&mut window).await?;
-            #[cfg(test)]
-            if super::super::field_removal::faults::take(super::super::field_removal::faults::PLAYER,true) {return Err(crate::durability::DurabilityError::Unavailable);}
-            if !window.attempt().matches_current(runtime,states) {return Err(crate::durability::DurabilityError::Unavailable)}
-            window.install().install(runtime,states);
-            Ok(states.get(runtime,actor,session).map(|state|(state.revision(),state.vitals())))
-        })).await.ok().flatten()
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                None
+            }
+        })?;
+        let mut context = (self, &target, &lane, &before);
+        pass.run_with_context(&mut context, |holder, deadline, context| {
+            Box::pin(async move {
+                let (owner, target, lane, before) = context;
+                let mut tx = storage::begin_field_owner_transaction(holder, deadline).await?;
+                let permit = owner
+                    .spell_lane
+                    .try_resume_read(lane)
+                    .ok_or(DurabilityError::Unavailable)?;
+                let read = storage::read_standing_player_tile_in_transaction(
+                    &mut tx,
+                    &permit,
+                    owner.root,
+                    owner.character,
+                    owner.holder,
+                    &fence,
+                    source.source_digest(),
+                    target,
+                )
+                .await
+                .map_err(|_| DurabilityError::Unavailable)?;
+                let position = origin.position();
+                let (cycle, captured) = {
+                    let mut runtime = owner
+                        .runtime
+                        .try_lock()
+                        .map_err(|_| DurabilityError::Unavailable)?;
+                    let states = owner
+                        .states
+                        .spell_states
+                        .try_lock()
+                        .map_err(|_| DurabilityError::Unavailable)?;
+                    let objects = owner
+                        .door
+                        .try_lock()
+                        .map_err(|_| DurabilityError::Unavailable)?;
+                    if runtime.read_actor_position(actor) != Ok(origin)
+                        || states.get(&runtime, actor, session) != Some(*before)
+                        || !states.current_cooldown_transport(
+                            actor,
+                            session,
+                            fence.connection_generation.get(),
+                        )
+                        || states.has_pending_spell_commit(actor, session)
+                        || owner.source_boss_publishing(session)
+                    {
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    let pz = qualified_protection_zone(&mut runtime, owner.movement_cells(), actor)
+                        .ok_or(DurabilityError::Unavailable)?;
+                    let static_tile = owner
+                        .movement_cells()
+                        .spell_tiles()
+                        .lookup(
+                            owner.movement_cells().scope(),
+                            crate::content::LogicalCell {
+                                x: position.x,
+                                y: position.y,
+                                z: i32::from(position.floor),
+                            },
+                        )
+                        .ok();
+                    let standing = if pz {
+                        None
+                    } else {
+                        combine_elements(
+                            standing_element(&read, source),
+                            static_tile.map_or(Some(None), |tile| static_element(&tile, source)),
+                        )
+                        .ok_or(DurabilityError::Unavailable)?
+                    };
+                    let Some(cycle) = crate::spell::actor_conditions::stage_source_owner_cycle(
+                        before,
+                        now,
+                        Some(TickFacts {
+                            in_protection_zone: pz,
+                            standing_on_field: standing,
+                        }),
+                        None,
+                    )
+                    .map_err(|_| DurabilityError::Unavailable)?
+                    else {
+                        return Ok(None);
+                    };
+                    let captured = super::player_field::PlayerFieldTickFacts::capture(
+                        owner,
+                        &runtime,
+                        &states,
+                        &objects,
+                        actor,
+                        session,
+                        position,
+                        now.get(),
+                        before,
+                        &cycle.combat_ticks,
+                    )?;
+                    (cycle, captured)
+                };
+                let write = read
+                    .authorize_write(&mut tx, &permit, owner.root)
+                    .await
+                    .map_err(|_| DurabilityError::Unavailable)?;
+                let pending = owner
+                    .stage_player_field_ticks(
+                        &mut tx,
+                        &captured,
+                        &write,
+                        actor,
+                        session,
+                        position,
+                        now.get(),
+                        false,
+                        (*before).clone(),
+                        cycle.next,
+                        cycle.combat_ticks,
+                    )
+                    .await?;
+                let mut receipt = {
+                    let runtime = owner
+                        .runtime
+                        .try_lock()
+                        .map_err(|_| DurabilityError::Unavailable)?;
+                    let mut states = owner
+                        .states
+                        .spell_states
+                        .try_lock()
+                        .map_err(|_| DurabilityError::Unavailable)?;
+                    let objects = owner
+                        .door
+                        .try_lock()
+                        .map_err(|_| DurabilityError::Unavailable)?;
+                    if !captured.matches_current(&runtime, &states, &objects, &pending) {
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    pending.reserve_install(&mut states)?;
+                    permit.detach_receipt(pending, super::player_field::park)
+                };
+                #[cfg(test)]
+                if super::super::field_removal::faults::take(
+                    super::super::field_removal::faults::PLAYER,
+                    false,
+                ) {
+                    tx.into_inner().rollback().await?;
+                    return Err(DurabilityError::Unavailable);
+                }
+                receipt.commit(tx.into_inner(), deadline).await?;
+                #[cfg(test)]
+                if super::super::field_removal::faults::take(
+                    super::super::field_removal::faults::PLAYER,
+                    true,
+                ) {
+                    return Err(DurabilityError::Unavailable);
+                }
+                let (mut permit, pending) =
+                    receipt.try_resume().ok_or(DurabilityError::Unavailable)?;
+                let window = permit.open_commit_window(pending, super::player_field::park);
+                let mut runtime = owner
+                    .runtime
+                    .try_lock()
+                    .map_err(|_| DurabilityError::Unavailable)?;
+                let mut states = owner
+                    .states
+                    .spell_states
+                    .try_lock()
+                    .map_err(|_| DurabilityError::Unavailable)?;
+                if !window.attempt().matches_current(&runtime, &states) {
+                    return Err(DurabilityError::Unavailable);
+                }
+                window.install().install(&mut runtime, &mut states);
+                Ok(states
+                    .get(&runtime, actor, session)
+                    .map(|state| (state.revision(), state.vitals())))
+            })
+        })
+        .await
+        .ok()
+        .flatten()
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod standing_fact_tests {
     use super::*;
     #[test]

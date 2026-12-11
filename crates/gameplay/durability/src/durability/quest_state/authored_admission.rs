@@ -63,15 +63,25 @@ pub(super) async fn prerequisites_hold(
     else {
         return Ok(true);
     };
-    if admission.prerequisites.is_empty() {
-        return Ok(true);
-    }
-    let mut keys = Vec::with_capacity(admission.prerequisites.len());
-    for required in &admission.prerequisites {
-        match super::native_prerequisites::completed(tx, character, &required.quest).await? {
+    let keys: Vec<_> = admission
+        .prerequisites
+        .iter()
+        .map(|required| required.quest.clone())
+        .collect();
+    prerequisites_hold_keys(tx, character, &keys).await
+}
+
+pub(super) async fn prerequisites_hold_keys(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: &[u8],
+    prerequisite_keys: &[String],
+) -> super::StoredResult<bool> {
+    let mut keys = Vec::with_capacity(prerequisite_keys.len());
+    for required in prerequisite_keys {
+        match super::native_prerequisites::completed(tx, character, required).await? {
             Some(true) => {}
             Some(false) => return Ok(false),
-            None => keys.push(required.quest.as_str()),
+            None => keys.push(required.as_str()),
         }
     }
     if keys.is_empty() {

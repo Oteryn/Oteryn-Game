@@ -1,0 +1,49 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.ghoul_room_quest",
+  "resolutions": [
+    {
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/ghoulroom1",
+      "value": {
+        "item_id": 3083,
+        "quantity": 1,
+        "charges_remaining": 150,
+        "unique_id": 6136,
+        "additional_sources": [
+          {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data/items/items.xml",
+            "line": 7298
+          },
+          {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/scripts/actions/system/quest_reward_common.lua",
+            "line": 204
+          },
+          {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "src/lua/functions/creatures/player/player_functions.cpp",
+            "line": 2820
+          },
+          {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "src/items/item.cpp",
+            "line": 337
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/startup/tables/chest.lua",
+        "line": 1640
+      }
+    }
+  ],
+  "unresolved": []
+}

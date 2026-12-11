@@ -1,0 +1,172 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.steal_from_thieves_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction": "canary:interaction/others/actions_steal_from_thieves",
+            "operands": [
+              {
+                "target": "canary:interaction/others/actions_steal_from_thieves#rule:0:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "trigger_item_uid_in",
+                  "uids": [
+                    19910
+                  ],
+                  "lookup": "chests"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/others/actions_steal_from_thieves.lua",
+                  "line": 7
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/others/actions_steal_from_thieves.lua",
+        "line": 7
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "operands": [
+          {
+            "target": "canary:interaction/others/actions_steal_from_thieves#rule:0:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "trigger_item_uid_in",
+              "uids": [
+                19910
+              ],
+              "lookup": "chests"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/others/actions_steal_from_thieves.lua",
+              "line": 7
+            }
+          }
+        ],
+        "coverage": [
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/npc/ahmet.lua",
+              "line": 118
+            },
+            "value": {
+              "kind": "npc_topic_selection",
+              "keywords": [
+                "mission",
+                "quest"
+              ],
+              "progress": "Storage.Quest.U8_2.TheThievesGuildQuest.StealFromThieves",
+              "topics": [
+                {
+                  "value_lt": 1,
+                  "topic": 2
+                },
+                {
+                  "values": [
+                    1,
+                    2
+                  ],
+                  "topic": 3
+                }
+              ]
+            }
+          },
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/npc/ahmet.lua",
+              "line": 142
+            },
+            "value": {
+              "kind": "npc_task_acceptance",
+              "topic": 2,
+              "confirmation": "yes",
+              "progress": "Storage.Quest.U8_2.TheThievesGuildQuest.StealFromThieves",
+              "value": 1,
+              "reset_topic_to": 0
+            }
+          },
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/others/actions_steal_from_thieves.lua",
+              "line": 6
+            },
+            "value": {
+              "kind": "use_reward_chest",
+              "action_id": 19910,
+              "unique_id": 19910,
+              "progress": "Storage.Quest.U8_2.TheThievesGuildQuest.StealFromThieves",
+              "reject_if_value_gt": 1,
+              "reward": {
+                "item_id": 235,
+                "count": 1
+              },
+              "value": 2
+            }
+          },
+          {
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/npc/ahmet.lua",
+              "line": 149
+            },
+            "value": {
+              "kind": "npc_exchange",
+              "topic": 3,
+              "confirmation": "yes",
+              "consume": {
+                "item_id": 235,
+                "count": 1
+              },
+              "rewards": [
+                {
+                  "item_id": 3031,
+                  "count": 100
+                },
+                {
+                  "item_id": 3725,
+                  "count": 100
+                }
+              ],
+              "progress": "Storage.Quest.U8_2.TheThievesGuildQuest.StealFromThieves",
+              "value": 3,
+              "reset_topic_to": 0,
+              "reset_topic_on_failed_removal": true
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/others/actions_steal_from_thieves.lua",
+        "line": 7
+      }
+    }
+  ],
+  "unresolved": []
+}

@@ -11,7 +11,10 @@
 //! never affected.
 
 use super::snapshot::{MAX_SNAPSHOT_BYTES, canonical_uuid, rfc3339_utc_micros};
+use oteryn_gameplay_node_files::secure_file::{FileClass, effective_uid, read_checked};
+use rustls::pki_types::{CertificateDer, pem::PemObject};
 use std::ffi::OsString;
+use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const SNAPSHOT_PATH: &str = "/internal/v1/products-entitlements/premium-snapshots/read";
@@ -28,6 +31,22 @@ pub const PULL_TIMEOUT: Duration = Duration::from_secs(5);
 pub const URL_VAR: &str = "OTERYN_PREMIUM_SNAPSHOT_URL";
 pub const IDENTITY_VAR: &str = "OTERYN_PREMIUM_CLIENT_IDENTITY_PEM";
 pub const PLATFORM_CA_VAR: &str = "OTERYN_PREMIUM_PLATFORM_CA_PEM";
+pub(crate) const MAX_PLATFORM_PEM_BYTES: usize = 64 * 1024;
+
+pub(crate) fn read_platform_pem(
+    path: Option<OsString>,
+    var: &'static str,
+    class: FileClass,
+) -> Result<Vec<u8>, ClientConfigError> {
+    let path = path.ok_or(ClientConfigError::Invalid(var))?;
+    read_checked(
+        Path::new(&path),
+        class,
+        effective_uid(),
+        MAX_PLATFORM_PEM_BYTES,
+    )
+    .map_err(|_| ClientConfigError::Invalid(var))
+}
 
 #[derive(Clone)]
 pub struct PremiumClientConfig {
@@ -87,13 +106,14 @@ impl PremiumClientConfig {
         let origin = origin
             .into_string()
             .map_err(|_| ClientConfigError::Invalid(URL_VAR))?;
-        let file = |path: OsString, var: &'static str| {
-            std::fs::read(path).map_err(|_| ClientConfigError::Invalid(var))
-        };
         Ok(Some(Self {
             origin,
-            identity_pem: file(identity_path, IDENTITY_VAR)?,
-            platform_ca_pem: file(platform_ca_path, PLATFORM_CA_VAR)?,
+            identity_pem: read_platform_pem(Some(identity_path), IDENTITY_VAR, FileClass::Secret)?,
+            platform_ca_pem: read_platform_pem(
+                Some(platform_ca_path),
+                PLATFORM_CA_VAR,
+                FileClass::Trusted,
+            )?,
         }))
     }
 }
@@ -125,6 +145,7 @@ impl PullFailure {
 
 #[derive(Debug, Clone)]
 pub struct PremiumSnapshotClient {
+    client_leaf: CertificateDer<'static>,
     http: reqwest::Client,
     endpoint: reqwest::Url,
 }
@@ -215,7 +236,17 @@ impl PremiumSnapshotClient {
         let endpoint = origin
             .join(SNAPSHOT_PATH)
             .map_err(|_| ClientConfigError::Invalid(URL_VAR))?;
-        Ok(Self { http, endpoint })
+        let client_leaf = CertificateDer::from_pem_slice(&config.identity_pem)
+            .map_err(|_| ClientConfigError::Invalid(IDENTITY_VAR))?;
+        Ok(Self {
+            http,
+            endpoint,
+            client_leaf,
+        })
+    }
+
+    pub fn client_leaf(&self) -> &CertificateDer<'static> {
+        &self.client_leaf
     }
 
     /// Pull the snapshot of `account_id` with `nonce`; the body is not yet validated.

@@ -1,0 +1,51 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.bear_room_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.kv.bear_chest1",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/kv/bear_chest1"
+      },
+      "recipe_digest": "sha256:8d4de48cb8203c5869f75374ebe408efb51e0184f068e849166ae33788d9939b",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.kv.bear_chest1"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.kv.bear_chest1"
+      },
+      "pg_case": "r4_c01_bear_room_quest_claims_use_refusal_and_replay",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.key.id4601",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/key/id4601"
+      },
+      "recipe_digest": "sha256:8d4de48cb8203c5869f75374ebe408efb51e0184f068e849166ae33788d9939b",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.quest.key.id4601"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.key.id4601"
+      },
+      "pg_case": "r4_c01_bear_room_quest_claims_use_refusal_and_replay",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

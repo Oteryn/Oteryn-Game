@@ -79,6 +79,8 @@ fn multiaction_skips_rune_group_cooldown_then_uses_live_item_handle()
             available: true,
             cooldown_groups: vec![2],
             rune_item: Some(256),
+            needs_direction: None,
+            target_or_direction: None,
         },
         SpellCatalogEntry {
             cast_index: 72,
@@ -92,6 +94,8 @@ fn multiaction_skips_rune_group_cooldown_then_uses_live_item_handle()
             available: true,
             cooldown_groups: vec![1],
             rune_item: None,
+            needs_direction: None,
+            target_or_direction: None,
         },
     ];
     outbox.spell_catalog_initialize(
@@ -204,6 +208,8 @@ fn multiaction_uses_restored_mana_with_the_shortened_gift_cooldown()
         available: true,
         cooldown_groups: vec![],
         rune_item: None,
+        needs_direction: None,
+        target_or_direction: None,
     };
     outbox.spell_catalog_initialize(
         true,
@@ -305,6 +311,8 @@ fn multiaction_tries_first_spell_when_cooldown_delivery_is_delayed()
         available: true,
         cooldown_groups: vec![],
         rune_item: None,
+        needs_direction: None,
+        target_or_direction: None,
     });
     outbox.spell_catalog_initialize(
         true,

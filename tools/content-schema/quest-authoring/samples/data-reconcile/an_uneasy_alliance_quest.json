@@ -1,0 +1,219 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.an_uneasy_alliance_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/an_uneasy_alliance/actions_crystal_ball",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/then/0"
+            ],
+            "semantics": {
+              "operation": "Return true immediately if the target tile already holds item 10187. Otherwise, at Questline 3 transform item 10186 on the target tile into 10187 and advance Questline to 4. Schedule a revert after 10 seconds that transforms item 10187 back to 10186 if present.",
+              "from_item_id": 10186,
+              "to_item_id": 10187,
+              "revert_ms": 10000
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/an_uneasy_alliance/actions_crystal_ball.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/an_uneasy_alliance/actions_crystal_ball.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/an_uneasy_alliance/actions_crystal_ball.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/an_uneasy_alliance/actions_crystal_ball.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/an_uneasy_alliance/actions_crystal_ball.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/an_uneasy_alliance/actions_crystal_ball.lua",
+                "line": 19
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/an_uneasy_alliance/creaturescripts_renegade_orc_kill",
+            "operands": [
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "recipient": "Each damage-map entry that resolves to a player",
+              "storage": "Storage.Quest.U8_54.AnUneasyAlliance.QuestDoor",
+              "required_value": 0,
+              "set_to": 1
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/an_uneasy_alliance/creaturescripts_renegade_orc_kill.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/an_uneasy_alliance/creaturescripts_renegade_orc_kill.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1075
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/an_uneasy_alliance/creaturescripts_renegade_orc_kill.lua",
+              "line": 4
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/an_uneasy_alliance/actions_crystal_ball.lua",
+        "line": 12
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/an_uneasy_alliance/actions_crystal_ball",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/then/0"
+            ],
+            "semantics": {
+              "operation": "Return true immediately if the target tile already holds item 10187. Otherwise, at Questline 3 transform item 10186 on the target tile into 10187 and advance Questline to 4. Schedule a revert after 10 seconds that transforms item 10187 back to 10186 if present.",
+              "from_item_id": 10186,
+              "to_item_id": 10187,
+              "revert_ms": 10000
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/an_uneasy_alliance/actions_crystal_ball.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/an_uneasy_alliance/actions_crystal_ball.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/an_uneasy_alliance/actions_crystal_ball.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/an_uneasy_alliance/actions_crystal_ball.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/an_uneasy_alliance/actions_crystal_ball.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/an_uneasy_alliance/actions_crystal_ball.lua",
+                "line": 19
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/an_uneasy_alliance/creaturescripts_renegade_orc_kill",
+            "operands": [
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "recipient": "Each damage-map entry that resolves to a player",
+              "storage": "Storage.Quest.U8_54.AnUneasyAlliance.QuestDoor",
+              "required_value": 0,
+              "set_to": 1
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/an_uneasy_alliance/creaturescripts_renegade_orc_kill.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/an_uneasy_alliance/creaturescripts_renegade_orc_kill.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1075
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/an_uneasy_alliance/creaturescripts_renegade_orc_kill.lua",
+              "line": 4
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/an_uneasy_alliance/actions_crystal_ball.lua",
+        "line": 12
+      }
+    }
+  ],
+  "unresolved": [
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "The donor crystal-ball and renegade-orc gates check quest storage. Neither pins a quest-wide minimum. TibiaWiki lists 0? and recommends 70+, leaving the actual minimum indeterminate."
+    }
+  ]
+}

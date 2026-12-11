@@ -220,13 +220,165 @@ fn token_value(value: &Value, allow_path: bool) -> bool {
     })
 }
 
+/// Attributes that make the next item test-only: `#[cfg(test)]` and the Dispatch unit-test gate
+/// that keeps a module out of secondary PostgreSQL shards.
+const TEST_ONLY_MARKERS: [&str; 2] = [
+    "#[cfg(test)]",
+    "#[cfg(all(test, not(oteryn_pg_shard_secondary)))]",
+];
+
+/// The source with every test-only item blanked to spaces. Lines keep their numbers, and
+/// production code after a test item is still scanned.
+fn production_source(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let mut blanked = vec![false; bytes.len()];
+    let mut at = 0;
+    while at < bytes.len() {
+        if let Some(end) = literal_or_comment_end(bytes, at) {
+            at = end;
+            continue;
+        }
+        let marker = TEST_ONLY_MARKERS
+            .iter()
+            .find(|marker| bytes[at..].starts_with(marker.as_bytes()));
+        if let Some(marker) = marker {
+            let end = item_end(bytes, at + marker.len());
+            for flag in &mut blanked[at..end] {
+                *flag = true;
+            }
+            at = end;
+        } else {
+            at += 1;
+        }
+    }
+    source
+        .char_indices()
+        .map(|(index, c)| if blanked[index] && c != '\n' { ' ' } else { c })
+        .collect()
+}
+
+/// The end of the comment, string or character literal that starts at `at`, if one does.
+fn literal_or_comment_end(bytes: &[u8], at: usize) -> Option<usize> {
+    let rest = &bytes[at..];
+    if rest.starts_with(b"//") {
+        return Some(
+            rest.iter()
+                .position(|b| *b == b'\n')
+                .map_or(bytes.len(), |end| at + end),
+        );
+    }
+    if rest.starts_with(b"/*") {
+        let mut depth = 0usize;
+        let mut index = at;
+        while index < bytes.len() {
+            if bytes[index..].starts_with(b"/*") {
+                depth += 1;
+                index += 2;
+            } else if bytes[index..].starts_with(b"*/") {
+                depth -= 1;
+                index += 2;
+                if depth == 0 {
+                    return Some(index);
+                }
+            } else {
+                index += 1;
+            }
+        }
+        return Some(bytes.len());
+    }
+    let identifier_before =
+        at > 0 && (bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_');
+    let raw = rest.strip_prefix(b"br").or_else(|| rest.strip_prefix(b"r"));
+    if let Some(after) = raw.filter(|_| !identifier_before) {
+        let hashes = after.iter().take_while(|b| **b == b'#').count();
+        if after.get(hashes) == Some(&b'"') {
+            let open = at + (rest.len() - after.len()) + hashes + 1;
+            let mut close = vec![b'"'];
+            close.extend(std::iter::repeat_n(b'#', hashes));
+            return Some(
+                bytes[open..]
+                    .windows(close.len())
+                    .position(|window| window == close.as_slice())
+                    .map_or(bytes.len(), |end| open + end + close.len()),
+            );
+        }
+    }
+    let quoted = if rest.starts_with(b"b\"") && !identifier_before {
+        Some(at + 1)
+    } else if rest.first() == Some(&b'"') {
+        Some(at)
+    } else {
+        None
+    };
+    if let Some(open) = quoted {
+        let mut index = open + 1;
+        while index < bytes.len() {
+            match bytes[index] {
+                b'\\' => index += 2,
+                b'"' => return Some(index + 1),
+                _ => index += 1,
+            }
+        }
+        return Some(bytes.len());
+    }
+    if rest.first() == Some(&b'\'') {
+        // A character literal; a lifetime has no closing quote right after one character.
+        if rest.get(1) == Some(&b'\\') {
+            return rest
+                .iter()
+                .skip(2)
+                .position(|b| *b == b'\'')
+                .map(|end| at + 2 + end + 1);
+        }
+        let width = std::str::from_utf8(&rest[1..rest.len().min(5)])
+            .ok()
+            .or_else(|| {
+                (2..=5)
+                    .rev()
+                    .find_map(|len| std::str::from_utf8(rest.get(1..len)?).ok())
+            })
+            .and_then(|text| text.chars().next())
+            .map_or(1, char::len_utf8);
+        if rest.get(1 + width) == Some(&b'\'') {
+            return Some(at + 2 + width);
+        }
+    }
+    None
+}
+
+/// The end of the item that follows a test-only attribute: further attributes, then up to its
+/// `;` or the `}` that closes its first block.
+fn item_end(bytes: &[u8], from: usize) -> usize {
+    let mut depth = 0usize;
+    let mut index = from;
+    while index < bytes.len() {
+        if let Some(end) = literal_or_comment_end(bytes, index) {
+            index = end;
+            continue;
+        }
+        match bytes[index] {
+            b'{' | b'[' | b'(' => depth += 1,
+            b'}' | b']' | b')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 && bytes[index] == b'}' {
+                    return index + 1;
+                }
+            }
+            b';' if depth == 0 => return index + 1,
+            _ => {}
+        }
+        index += 1;
+    }
+    bytes.len()
+}
+
 fn scan_emissions(root: &Path) -> Result<Vec<Emission>, String> {
     let mut result = Vec::new();
     for path in rust_sources(root)? {
         let relative = relative(root, &path);
         let source = fs::read_to_string(&path)
             .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-        let source = source.split("#[cfg(test)]").next().unwrap_or(&source);
+        let source = production_source(&source);
         let lines = source.lines().collect::<Vec<_>>();
         for (index, line) in lines.iter().enumerate() {
             if let Some(position) = line.find("event=") {
@@ -344,7 +496,7 @@ fn scan_console_calls(root: &Path) -> Result<Vec<ConsoleCall>, String> {
         }
         let owner = owner_for_path(&file);
         let source = fs::read_to_string(&path).map_err(|error| error.to_string())?;
-        let source = source.split("#[cfg(test)]").next().unwrap_or(&source);
+        let source = production_source(&source);
         for (line, text) in source.lines().enumerate() {
             if ["eprintln!(", "println!(", "eprint!(", "print!("]
                 .iter()
@@ -384,7 +536,7 @@ fn scan_raw_spawns(root: &Path) -> Result<Vec<ConsoleCall>, String> {
         }
         let owner = owner_for_path(&file);
         let source = fs::read_to_string(&path).map_err(|error| error.to_string())?;
-        let source = source.split("#[cfg(test)]").next().unwrap_or(&source);
+        let source = production_source(&source);
         for (line, text) in source.lines().enumerate() {
             let code = text.split("//").next().unwrap_or(text);
             if RAW_SPAWNS.iter().any(|needle| code.contains(needle)) {
@@ -600,6 +752,27 @@ mod tests {
     }
 
     #[test]
+    fn production_after_test_only_items_is_still_scanned() {
+        let root = fixture("after-test-items");
+        fragment(&root, "");
+        fs::write(
+            root.join("crates/example/src/lib.rs"),
+            concat!(
+                "#[cfg(test)]\n",
+                "mod tests { fn t() { let _ = (\"}\", '}', r#\"{\"#); println!(\"event=hidden\"); } }\n",
+                "#[cfg(all(test, not(oteryn_pg_shard_secondary)))]\n",
+                "#[path = \"x.rs\"]\n",
+                "mod gated;\n",
+                "fn emit<'a>(_: &'a str) { println!(\"event=after\"); }\n",
+            ),
+        )
+        .unwrap();
+        let error = validate(&root, false).unwrap_err();
+        assert!(error.contains("lib.rs:6: unregistered logging event example/after"));
+        assert!(!error.contains("hidden"));
+    }
+
+    #[test]
     fn structured_events_use_only_constructor_arguments() {
         let root = fixture("constructor-arguments");
         fs::write(
@@ -697,6 +870,10 @@ mod tests {
             (
                 "crates/example/src/worker.rs",
                 "// tokio::spawn( in a comment\n#[cfg(test)]\nmod tests { fn t() { tokio::spawn(async {}); } }\n",
+            ),
+            (
+                "crates/example/src/gated.rs",
+                "#[cfg(all(test, not(oteryn_pg_shard_secondary)))]\nmod tests { fn t() { tokio::spawn(async {}); } }\n",
             ),
             (
                 "crates/example/build.rs",

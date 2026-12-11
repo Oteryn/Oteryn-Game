@@ -5,6 +5,7 @@ pub(super) fn project(
     owner: NonSend<HostOwner>,
     skin: Res<Skins>,
     mut state: ResMut<State>,
+    clock: Res<RerollClock>,
 ) {
     let panel = owner
         .play
@@ -27,12 +28,10 @@ pub(super) fn project(
         state.confirmation = None;
         state.wildcard = None;
     }
-    let now = now_seconds();
+    let play = owner.play.as_ref();
+    let server_time = play.and_then(|play| clock.server_time(&play.link));
     let reroll_price = state.confirmation.and_then(|slot| {
-        owner
-            .play
-            .as_ref()
-            .map(|play| RerollPrice::for_slot(&panel, slot, &play.link))
+        play.map(|play| RerollPrice::for_slot(&panel, slot, &play.link, server_time))
     });
     let seen = (
         generation,
@@ -154,7 +153,24 @@ pub(super) fn project(
             Kind::Refresh,
             "Refresh",
         );
-        if let Some(intent) = &state.wildcard {
+        if let Some(quote) = &panel.confirmation {
+            let prompt = format!(
+                "Pay {} gold to pick {} again in slot {}?",
+                quote.price_gold,
+                creature_label(&quote.creature),
+                quote.slot
+            );
+            label(&mut commands, &skin, root, &prompt);
+            for (kind, text) in [
+                (
+                    Kind::Send(Intent::ConfirmPickAgain(quote.clone())),
+                    "Confirm pick again",
+                ),
+                (Kind::Cancel, "Cancel"),
+            ] {
+                button(&mut commands, &skin, root, generation, &panel, kind, text);
+            }
+        } else if let Some(intent) = &state.wildcard {
             let prompt = match intent {
                 Intent::SelectAny { slot, creature } => format!(
                     "Use 5 Prey wildcard cards for {} in slot {slot}?",
@@ -286,11 +302,29 @@ pub(super) fn project(
                         &mut commands,
                         &skin,
                         root,
-                        &reroll_time(slot.free_reroll_at, now),
+                        &reroll_time(slot.free_reroll_at, server_time),
                     );
                     commands
                         .entity(availability)
                         .insert(FreeReroll(slot.free_reroll_at));
+                    label(
+                        &mut commands,
+                        &skin,
+                        root,
+                        &format!("Current difficulty: {}", slot.chosen_tier),
+                    );
+                    for tier in (1..=slot.allowed_tier).filter(|tier| *tier != slot.chosen_tier) {
+                        button(
+                            &mut commands,
+                            &skin,
+                            root,
+                            generation,
+                            &panel,
+                            Kind::Send(Intent::SetTier { slot: id, tier }),
+                            &format!("Difficulty {tier}"),
+                        );
+                    }
+                    offered_today(&mut commands, &skin, root, generation, &panel, id);
                 }
                 if slot.state == 0 && id >= 2 {
                     label(
@@ -440,4 +474,73 @@ pub(super) fn project(
     }
     state.root = Some(root);
     state.seen = Some(seen);
+}
+
+fn offered_today(
+    commands: &mut Commands,
+    skin: &Skins,
+    root: Entity,
+    generation: u64,
+    panel: &PreyPanel,
+    slot: u8,
+) {
+    button(
+        commands,
+        skin,
+        root,
+        generation,
+        panel,
+        Kind::Send(Intent::OfferedToday {
+            slot,
+            after: String::new(),
+        }),
+        &format!("Offered today · Slot {slot}"),
+    );
+    if panel.offered_slot != Some(slot) {
+        return;
+    }
+    if panel.offered_today.is_empty() {
+        label(
+            commands,
+            skin,
+            root,
+            "No creatures have been offered today.",
+        );
+        return;
+    }
+    for (index, offer) in panel.offered_today.iter().enumerate() {
+        let creature = creature_label(&offer.creature);
+        if offer.occupied_slot == 0 || offer.occupied_slot == slot {
+            button(
+                commands,
+                skin,
+                root,
+                generation,
+                panel,
+                Kind::Offer(index),
+                &format!("Pick {creature} again · {} gold", offer.price_gold),
+            );
+        } else {
+            label(
+                commands,
+                skin,
+                root,
+                &format!("{creature} is already in slot {}", offer.occupied_slot),
+            );
+        }
+    }
+    if !panel.offered_next.is_empty() {
+        button(
+            commands,
+            skin,
+            root,
+            generation,
+            panel,
+            Kind::Send(Intent::OfferedToday {
+                slot,
+                after: panel.offered_next.clone(),
+            }),
+            "More offered creatures",
+        );
+    }
 }

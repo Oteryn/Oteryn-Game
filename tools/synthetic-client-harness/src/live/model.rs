@@ -410,7 +410,9 @@ impl RenderModel {
             | UseDisposition::BedChooseSkill
             | UseDisposition::BedOccupied
             | UseDisposition::BedWoken
-            | UseDisposition::OfflineTraining => Notice::DoorRejected,
+            | UseDisposition::OfflineTraining
+            // MULTI_OFFLINE_TRAINING_V1: the harness selects no capability 722.
+            | UseDisposition::MultiOfflineTraining => Notice::DoorRejected,
         };
         next
     }

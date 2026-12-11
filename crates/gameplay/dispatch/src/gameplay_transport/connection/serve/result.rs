@@ -3,7 +3,9 @@
 //! refusal detail (field 15); without it every payload keeps its bytes.
 
 use super::*;
-use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, append_refusal_detail};
+use oteryn_protocol_oteryn::refusal_detail::{
+    RefusalDetail, append_command_refusal_detail, append_refusal_detail, append_use_refusal_detail,
+};
 
 /// `payload` with the refusal detail the session selected capability 66 for.
 fn detailed(session: &ServeState, mut payload: Vec<u8>, detail: Option<RefusalDetail>) -> Vec<u8> {
@@ -15,6 +17,115 @@ fn detailed(session: &ServeState, mut payload: Vec<u8>, detail: Option<RefusalDe
     payload
 }
 
+fn step_result(
+    session: &ServeState,
+    disposition: StepDisposition,
+    wait_ms: u32,
+) -> (CommandStatus, Vec<u8>) {
+    (
+        if matches!(
+            disposition,
+            StepDisposition::Rejected | StepDisposition::TooEarly
+        ) {
+            CommandStatus::Rejected
+        } else {
+            CommandStatus::Accepted
+        },
+        detailed(
+            session,
+            encode_step_outcome(
+                session.selected_capabilities.as_slice(),
+                disposition,
+                if session.step_wait_receipts {
+                    wait_ms
+                } else {
+                    0
+                },
+            ),
+            RefusalDetail::of_step(disposition),
+        ),
+    )
+}
+
+/// Preserve the selected command's refusal format when its owner was never called.
+pub(super) fn unavailable_payload(
+    command_type: u32,
+    selected: SelectedCapabilities,
+) -> Result<Vec<u8>, ServeEnd> {
+    let command_selected = selected.command_selected(command_type);
+    if let Some(payload) = super::house_transfer::refusal_payload(
+        command_type,
+        command_selected,
+        CommandStatus::Rejected,
+        &[],
+    ) {
+        return Ok(payload.to_vec());
+    }
+    if !command_selected {
+        return Ok(Vec::new());
+    }
+    let payload = match command_type {
+        kind if crate::gameplay_transport::item_forge::is_command(kind)
+            && selected
+                .contains(oteryn_protocol_oteryn::refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1) =>
+        {
+            oteryn_protocol_oteryn::item_forge::RefusalReason::Busy
+                .encode()
+                .to_vec()
+        }
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
+            let disposition = StepDisposition::Rejected;
+            let mut payload = encode_step_outcome(selected.as_slice(), disposition, 0);
+            append_refusal_detail(
+                &mut payload,
+                selected.as_slice(),
+                RefusalDetail::of_step(disposition),
+            );
+            payload
+        }
+        oteryn_protocol_oteryn::capability_tables::COMMAND_TYPE_ITEM_LOOK_INTENT => {
+            encode_item_look_result_for(
+                &ItemLookResult::Refused(ItemLookRefusal::NotAvailable),
+                ItemLookSelection {
+                    extended: selected.contains(CAPABILITY_ITEM_LOOK_V1),
+                },
+            )
+            .map_err(|_| ServeEnd::Disconnected)?
+        }
+        oteryn_protocol_oteryn::chat::COMMAND_TYPE_CHAT_INTENT => {
+            encode_chat_intent_result(&ChatIntentResult {
+                disposition: oteryn_protocol_oteryn::chat::ChatDisposition::Rejected,
+                wait_seconds: 0,
+            })
+            .map_err(|_| ServeEnd::Disconnected)?
+        }
+        oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
+            encode_attack_intent_result(AttackIntentDisposition::Rejected)
+        }
+        oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
+        | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY => {
+            oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec()
+        }
+        oteryn_protocol_oteryn::appearance::COMMAND_TYPE_APPEARANCE_CHANGE
+            if selected.contains(oteryn_protocol_oteryn::appearance::CAPABILITY_APPEARANCE_V1) =>
+        {
+            appearance_change::result(oteryn_protocol_oteryn::appearance::ChangeResult::Rejected)
+                .ok_or(ServeEnd::Disconnected)?
+                .1
+        }
+        oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY => {
+            oteryn_protocol_oteryn::server_modal::Reply::None
+                .encode()
+                .map_err(|_| ServeEnd::Disconnected)?
+        }
+        oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT => {
+            encode_npc_intent_result(NpcIntentDisposition::Rejected)
+        }
+        _ => Vec::new(),
+    };
+    Ok(payload)
+}
+
 pub(super) fn encode(
     session: &mut ServeState,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
@@ -23,12 +134,17 @@ pub(super) fn encode(
     session.integrity.observe(dispatch);
     inventory_capacity::reread_after_command(session, command.command_type, dispatch);
     let (status, result_payload) = match dispatch {
+        Dispatch::Interrupted(_) | Dispatch::Retry(_) => {
+            return Err(ServeEnd::ControlLost("wake_exit_missing"));
+        }
+
         Dispatch::ServerModal(
             crate::gameplay_transport::server_modal::ServerModalOutcome::Reply(payload)
             | crate::gameplay_transport::server_modal::ServerModalOutcome::LoggedOut(payload),
         ) => (CommandStatus::Accepted, payload.clone()),
         Dispatch::ServerModal(
-            crate::gameplay_transport::server_modal::ServerModalOutcome::Unavailable,
+            crate::gameplay_transport::server_modal::ServerModalOutcome::Unavailable
+            | crate::gameplay_transport::server_modal::ServerModalOutcome::Receipt(_),
         ) => {
             return Err(ServeEnd::Disconnected);
         }
@@ -62,29 +178,27 @@ pub(super) fn encode(
         Dispatch::Appearance(None) => {
             return Err(ServeEnd::Disconnected);
         }
-        Dispatch::Step(outcome, step_wait_ms) => (
-            if matches!(
-                outcome.disposition,
-                StepDisposition::Rejected | StepDisposition::TooEarly
-            ) {
-                CommandStatus::Rejected
-            } else {
-                CommandStatus::Accepted
-            },
-            detailed(
-                session,
-                encode_step_outcome(
-                    session.selected_capabilities.as_slice(),
-                    outcome.disposition,
-                    if session.step_wait_receipts {
-                        *step_wait_ms
-                    } else {
-                        0
-                    },
-                ),
-                RefusalDetail::of_step(outcome.disposition),
-            ),
-        ),
+        Dispatch::Step(outcome, step_wait_ms) => {
+            step_result(session, outcome.disposition, *step_wait_ms)
+        }
+        // A STEP denied before movement still carries its negotiated wire result.
+        Dispatch::Unregistered if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
+            step_result(session, StepDisposition::Rejected, 0)
+        }
+        Dispatch::Use(outcome)
+            if command.command_type
+                == oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE =>
+        {
+            let disposition = outcome.disposition;
+            (
+                if disposition == UseDisposition::Rejected {
+                    CommandStatus::Rejected
+                } else {
+                    CommandStatus::Accepted
+                },
+                encode_use_result(disposition).unwrap_or_default(),
+            )
+        }
         Dispatch::Use(outcome) => {
             let (disposition, gate_message_id) = negotiated_use_disposition(
                 UseCapabilities {
@@ -125,21 +239,22 @@ pub(super) fn encode(
                     }),
                 )
             };
+            let mut payload = payload.unwrap_or_else(|_| {
+                encode_use_result(UseDisposition::Rejected).unwrap_or_default()
+            });
+            append_use_refusal_detail(
+                &mut payload,
+                session.selected_capabilities.as_slice(),
+                outcome.disposition,
+                outcome.refusal_detail,
+            );
             (
                 if disposition == UseDisposition::Rejected {
                     CommandStatus::Rejected
                 } else {
                     CommandStatus::Accepted
                 },
-                detailed(
-                    session,
-                    payload.unwrap_or_else(|_| {
-                        encode_use_result(UseDisposition::Rejected).unwrap_or_default()
-                    }),
-                    outcome
-                        .refusal_detail
-                        .or(RefusalDetail::of_use(outcome.disposition)),
-                ),
+                payload,
             )
         }
         Dispatch::ParameterSpell(outcome, payload) => (
@@ -156,7 +271,18 @@ pub(super) fn encode(
             } else {
                 CommandStatus::Accepted
             },
-            encode_spell_cast_result(outcome.disposition),
+            if session
+                .selected_capabilities
+                .contains(oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1)
+            {
+                oteryn_protocol_oteryn::actor_spell::encode_spell_cast_result_with_detail(
+                    outcome.disposition,
+                    outcome.refusal_detail,
+                )
+                .map_err(|_| ServeEnd::Disconnected)?
+            } else {
+                encode_spell_cast_result(outcome.disposition)
+            },
         ),
         Dispatch::UseItem(decision, _) => {
             let disposition = match decision {
@@ -181,19 +307,8 @@ pub(super) fn encode(
             CommandStatus::Accepted,
             encode_container_view_result(*outcome),
         ),
-        Dispatch::Stash(reply) => {
-            let Ok(payload) = oteryn_protocol_oteryn::stash::encode_stash_reply(reply) else {
-                return Err(ServeEnd::Disconnected);
-            };
-            // Validate the complete native result at its production wire boundary.
-            let Ok(decoded) = oteryn_protocol_oteryn::stash::decode_stash_reply(&payload) else {
-                return Err(ServeEnd::Disconnected);
-            };
-            if &decoded != reply {
-                return Err(ServeEnd::Disconnected);
-            }
-            (CommandStatus::Accepted, payload)
-        }
+        Dispatch::Stash(reply) => crate::gameplay_transport::stash::encode_command_reply(reply)
+            .map_err(|_| ServeEnd::Disconnected)?,
         Dispatch::Depot(reply) => {
             let Ok(payload) = oteryn_protocol_oteryn::depot::encode_depot_reply(reply) else {
                 return Err(ServeEnd::Disconnected);
@@ -224,8 +339,8 @@ pub(super) fn encode(
                 ),
             )
         }
-        Dispatch::Look(result, selection) => {
-            let Ok(payload) = encode_item_look_result_for(result, *selection) else {
+        Dispatch::Look(result, selection, _) => {
+            let Ok(payload) = encode_item_look_result_for(&result.result, *selection) else {
                 return Err(ServeEnd::Disconnected);
             };
             (CommandStatus::Accepted, payload)
@@ -234,7 +349,14 @@ pub(super) fn encode(
             if command.command_type == oteryn_protocol_oteryn::market::COMMAND_TYPE_MARKET
                 || command.command_type
                     == oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH
+                // Post-result inventory publication also reads the successful text-write byte.
+                || (command.command_type
+                    == u32::from(oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL)
+                    && payload.as_slice()
+                        == [oteryn_protocol_oteryn::mail::MailOutcome::TextWritten as u8])
                 || routing::store::is_committed_claim(command.command_type, *status, payload)
+                || routing::store::committed_character_service(command, *status, payload)
+                    .is_some()
                 || (*status == CommandStatus::Accepted
                     && routing::arena_match::is_committed_entry(command, payload)) =>
         {
@@ -308,28 +430,35 @@ pub(super) fn encode(
                 Vec::new()
             },
         ),
-        Dispatch::Timed(payload, _) => (
-            if crate::gameplay_transport::timed_item_wire::accepted(payload)
-                || stale_timed_inspection(command.payload, payload)
+        Dispatch::Timed(payload, _) => {
+            let (status, payload) = crate::gameplay_transport::timed_item_wire::reply(
+                std::mem::take(payload),
+                session.selected_capabilities.contains(
+                    oteryn_protocol_oteryn::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
+                ),
+            )
+            .ok_or(ServeEnd::Disconnected)?;
+            let status = if status == CommandStatus::Rejected
+                && stale_timed_inspection(command.payload, &payload)
             {
                 CommandStatus::Accepted
             } else {
-                CommandStatus::Rejected
-            },
-            std::mem::take(payload),
-        ),
+                status
+            };
+            (status, payload)
+        }
         Dispatch::Guild(payload) | Dispatch::Highscores(HighscoresReply::Result(payload)) => {
             (CommandStatus::Accepted, std::mem::take(payload))
         }
-        // An unavailable input permit can refuse a core STEP before it reaches movement.
-        Dispatch::Unregistered if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => (
-            CommandStatus::Rejected,
-            encode_step_outcome(
+        Dispatch::Highscores(HighscoresReply::Refused(detail)) => {
+            let mut payload = Vec::new();
+            append_command_refusal_detail(
+                &mut payload,
                 session.selected_capabilities.as_slice(),
-                StepDisposition::Rejected,
-                0,
-            ),
-        ),
+                *detail,
+            );
+            (CommandStatus::Rejected, payload)
+        }
         Dispatch::Unregistered
             if command.command_type
                 == oteryn_protocol_oteryn::appearance::COMMAND_TYPE_APPEARANCE_CHANGE
@@ -398,9 +527,10 @@ pub(super) fn encode(
 // inventory effects, so keep it distinct from the Timed OK check.
 fn stale_timed_inspection(intent: &[u8], result: &[u8]) -> bool {
     use oteryn_protocol_oteryn::timed_item::{
-        TimedAction, TimedDisposition, decode_timed_item_intent, decode_timed_item_result,
+        TimedAction, TimedDisposition, decode_timed_item_intent,
+        decode_timed_item_result_with_refusal_revision,
     };
     decode_timed_item_intent(intent).is_ok_and(|intent| intent.action == TimedAction::Inspect)
-        && decode_timed_item_result(result)
+        && decode_timed_item_result_with_refusal_revision(result)
             .is_ok_and(|result| result.disposition == TimedDisposition::Stale)
 }

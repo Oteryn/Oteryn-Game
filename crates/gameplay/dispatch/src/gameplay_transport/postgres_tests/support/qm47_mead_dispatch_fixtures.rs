@@ -124,7 +124,7 @@ pub(super) async fn exercise(
             oteryn_protocol_oteryn::world_object::decode_use_result(&result).map_err(debug)?,
             UseDisposition::Committed
         );
-        let permit = owner.spell_lane_permit().await.ok_or("permit")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("permit")?;
         let context = context(owner, admitted).await?;
         let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
         let saved = slot
@@ -334,7 +334,7 @@ async fn round_states(
     .await?;
     // The wire retains only its newest terminal result. Older durable receipts must
     // still preserve the original roll after later USEs have changed the round.
-    let permit = owner.spell_lane_permit().await.ok_or("permit")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("permit")?;
     let context = context(owner, admitted).await?;
     let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
     let replay = slot

@@ -1,0 +1,9 @@
+[
+ {
+  "id": "L12-215",
+  "test": "apps/client/src/play/tests_audit.rs::vip_reconnect_snapshot_rejects_delayed_old_presence_context_observed_defect_l12_215",
+  "observed": "Applying revision 9 and then delayed revision 8 regresses the VIP panel revision to 8.",
+  "expected": "Revision 9 and its final group, consent and presence remain authoritative; delayed revision 8 is rejected.",
+  "result": "reducer"
+ }
+]

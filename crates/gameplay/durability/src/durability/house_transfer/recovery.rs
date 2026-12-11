@@ -5,6 +5,7 @@ use super::super::recovery_evidence_composition::{
 };
 use super::*;
 use crate::durability::db::commit_semantic_read;
+use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1,
 };
@@ -56,6 +57,46 @@ impl DurabilityRoot {
             .await
     }
 
+    /// Read the original outgoing command, independent of the destination's input
+    /// marker or any earlier inbound transfer. The writer uses the same admission lock.
+    pub async fn read_house_transfer_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        command: crate::foundation::CommandRef,
+        transfer: [u8; 16],
+    ) -> Result<Option<Vec<u8>>, DurabilityError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    super::super::db::try_lock_admission_relations(&mut tx).await?;
+                    let row: Option<(bool, Option<Vec<u8>>)> = sqlx::query_as(
+                        "SELECT transfer_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric
+                                AND state=2, acknowledgement
+                         FROM game_house_transfer_receipts
+                         WHERE source_game_session_id=encode($1,'hex')::uuid",
+                    )
+                    .bind(command.game_session_id().as_bytes().as_slice())
+                    .bind(transfer.as_slice())
+                    .bind(command.command_id().get().to_string())
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    let reply = match row {
+                        None => None,
+                        Some((true, Some(reply))) => Some(reply),
+                        Some(_) => return Err(DurabilityError::InvalidStoredState),
+                    };
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(reply)
+                })
+            })
+            .await
+    }
+
     /// The first destination command acknowledges the scope barrier implicitly.
     /// Journal it before any effect, so restart recovery cannot reset used command
     /// IDs. Also refuse an old connection after transport replacement.
@@ -74,7 +115,9 @@ impl DurabilityRoot {
                 // durability connection until the PostgreSQL lock deadline.
                 super::super::db::try_lock_admission_relations(&mut tx).await?;
                 if !prove_current_incarnation(&mut tx, &node).await? {
-                    return Err(DurabilityError::Unavailable);
+                    return Err(DurabilityError::SessionUseAuthorization(
+                        GameSessionUseAuthorizationErrorV1::StaleAuthority,
+                    ));
                 }
                 let transferred: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_house_transfer_receipts WHERE destination_game_session_id=encode($1,'hex')::uuid AND state=2)")
                     .bind(fence.game_session_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
@@ -88,7 +131,9 @@ impl DurabilityRoot {
                         || current.current_character_lease().generation() != fence.character_lease_generation
                         || current.current_runtime_scope() != fence.runtime_scope
                         || current.current_scope_generation() != fence.scope_ownership_generation {
-                        return Err(DurabilityError::Unavailable);
+                        return Err(DurabilityError::SessionUseAuthorization(
+                            GameSessionUseAuthorizationErrorV1::StaleAuthority,
+                        ));
                     }
                     let mut key = b"house-transfer-input-v1".to_vec();
                     key.extend_from_slice(fence.game_session_id.as_bytes());
@@ -246,6 +291,7 @@ impl DurabilityRoot {
                         .bind(session.as_bytes().as_slice()).bind(next.to_string()).bind(generation.to_string()).bind(transport.to_bytes().as_slice()).execute(&mut *tx).await?;
                     sqlx::query("INSERT INTO game_durability_admission_lifecycle_receipts(operation_key,operation_json,decided_at) VALUES($1,$2,$3)")
                         .bind(replay_key).bind(operation(next)).bind(now).execute(&mut *tx).await?;
+                    recovery_locator::stage(&mut tx, session, true).await?;
                     current.ack.connection_generation = next;
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(current)

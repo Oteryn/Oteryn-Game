@@ -18,7 +18,7 @@ pub fn panel_text(panel: &PlayerTypingPanel) -> String {
             indicator.identity, indicator.generation
         );
     }
-    if let Some(feedback) = panel.feedback {
+    if let Some(feedback) = panel.feedback.or(panel.composer_feedback) {
         let _ = write!(text, "\n{feedback}");
     }
     text

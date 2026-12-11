@@ -342,7 +342,7 @@ async fn drop_sample(
         .await
         .map_err(|()| "fence")?
         .ok_or("fence")?;
-    let permit = owner.spell_lane_permit().await.ok_or("permit")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("permit")?;
     let position = at(owner, admitted).await?;
     let result = owner
         .root

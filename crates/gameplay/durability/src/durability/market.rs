@@ -253,6 +253,9 @@ mod projection;
 pub use projection::Projection;
 mod reads;
 mod settlement;
+pub use settlement::{
+    MARKET_REQUEST_BUDGET, MarketMutation, MarketPage, MarketReceiptKey, market_retryable,
+};
 
 pub use book::*;
 pub use operations::*;

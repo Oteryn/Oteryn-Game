@@ -1,3 +1,9 @@
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static PRE_FINAL_POSITION_RELEASE:
+        std::cell::Cell<Option<super::logout::RetryBarrier>>;
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// A committed native scope transfer keeps the same LastPosition sequence/cadence owner.
     pub(super) async fn track_transferred_position(
@@ -290,31 +296,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             store.clone()
         };
-        let Some(track) = self
+        let track = self
             .states
             .last_positions
             .tracked(session)
-            .filter(|track| track.actor == actor)
-        else {
-            return store;
-        };
-        let capture = self
-            .capture_position(&track, session, VocationCapture::Final)
-            .await;
-        match capture {
-            Captured::At(capture) => {
-                let position = FinalLastPosition {
-                    record: capture.record,
-                    write_sequence: capture.write_sequence,
-                };
-                match (capture.house, capture.pending_vocation_refill) {
-                    (Some(house), _) => store.with_final_house_position(position, house, self.holder),
-                    (None, Some(occurrence)) => store.with_final_position_pending_refill(position, occurrence),
-                    (None, None) => store.with_final_position(position),
+            .filter(|track| track.actor == actor);
+        let store = if let Some(track) = track {
+            let capture = self
+                .capture_position(&track, session, VocationCapture::Final)
+                .await;
+            match capture {
+                Captured::At(capture) => {
+                    let position = FinalLastPosition {
+                        record: capture.record,
+                        write_sequence: capture.write_sequence,
+                    };
+                    match (capture.house, capture.pending_vocation_refill) {
+                        (Some(house), _) => {
+                            store.with_final_house_position(position, house, self.holder)
+                        }
+                        (None, Some(occurrence)) => {
+                            store.with_final_position_pending_refill(position, occurrence)
+                        }
+                        (None, None) => store.with_final_position(position),
+                    }
+                }
+                Captured::Dead | Captured::Held | Captured::Vocation(_) | Captured::Gone => {
+                    store.clone()
                 }
             }
-            Captured::Dead | Captured::Held | Captured::Vocation(_) | Captured::Gone => store.clone(),
+        } else {
+            store
+        };
+        #[cfg(test)]
+        if let Ok(Some(barrier)) = PRE_FINAL_POSITION_RELEASE.try_with(std::cell::Cell::take) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
         }
+        store
     }
 
     /// DEATH-2b with CHAR-POSITION-0 §3.3 step 1: the record the respawn consumption upserts for
@@ -402,26 +421,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         decided: &AdmissionPosition,
     ) -> Result<FirstEntryPosition, CarrierError> {
-        let (pinned_digest, frame_digest) = {
-            let pin = runtime.content_pin();
-            (pin.server_artifact_digest(), pin.frame_binding_digest())
+        let pin = runtime.content_pin();
+        let pinned_digest = pin.server_artifact_digest();
+        let frame_digest = pin.frame_binding_digest();
+        let cells = self.movement_cells();
+        let predecessor = if matches!(decided, AdmissionPosition::Stored(stored)
+            if stored.record.world_id == self.world_id
+                && stored.record.coordinate_frame_digest != frame_digest)
+        {
+            let bundle_scope = self
+                .bundle_map()
+                .filter(|map| {
+                    map.overlay.channel_id() == Some(self.channel_id)
+                        && map.overlay.runtime_scope() == runtime.binding().runtime_scope()
+                })
+                .map(|_| cells.scope());
+            bundle_position_predecessor(pin, bundle_scope)
+        } else {
+            None
         };
-        let input = first_entry_input(decided, self.world_id, frame_digest, |cell| {
-            house_cell(self.movement_cells(), cell)
+        let input = first_entry_input(decided, self.world_id, frame_digest, predecessor, |cell| {
+            house_cell(cells, cell)
         });
         // A respawn's fallback is DEATH-2b's; a stored cell's fallback never lands on a house
         // tile either.
         let stored = matches!(decided, AdmissionPosition::Stored(_));
         let door = self.door.lock().await;
-        initialize_first_entry_at(runtime, actor, session, input, |cell| {
-            respawn_cell_admissible(
-                self.movement_cells().index(),
-                self.movement_cells().scope(),
-                self.world_id,
-                pinned_digest,
-                door.blocking_cells(),
-                cell,
-            ) && !(stored && house_cell(self.movement_cells(), cell))
+        let reserved = |cell| self.states.quest_callbacks.source_boss_reserves_position(cell);
+        let entry_start_allowed = !reserved(runtime.respawn_position());
+        initialize_first_entry_at(runtime, actor, session, input, entry_start_allowed, |cell| {
+            !reserved(cell)
+                && respawn_cell_admissible(
+                    self.movement_cells().index(),
+                    self.movement_cells().scope(),
+                    self.world_id,
+                    pinned_digest,
+                    door.blocking_cells(),
+                    cell,
+                )
+                && !(stored && house_cell(self.movement_cells(), cell))
         })
     }
 

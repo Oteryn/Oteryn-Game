@@ -301,10 +301,10 @@ fn current_scope_issuer_failure_stays_authority_and_native_source_error_stays_so
     ));
     assert!(matches!(
         GroundCellAdmissionError::Source(SpellItemError::Durability(
-            crate::durability::DurabilityError::RootUnavailable
+            crate::durability::DurabilityError::RootNotReady
         ))
         .into_spell_error(),
-        SpellItemError::Durability(crate::durability::DurabilityError::RootUnavailable)
+        SpellItemError::Durability(crate::durability::DurabilityError::RootNotReady)
     ));
 }
 
@@ -1502,6 +1502,7 @@ mod postgres {
                         operation: 4,
                         replayed: false,
                         floor_effect: None,
+                        teleport_landing: None,
                     };
                     // A real corpse already on this tile is not proof of a fresh arrival.
                     assert!(matches!(

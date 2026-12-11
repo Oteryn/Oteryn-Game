@@ -1,4 +1,4 @@
-use crate::durability::{AdmissionReconnectJournalV2, MigrationExecutor};
+use crate::durability::{AdmissionReconnectJournalV2, admission_journal::JournalBackend, schema};
 use crate::foundation::{
     AccountPresenceClaimV1, AuthenticatedTransportRefV1, AuthorityEvidenceFenceV1, ChannelId,
     CharacterId, CharacterLease, CharacterWorldEligibilityClaimV1, CommandId, ConnectionGeneration,
@@ -15,13 +15,14 @@ use crate::foundation::{
     ReconnectProjectionDecisionV2, ReconnectProofV1, RuntimeScopeRefV1, ScopeOwnershipGeneration,
     TerminalGameSessionReplacementAuthorizationV1, WorldId,
 };
-use sqlx::{Connection, Executor, PgConnection};
+use sqlx::{Connection, Executor, PgConnection, PgPool};
 use std::error::Error;
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const ACCOUNT: &str = "123e4567-e89b-12d3-a456-426614174000";
+const DATABASE_CLEANUP_TIMEOUT: Duration = Duration::from_secs(10);
 static DB_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -119,22 +120,40 @@ impl IsolatedDatabase {
         Ok(format!("{prefix}/{}", self.database_name))
     }
 
-    async fn cleanup(self) -> Result<(), Box<dyn Error>> {
-        let mut admin = PgConnection::connect(&self.admin_url).await?;
-        sqlx::query(
-            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity \
-                 WHERE datname = $1 AND pid <> pg_backend_pid()",
-        )
-        .bind(&self.database_name)
-        .execute(&mut admin)
-        .await?;
-        admin
-            .execute(sqlx::query(sqlx::AssertSqlSafe(format!(
-                "DROP DATABASE IF EXISTS {}",
-                self.database_name
-            ))))
-            .await?;
+    async fn cleanup(self, pool: &PgPool) -> TestResult {
+        // Closing the pool prevents holder recovery from opening another session
+        // and waits for any checkout that is already returning.
+        tokio::time::timeout(DATABASE_CLEANUP_TIMEOUT, pool.close())
+            .await
+            .map_err(|_| format!("timed out closing the pool for {}", self.database_name))?;
+
+        let drop_database = format!("DROP DATABASE IF EXISTS {}", self.database_name);
+        tokio::time::timeout(DATABASE_CLEANUP_TIMEOUT, async {
+            let mut admin = PgConnection::connect(&self.admin_url).await?;
+            loop {
+                match admin
+                    .execute(sqlx::AssertSqlSafe(drop_database.as_str()))
+                    .await
+                {
+                    Ok(_) => return Ok(()),
+                    // The server may still be processing a client disconnect.
+                    Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("55006") => {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        })
+        .await
+        .map_err(|_| format!("timed out dropping test database {}", self.database_name))??;
         Ok(())
+    }
+
+    async fn cleanup_journal(self, journal: &AdmissionReconnectJournalV2) -> TestResult {
+        let JournalBackend::Legacy(pool) = &journal.legacy().backend else {
+            return Err("expected a pool-backed test journal".into());
+        };
+        self.cleanup(pool).await
     }
 }
 
@@ -154,8 +173,13 @@ where
 async fn migrated_database(test_name: &str) -> Result<(IsolatedDatabase, String), Box<dyn Error>> {
     let database = IsolatedDatabase::create(test_name).await?;
     let database_url = database.database_url()?;
-    let executor = MigrationExecutor::connect_migration(&database_url).await?;
-    executor.apply_embedded_ledger().await?;
+    let pool = super::connect(&database_url, 1).await?;
+    let migration = schema::GAME_MIGRATOR
+        .run(&pool)
+        .await
+        .map_err(crate::durability::DurabilityError::from);
+    tokio::time::timeout(DATABASE_CLEANUP_TIMEOUT, pool.close()).await?;
+    migration?;
     Ok((database, database_url))
 }
 

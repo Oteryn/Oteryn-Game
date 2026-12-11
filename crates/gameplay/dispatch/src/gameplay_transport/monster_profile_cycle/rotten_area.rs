@@ -554,11 +554,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         scope: crate::foundation::RuntimeScopeRefV1,
         generation: u64,
         plan: &PreparedRottenAreaRead,
-    ) -> Option<Vec<CurrentRottenAreaPlayerFacts>> {
+    ) -> Result<Vec<CurrentRottenAreaPlayerFacts>, crate::durability::DurabilityError> {
         use crate::durability::spell_item_transaction::{
             assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
         };
-        let pass = self.root.try_issue_semantic_pass().ok()?;
+        let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => pass,
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                return Err(crate::durability::DurabilityError::HolderBusy(busy));
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => return Err(error),
+        };
         let mut context = (self, permit, scope, generation, plan);
         let result = pass
             .run_with_context(&mut context, |holder, deadline, context| {
@@ -575,7 +581,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         *generation,
                     )
                     .await
-                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    .map_err(crate::gameplay_transport::spell_item_durability_error)?;
                     let facts = read_prepared_rotten_area_players_in_transaction(
                         &mut tx, owner.root, &authority, plan,
                     )
@@ -596,7 +602,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ),
             Err(error) => eprintln!("ROTTEN_AREA_DETACHED_READ_REFUSED {error:?}"),
         }
-        result.ok()
+        result
     }
 }
 
@@ -605,82 +611,79 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn finish_rotten_area(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
-    ) -> bool {
+    ) -> Result<bool, crate::gameplay_transport::source_death::KillDrainError> {
         use crate::durability::quest_state::QuestTransitionOutcome;
         let read = {
             let runtime = self.runtime.lock().await;
             let Ok(states) = self.states.spell_states.try_lock() else {
-                return false;
+                return Ok(false);
             };
             let Some(p) = states.rotten_area.pending.as_ref() else {
-                return true;
+                return Ok(true);
             };
             if runtime
                 .validate_source_actor_reservation(
                     match p.reservation.as_ref() {
                         Some(value) => value,
-                        None => return false,
+                        None => return Ok(false),
                     },
                     &p.proof,
                 )
                 .is_err()
             {
-                return false;
+                return Ok(false);
             }
             p.read.then(|| (p.scope, p.generation, p.read_plan.clone()))
         };
         if let Some((scope, generation, plan)) = read {
-            let Some(facts) = self
+            let facts = self
                 .read_rotten_area_facts(permit, scope, generation, &plan)
-                .await
-            else {
-                return false;
-            };
+                .await?;
             let runtime = self.runtime.lock().await;
             let Ok(mut states) = self.states.spell_states.try_lock() else {
-                return false;
+                return Ok(false);
             };
             let Some(native) = self
                 .active_generation
                 .and_then(|active| active.native_gameplay())
             else {
-                return false;
+                return Ok(false);
             };
             if !plan.current_for(&runtime)
                 || prepare_effects(&runtime, &mut states, native, &facts).is_err()
             {
-                return false;
+                return Ok(false);
             }
         }
         loop {
             let job = {
                 let runtime = self.runtime.lock().await;
                 let Ok(states) = self.states.spell_states.try_lock() else {
-                    return false;
+                    return Ok(false);
                 };
                 let Some(p) = states.rotten_area.pending.as_ref() else {
-                    return true;
+                    return Ok(true);
                 };
                 if p.read {
-                    return false;
+                    return Ok(false);
                 }
                 if runtime
                     .validate_source_actor_reservation(
                         match p.reservation.as_ref() {
                             Some(r) => r,
-                            None => return false,
+                            None => return Ok(false),
                         },
                         &p.proof,
                     )
                     .is_err()
                 {
-                    return false;
+                    return Ok(false);
                 }
                 p.jobs.get(p.job_cursor).cloned()
             };
             let Some(job) = job else { break };
             let Some(catalogue) = self.quest_catalogue.as_ref() else {
-                return false;
+                return Ok(false);
             };
             let mut slot = self
                 .revision_sequencer
@@ -703,23 +706,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) => {
                     let mut states = self.states.spell_states.lock().await;
                     let Some(p) = states.rotten_area.pending.as_mut() else {
-                        return false;
+                        return Ok(false);
                     };
                     p.job_cursor += 1;
                 }
+                Err(error) => return Err(error.into()),
                 _other => {
                     #[cfg(test)]
                     eprintln!("ROTTEN_AREA_RETAINED_QUEST_OUTCOME {_other:?}");
-                    return false;
+                    return Ok(false);
                 }
             }
         }
         let mut runtime = self.runtime.lock().await;
         let Ok(mut states) = self.states.spell_states.try_lock() else {
-            return false;
+            return Ok(false);
         };
         let Some(mut p) = states.rotten_area.pending.take() else {
-            return true;
+            return Ok(true);
         };
         let ready = (|| {
             let mut cache = p.cache.lock().map_err(|_| ())?;
@@ -794,12 +798,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .ok();
             }
             states.rotten_area.pending = Some(p);
-            return false;
+            return Ok(false);
         }
         let occurrence = p.proof.targets[0].occurrence();
         states
             .rotten_area
             .complete(occurrence.actor, occurrence.sequence);
-        true
+        Ok(true)
     }
 }

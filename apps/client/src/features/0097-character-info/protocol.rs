@@ -70,7 +70,12 @@ pub(in crate::play) fn apply(
     }
     panel.pending = false;
     if !accepted(result) {
-        panel.feedback = tr!("The server refused the request").into();
+        let feedback = if result.payload == [wire::CharacterInfoRefusal::AuthorizationDenied as u8] {
+            tr!("Permission denied")
+        } else {
+            tr!("The server refused the request")
+        };
+        panel.feedback = feedback.into();
         return;
     }
     // Draft fields cannot change while pending. Match the sent operation tag.

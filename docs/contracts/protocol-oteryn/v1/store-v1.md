@@ -34,6 +34,22 @@ Command 185 request: UUIDv7 purchase request id, offer key, exact catalog revisi
 
 With selected `HIRELING_MANAGEMENT_V1` (250), optional length-delimited field 6 carries Hireling customization. Its closed nested fields are: 1 = target Hireling UUIDv7; 2 = ASCII name (3–18 bytes); 3 = sex (1 male, 2 female). A new hire requires name and sex, a rename requires target and name, and a sex change requires target only (the sex toggles). Skill/outfit unlocks require no customization. Inapplicable, duplicate, unknown or malformed fields are rejected. The complete request remains bounded to 512 bytes; customization is at most 64 bytes.
 
+Optional length-delimited field 7 carries the requested character name for
+`store:character-name-change` only. It carries up to 128 bytes of UTF-8, with
+syntax and availability determined by Game's CharacterName authority. Field 7
+cannot be combined with field 6. Clients retain the exact name with the
+confirmed request bytes for replay.
+
+The Extra Services offers sell Character Sex Change for 120 coins and Character
+Name Change for 250 coins. The current Channel session is fenced before a fresh
+request reserves the target sex or the globally unique name. Game retains the
+customization and quote under the purchase request ID. Platform debits and
+records the order. Game commits the Character Authority transition and Store
+receipt together, and the Store outbox publishes the receipt. A terminal
+Platform refusal releases the reservation. Name syntax and availability
+refusals use the existing `OfferUnavailable` Store result. A replay with the
+same purchase request returns the original result.
+
 Names follow Crystal `201189f` `data/modules/scripts/gamestore/init.lua:1475-1528,1888-1890`: letters/spaces, no leading space, at most one whitespace group, donor blocked words after removing spaces, and title casing. The normalized customization joins the immutable Game purchase binding. Platform continues to receive its existing unmodified purchase contract; it remains the only debit authority.
 
 Hireling categories `houses.hirelings` and `houses.hireling-dresses` share the Store revision with the item and coin cosmetic sections. Before deployment, export the current Platform S-5 catalogue and run `python3 tools/content-schema/store-authoring/build_runtime_catalogue.py --platform-base <current-s5.json>` in the Game build checkout. The generator retains the Platform Premium Time offers in `rulesets/economy/store/platform-catalogue.json`. Build Game from those combined bytes and import and activate those same bytes on Platform. Game quotes use the digest of the combined catalogue. All sixteen Hireling offers are generated from the pinned donor catalogue. Hireling purchases reserve the ten-slot character limit, character-wide entitlement or inactive target before requesting the debit. Uncertain results keep the reservation for a retry of the same request; terminal refusals release it. Accepted native lamp mint, Hireling identity or entitlement/change, immutable Store receipt and receipt outbox commit together. Replays never debit, mint, grant, rename or toggle twice.
@@ -58,7 +74,7 @@ attempt ID per command and preserve the original Platform operation across retri
 
 ## StorePurchaseResultV1
 
-Command 185 has exactly six results: `ACCEPTED`, `STALE_QUOTE`, `OFFER_UNAVAILABLE`, `PURCHASE_DISABLED`, `INSUFFICIENT_BALANCE`, and `ACCOUNT_RESTRICTED`. Only `ACCEPTED` carries required Platform order and operation UUIDv7 values.
+Without capability 753, command 185 has exactly six results: `ACCEPTED`, `STALE_QUOTE`, `OFFER_UNAVAILABLE`, `PURCHASE_DISABLED`, `INSUFFICIENT_BALANCE`, and `ACCOUNT_RESTRICTED`. Only `ACCEPTED` carries required Platform order and operation UUIDv7 values.
 
 ## StoreInboxClaimRequestV1
 
@@ -149,3 +165,26 @@ oversize framing yields Rejected without a payload. This request neither
 reserves a name nor checks availability. It cannot debit the Wallet, rename
 a Character, or activate the offline Platform-issued rename service. The
 strict codecs and behaviour for command 185 remain unchanged.
+
+## Paid delivery refusal (capability 753)
+
+`STORE_PAID_AWAITING_DELIVERY_V1` (753, requires STORE_V1) adds
+`StorePurchaseCode::PaidAwaitingDelivery = 7`. This code carries no order or
+operation fields and is sent with a rejected command only after a paid delivery
+attempt is definitively refused. The paid purchase and its reservation remain.
+Clients without 753 receive the existing rejected command with an empty payload;
+all six legacy purchase result encodings are unchanged.
+
+The native client retains the exact confirmed purchase bytes across retryable
+refusals, disconnect and fresh entry. It displays “Paid, awaiting delivery” for code 7.
+After freeing Store Inbox space, **Retry purchase** submits those same bytes and
+purchase request ID under a new real command. Platform is never debited again.
+The stable operation receives a native attempt derived from the complete new
+CommandRef; neither the rejected command nor its exhausted attempt is reissued.
+A committed local delivery receipt is replayed before live intent reads. A restore
+conflict is terminal for the purchase and its server-side marker is retained for
+reconciliation. With capability 753, the server sends a rejected command with
+the existing `OfferUnavailable` Store result (code 3). This tells the native
+client to clear its saved confirmation and allow another purchase. Without
+capability 753, the restore conflict reply is an empty rejection.
+Store history has no pending-delivery field; this extension does not add one.

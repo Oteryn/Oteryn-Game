@@ -17,12 +17,22 @@ use std::time::Duration;
 
 const DROME_DRUNK_KEY: &str = "drome.drunk";
 
+enum SwimmingAppearanceCase {
+    EnterAndExit,
+    GhostEntry,
+}
+
 #[test]
 fn fixm10_swimming_and_map_traps_postgres() -> TestResult {
     on_thread(|| {
         scenario(None, false)?;
-        scenario_in_world(None, false, false, false)
+        scenario_in_world(None, false, false, None, false)
     })
+}
+
+#[test]
+fn jaw_trap_step_queues_on_busy_movement_policy() -> TestResult {
+    on_thread(|| scenario_in_world(None, false, false, None, true))
 }
 
 #[test]
@@ -30,11 +40,19 @@ fn m10_swimming_spatial_wire_restores_original_outfit_postgres() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    on_thread(|| scenario_in_world(None, false, true, true))
+    on_thread(|| scenario_in_world(None, false, true, Some(SwimmingAppearanceCase::EnterAndExit), false))
+}
+
+#[test]
+fn ghost_mode_denies_swimming_entry() -> TestResult {
+    on_thread(|| scenario_in_world(None, false, true, Some(SwimmingAppearanceCase::GhostEntry), false))
 }
 
 #[test]
 fn fixm10_swimming_quest_relocation_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     on_thread(|| {
         scenario(Some((0, 5, false)), false)?;
         scenario(Some((7, 4, false)), false)?;
@@ -244,7 +262,7 @@ async fn drowning(
         .any(|instance| is_environment_drown(instance.provenance())))
 }
 
-/// One production paced step, then the owner clock moves past its pacing window.
+/// One production paced step and its callbacks, then advance past the pacing window.
 async fn step(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     mover: (
@@ -262,6 +280,16 @@ async fn step(
     )
     .await?;
     assert_eq!(step.disposition, StepDisposition::Moved, "step to x {x}");
+    // STEP can acknowledge the trigger tile while a relocation is still pending.
+    let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+    assert!(
+        crate::gameplay_transport::within_operation(
+            deadline,
+            owner.settle_step_publications(actor, session),
+        )
+        .await?,
+        "committed STEP publication settles at x {x}"
+    );
     assert_eq!(
         owner
             .runtime
@@ -282,8 +310,8 @@ async fn step(
 async fn assert_swimming_wire(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    case: SwimmingAppearanceCase,
 ) -> TestResult {
-    use crate::foundation::{CharacterId, CharacterLease};
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     use crate::gameplay_transport::connection::appearance_change::RegressionAppearanceWire;
@@ -292,14 +320,6 @@ async fn assert_swimming_wire(
 
     let actor = admitted.runtime_actor.ok_or("swimming actor")?;
     let session = admitted.game_session_id;
-    let lease =
-        CharacterLease::new(CharacterId::decode(&id(41)).map_err(debug)?, 2).map_err(debug)?;
-    owner
-        .runtime
-        .lock()
-        .await
-        .bind_attacker_lease(actor, session, lease)
-        .map_err(debug)?;
     let offers = crate::gameplay_transport::appearance_change::offer::offered(
         owner.offered_capabilities(),
         owner.appearance_available(),
@@ -329,6 +349,41 @@ async fn assert_swimming_wire(
     );
     for x in 1..=4 {
         step(owner, mover, StepDirection::East, x).await?;
+    }
+    if matches!(case, SwimmingAppearanceCase::GhostEntry) {
+        let origin = {
+            let mut runtime = owner.runtime.lock().await;
+            runtime
+                .set_staff_visibility(actor, session, true, false)
+                .map_err(debug)?;
+            runtime.read_actor_position(actor).map_err(debug)?
+        };
+        let denied = crate::gameplay_transport::connection::regression_routed_step(
+            owner, admitted, actor, StepDirection::East,
+        )
+        .await?;
+        assert_eq!(denied.disposition, StepDisposition::Blocked);
+        assert_eq!(
+            owner.states.tutorial_sessions.take(session),
+            Some(
+                oteryn_protocol_oteryn::tutorial_notices::TutorialNotice::StatusText(
+                    "You cannot enter the water while in ghost mode.".into(),
+                )
+            )
+        );
+        assert_eq!(
+            owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?,
+            origin
+        );
+        let (entities, mut upserts) = wire.refresh(owner).await.ok_or("ghost step spatial delta")?;
+        upserts.push(base.clone());
+        assert_eq!(wire_outfit(actor, &entities, upserts)?.look, base.look);
+        owner
+            .runtime
+            .lock()
+            .await
+            .set_staff_visibility(actor, session, false, false)
+            .map_err(debug)?;
     }
     step(owner, mover, StepDirection::East, 5).await?;
     let (entities, upserts) = wire
@@ -408,19 +463,20 @@ async fn install(
 }
 
 fn scenario(callback: Option<(u16, u16, bool)>, portals: bool) -> TestResult {
-    scenario_in_world(callback, portals, true, false)
+    scenario_in_world(callback, portals, true, None, false)
 }
 
 fn scenario_in_world(
     callback: Option<(u16, u16, bool)>,
     portals: bool,
     optional: bool,
-    appearance_wire: bool,
+    appearance_case: Option<SwimmingAppearanceCase>,
+    busy_jaw: bool,
 ) -> TestResult {
     let started = std::time::Instant::now();
     let result = run(async |admin| {
         reset();
-        let h = if appearance_wire {
+        let h = if appearance_case.is_some() {
             Harness::create_appearance(admin, "underwater_drown").await?
         } else {
             Harness::create_with_admission_seed(admin, "underwater_drown", true, false).await?
@@ -436,7 +492,7 @@ fn scenario_in_world(
             .await
             .map_err(debug)?;
         let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
-        let (controller, pin) = if appearance_wire {
+        let (controller, pin) = if appearance_case.is_some() {
             use crate::content::native_gameplay::test_support::cosmetics_fixture::{
                 activated_with_optional_cosmetics, cosmetics_test_packet,
             };
@@ -515,12 +571,7 @@ fn scenario_in_world(
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
-        deps.initialize(&owner).await;
-        deps.runtime
-            .lock()
-            .await
-            .initialize_first_entry_position(deps.actor)
-            .map_err(debug)?;
+        super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
@@ -532,8 +583,8 @@ fn scenario_in_world(
             .bind(id(42).as_slice()).bind(if optional { 1_i16 } else { 2_i16 }).execute(&h.pool).await?;
         let (actor, session) = (deps.actor, deps.admitted.game_session_id);
         let mover = (deps.admitted, actor, session);
-        if appearance_wire {
-            assert_swimming_wire(&mut owner, deps.admitted).await?;
+        if let Some(case) = appearance_case {
+            assert_swimming_wire(&mut owner, deps.admitted, case).await?;
             drop(owner);
             drop(authority);
             drop(seal);
@@ -794,7 +845,34 @@ fn scenario_in_world(
         }
         seed_swimming_conditions(&owner, actor, session).await?;
         let before = health(&owner, actor, session).await?;
-        step(&mut owner, mover, StepDirection::East, 8).await?;
+        if busy_jaw {
+            use crate::gameplay_transport::connection::regression_routed_step;
+            use crate::gameplay_transport::paced_movement::special_movement::SPECIAL_MOVEMENT_POLICY_CHECKOUT;
+            use std::sync::Arc;
+            use tokio::sync::Notify;
+
+            assert_eq!(appearance(8, 1), Some(3482));
+            let barrier = Arc::new((Notify::new(), Notify::new()));
+            let operation = SPECIAL_MOVEMENT_POLICY_CHECKOUT.scope(Arc::clone(&barrier), async {
+                Some(regression_routed_step(&owner, mover.0, actor, StepDirection::East).await)
+            });
+            let step = super::vertical_move_fixtures::queue_behind_busy_holder_then(
+                &owner,
+                &barrier,
+                operation,
+                0,
+                async || {
+                    assert_eq!(appearance(8, 1), Some(3482));
+                    assert_eq!(health(&owner, actor, session).await?, before);
+                    Ok(())
+                },
+            )
+            .await?
+            .ok_or("jaw trap STEP returned no result")??;
+            assert_eq!(step.disposition, StepDisposition::Moved);
+        } else {
+            step(&mut owner, mover, StepDirection::East, 8).await?;
+        }
         {
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
@@ -812,6 +890,13 @@ fn scenario_in_world(
             if !(15..=30).contains(&damage) || appearance(8, 1) != Some(3481) {
                 failures.push("open PvP jaw damage and close trap.lua:4,35,44");
             }
+        }
+        if busy_jaw {
+            assert!(failures.is_empty(), "{failures:?}");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
         }
         {
             let runtime = owner.runtime.lock().await;
@@ -1162,12 +1247,7 @@ fn m10_move_yellow_pillow_postgres_real_dispatch() -> TestResult {
             let mut owner = deps.owner(&h, &authority);
             owner.active_generation = Some(active);
             owner.movement_cells = (&cells).into();
-            deps.initialize(&owner).await;
-            deps.runtime
-                .lock()
-                .await
-                .initialize_first_entry_position(deps.actor)
-                .map_err(debug)?;
+            super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
             sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
             sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
@@ -1270,7 +1350,7 @@ fn m10_move_yellow_pillow_postgres_real_dispatch() -> TestResult {
                         owner_kind: None,
                     }],
                 };
-                let permit = owner.spell_lane_permit().await.ok_or("field lane")?;
+                let permit = owner.optional_spell_lane_permit().await.ok_or("field lane")?;
                 let mut tx = h.pool.begin().await?;
                 sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
                     .execute(&mut *tx)

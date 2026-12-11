@@ -642,6 +642,62 @@ fn a_partial_client_configuration_is_an_error() {
 }
 
 #[test]
+fn platform_pem_paths_require_checked_files() -> Result<(), Box<dyn std::error::Error>> {
+    use client::{IDENTITY_VAR, PremiumClientConfig};
+    use std::ffi::OsString;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let directory = std::env::temp_dir().join(format!(
+        "premium-platform-pem-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::create_dir(&directory)?;
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700))?;
+    let identity = directory.join("identity.pem");
+    let ca = directory.join("ca.pem");
+    std::fs::write(&identity, b"identity")?;
+    std::fs::set_permissions(&identity, std::fs::Permissions::from_mode(0o600))?;
+    std::fs::write(&ca, b"ca")?;
+    std::fs::set_permissions(&ca, std::fs::Permissions::from_mode(0o644))?;
+
+    let configured = PremiumClientConfig::from_vars(
+        Some(OsString::from("https://platform.example")),
+        Some(identity.clone().into_os_string()),
+        Some(ca.clone().into_os_string()),
+    )?
+    .ok_or("configured client")?;
+    assert_eq!(configured.identity_pem, b"identity");
+    assert_eq!(configured.platform_ca_pem, b"ca");
+
+    let link = directory.join("identity-link.pem");
+    symlink(&identity, &link)?;
+    assert_eq!(
+        PremiumClientConfig::from_vars(
+            Some(OsString::from("https://platform.example")),
+            Some(link.into_os_string()),
+            Some(ca.clone().into_os_string()),
+        )
+        .unwrap_err(),
+        client::ClientConfigError::Invalid(IDENTITY_VAR)
+    );
+    std::fs::set_permissions(&identity, std::fs::Permissions::from_mode(0o644))?;
+    assert_eq!(
+        PremiumClientConfig::from_vars(
+            Some(OsString::from("https://platform.example")),
+            Some(identity.into_os_string()),
+            Some(ca.into_os_string()),
+        )
+        .unwrap_err(),
+        client::ClientConfigError::Invalid(IDENTITY_VAR)
+    );
+    assert_eq!(configured.origin, "https://platform.example");
+    std::fs::remove_dir_all(directory)?;
+    Ok(())
+}
+
+#[test]
 fn a_supported_envelope_obeys_the_platform_v1_rules() {
     use SnapshotRejection::{Malformed, Unsupported};
     let rev = |text: &str| ("producer_revision", serde_json::json!(text));

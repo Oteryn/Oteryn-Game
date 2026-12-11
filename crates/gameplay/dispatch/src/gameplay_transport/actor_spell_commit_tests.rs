@@ -842,6 +842,30 @@ fn healing_dispels_actual_paralysis_atomically_and_replay_preserves_successor() 
 }
 
 #[test]
+fn direct_spell_heal_cures_paralysis_without_a_separate_effect() -> Result<(), String> {
+    let mut f = fixture_with_paralysis()?;
+    f.batch
+        .effects
+        .retain(|effect| effect.change != OwnerCombatChange::DispelParalysis);
+    let staged = f
+        .runtime
+        .stage_spell_batch(&f.batch)
+        .map_err(|e| format!("{e:?}"))?;
+    let proof = stage_player_batch(&f.runtime, &f.states, &f.batch, Some(f.next))
+        .map_err(|e| format!("{e:?}"))?;
+    let receipt = commit_owner_batch(&mut f.runtime, &mut f.states, staged, Some(proof))
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(receipt.applied);
+    let after = f
+        .states
+        .get(&f.runtime, f.caster, f.session)
+        .ok_or("healed player")?;
+    assert_eq!(after.vitals().health, 29);
+    assert_eq!(after.owned_conditions().speed_delta(), 0);
+    Ok(())
+}
+
+#[test]
 fn refused_healing_preserves_paralysis_hp_and_payment() -> Result<(), String> {
     let mut f = fixture_with_paralysis()?;
     if let OwnerCombatChange::Heal { target_atom, .. } = &mut f.batch.effects[1].change {
@@ -1279,6 +1303,36 @@ fn global_spell_leech_real_charm_owner_adds_only_the_assigned_race_bonus() {
             .all(|input| input.rates == (0, 0)),
         "Void's Call augments rather than creates the ordinary mana-leech skill"
     );
+    let catalogue: serde_json::Value = serde_json::from_slice(include_bytes!(
+        "../../../../../content/abilities/definitions/player-spells.json"
+    ))
+    .expect("registered spell catalogue");
+    let echo = catalogue["bundles"]
+        .as_array()
+        .expect("spell bundles")
+        .iter()
+        .find(|entry| entry["bundle"]["spell"]["name"] == "Death Echo")
+        .expect("Death Echo");
+    let parent_binding = std::mem::replace(
+        &mut f.batch.binding,
+        serde_json::to_vec(&serde_json::json!({
+            "delayed_strike_due": true,
+            "spell": echo["bundle"]["spell"]
+        }))
+        .expect("due binding"),
+    );
+    let cast_anchor = f.batch.anchor.take();
+    let echo_inputs = global_leech_inputs(&f, (0, 1600));
+    assert_eq!(
+        echo_inputs
+            .iter()
+            .map(|input| input.rates)
+            .collect::<Vec<_>>(),
+        vec![(0, 1600), (0, 1600)],
+        "Death Echo's due hit keeps ordinary leech and suppresses the assigned Charm"
+    );
+    f.batch.binding = parent_binding;
+    f.batch.anchor = cast_anchor;
     let before = f.next.vitals();
     let staged = f
         .runtime

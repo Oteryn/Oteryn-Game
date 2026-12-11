@@ -21,6 +21,21 @@ impl DurabilityRoot {
         catalogue: &PreyCatalogue,
         gate: &G,
     ) -> Result<DeliveryReceipt, PreyExpansionError> {
+        self.grant_prey_store_entitlement(authority, node, fence, delivery, catalogue, gate, None)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn grant_prey_store_entitlement<G: WheelPremiumGate>(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+        delivery: PreyStoreDelivery,
+        catalogue: &PreyCatalogue,
+        gate: &G,
+        slot_purchase: Option<[u8; 16]>,
+    ) -> Result<DeliveryReceipt, PreyExpansionError> {
         if delivery.operation_id[6] >> 4 != 7
             || delivery.operation_id[8] & 0xc0 != 0x80
             || delivery.fulfilment_unit_id.is_empty()
@@ -40,9 +55,10 @@ impl DurabilityRoot {
                 catalogue,
                 None,
                 gate,
-                Some(delivery),
+                Some((delivery, slot_purchase)),
             )
-            .await?;
+            .await
+            .map_err(CharacterProgressionError::from)?;
         receipt.ok_or(PreyExpansionError::AlreadyOwned)
     }
 

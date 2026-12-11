@@ -139,7 +139,9 @@ fn the_serene_cadence_publishes_a_changed_vitals_delta() -> Result<(), Box<dyn E
 fn admitted_cast_pays_once_publishes_vitals_and_a_retry_expires() -> Result<(), Box<dyn Error>>
 {
     use super::super::actor_spell::{encode_spell_cast_intent, tests as spell};
-    run(async {
+    // Box before entering the runtime so its runner does not keep stack copies
+    // of the scenario future while polling the full wire route.
+    run(Box::pin(async {
         let (runtime, actor, session) = spell::runtime_with_player(0x70);
         let mut states = super::super::actor_spell::ChannelSpellStates::default();
         states
@@ -196,6 +198,7 @@ fn admitted_cast_pays_once_publishes_vitals_and_a_retry_expires() -> Result<(), 
             soul: 100,
             harmony: 0,
             serene: false,
+            death_occurrence_id: None,
         };
         let paid = ActorVitals { mana: 70, ..full };
         let result = |sequence, id, status, disposition| {
@@ -281,7 +284,7 @@ fn admitted_cast_pays_once_publishes_vitals_and_a_retry_expires() -> Result<(), 
             Some((2, paid))
         );
         Ok(())
-    })
+    }))
 }
 
 #[test]

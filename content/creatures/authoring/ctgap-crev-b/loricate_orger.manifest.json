@@ -1,0 +1,1693 @@
+{
+  "sources": [
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Loricate Orger",
+      "page_id": 89583,
+      "revision_id": 1191778,
+      "content_sha256": "d6133a8a262148cf66e60165fc82c12787d53c916cf7b6f538a5474337a55f28"
+    },
+    {
+      "repository": "https://github.com/Oteryn/Oteryn-Game",
+      "revision": "c48d322a189206c18c027335df843a7b16763c5d"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Platinum Coin",
+      "page_id": 2828,
+      "revision_id": 1113898,
+      "content_sha256": "7dd36688e6b7130e609935e3bf84228673b6c73da350d0cee7590af940abb279"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Brass Helmet",
+      "page_id": 2283,
+      "revision_id": 1147290,
+      "content_sha256": "d1bccec55cb9039720eda50f3974820c773cd842ed2ffc6783e5cfd8d8481b48"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Plate Armor",
+      "page_id": 1593,
+      "revision_id": 1147293,
+      "content_sha256": "beae0b55fb8c84724e2586964d0dfe9f7e1ac8537cabb56639471e3d952ef3ca"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Soldier Helmet",
+      "page_id": 2304,
+      "revision_id": 1147311,
+      "content_sha256": "3f4cff626ab8c390f4cb9aeef7082659cd5bb8204c4343acf13c783b4826be88"
+    },
+    {
+      "repository": "https://github.com/Oteryn/Oteryn-Game",
+      "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Copper Shield",
+      "page_id": 1734,
+      "revision_id": 1190661,
+      "content_sha256": "a65c64e97529a6aadbd1e3c916278282f8abebb745c27077c4c43fd865a13d5a"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Crowbar",
+      "page_id": 2258,
+      "revision_id": 1147239,
+      "content_sha256": "76878a98f035af3f7bbf1175257c23eaf54106031230911a603b96220ce37ec4"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Brass Armor",
+      "page_id": 1615,
+      "revision_id": 1186985,
+      "content_sha256": "4b1a65b6709b2638af49b9dfd8ed7e8deb9413ac841e6963bf461c3dc7223108"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Viking Helmet",
+      "page_id": 2215,
+      "revision_id": 1147303,
+      "content_sha256": "4aecc5a6ae34db19b5aa78a27dfb80d7953ad2fdc1ad50ed188684d3f7a4eed0"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Studded Armor",
+      "page_id": 1614,
+      "revision_id": 1147314,
+      "content_sha256": "07076549a802ae930cfc9e2d2b143e51e02bcf93cf08a9f5b9e42100f4f1598f"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Studded Shield",
+      "page_id": 1746,
+      "revision_id": 1190724,
+      "content_sha256": "d65a836b1e0ec3b8f1ce942c3af3fd91a8c9d5ba049775fe9239592d56150d27"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Bone Shield",
+      "page_id": 2477,
+      "revision_id": 1190691,
+      "content_sha256": "8c7bb07b68646df93368eff5a9e486541cae0d5530876bc360d6338553d93c4e"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Death Ring",
+      "page_id": 12232,
+      "revision_id": 1194099,
+      "content_sha256": "4e380d742f588c7f20b2219a579e9a7b6be87c019c49627b5bbaa56c5d0da02e"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Loot Statistics:Loricate Orger",
+      "page_id": 89605,
+      "revision_id": 1208224,
+      "content_sha256": "6f71addb52557f2e5452af8e669df88ac00db0eda99fc58bd1b1a1b4c2020631"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Orcsoberfest",
+      "page_id": 89535,
+      "revision_id": 1041563,
+      "content_sha256": "216ef514994c011d535f33626ee6689859d60d36dfc8cde588a6a3ccb594f4cb"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Bestiary Difficulties",
+      "page_id": 83929,
+      "revision_id": 1132172,
+      "content_sha256": "b4f399a70cf117857bcb3d3c82810f6862493bbbec326212b5b3b3513347ba19"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Template:Kills to Unlock",
+      "page_id": 87506,
+      "revision_id": 805830,
+      "content_sha256": "8b4ba700121a6e9d74cb65a69705c7f0b5f9050e9c7ed6af09f14c7a3e3066ed"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Template:Charm Points",
+      "page_id": 85849,
+      "revision_id": 1074480,
+      "content_sha256": "718b090672c0917d6b5046fc624cd56f1e9e9f61dda79913c05eb9e8ed713325"
+    }
+  ],
+  "entries": [
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 2,
+      "source_field": "name",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Archive infobox label: Loricate Orger."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 4,
+      "source_field": "actualname",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "The archive gives loricate orger as the in-game name."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 44,
+      "source_field": "location",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "See the classification place and event in the lane evidence."
+    },
+    {
+      "source_index": 1,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 2,
+      "source_field": "name",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact client name in the creatures table. source_id 1857.",
+      "destination": "/monster/creature/display_name"
+    },
+    {
+      "source_index": 1,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "source_id",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "1857 (client race ID)."
+    },
+    {
+      "source_index": 1,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "look",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Client creatures source_id 1857, look field 1 = 1255. Palette and addon are from fields 2 and 3.",
+      "destination": "/monster/presentation/appearance"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 19,
+      "source_field": "isboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Boss flag no. The authoring schema has no generic boss flag and this value implies no reward-boss eligibility."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 40,
+      "source_field": "implemented",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "12.20.9066"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 13,
+      "source_field": "creatureclass",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Humanoids"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 14,
+      "source_field": "primarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Giants"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 59,
+      "source_field": "status",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "event"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 18,
+      "source_field": "spawntype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Regular, Event"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 3,
+      "source_field": "article",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Stated name form.",
+      "destination": "/monster/creature/name_forms/article"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 5,
+      "source_field": "plural",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Stated name form.",
+      "destination": "/monster/creature/name_forms/plural"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 6,
+      "source_field": "hp",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit numeric observation.",
+      "destination": "/monster/creature/stats/max_health"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 7,
+      "source_field": "exp",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit numeric observation.",
+      "destination": "/monster/creature/stats/experience"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 42,
+      "source_field": "speed",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit numeric observation.",
+      "destination": "/monster/creature/stats/speed"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 8,
+      "source_field": "armor",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit numeric observation.",
+      "destination": "/monster/creature/stats/armor"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 9,
+      "source_field": "mitigation",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit percentage points.",
+      "destination": "/monster/creature/stats/mitigation_percent"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 29,
+      "source_field": "physicaldmgmod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Incoming multiplier 100%. Reduction is 100 minus the source multiplier.",
+      "destination": "/monster/creature/resistances/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 30,
+      "source_field": "earthdmgmod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Incoming multiplier 110%. Reduction is 100 minus the source multiplier.",
+      "destination": "/monster/creature/resistances/1"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 31,
+      "source_field": "firedmgmod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Incoming multiplier 100%. Reduction is 100 minus the source multiplier.",
+      "destination": "/monster/creature/resistances/2"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 32,
+      "source_field": "deathdmgmod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Incoming multiplier 110%. Reduction is 100 minus the source multiplier.",
+      "destination": "/monster/creature/resistances/3"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 33,
+      "source_field": "energydmgmod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Incoming multiplier 80%. Reduction is 100 minus the source multiplier.",
+      "destination": "/monster/creature/resistances/4"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 34,
+      "source_field": "holydmgmod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Incoming multiplier 90%. Reduction is 100 minus the source multiplier.",
+      "destination": "/monster/creature/resistances/5"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 35,
+      "source_field": "icedmgmod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Incoming multiplier 100%. Reduction is 100 minus the source multiplier.",
+      "destination": "/monster/creature/resistances/6"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 38,
+      "source_field": "healmod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Incoming healing multiplier 100%. The schema has no separate received-healing multiplier."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 27,
+      "source_field": "paraimmune",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit condition immunity or invisibility detection.",
+      "destination": "/monster/creature/immunities/conditions/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 28,
+      "source_field": "senseinvis",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit condition immunity or invisibility detection.",
+      "destination": "/monster/creature/immunities/conditions/1"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 28,
+      "source_field": "senseinvis",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit invisibility detection flag.",
+      "destination": "/monster/behavior/targeting/sense_invisible"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 12,
+      "source_field": "illusionable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit yes/no observation.",
+      "destination": "/monster/creature/flags/illusionable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 23,
+      "source_field": "pushable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit yes/no observation.",
+      "destination": "/monster/behavior/movement/pushable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 24,
+      "source_field": "pushobjects",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit yes/no observation.",
+      "destination": "/monster/behavior/movement/push_items"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 10,
+      "source_field": "summon",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The source marks player summoning/convincing unavailable.",
+      "destination": "/monster/creature/summoning/summonable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 11,
+      "source_field": "convince",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The source marks player summoning/convincing unavailable.",
+      "destination": "/monster/creature/summoning/convinceable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 25,
+      "source_field": "walksaround",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "energy field traversal is stated.",
+      "destination": "/monster/behavior/movement/field_permissions/energy"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 25,
+      "source_field": "walksaround",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "fire field traversal is stated.",
+      "destination": "/monster/behavior/movement/field_permissions/fire"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 25,
+      "source_field": "walksaround",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "poison field traversal is stated.",
+      "destination": "/monster/behavior/movement/field_permissions/poison"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 43,
+      "source_field": "runsat",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit fleeing HP threshold.",
+      "destination": "/monster/behavior/targeting/flee_health"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 21,
+      "source_field": "usedelements",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Melee and spell use are stated. The element ranking is poison, fire, then physical. Individual spells are unspecified."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 22,
+      "source_field": "maxdmg",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "325 (overall source observation, kept independently of attack magnitudes)."
+    },
+    {
+      "source_index": 2,
+      "source_file": "Platinum Coin",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3035, present in content/items/definitions/items-17500-17999.json.",
+      "destination": "/monster/loot/entries/11/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 46,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Platinum Coin is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/11/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 46,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Platinum Coin has a stated amount 1-3.",
+      "destination": "/monster/loot/entries/11"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 46,
+      "source_field": "loot.rarity",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Platinum Coin: common (qualitative rarity)."
+    },
+    {
+      "source_index": 3,
+      "source_file": "Brass Helmet",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3354, present in content/items/definitions/items-20000-20499.json.",
+      "destination": "/monster/loot/entries/10/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 47,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Brass Helmet is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/10/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 47,
+      "source_field": "loot.rarity",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Brass Helmet: uncommon (qualitative rarity)."
+    },
+    {
+      "source_index": 4,
+      "source_file": "Plate Armor",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3357, present in content/items/definitions/items-20000-20499.json.",
+      "destination": "/monster/loot/entries/9/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 48,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Plate Armor is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/9/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 48,
+      "source_field": "loot.rarity",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Plate Armor: uncommon (qualitative rarity)."
+    },
+    {
+      "source_index": 5,
+      "source_file": "Soldier Helmet",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3375, present in content/items/definitions/items-20500-20999.json.",
+      "destination": "/monster/loot/entries/7/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 49,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Soldier Helmet is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/7/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 49,
+      "source_field": "loot.rarity",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Soldier Helmet: uncommon (qualitative rarity)."
+    },
+    {
+      "source_index": 6,
+      "source_file": "content/items/definitions/items-20500-20999.json",
+      "source_line": 1,
+      "source_field": "loot.item_admission",
+      "kind": "dependency",
+      "status": "metadata_only",
+      "resolution": "Soldier Helmet (3375) exists and its canonical Item shard marks materializable false."
+    },
+    {
+      "source_index": 7,
+      "source_file": "Copper Shield",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3430, present in content/items/definitions/items-21000-21499.json.",
+      "destination": "/monster/loot/entries/8/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 50,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Copper Shield is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/8/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 50,
+      "source_field": "loot.rarity",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Copper Shield: uncommon (qualitative rarity)."
+    },
+    {
+      "source_index": 8,
+      "source_file": "Crowbar",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3304, present in content/items/definitions/items-20000-20499.json.",
+      "destination": "/monster/loot/entries/1/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 51,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Crowbar is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/1/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 51,
+      "source_field": "loot.rarity",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Crowbar: semi-rare (qualitative rarity)."
+    },
+    {
+      "source_index": 6,
+      "source_file": "content/items/definitions/items-20000-20499.json",
+      "source_line": 1,
+      "source_field": "loot.item_admission",
+      "kind": "dependency",
+      "status": "metadata_only",
+      "resolution": "Crowbar (3304) exists and its canonical Item shard marks materializable false."
+    },
+    {
+      "source_index": 9,
+      "source_file": "Brass Armor",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3359, present in content/items/definitions/items-20000-20499.json.",
+      "destination": "/monster/loot/entries/5/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 52,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Brass Armor is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/5/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 52,
+      "source_field": "loot.rarity",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Brass Armor: semi-rare (qualitative rarity)."
+    },
+    {
+      "source_index": 10,
+      "source_file": "Viking Helmet",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3367, present in content/items/definitions/items-20500-20999.json.",
+      "destination": "/monster/loot/entries/0/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 53,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Viking Helmet is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/0/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 53,
+      "source_field": "loot.rarity",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Viking Helmet: semi-rare (qualitative rarity)."
+    },
+    {
+      "source_index": 11,
+      "source_file": "Studded Armor",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3378, present in content/items/definitions/items-20500-20999.json.",
+      "destination": "/monster/loot/entries/2/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 54,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Studded Armor is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/2/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 54,
+      "source_field": "loot.rarity",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Studded Armor: semi-rare (qualitative rarity)."
+    },
+    {
+      "source_index": 6,
+      "source_file": "content/items/definitions/items-20500-20999.json",
+      "source_line": 1,
+      "source_field": "loot.item_admission",
+      "kind": "dependency",
+      "status": "metadata_only",
+      "resolution": "Studded Armor (3378) exists and its canonical Item shard marks materializable false."
+    },
+    {
+      "source_index": 12,
+      "source_file": "Studded Shield",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3426, present in content/items/definitions/items-21000-21499.json.",
+      "destination": "/monster/loot/entries/4/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 55,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Studded Shield is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/4/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 55,
+      "source_field": "loot.rarity",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Studded Shield: semi-rare (qualitative rarity)."
+    },
+    {
+      "source_index": 6,
+      "source_file": "content/items/definitions/items-21000-21499.json",
+      "source_line": 1,
+      "source_field": "loot.item_admission",
+      "kind": "dependency",
+      "status": "metadata_only",
+      "resolution": "Studded Shield (3426) exists and its canonical Item shard marks materializable false."
+    },
+    {
+      "source_index": 13,
+      "source_file": "Bone Shield",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 3441, present in content/items/definitions/items-21000-21499.json.",
+      "destination": "/monster/loot/entries/3/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 56,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Bone Shield is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/3/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 56,
+      "source_field": "loot.rarity",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Bone Shield: semi-rare (qualitative rarity)."
+    },
+    {
+      "source_index": 6,
+      "source_file": "content/items/definitions/items-21000-21499.json",
+      "source_line": 1,
+      "source_field": "loot.item_admission",
+      "kind": "dependency",
+      "status": "metadata_only",
+      "resolution": "Bone Shield (3441) exists and its canonical Item shard marks materializable false."
+    },
+    {
+      "source_index": 14,
+      "source_file": "Death Ring",
+      "source_line": 5,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact item ID 6299, present in content/items/definitions/items-30000-30499.json.",
+      "destination": "/monster/loot/entries/6/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 57,
+      "source_field": "loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Death Ring is listed in the creature loot table.",
+      "destination": "/monster/loot/entries/6/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 57,
+      "source_field": "loot.rarity",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Death Ring: semi-rare (qualitative rarity)."
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 1,
+      "source_field": "loot statistics",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Sampled drop counts and ranges provide historical observations. They do not establish configured probabilities or bounds where the infobox gives none."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 15,
+      "source_field": "bestiaryclass",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Giant"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 16,
+      "source_field": "bestiarylevel",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Medium"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 17,
+      "source_field": "occurrence",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Rare"
+    },
+    {
+      "source_index": 16,
+      "source_file": "Orcsoberfest",
+      "source_line": 5,
+      "source_field": "event",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Orcsoberfest, second through third Friday of March and October."
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "defense",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/stats/defense"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 923,
+      "source_field": "critical_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/stats/critical_chance_percent"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 920,
+      "source_field": "initial_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Full-HP initialization as used in the donor converter and wiki-authored Dark Merudri. If Wiki HP is unknown, both values take the registrar default 100.",
+      "destination": "/monster/creature/stats/initial_health"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 916,
+      "source_field": "description",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Name-derived inspection, using the archive article where stated and the selected in-game name.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 3,
+      "source_field": "article",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Article used to construct the inspection description.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "resistances",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Only confirmed modifiers are authored. Elements with no confirmed override retain the neutral registration behavior.",
+      "destination": "/monster/creature/resistances"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "damage_types",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/immunities/damage_types"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 925,
+      "source_field": "attackable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/flags/attackable"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 926,
+      "source_field": "health_hidden",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/flags/health_hidden"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 928,
+      "source_field": "is_familiar",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/summoning/is_familiar"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "damage_reflection",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/damage_reflection"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "healing_from_damage",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/creature/healing_from_damage"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 15,
+      "source_field": "bestiaryclass",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit Bestiary label normalized to the authoring schema.",
+      "destination": "/monster/creature/bestiary/class"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 15,
+      "source_field": "bestiaryclass",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit Bestiary label normalized to the authoring schema.",
+      "destination": "/monster/creature/bestiary/taxonomy"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 16,
+      "source_field": "bestiarylevel",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit Bestiary label normalized to the authoring schema.",
+      "destination": "/monster/creature/bestiary/difficulty"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Loricate Orger",
+      "source_line": 17,
+      "source_field": "occurrence",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Explicit Bestiary label normalized to the authoring schema.",
+      "destination": "/monster/creature/bestiary/occurrence"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Bestiary Difficulties",
+      "source_line": 53,
+      "source_field": "Bestiary medium / regular",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D48 qualified public matrix for Medium difficulty and Rare occurrence. See tools/content-schema/monster-authoring/samples/source-bestiary-matrix-2026-09-27.json.",
+      "destination": "/monster/creature/bestiary/stars"
+    },
+    {
+      "source_index": 18,
+      "source_file": "Template:Kills to Unlock",
+      "source_line": 14,
+      "source_field": "Bestiary medium / regular",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D48 qualified public matrix for Medium difficulty and Rare occurrence. See tools/content-schema/monster-authoring/samples/source-bestiary-matrix-2026-09-27.json.",
+      "destination": "/monster/creature/bestiary/kill_thresholds"
+    },
+    {
+      "source_index": 19,
+      "source_file": "Template:Charm Points",
+      "source_line": 14,
+      "source_field": "Bestiary medium / regular",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D48 qualified public matrix for Medium difficulty and Rare occurrence. See tools/content-schema/monster-authoring/samples/source-bestiary-matrix-2026-09-27.json.",
+      "destination": "/monster/creature/bestiary/charm_points"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "can_walk",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/movement/can_walk"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 184,
+      "source_field": "pass_through",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/movement/pass_through"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_creatures",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/movement/push_creatures"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "hostile",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/hostile"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "can_target",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/can_target"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1053,
+      "source_field": "target_distance_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/target_distance_tiles"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1054,
+      "source_field": "static_attack_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/targeting/static_attack_chance_percent"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "attacks",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/attacks"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "defenses",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/defenses"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/behavior/event_bindings"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "visual_effect_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/presentation/appearance/visual_effect_bindings"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "light",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/presentation/light"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "audio",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/presentation/audio"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1174,
+      "source_field": "algorithm",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Existing base loot algorithm for flat item entries.",
+      "destination": "/monster/loot/algorithm"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 7,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 4201 drops in 4201 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/11/probability_percent"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 7,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1-3. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/11"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/11/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 8,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 430 drops in 4201 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/10/probability_percent"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 8,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/10"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/10/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 9,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 378 drops in 4201 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/9/probability_percent"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 9,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/9"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/9/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 11,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 283 drops in 4201 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/7/probability_percent"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 11,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/7"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/7/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 10,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 319 drops in 4201 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/8/probability_percent"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 10,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/8"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/8/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 16,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 122 drops in 4201 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/1/probability_percent"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 16,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/1"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/1/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 13,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 177 drops in 4201 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/5/probability_percent"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 13,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/5"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/5/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 18,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 118 drops in 4201 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/0/probability_percent"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 18,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/0"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/0/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 17,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 122 drops in 4201 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/2/probability_percent"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 17,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/2"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/2/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 14,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 174 drops in 4201 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/4/probability_percent"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 14,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/4"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/4/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 15,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 139 drops in 4201 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/3/probability_percent"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 15,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/3"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/3/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 12,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D15/D22 estimate 182 drops in 4201 kills, rounded half-even to 1 ppm. Uses the explicitly reported drop count and amounts.",
+      "destination": "/monster/loot/entries/6/probability_percent"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Loot Statistics:Loricate Orger",
+      "source_line": 12,
+      "source_field": "Loot Statistics",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "D32 positive quantity bounds, observed 1. The Wiki infobox range also contributes when explicit.",
+      "destination": "/monster/loot/entries/6"
+    },
+    {
+      "source_index": 6,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 891,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository authoring fallback. Global value remains unverified.",
+      "destination": "/monster/loot/entries/6/skip_later_same_item_after_success"
+    }
+  ]
+}

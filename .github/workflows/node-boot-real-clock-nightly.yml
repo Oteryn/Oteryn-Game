@@ -42,7 +42,7 @@ jobs:
         run: test "$(git -C _platform rev-parse HEAD)" = 90681496a9bfcb11bb735a629a16267b20abc528
 
       - name: Install pinned Rust toolchain
-        run: rustup toolchain install 1.100.0 --profile minimal
+        run: rustup toolchain install 1.100.1 --profile minimal
 
       - name: Validate harness
         run: |

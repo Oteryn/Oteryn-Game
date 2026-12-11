@@ -174,7 +174,7 @@ async fn qualify_fence_changes(
                 if label == "Character eligibility" && expected == CommandStatus::Rejected {
                     owner.root.request_ready();
                     assert!(owner.root.maintain_ready_once().await.map_err(debug)?);
-                    let holder = owner.root.try_acquire_ready().map_err(debug)?;
+                    let holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()).map_err(debug)?;
                     holder.close().await?;
                     owner.root.request_ready();
                     assert!(!owner.root.is_ready());
@@ -233,7 +233,7 @@ async fn qualify_fence_changes(
             // without first provoking a failed checkout to request readiness.
             // The join polls the reader before returning the borrowed holder.
             maintain_ready(owner).await?;
-            let mut holder = owner.root.try_acquire_ready().map_err(debug)?;
+            let mut holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()).map_err(debug)?;
             assert!(!owner.root.is_ready());
             let reading = async {
                 maintain_ready(owner).await?;
@@ -666,7 +666,7 @@ async fn refuse_live_instance_scope(
         drop(server);
         ended
     };
-    let driving = async {
+    let driving = async move {
         loop {
             let frame = read_frame(&mut client).await?;
             if decode_wire_envelope(&frame).map_err(debug)?.message_type()
@@ -679,6 +679,7 @@ async fn refuse_live_instance_scope(
             .bind(fixture::id(89).as_slice()).bind(admitted.game_session_id.as_bytes().as_slice())
             .execute(pool).await?;
         assert_eq!(updated.rows_affected(), 1);
+        maintain_ready(owner).await?;
         let sent = write_frame(
             &mut client,
             &encode_client_command(
@@ -835,12 +836,15 @@ fn cooldown_scenario(history_probe: HistoryProbe) -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(history_probe).map_err(|e| e.to_string()))?
+        .spawn(move || scenario(history_probe, false).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "boss cooldown E2E panicked")??;
     Ok(())
 }
-fn scenario(history_probe: HistoryProbe) -> TestResult {
+#[path = "client_e2e/w02.rs"]
+mod client_e2e;
+
+fn scenario(history_probe: HistoryProbe, client: bool) -> TestResult {
     run(async |admin| {
         reset();
         let h =
@@ -870,6 +874,7 @@ fn scenario(history_probe: HistoryProbe) -> TestResult {
                 .await?
                 .0;
         admitted.item_fence = item_fence_of(current);
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
         let unselected = admitted;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -890,6 +895,14 @@ fn scenario(history_probe: HistoryProbe) -> TestResult {
             &[CAPABILITY_BOSS_ENCOUNTER_V1],
         )
         .ok_or("boss capability not offered")?;
+        if client {
+            let result = client_e2e::exercise(&h, &owner, admitted).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return result;
+        }
         // A typed Instance handle cannot borrow the current Channel player's slot, even
         // when World, UUID bytes and every actor/session generation are identical.
         let scope = deps.actor.runtime_scope();
@@ -959,10 +972,20 @@ fn scenario(history_probe: HistoryProbe) -> TestResult {
         .await?;
         // Seed admission outcomes through the admin connection. This test qualifies the
         // dispatched read, not a boss-admission writer. Deadlines include expired rows.
+        let world = fence.runtime_scope.world_id();
+        sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT encode($1,'hex')::uuid,epoch,$2,'cooldown-list-fixture',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,clock_timestamp(),'2026-10' FROM generate_series(0,2) AS epoch")
+            .bind(world.as_bytes().as_slice()).bind([7_u8;32].as_slice()).execute(&h.pool).await?;
+        sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,2)")
+            .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
+        sqlx::query("INSERT INTO game_world_daily_boosts(world_id,reset_epoch,creature_key,boss_key) VALUES(encode($1,'hex')::uuid,1,'fixture:creature','oteryn:creature.outburst'),(encode($1,'hex')::uuid,2,'fixture:creature','oteryn:creature.arbaziloth')")
+            .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
+        sqlx::query("INSERT INTO game_boss_room_catalogue(boss_key,content_revision,boss_creature_key,minimum_players,maximum_players,minimum_level,cooldown_seconds,time_limit_seconds,lever_positions,room_template_key,reward_key,enabled) VALUES('oteryn:boss.outburst','content-1','oteryn:creature.outburst',1,1,1,1,1,'[]','fixture:room','fixture:reward',true)")
+            .execute(&h.pool).await?;
         for i in 0..66 {
+            let boss = if i == 65 { "oteryn:boss.outburst".into() } else { format!("oteryn:boss.{i:03}") };
             sqlx::query("INSERT INTO game_character_boss_cooldowns(character_id,boss_key,available_at,admission,reset_epoch) VALUES(encode($1,'hex')::uuid,$2,$3,encode($4,'hex')::uuid,0)")
-                .bind(fence.character_id.as_bytes().as_slice()).bind(format!("oteryn:boss.{i:03}"))
-                .bind(i64::from(i)).bind(fence.game_session_id.as_bytes().as_slice())
+                .bind(fence.character_id.as_bytes().as_slice()).bind(boss)
+                .bind(if i >= 64 { i64::MAX } else { i64::from(i) }).bind(fence.game_session_id.as_bytes().as_slice())
                 .execute(&h.pool).await?;
         }
         let (status, payload) = exchange(&owner, &mut admitted, 2, &[]).await?;
@@ -985,8 +1008,8 @@ fn scenario(history_probe: HistoryProbe) -> TestResult {
         assert_eq!(
             entries,
             vec![
-                ("oteryn:boss.064".into(), 64),
-                ("oteryn:boss.065".into(), 65)
+                ("oteryn:boss.064".into(), i64::MAX as u64),
+                ("oteryn:boss.outburst".into(), 0),
             ]
         );
         assert!(next.is_empty());

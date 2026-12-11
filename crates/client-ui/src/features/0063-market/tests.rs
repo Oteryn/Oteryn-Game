@@ -80,6 +80,34 @@ fn market_server_early_refusal_keeps_reason_and_clears_pending() -> Result<(), &
 }
 
 #[test]
+fn market_refusal_in_current_state_suggests_closing_an_open_trade() -> Result<(), &'static str> {
+    let mut panel = MarketPanel {
+        selected: true,
+        definition: 42,
+        ..Default::default()
+    };
+    request(&mut panel, Intent::Browse).ok_or("browse")?;
+
+    assert!(!apply_result(
+        &mut panel,
+        &MarketResponse {
+            status: CommandStatus::Accepted,
+            reply: Some(market::MarketReply {
+                action: 0,
+                code: 9,
+                offer: [0; 16],
+                rows: vec![],
+            }),
+        }
+    ));
+    assert!(panel.pending.is_none());
+    assert!(panel_text(&panel).contains(
+        "Market unavailable right now. If you are trading, close the trade and try again."
+    ));
+    Ok(())
+}
+
+#[test]
 fn wares_returns_from_item_book_and_keeps_refresh_and_paging_on_wares() -> Result<(), &'static str>
 {
     let mut panel = MarketPanel {
@@ -204,5 +232,117 @@ fn t124_table_selection_preserves_displayed_identity_after_reorder_and_removal()
     );
     assert!(table_selection(&[other], &shown, 0).is_none());
     assert!(table_selection(&rows, &shown, 2).is_none());
+    Ok(())
+}
+
+#[test]
+fn market_partial_history_keeps_settled_rows_and_requests_refresh() -> Result<(), &'static str> {
+    let mut panel = MarketPanel {
+        selected: true,
+        ..MarketPanel::default()
+    };
+    request(&mut panel, Intent::History).ok_or("history request")?;
+    let row = market::MarketRow {
+        offer: [1; 16],
+        definition: 42,
+        side: 2,
+        amount: 1,
+        price: 100,
+        state: 2,
+        anonymous: false,
+    };
+    assert!(apply_result(
+        &mut panel,
+        &MarketResponse {
+            status: CommandStatus::Accepted,
+            reply: Some(market::MarketReply {
+                action: 4,
+                code: 15,
+                offer: [0; 16],
+                rows: vec![row.clone()],
+            }),
+        }
+    ));
+    assert_eq!(panel.rows, vec![row]);
+    assert!(panel_text(&panel).contains("still settling"));
+    assert_eq!(
+        request(&mut panel, Intent::Refresh)
+            .ok_or("refresh")?
+            .0
+            .action,
+        4
+    );
+    Ok(())
+}
+
+#[test]
+fn market_detail_book_shows_typed_depot_refusal() -> Result<(), String> {
+    let mut panel = MarketPanel {
+        selected: true,
+        ..Default::default()
+    };
+    let command = details::request(
+        &mut panel,
+        details::Query::Book {
+            definition: 42,
+            page: 0,
+        },
+    )
+    .ok_or("book request")?;
+    let payload =
+        oteryn_client_runtime::market::market_details::encode_reply(&details::Reply::Refused {
+            code: 11,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+    assert!(!details::apply(
+        &mut panel,
+        &command,
+        CommandStatus::Accepted,
+        &payload
+    ));
+    assert!(panel.details.pending.is_none());
+    assert_eq!(
+        panel.details.feedback,
+        Some("Market refused: no depot locker")
+    );
+    Ok(())
+}
+
+#[test]
+fn market_detail_queries_distinguish_metadata_refusal_and_statistics_throttle() -> Result<(), String>
+{
+    use oteryn_client_runtime::market::market_details::{STATISTICS_RATE_LIMITED, encode_reply};
+
+    let mut panel = MarketPanel {
+        selected: true,
+        ..Default::default()
+    };
+    for (query, code, feedback) in [
+        (
+            details::Query::Catalogue {
+                filter: Default::default(),
+                page: 0,
+            },
+            9,
+            "Market metadata is unavailable",
+        ),
+        (
+            details::Query::Statistics { definition: 42 },
+            STATISTICS_RATE_LIMITED,
+            "Too many market statistics requests. Please wait and try again.",
+        ),
+    ] {
+        let command = details::request(&mut panel, query).ok_or("detail request")?;
+        let payload = encode_reply(&details::Reply::Refused { code })
+            .map_err(|error| format!("{error:?}"))?;
+        assert!(!details::apply(
+            &mut panel,
+            &command,
+            CommandStatus::Accepted,
+            &payload
+        ));
+        assert_eq!(panel.details.feedback, Some(feedback));
+        assert!(panel.details.pending.is_none());
+    }
     Ok(())
 }

@@ -2,6 +2,8 @@ use super::{CharacterTab, CyclopediaCharacterPanel, Tab};
 use oteryn_client_ui::cyclopedia_character as model;
 pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String> {
     match tab {
+        // The shared character titles form projects its own rows.
+        Tab::Titles => Vec::new(),
         Tab::General | Tab::Character(CharacterTab::GeneralStats) => model::overview_cards(panel)
             .into_iter()
             .map(|(name, value)| format!("{name}: {value}"))
@@ -16,6 +18,10 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
                     .into_iter()
                     .map(|(name, value)| format!("{name}: {value}")),
             );
+            if tab == Tab::Character(CharacterTab::Offence) && panel.augments.open {
+                rows.push(model::augment_heading(panel));
+                rows.extend(model::augment_rows(panel).into_iter().map(|row| row.detail));
+            }
             rows
         }
         Tab::Character(CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills) => {
@@ -27,23 +33,53 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
                 })
                 .collect()
         }
+        Tab::KillCredits => panel
+            .kill_credits
+            .rows()
+            .into_iter()
+            .flatten()
+            .map(oteryn_client_ui::cyclopedia_death_details::kill_credit_label)
+            .collect(),
         Tab::Character(CharacterTab::Achievements) => {
             let Some(page) = &panel.achievements.page else {
                 return Vec::new();
             };
-            let mut rows = vec![format!(
+            let mut rows = Vec::new();
+            if panel.achievement_completion.is_some()
+                && let Some((_, name)) = &panel.achievement_profile
+            {
+                rows.push(name.clone());
+            }
+            rows.push(oteryn_client_ui::lfmt!(
                 "{} points | {} earned",
-                page.total_points, page.fact_count
-            )];
-            let confirmed = if panel.achievements.catalog.ready {
+                page.total_points,
+                page.fact_count
+            ));
+            let confirmed = if panel.achievement_completion.is_none()
+                && panel.achievements.catalog.enabled
+                && panel.achievements.catalog.ready
+            {
                 &panel.achievements.catalog.rows
             } else {
                 &page.rows
             };
             rows.extend(confirmed.iter().map(|r| {
-                format!(
-                    "{} | Grade {} | {} points | Earned: {} (server Unix ms)\n{}",
-                    r.name, r.grade, r.points, r.earned_at, r.description
+                if panel.achievement_completion.is_some() && r.earned_at == 0 {
+                    return oteryn_client_ui::lfmt!(
+                        "{} | Grade {} | {} points | Not completed\n{}",
+                        r.name,
+                        r.grade,
+                        r.points,
+                        r.description
+                    );
+                }
+                oteryn_client_ui::lfmt!(
+                    "{} | Grade {} | {} points | Earned: {}\n{}",
+                    r.name,
+                    r.grade,
+                    r.points,
+                    oteryn_client_ui::house::format_ownership_date(r.earned_at),
+                    r.description
                 )
             }));
             rows
@@ -65,7 +101,19 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
             .collect(),
         Tab::Character(CharacterTab::Appearances) | Tab::Familiars => gallery_entries(tab, panel)
             .into_iter()
-            .map(|r| format!("{:?}: {}", r.kind, r.key))
+            .map(|entry| {
+                use oteryn_client_runtime::cyclopedia_character::gallery::Kind;
+                let kind = match entry.kind {
+                    Kind::Outfit => "Outfit",
+                    Kind::Mount => "Mount",
+                    Kind::Familiar => "Familiar",
+                };
+                let name = model::Gallery::display_name(entry);
+                match panel.gallery.ownership_label(entry) {
+                    Some(ownership) => format!("{kind}: {name} ({ownership})"),
+                    None => format!("{kind}: {name}"),
+                }
+            })
             .collect(),
         Tab::Character(CharacterTab::StoreSummary) => {
             let mut rows: Vec<_> = model::store_cards(panel)

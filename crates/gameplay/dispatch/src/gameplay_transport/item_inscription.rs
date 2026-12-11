@@ -75,21 +75,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
-        let (Some(fence), Some(ItemKey::Instance(item))) = (admitted.item_fence, item) else {
-            return None;
-        };
+        let fence = admitted.item_fence?;
         let native = self.active_generation?.native_gameplay()?;
-        let (definition, inscription) = self
-            .root
-            .read_carried_item_text(
-                self.character,
-                self.holder,
-                fence,
-                self.resident_origin(admitted).await,
-                item,
-            )
-            .await
-            .ok()??;
+        let (definition, inscription) = match item? {
+            ItemKey::Instance(item) => self.root.read_carried_item_text(
+                self.character, self.holder, fence, self.resident_origin(admitted).await, item,
+            ).await.ok()??,
+            ItemKey::InboxEntry(item) => {
+                use crate::durability::item_loop_move::{MailInboxRead, MailInboxView};
+                use oteryn_protocol_oteryn::container_tree::CAPABILITY_INBOX_CONTAINER_V1;
+                if !admitted.continuity.selected_capabilities.contains(CAPABILITY_INBOX_CONTAINER_V1) {
+                    return None;
+                }
+                let _permit = self.optional_spell_lane_permit().await?;
+                if !super::inbox_container::at_locker(self, admitted.runtime_actor?, fence).await {
+                    return None;
+                }
+                let MailInboxView::Letter(definition, inscription) = self.root.read_locker_mail(
+                    self.character, self.holder, fence, MailInboxRead::Letter(item),
+                ).await.ok()?? else {
+                    return None;
+                };
+                (definition, inscription)
+            }
+            _ => return None,
+        };
         let CarriedItemText {
             text,
             writer_name,
@@ -131,7 +141,7 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

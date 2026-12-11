@@ -12,10 +12,19 @@ pub enum SessionError {
         received: u64,
     },
     Protocol(FoundationProtocolError),
+    /// A correlated command ended with an operation-terminal code. The session remains usable.
+    CommandRefused {
+        code: u32,
+    },
     /// The server diagnosed this admitted connection and closed it after this frame.
     ServerProtocolError {
         code: u32,
         connection_trace: Option<[u8; 16]>,
+    },
+    /// A validated House transfer committed before the destination stream failed.
+    HouseDestination {
+        acknowledgement: GatedCommandResult,
+        error: Box<Self>,
     },
     WorldSpatial(world_spatial::WorldSpatialError),
     WorldObject(world_object::WorldObjectError),
@@ -36,6 +45,7 @@ pub enum SessionError {
     AdmissionRefused {
         code: u32,
     },
+    PremiumRequired(premium_refusal::PremiumTriggerKind),
     ChannelFull {
         code: u32,
     },
@@ -87,6 +97,10 @@ pub enum SessionError {
     /// (protocol violation, timeout or I/O): the peer's state is no longer trusted, so nothing
     /// further is sent on it.
     SessionUnusable,
+    /// Logout retired the exchange. A sent command may have committed on the server.
+    LogoutInterrupted {
+        sent: bool,
+    },
     /// A complete committed scope switch canceled this source-session request.
     /// The destination remains usable; do not retry the request automatically.
     ActivityScopeChanged,
@@ -186,6 +200,7 @@ impl fmt::Display for SessionError {
             }
             Self::Io(error) => write!(formatter, "transport I/O failed: {error}"),
             Self::Protocol(error) => write!(formatter, "FND-02 protocol error: {error}"),
+            Self::CommandRefused { code } => write!(formatter, "command refused with E{code:04}"),
             Self::ServerProtocolError {
                 code,
                 connection_trace,
@@ -200,6 +215,12 @@ impl fmt::Display for SessionError {
                 ),
                 None => write!(formatter, "server closed the connection with E{code:04}"),
             },
+            Self::HouseDestination { error, .. } => {
+                write!(
+                    formatter,
+                    "house transfer committed but destination failed: {error}"
+                )
+            }
             Self::WorldSpatial(error) => {
                 write!(formatter, "WORLD_SPATIAL decode failed: {error:?}")
             }
@@ -224,6 +245,9 @@ impl fmt::Display for SessionError {
                 "admission queued with code {code}, position {}",
                 queue.position
             ),
+            Self::PremiumRequired(trigger) => {
+                write!(formatter, "Premium admission requirement: {trigger:?}")
+            }
             Self::ChannelFull { .. } => formatter.write_str("This channel is full."),
             Self::AdmissionRefused { code } => {
                 write!(formatter, "admission refused with code {code}")
@@ -261,6 +285,7 @@ impl fmt::Display for SessionError {
                 write!(formatter, "join snapshot did not carry domain {domain_id}")
             }
             Self::Timeout(stage) => write!(formatter, "timed out waiting for {stage}"),
+            Self::LogoutInterrupted { .. } => formatter.write_str("exchange interrupted by logout"),
             Self::ScopeChanged => write!(
                 formatter,
                 "the activity scope changed; the source request was cancelled"
@@ -355,6 +380,50 @@ impl fmt::Display for SessionError {
 }
 
 impl StdError for SessionError {}
+
+/// An admission failure together with the session the server accepted, when acceptance had
+/// already completed before the failure.
+#[derive(Debug)]
+pub struct AdmissionError {
+    accepted_session: Option<[u8; 16]>,
+    source: SessionError,
+}
+
+impl AdmissionError {
+    pub fn accepted_session(&self) -> Option<[u8; 16]> {
+        self.accepted_session
+    }
+
+    pub fn into_source(self) -> SessionError {
+        self.source
+    }
+
+    pub(crate) fn before_acceptance(source: SessionError) -> Self {
+        Self {
+            accepted_session: None,
+            source,
+        }
+    }
+
+    pub(crate) fn after_acceptance(accepted_session: [u8; 16], source: SessionError) -> Self {
+        Self {
+            accepted_session: Some(accepted_session),
+            source,
+        }
+    }
+}
+
+impl fmt::Display for AdmissionError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.source.fmt(formatter)
+    }
+}
+
+impl StdError for AdmissionError {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
+        Some(&self.source)
+    }
+}
 
 impl From<io::Error> for SessionError {
     fn from(error: io::Error) -> Self {

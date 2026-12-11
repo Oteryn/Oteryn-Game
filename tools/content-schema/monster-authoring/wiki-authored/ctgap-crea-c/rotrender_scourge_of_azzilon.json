@@ -1,0 +1,927 @@
+{
+  "wiki_title": "Rotrender Scourge of Azzilon",
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.rotrender_scourge_of_azzilon",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.creature.rotrender_scourge_of_azzilon",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.creature.rotrender_scourge_of_azzilon",
+        "revision": "definition-r1"
+      },
+      "display_name": "Rotrender Scourge Of Azzilon",
+      "inspection": {
+        "description": "Rotrender Scourge Of Azzilon"
+      },
+      "stats": {
+        "max_health": 100,
+        "experience": 0,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0,
+        "initial_health": 100
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "immunities": {
+        "conditions": [
+          "paralyze",
+          "invisible"
+        ],
+        "damage_types": []
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "resistances": []
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.creature.rotrender_scourge_of_azzilon",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        },
+        "can_walk": true,
+        "pass_through": false,
+        "push_creatures": false
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "hostile": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "flee_health": 0
+      },
+      "attacks": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "oteryn:ability.creature.rotrender_scourge_of_azzilon.ability-2",
+            "revision": "definition-r1"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100
+        }
+      ],
+      "defenses": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "oteryn:ability.creature.rotrender_scourge_of_azzilon.ability-3",
+            "revision": "definition-r1"
+          },
+          "magnitude": {
+            "minimum": 1000,
+            "maximum": 599999
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100
+        }
+      ],
+      "event_bindings": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.creature.rotrender_scourge_of_azzilon",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/1830",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.rotrender_scourge_of_azzilon.ability-2",
+          "revision": "definition-r1"
+        },
+        "kind": "melee",
+        "needs_target": true,
+        "needs_direction": false,
+        "range_tiles": 1,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "oteryn:effect.creature.rotrender_scourge_of_azzilon.ability-2",
+            "revision": "definition-r1"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "oteryn:ability.creature.rotrender_scourge_of_azzilon.ability-3",
+          "revision": "definition-r1"
+        },
+        "kind": "spell",
+        "needs_target": false,
+        "range_tiles": 0,
+        "needs_direction": false,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "oteryn:effect.creature.rotrender_scourge_of_azzilon.ability-3",
+            "revision": "definition-r1"
+          }
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.rotrender_scourge_of_azzilon.ability-2",
+          "revision": "definition-r1"
+        },
+        "operation": "damage",
+        "damage_type": "physical",
+        "formula": {
+          "family": "Formula",
+          "key": "oteryn:formula.creature.rotrender_scourge_of_azzilon.ability-2",
+          "revision": "definition-r1"
+        },
+        "mitigated_by": [
+          "armor",
+          "shield"
+        ]
+      },
+      {
+        "identity": {
+          "key": "oteryn:effect.creature.rotrender_scourge_of_azzilon.ability-3",
+          "revision": "definition-r1"
+        },
+        "operation": "heal",
+        "damage_type": "healing",
+        "formula": {
+          "family": "Formula",
+          "key": "oteryn:formula.creature.rotrender_scourge_of_azzilon.ability-3",
+          "revision": "definition-r1"
+        }
+      }
+    ],
+    "formulas": [
+      {
+        "identity": {
+          "key": "oteryn:formula.creature.rotrender_scourge_of_azzilon.ability-2",
+          "revision": "definition-r1"
+        },
+        "kind": "range",
+        "magnitude": {
+          "minimum": 0,
+          "maximum": 0
+        }
+      },
+      {
+        "identity": {
+          "key": "oteryn:formula.creature.rotrender_scourge_of_azzilon.ability-3",
+          "revision": "definition-r1"
+        },
+        "kind": "caster_magnitude"
+      }
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [],
+    "assets": [
+      "canary.appearance:outfit/1830"
+    ]
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Rotrender Scourge of Azzilon", "page_id": 107918, "revision_id": 1181333, "content_sha256": "4c8832f743f6940eec528cb6d39c7a56c40379ff0529de222360ece0e374265c"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Loot Statistics:Rotrender Scourge of Azzilon", "page_id": 108457, "revision_id": 1104671, "content_sha256": "8e17d50b23e0f398dc5bf21086543ab43a3f18b863682ab8e600409dd2432e78"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Demonic Core Essence", "page_id": 107560, "revision_id": 1116305, "content_sha256": "a62e951a8034221de4388200e98959ce992f998f9ac2b990160a431e29f10f64"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Crystal Coin", "page_id": 2948, "revision_id": 1113918, "content_sha256": "10fd4d2bca6e40fbc2c2faaefedc453dd8bd08871207ddea1c4e219fb182daf7"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Mighty Demonic Core Essence", "page_id": 108043, "revision_id": 1194781, "content_sha256": "94559df9de984d59bb507f28b3a88db0ff35e669c701b8e3e25492492fd3b84b"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Ultimate Mana Potion", "page_id": 77899, "revision_id": 1183206, "content_sha256": "867990562278f872e880bf9286b93b7bd846fd9180285feab0c26451731cf8d7"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Rotrender Scalp", "page_id": 107904, "revision_id": 1091129, "content_sha256": "4478ee2f9ef10eb323c98466c3a89877989e1cd797a14dc004eb4f12238a4550"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Diabolic Skull", "page_id": 91671, "revision_id": 1010048, "content_sha256": "dff90138f072f1737fbcba999c03357fae4dbaba5ef8a33e1ee76b3b5aca7c4f"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Ultimate Spirit Potion", "page_id": 77900, "revision_id": 1183261, "content_sha256": "fef1a45006273791375baadf1b5371bfef232c1a7595f47b34ac3ee7e5607a2f"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Golden Skull", "page_id": 92898, "revision_id": 1012000, "content_sha256": "9ba88464f807f934f41b0a4b20cf308f91384f46f40c842709fd8e5b3a785d91"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Giant Ruby", "page_id": 86761, "revision_id": 1011760, "content_sha256": "f69c4fbf68f8c643914f7758b37a0c078ff127a02efee04f79c30d6090b24e45"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Rotrender Claw", "page_id": 107903, "revision_id": 1091128, "content_sha256": "41993ada76c9dec15553c9bd3806bb69b92505e46ca80be6f01c136f191019a4"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Giant Amethyst", "page_id": 87443, "revision_id": 1010987, "content_sha256": "6f4635abc2776480e16948a93e65695c44994160339194b02fa25f3d2f0b42d5"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Giant Emerald", "page_id": 86762, "revision_id": 1011754, "content_sha256": "bb0f7765d11311ea3a7fa3f7d1e88a7e0291f1759e8e09337cd4c282febb3a4d"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Ultimate Health Potion", "page_id": 23924, "revision_id": 1183257, "content_sha256": "85db8bc156da14e016b48e4aae9ae45c729dad5203faef685da068bc6b32bdb2"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Giant Sword", "page_id": 1399, "revision_id": 1147216, "content_sha256": "986fcf246a0cd0744f9a7368494459867e1bcfc3a9bf930353ec03677a5392b5"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Demonwing Axe", "page_id": 29392, "revision_id": 1171721, "content_sha256": "54e8807aaa43655ed7ddf782480557c43bee71486c87a6a5d1ffb4ea873a79ef"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Giant Topaz", "page_id": 89823, "revision_id": 1010988, "content_sha256": "247802084a32f4160e5ede652ab8a41bbb19a946aef579256c6f16ab7d3bfde3"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Golden Legs", "page_id": 2374, "revision_id": 1202755, "content_sha256": "325d590ff7ee2c0dd36ada902ca4ad5727171e80d5c5d8b8e29a20bd69ea87c1"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Mastermind Shield", "page_id": 2557, "revision_id": 1190648, "content_sha256": "27a209090b220b314a44ec4554d553cef999fdb22e668f7a5803dd7b1266b0a6"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Demon Shield", "page_id": 2556, "revision_id": 1190659, "content_sha256": "90cd93b579481ac67337ad6d5a1feeecedb12c56104da310cc99b968fc9c41ba"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Demon in a Golden Box", "page_id": 107913, "revision_id": 1197857, "content_sha256": "4e0d954e7cef47768a02a9905f5fa56d0df0fbf0d1929b23eb4d5c1c43660d42"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Demonbone", "page_id": 18885, "revision_id": 1147498, "content_sha256": "0a5d969b94b54b244b2ad1da4e27b8aad77dec27fd2d597601a384c7d4b2c041"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Demonbone Amulet", "page_id": 12412, "revision_id": 1194186, "content_sha256": "81444c0183eb9d48dc2b24770523ea006f4f6543632a7702a1f9e905845f2a1c"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Demonrage Sword", "page_id": 16570, "revision_id": 1147458, "content_sha256": "b629b416e39016c73ce283b28128540b8e79767a2d96e8d4763678aca6d41128"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Golden Sickle", "page_id": 2645, "revision_id": 1202788, "content_sha256": "a86f81cdef11814f7d96a45957e044e9a3abf99a45b9529f0a559ccffbdf1fa9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Magic Plate Armor", "page_id": 2303, "revision_id": 1147302, "content_sha256": "f669077928d52105548efdd08d2a448b9f0025545ee1cbd0e912b0546649184f"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Rotrender's Sceptre", "page_id": 107902, "revision_id": 1104560, "content_sha256": "eeb2a0080c4b629ad8a68f98b2a26fdb289cde4d749dfd8d68631442d751e4b8"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 2, "source_field": "name", "kind": "field", "status": "metadata_only", "resolution": "Fandom name provenance."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=2633].source_id/name/look", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /client_2026_12_01."},
+      {"source_index": 2, "source_file": "imports/cipsoft-staticdata/bosses/bosses-00250-00446.json", "source_line": 1, "source_field": "records[source_id=2633]", "kind": "field", "status": "metadata_only", "resolution": "Retained in source evidence."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 59, "source_field": "race_id", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /wiki_race_id."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=2633].source_id", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /race_id."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 58, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /implemented."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 9, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /creatureclass."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 10, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /primarytype."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 13, "source_field": "spawntype", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /spawntype."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 11, "source_field": "attacktype", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /attacktype."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 40, "source_field": "maxdmg", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /maxdmg."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 14, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /boss."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 12, "source_field": "usespells", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /usespells."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 69, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "CTGAP-WIKICRE audit location in the lane report."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=2633].name", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 38, "source_field": "description", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "D44 label convention. Combine the separately cited article, when present, and selected name."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 8, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 6, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 7, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 45, "source_field": "paraimmune", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /paralysis_immune."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 45, "source_field": "paraimmune", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Known paralysis disposition. Other unobserved conditions remain open."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 47, "source_field": "physicalDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Uncertain modifier retained for review."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 48, "source_field": "earthDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Uncertain modifier retained for review."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 49, "source_field": "fireDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Uncertain modifier retained for review."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 50, "source_field": "deathDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Uncertain modifier retained for review."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 51, "source_field": "energyDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Uncertain modifier retained for review."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 52, "source_field": "holyDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Uncertain modifier retained for review."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 53, "source_field": "iceDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Uncertain modifier retained for review."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 54, "source_field": "hpDrainDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Uncertain modifier retained for review."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 55, "source_field": "drownDmgMod", "kind": "field", "status": "metadata_only", "resolution": "Uncertain modifier retained for review."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 56, "source_field": "healMod", "kind": "field", "status": "metadata_only", "resolution": "Uncertain modifier retained for review."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 41, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 42, "source_field": "pushobjects", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 46, "source_field": "senseinvis", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 44, "source_field": "walksthrough", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /walksthrough."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 43, "source_field": "walksaround", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /walksaround."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 44, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 44, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 44, "source_field": "walksthrough", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=2633].look", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /client_outfit."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=2633].look.1", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 2, "source_file": "imports/cipsoft-appearances/outfits/outfits-01350-01479.json", "source_line": 1, "source_field": "records[source_id=1830]", "kind": "field", "status": "metadata_only", "resolution": "The look type exists in the retained appearance catalogue."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=2633].look.2", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[source_id=2633].look.3", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Transcribed into the authoring field."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 57, "source_field": "sounds", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /voices_observed."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 16, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/0."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 17, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/1."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2661, "source_field": "melee geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Existing melee targeting and adjacency rule."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 17, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Known ability kind and melee targeting convention."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2658, "source_field": "mitigated_by", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0/mitigated_by", "resolution": "Use the repository physical melee mitigation rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2657, "source_field": "magnitude", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0/magnitude", "resolution": "Authoring fallback. No certain numerical damage range. Use the importer zero-range default and retain any reported bound in source evidence."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 17, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Stated damage or healing type."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/interval_ms", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 17, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0", "resolution": "Observed ability and exact numeric observation, where available. Timings and chances are absent."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 18, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/2."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 18, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/needs_target", "resolution": "Source identifies a self or caster-centred effect."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2694, "source_field": "range_tiles", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/range_tiles", "resolution": "Authoring fallback. Default range for a cast with unstated range."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2693, "source_field": "needs_direction", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/needs_direction", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 18, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Known ability kind and melee targeting convention."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 18, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/1", "resolution": "The cast magnitude is supplied by this creature’s stated damage or healing observation."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 18, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1", "resolution": "Stated damage or healing type."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 842, "source_field": "interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/interval_ms", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 18, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0", "resolution": "Observed ability and exact numeric observation, where available. Timings and chances are absent."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 19, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/3."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 21, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/4."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 23, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/5."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 25, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/6."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 27, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/7."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 29, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/8."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 31, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/9."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 33, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/10."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 35, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/11."},
+      {"source_index": 0, "source_file": "Rotrender Scourge of Azzilon", "source_line": 37, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Source evidence /abilities/12."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 4, "source_field": "version", "kind": "field", "status": "metadata_only", "resolution": "Retained in source evidence."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 5, "source_field": "kills", "kind": "field", "status": "metadata_only", "resolution": "Retained in source evidence."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 7, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Demonic Core Essence."},
+      {"source_index": 4, "source_file": "Demonic Core Essence", "source_line": 3, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 49909 for Demonic Core Essence."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-27500-27999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 49909 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 8, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Crystal Coin."},
+      {"source_index": 5, "source_file": "Crystal Coin", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3043 for Crystal Coin."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3043 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 9, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Mighty Demonic Core Essence."},
+      {"source_index": 6, "source_file": "Mighty Demonic Core Essence", "source_line": 3, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 50312 for Mighty Demonic Core Essence."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-27500-27999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 50312 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 10, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Ultimate Mana Potion."},
+      {"source_index": 7, "source_file": "Ultimate Mana Potion", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 23373 for Ultimate Mana Potion."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-12000-12499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 23373 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 11, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Rotrender Scalp."},
+      {"source_index": 8, "source_file": "Rotrender Scalp", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 50065 for Rotrender Scalp."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-27500-27999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 50065 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 12, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Diabolic Skull."},
+      {"source_index": 9, "source_file": "Diabolic Skull", "source_line": 5, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 34025 for Diabolic Skull."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-20500-20999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 34025 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 13, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Ultimate Spirit Potion."},
+      {"source_index": 10, "source_file": "Ultimate Spirit Potion", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 23374 for Ultimate Spirit Potion."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-12000-12499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 23374 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 14, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Golden Skull."},
+      {"source_index": 11, "source_file": "Golden Skull", "source_line": 5, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 35580 for Golden Skull."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-21000-21499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 35580 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 15, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Giant Ruby."},
+      {"source_index": 12, "source_file": "Giant Ruby", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 30059 for Giant Ruby."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 30059 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 16, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Rotrender Claw."},
+      {"source_index": 13, "source_file": "Rotrender Claw", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 50066 for Rotrender Claw."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-27500-27999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 50066 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 17, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Giant Amethyst."},
+      {"source_index": 14, "source_file": "Giant Amethyst", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 32622 for Giant Amethyst."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-19500-19999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 32622 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 18, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Giant Emerald."},
+      {"source_index": 15, "source_file": "Giant Emerald", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 30060 for Giant Emerald."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 30060 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 19, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Ultimate Health Potion."},
+      {"source_index": 16, "source_file": "Ultimate Health Potion", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 7643 for Ultimate Health Potion."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-31500-31999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 7643 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 20, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Giant Sword."},
+      {"source_index": 17, "source_file": "Giant Sword", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3281 for Giant Sword."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-20000-20499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3281 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 21, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Demonwing Axe."},
+      {"source_index": 18, "source_file": "Demonwing Axe", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 8098 for Demonwing Axe."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-32000-32499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 8098 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 22, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Giant Topaz."},
+      {"source_index": 19, "source_file": "Giant Topaz", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 32623 for Giant Topaz."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-19500-19999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 32623 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 23, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Golden Legs."},
+      {"source_index": 20, "source_file": "Golden Legs", "source_line": 5, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3364 for Golden Legs."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-20000-20499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3364 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 24, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Mastermind Shield."},
+      {"source_index": 21, "source_file": "Mastermind Shield", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3414 for Mastermind Shield."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-20500-20999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3414 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 25, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Demon Shield."},
+      {"source_index": 22, "source_file": "Demon Shield", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3420 for Demon Shield."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-20500-20999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3420 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 26, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Demon in a Golden Box."},
+      {"source_index": 23, "source_file": "Demon in a Golden Box", "source_line": 3, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 50063 for Demon in a Golden Box."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-27500-27999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 50063 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 27, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Demonbone."},
+      {"source_index": 24, "source_file": "Demonbone", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 7431 for Demonbone."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-31000-31499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 7431 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 28, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Demonbone Amulet."},
+      {"source_index": 25, "source_file": "Demonbone Amulet", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3019 for Demonbone Amulet."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3019 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 29, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Demonrage Sword."},
+      {"source_index": 26, "source_file": "Demonrage Sword", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 7382 for Demonrage Sword."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-31000-31499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 7382 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 30, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Golden Sickle."},
+      {"source_index": 27, "source_file": "Golden Sickle", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3306 for Golden Sickle."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-20000-20499.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3306 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 31, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Magic Plate Armor."},
+      {"source_index": 28, "source_file": "Magic Plate Armor", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 3366 for Magic Plate Armor."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-20500-20999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 3366 exists in content/items."},
+      {"source_index": 3, "source_file": "Loot Statistics:Rotrender Scourge of Azzilon", "source_line": 32, "source_field": "kills with item", "kind": "field", "status": "metadata_only", "resolution": "Sample drop count and quantity if stated for Rotrender's Sceptre."},
+      {"source_index": 29, "source_file": "Rotrender's Sceptre", "source_line": 6, "source_field": "itemid", "kind": "field", "status": "metadata_only", "resolution": "Page item ID 50051 for Rotrender's Sceptre."},
+      {"source_index": 2, "source_file": "content/items/definitions/items-27500-27999.json", "source_line": 1, "source_field": "definition.identity.key", "kind": "field", "status": "metadata_only", "resolution": "Canonical Item 50051 exists in content/items."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "max_health", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "experience", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "armor", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defense", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 50, "source_field": "initial_health", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "D44 uses the same authored base HP for initial and maximum health."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "health_hidden", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "is_familiar", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "resistances", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1213, "source_field": "conditions", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Derive the invisible condition entry from the known sense-invisible flag."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "damage_types", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "can_walk", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_creatures", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "hostile", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1055, "source_field": "flee_health", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1144, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "light", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "audio", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio", "resolution": "Authoring fallback. Use the existing importer default where Global evidence is absent."}
+    ]
+  },
+  "source_evidence": {
+    "wiki_actualname": null,
+    "wiki_infobox_name": "Rotrender Scourge of Azzilon",
+    "client_2026_12_01": {
+      "table": "bosses",
+      "source_index": 410,
+      "source_id": 2633,
+      "name": "Rotrender Scourge Of Azzilon",
+      "record_sha256": "9892b5eec90e762450dc07f3684e407afbc40b11b6e5cc6593311c2a7961ff70",
+      "look_hex": "08a60e120808001000180020001800"
+    },
+    "client_15_30": {
+      "file": "imports/cipsoft-staticdata/bosses/bosses-00250-00446.json",
+      "source_id": 2633,
+      "name": "Rotrender Scourge Of Azzilon",
+      "record_sha256": "9892b5eec90e762450dc07f3684e407afbc40b11b6e5cc6593311c2a7961ff70"
+    },
+    "wiki_race_id": 2633,
+    "race_id": 2633,
+    "implemented": "14.12.95abf3",
+    "creatureclass": "Demons",
+    "primarytype": "Demon Lords",
+    "spawntype": "Raid",
+    "attacktype": "Melee",
+    "maxdmg": "{{Max Damage|physical=4000|earth=4000|death=9500|lifedrain=8500}}",
+    "boss": true,
+    "usespells": true,
+    "paralysis_immune": true,
+    "uncertain_modifiers": {
+      "physical": "35%?",
+      "earth": "35%?",
+      "fire": "35%?",
+      "death": "35%?",
+      "energy": "35%?",
+      "holy": "35%?",
+      "ice": "35%?",
+      "life_drain": "35%?",
+      "drowning": "35%?",
+      "healing": "35%?"
+    },
+    "walksthrough": "Fire, Energy, Poison",
+    "walksaround": "--",
+    "client_outfit": {
+      "look_type": 1830,
+      "palette": {
+        "head": 0,
+        "body": 0,
+        "legs": 0,
+        "feet": 0
+      },
+      "addons": 0
+    },
+    "voices_observed": true,
+    "abilities": [
+      {
+        "kind": "ability",
+        "name": "Can inflict fear",
+        "line": 16,
+        "condition": "feared"
+      },
+      {
+        "kind": "melee",
+        "name": "Melee",
+        "line": 17,
+        "observed_magnitude_or_effect": "1300-4000+",
+        "element": "physical"
+      },
+      {
+        "kind": "healing",
+        "name": "Self Healing",
+        "line": 18,
+        "observed_magnitude_or_effect": "1000-599999",
+        "element": "healing"
+      },
+      {
+        "kind": "ability",
+        "name": "Root Explosion",
+        "line": 19,
+        "condition": "rooted",
+        "wiki_scene": {
+          "spell": "rotrenderroot",
+          "effect": "Rooting Effect",
+          "look_direction": "east"
+        }
+      },
+      {
+        "kind": "ability",
+        "name": "Cloud Beam",
+        "line": 21,
+        "observed_magnitude_or_effect": "?-6300+",
+        "element": "life drain",
+        "wiki_scene": {
+          "spell": "8sqmbeam",
+          "effect": "Candy Floss Effect",
+          "look_direction": "east"
+        }
+      },
+      {
+        "kind": "ability",
+        "name": "Poison Chain",
+        "line": 23,
+        "observed_magnitude_or_effect": "3600+",
+        "element": "earth",
+        "wiki_scene": {
+          "spell": "chainspell",
+          "effect": "Chain Effect (Green)",
+          "look_direction": "east"
+        }
+      },
+      {
+        "kind": "ability",
+        "name": "Death Explosion",
+        "line": 25,
+        "observed_magnitude_or_effect": "6000+",
+        "element": "death",
+        "wiki_scene": {
+          "spell": "3sqmball2self",
+          "effect": "Death Effect",
+          "look_direction": "east"
+        }
+      },
+      {
+        "kind": "ability",
+        "name": "Life Drain Explosion",
+        "line": 27,
+        "observed_magnitude_or_effect": "6000+",
+        "element": "life drain",
+        "wiki_scene": {
+          "spell": "2sqmballself",
+          "effect": "Blood Effect",
+          "look_direction": "east"
+        }
+      },
+      {
+        "kind": "ability",
+        "name": "Poison Ball",
+        "line": 29,
+        "observed_magnitude_or_effect": "4000+",
+        "element": "earth",
+        "wiki_scene": {
+          "spell": "2sqmballtarget",
+          "effect": "Plant Effect",
+          "look_direction": "east",
+          "missile": "Earth Missile (Appearance)",
+          "missile_direction": "south-east",
+          "missile_distance": "2/2"
+        }
+      },
+      {
+        "kind": "ability",
+        "name": "Great Fire Explosion",
+        "line": 31,
+        "observed_magnitude_or_effect": "?",
+        "wiki_scene": {
+          "spell": "4sqmball2self",
+          "effect": "Fireball Effect",
+          "look_direction": "east"
+        }
+      },
+      {
+        "kind": "ability",
+        "name": "Grey Wave",
+        "line": 33,
+        "observed_magnitude_or_effect": "absorbs player charges",
+        "wiki_scene": {
+          "spell": "8sqmwave",
+          "effect": "Chain Effect (Grey)",
+          "look_direction": "east"
+        }
+      },
+      {
+        "kind": "ability",
+        "name": "Life Drain X Spell",
+        "line": 35,
+        "observed_magnitude_or_effect": "5000-8500+",
+        "element": "life drain",
+        "wiki_scene": {
+          "spell": "3sqmxspell",
+          "effect": "Blood Effect",
+          "look_direction": "east"
+        }
+      },
+      {
+        "kind": "ability",
+        "name": "Rotrender's Horn",
+        "line": 37,
+        "observed_magnitude_or_effect": "3000-9500+",
+        "element": "death",
+        "wiki_scene": {
+          "spell": "rotrenderhornspell",
+          "effect": "Fire Effect",
+          "look_direction": "east"
+        }
+      }
+    ],
+    "loot_sample": {
+      "kills": 41,
+      "version_label": "8.6",
+      "table_template": "Loot2_RC",
+      "source_index": 3,
+      "qualification": "The labelled version predates introduction. Retained as a sample observation only."
+    },
+    "loot_observations": [
+      {
+        "name": "Demonic Core Essence",
+        "sample_drops": 41,
+        "sample_quantity": "1-10",
+        "sample_line": 7,
+        "item_ids": [
+          49909
+        ]
+      },
+      {
+        "name": "Crystal Coin",
+        "sample_drops": 40,
+        "sample_quantity": "53-184",
+        "sample_line": 8,
+        "item_ids": [
+          3043
+        ]
+      },
+      {
+        "name": "Mighty Demonic Core Essence",
+        "sample_drops": 36,
+        "sample_quantity": "1",
+        "sample_line": 9,
+        "item_ids": [
+          50312
+        ]
+      },
+      {
+        "name": "Ultimate Mana Potion",
+        "sample_drops": 22,
+        "sample_quantity": "50-97",
+        "sample_line": 10,
+        "item_ids": [
+          23373
+        ]
+      },
+      {
+        "name": "Rotrender Scalp",
+        "sample_drops": 19,
+        "sample_quantity": "1",
+        "sample_line": 11,
+        "item_ids": [
+          50065
+        ]
+      },
+      {
+        "name": "Diabolic Skull",
+        "sample_drops": 16,
+        "sample_quantity": "1",
+        "sample_line": 12,
+        "item_ids": [
+          34025
+        ]
+      },
+      {
+        "name": "Ultimate Spirit Potion",
+        "sample_drops": 14,
+        "sample_quantity": "50-93",
+        "sample_line": 13,
+        "item_ids": [
+          23374
+        ]
+      },
+      {
+        "name": "Golden Skull",
+        "sample_drops": 13,
+        "sample_quantity": "1",
+        "sample_line": 14,
+        "item_ids": [
+          35580
+        ]
+      },
+      {
+        "name": "Giant Ruby",
+        "sample_drops": 10,
+        "sample_quantity": "1",
+        "sample_line": 15,
+        "item_ids": [
+          30059
+        ]
+      },
+      {
+        "name": "Rotrender Claw",
+        "sample_drops": 10,
+        "sample_quantity": "1",
+        "sample_line": 16,
+        "item_ids": [
+          50066
+        ]
+      },
+      {
+        "name": "Giant Amethyst",
+        "sample_drops": 8,
+        "sample_quantity": "1",
+        "sample_line": 17,
+        "item_ids": [
+          32622
+        ]
+      },
+      {
+        "name": "Giant Emerald",
+        "sample_drops": 8,
+        "sample_quantity": "1",
+        "sample_line": 18,
+        "item_ids": [
+          30060
+        ]
+      },
+      {
+        "name": "Ultimate Health Potion",
+        "sample_drops": 5,
+        "sample_quantity": "50-63",
+        "sample_line": 19,
+        "item_ids": [
+          7643
+        ]
+      },
+      {
+        "name": "Giant Sword",
+        "sample_drops": 4,
+        "sample_quantity": "1",
+        "sample_line": 20,
+        "item_ids": [
+          3281
+        ]
+      },
+      {
+        "name": "Demonwing Axe",
+        "sample_drops": 3,
+        "sample_quantity": "1",
+        "sample_line": 21,
+        "item_ids": [
+          8098
+        ]
+      },
+      {
+        "name": "Giant Topaz",
+        "sample_drops": 3,
+        "sample_quantity": "1",
+        "sample_line": 22,
+        "item_ids": [
+          32623
+        ]
+      },
+      {
+        "name": "Golden Legs",
+        "sample_drops": 3,
+        "sample_quantity": "1",
+        "sample_line": 23,
+        "item_ids": [
+          3364
+        ]
+      },
+      {
+        "name": "Mastermind Shield",
+        "sample_drops": 3,
+        "sample_quantity": "1",
+        "sample_line": 24,
+        "item_ids": [
+          3414
+        ]
+      },
+      {
+        "name": "Demon Shield",
+        "sample_drops": 2,
+        "sample_quantity": "1",
+        "sample_line": 25,
+        "item_ids": [
+          3420
+        ]
+      },
+      {
+        "name": "Demon in a Golden Box",
+        "sample_drops": 2,
+        "sample_quantity": "1",
+        "sample_line": 26,
+        "item_ids": [
+          50063
+        ]
+      },
+      {
+        "name": "Demonbone",
+        "sample_drops": 2,
+        "sample_quantity": "1",
+        "sample_line": 27,
+        "item_ids": [
+          7431
+        ]
+      },
+      {
+        "name": "Demonbone Amulet",
+        "sample_drops": 2,
+        "sample_quantity": "1",
+        "sample_line": 28,
+        "item_ids": [
+          3019
+        ]
+      },
+      {
+        "name": "Demonrage Sword",
+        "sample_drops": 2,
+        "sample_quantity": "1",
+        "sample_line": 29,
+        "item_ids": [
+          7382
+        ]
+      },
+      {
+        "name": "Golden Sickle",
+        "sample_drops": 2,
+        "sample_quantity": "1",
+        "sample_line": 30,
+        "item_ids": [
+          3306
+        ]
+      },
+      {
+        "name": "Magic Plate Armor",
+        "sample_drops": 1,
+        "sample_quantity": "1",
+        "sample_line": 31,
+        "item_ids": [
+          3366
+        ]
+      },
+      {
+        "name": "Rotrender's Sceptre",
+        "sample_drops": 1,
+        "sample_quantity": "1",
+        "sample_line": 32,
+        "item_ids": [
+          50051
+        ]
+      }
+    ],
+    "loot_disposition": "Boss rewards require their encounter or reward table. Item IDs and observed quantities are retained."
+  },
+  "authoring_fallbacks": [
+    "/dependencies/formulas/0/magnitude",
+    "/monster/behavior/attacks/0/interval_ms",
+    "/monster/behavior/attacks/0/chance_percent",
+    "/dependencies/abilities/1/range_tiles",
+    "/dependencies/abilities/1/needs_direction",
+    "/monster/behavior/defenses/0/interval_ms",
+    "/monster/behavior/defenses/0/chance_percent",
+    "/monster/creature/stats/max_health",
+    "/monster/creature/stats/experience",
+    "/monster/creature/stats/speed",
+    "/monster/creature/stats/armor",
+    "/monster/creature/stats/defense",
+    "/monster/creature/stats/critical_chance_percent",
+    "/monster/creature/flags/attackable",
+    "/monster/creature/flags/health_hidden",
+    "/monster/creature/summoning/is_familiar",
+    "/monster/creature/damage_reflection",
+    "/monster/creature/healing_from_damage",
+    "/monster/creature/resistances",
+    "/monster/creature/immunities/damage_types",
+    "/monster/behavior/movement/can_walk",
+    "/monster/behavior/movement/pass_through",
+    "/monster/behavior/movement/push_creatures",
+    "/monster/behavior/targeting/hostile",
+    "/monster/behavior/targeting/can_target",
+    "/monster/behavior/targeting/target_distance_tiles",
+    "/monster/behavior/targeting/static_attack_chance_percent",
+    "/monster/behavior/targeting/flee_health",
+    "/monster/behavior/event_bindings",
+    "/monster/presentation/appearance/visual_effect_bindings",
+    "/monster/presentation/light",
+    "/monster/presentation/audio"
+  ],
+  "global_evidence_gaps": [
+    "HP",
+    "experience",
+    "speed",
+    "armor",
+    "mitigation",
+    "modifiers for physical, earth, fire, death, energy, holy, ice, life drain, drowning, mana drain, healing",
+    "voice timing and recording bindings",
+    "ability timing, chance and unquantified mechanics",
+    "reward table mechanics and configured drop chances"
+  ]
+}

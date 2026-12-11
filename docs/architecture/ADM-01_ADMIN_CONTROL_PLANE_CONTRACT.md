@@ -1,6 +1,6 @@
 # ADM-01: Admin control plane contract (Platform console ↔ Game admin agent)
 
-- Status: Candidate contract, direction accepted by ADR-0023; `ImplementationStatus: NOT_STARTED`
+- Status: Accepted Phase-2 contract: catalog, schemas and signed vectors frozen at `oteryn.admin-control.v1`; executors pending. Phase-1 reads implemented by ADM-G3 (coverage and unavailable fields in the contract README).
 - Date: 2026-11-05
 - Owner: Game (agent, catalog, policy, execution); Platform (console, identity, approvals, request store)
 - Contract id: `oteryn.admin-control.v1`
@@ -145,7 +145,7 @@ Notation: `C` command, `Q` query; class is the minimum (Game may raise it, never
 |---|---|---|---|---|---|
 | `node.list` / `node.get` | Q | R0 | `game.node.read` | 1 | host, build, uptime, assignment, readiness, resource use |
 | `node.drain` | C | R2 | `game.node.ops` | 2 | stop admission, let sessions finish or move, seal gameplay |
-| `node.start` / `node.stop` / `node.restart` | C | R3 | `game.node.ops` | 2 | via host supervisor; stop = graceful SIGTERM path (flush, readiness withdrawal) |
+| `node.start` / `node.stop` / `node.restart` | — | — | — | ADM-03 | moved to the separate host-lifecycle contract (PR-B); not ADM-01 Phase-2 operations |
 | `node.update` | C | R4 | `game.node.deploy` | 5 | switch to a signed, pinned build from the release channel; disabled until owner enables deploy |
 | `node.enroll` | C | R4 | `game.node.admin` | 4 | issue one-time enrolment token for a new host agent; certificate issued by operator PKI |
 | `node.remove` | C | R4 | `game.node.admin` | 4 | drain, revoke assignments and launch authorisation, revoke agent certificate |
@@ -213,9 +213,10 @@ Transport for the accepted Platform Game Enforcement Command contract: same `ope
 | `sanction.list` | Q | R1 | `game.sanction.read` | 1 | active and historical sanctions of a character/account |
 | `sanction.mute` / `.unmute` | C | R2 | `game.sanction.write` | 2 | existing staff mute semantics, any duration up to policy max |
 | `sanction.jail` / `.release` | C | R3 | `game.sanction.write` | 3 | jail position and timer |
-| `sanction.ban.character` / `.account` | C | R3 | `game.sanction.ban` | 2 | ban with expiry or permanent; immediate session fence |
+| `sanction.ban.character` | C | R3 | `game.sanction.ban` | 2 | Character ban with expiry or permanent and an immediate session fence in the Game Enforcement store |
+| `sanction.ban.account` | C | R3 | `game.sanction.ban` | 2 | Legacy ADM receipt recovery. Route new account-ban applies to Platform enforcement (ADM-02 §10). |
 | `sanction.namelock` | C | R3 | `game.sanction.write` | 3 | force rename at next login |
-| `sanction.revoke` | C | R3 | `game.sanction.ban` | 2 | new decision revision lifting the sanction |
+| `sanction.revoke` | C | R3 | `game.sanction.ban` | 2 | `ban_character` advances the decision revision and lifts a Character ban. `ban_account` is for legacy ADM receipt recovery. Route new account-ban lifts to Platform enforcement (ADM-02 §10). |
 | `sanction.notation.add` | C | R2 | `game.sanction.write` | 2 | note visible to staff |
 
 ### 6.8 Live world operations
@@ -310,3 +311,132 @@ Suggested roles (Platform keeps its closed-list RBAC; `platform_admin` is not a 
 ## 11. Versioning
 
 Additive changes (new operation, new optional field) keep `v1`; the agent advertises operations and versions in `hello`. A breaking change to an operation increments `operation_version`; the agent may serve two versions during migration. A breaking change to the envelope requires `oteryn.admin-control.v2`.
+
+
+## 12. Phase 2 decisions
+
+Phase 2 is accepted as a public contract, not activated in production. Its
+catalog, 86 schema files and 52 signed Phase-2 vectors are frozen at this
+version. Extracted result bodies and `docs/contracts/admin-control/v1/LOCK.md`
+make the consumer fixtures reviewable and detect byte drift. The lock is an
+integrity manifest, not permission to change a frozen schema or vector.
+Platform's existing per-file pins refer to Game commit `3d4ea6ed`; this
+acceptance does not silently advance those pins.
+
+Executors remain pending: PR-C1 owns view-based reads/analytics and ops reads,
+PR-C2 the gold-movement ledger and its first writers, PR-D world/node mutations,
+PR-E player/sanction operations, and PR-F host lifecycle under the separate
+ADM-03 contract established by PR-B. Hello continues to omit Phase 2 until
+its executors land. ADM-G3 already implements the Phase-1 reads documented in
+the README; `admin.agent.list` and `analytics.catalog` remain outside that
+slice. Production activation and GM observe are outside this acceptance.
+
+### 12.1 Analytics v2 data sources (G1)
+
+Use read-only views over existing Game tables first. The agent never writes
+analytics source data or repairs authoritative state. All migrations below
+are under `apps/game-server/migrations/`; deployed definitions, including later
+extensions, govern the view. Amounts use decimal-string wire fields and the
+pinned content's coin denominations (gold/platinum/crystal = 1/100/10,000).
+
+| Query | Existing tables and columns aggregated | Scope and accounting |
+|---|---|---|
+| `gold_supply` | `game_item_instances(world_id, item_instance_id, definition_production_key, quantity, lifecycle)` (0010); `game_account_bank_balances(account_id, world_id, balance)` (0071); `game_market_offers(world_id, escrow_gold, held_credit_gold)` (0155/0191); `game_guild_bank_balances(guild_id, balance)` and `game_guild_disband_claims(world_id, amount)` joined to `game_guilds` (0174) | Current circulating coin holdings plus bank, guild and market custody, each counted once; bank balances are Account/World, not per Character. Historical buckets require a proven baseline and movement coverage, not today's balance repeated into the past. |
+| `gold_sources_sinks` | `game_item_fee_burns(world_id, occurred_at, cause_kind, fee_gold_units, burned_gold_units, change_gold_units, bank_debit_gold_units)` (0023/0031/0072); `game_item_fee_burn_lines(coin_worth, quantity_before, quantity_after)`; `game_npc_trades(world_id, occurred_at, side, total_gold_units, burned_gold_units, minted_gold_units)` and `game_npc_trade_lines(line_kind, coin_worth, quantity_before, quantity_after)` (0082 and extensions); `game_market_settlements(world_id, occurred_at_us, fee)` (0191); `game_item_mint_receipts(transaction_id, occurred_at)` joined to item definitions and retained `game_item_audit_outbox(envelope, occurred_at)` (0010) | Fee sink is burned minus change plus bank debit; NPC buy/sell nets change, not gross coin churn. Bank deposit/withdraw/transfer (`game_account_bank_operations.kind`, `game_account_bank_entries.balance_before/balance_after`, 0071) and market settlement transfers are neutral, not mint/burn. Classify only proven source evidence. |
+| `item_supply_by_type` | `game_item_instances(world_id, item_instance_id, definition_production_key, definition_revision_ref, quantity, lifecycle)` (0010); `game_character_stash_balances(world_id, definition_key, definition_revision, quantity)` (0189); `game_character_stash_entries(quantity_before, quantity_after)` joined to `game_character_stash_operations.occurred_at` for retained changes | Count live instances once regardless of location, plus virtual stash units; do not add container/depot location rows as extra items. Definition-to-type mapping uses the pinned content. Historical buckets use retained typed item evidence only; missing history is not a zero. |
+| `market_price_series` | `game_market_history(transaction_id, offer_id, amount, price, occurred_at_us)` joined to `game_market_offers(world_id, definition_key)` and `game_market_settlements(kind)` (0155/0191, indexes 1713) | Executed unit prices only, not open offers; deduplicate Character history sides (including automatic matches across two offers) by settlement `transaction_id` before min/median/max. |
+| `market_volume` | Same history/offer/settlement joins: `transaction_id`, `amount`, `price`, `occurred_at_us`, `world_id`, `definition_key`, settlement `kind` (0155/0191/1713) | Executions only (settlement kinds 2/5), counted once per economic trade; quantity and amount × price are not doubled by buyer/seller rows. |
+| `npc_trade_flow` | `game_npc_trades(world_id, npc_key, side, item_definition_production_key, item_units, unit_price, total_gold_units, occurred_at)` and `game_npc_trade_lines(transaction_id, line_kind, quantity_before, quantity_after)` (0082); `fluid_subtype` (1346), `full_charges` (1347), extended quantities (2855) | Bucket by NPC, item and direction; use actual `item_units`, not an assumed single stack or the original 100-unit ceiling. Preserve subtype/revision interpretation from pinned content. |
+| `top_wealth` | Character-owned coin instances reached via `game_item_container_slots(character_id, item_instance_id)` / `game_item_container_entries(character_id, parent_item_instance_id)` (0011), `game_item_character_depot_locations(character_id, town_id, box_number)` (0151), and other owned custody roots; `game_character_roots(character_id, account_id, world_id)` (0005); `game_account_bank_balances(account_id, world_id, balance)` (0071) | Pseudonymous Character ranking with explicit valuation scope; Account/World bank value must not be copied to every Character. Attribute it once to a stable representative Character per Account/World and declare that convention in the metric revision. Exclude guild and unowned ground value; cap at the signed 1–100 limit. |
+
+The exact gap is complete, source-attributed historical `gold_sources_sinks`
+and the corresponding historical `gold_supply` series across all producers:
+current item quantities/balances are mutable snapshots, mint receipts retain
+bindings/digests rather than a universal before/after gold amount, and the
+0010 item audit outbox has a 90-day expiry (0071 bank audit has 30 days),
+shorter than the permitted 400-day query window. Existing fee/NPC/market
+receipts answer their own scopes but cannot prove every global historical
+mint/burn after that evidence expires. PR-C2 therefore adds **one gold-movement
+ledger migration (persistence risk)** with an explicit, persisted
+`coverage_start`. It is populated transactionally by owning Game writers,
+never by the read-only agent. The first writers are only the fee
+(burn/change/bank-debit), NPC-trade and market paths. Other gold-moving
+writers join later, one per change. The ledger distinguishes transfers
+from creation/destruction and deduplicates against the existing receipts of
+those three paths. There is no backfill: history before `coverage_start` is
+never reconstructed from current state or expired evidence.
+`gold_sources_sinks` sets `completeness` to `PARTIAL` (never a complete
+value) for any window that begins before `coverage_start`, and for any
+requested source class that has no ledger writer yet. Rows are returned only
+for covered buckets and sources. `watermark` keeps its freshness meaning.
+The frozen v1 result schema has no `coverage_start` field, so v1 conveys the
+gap through `completeness` only. Returning `coverage_start` itself needs a
+new result-schema version, which is out of this acceptance and follows as a
+separate contract change.
+No other new analytics persistence is accepted here: PR-C1 answers the other
+six queries from views over existing tables. For missing historical item
+buckets, report the ANL-03 completeness and watermark honestly or reject an
+unanswerable range; never fabricate complete history from current state.
+
+### 12.2 Ops sources (G2)
+
+`ops.metrics.series` scrapes the owning node's `/metrics` into an agent-local
+in-memory ring: one sample per 10 seconds, at most 32 allowlisted series per
+node, at most 64 configured nodes, at most 360 samples per series (one-hour
+retention), and a hard 32 MiB total allocation budget including metadata.
+Reject configuration exceeding the budget; evict oldest samples on time or
+capacity pressure, and return null/gaps for missing samples. Restart loses
+this diagnostic history. No external metrics service is required.
+
+`ops.logs.tail` reads a configured file or journald and constructs only the
+closed diagnostic `Line` fields through a deny-by-default redaction allowlist.
+Only explicitly approved diagnostic tokens/fields may leave the node; raw
+free-form messages are not forwarded. Bearer tokens, seed material and
+Authorization lines are always dropped, even if another rule would allow
+them. Redaction precedes buffering and result signing; retain the schema's
+2,000-line response bound and target/time filters. `ops.alerts.list` and
+`ops.alerts.ack` use an agent-local alert table with durable acknowledgement
+state and bounded pagination. None of these operations adds an external service.
+
+### 12.3 Running-node command path (G3)
+
+`world.broadcast`, `world.motd.set`, `world.save_now`, `world.state.set`,
+`world.restart`, `node.drain`, `player.kick`, `player.message` and
+`player.teleport` reach the running node through a durable agent → node
+command path. Acceptance means durable admission, not completion. Long work
+returns `accepted`, reports `in_progress`, and ends in one recorded final
+status (§4). Recovery resumes or reconciles the same operation after loss of
+an acknowledgement; it never repeats a completed effect under a new id.
+
+Every mutation is recorded in `admin_command_ledger`; a DB effect and its
+ledger record commit in the same transaction. Runtime effects require a
+durable completion receipt before success is reported. Character effects
+compare the current session generation at execution, including after a
+reconnect or retry; stale work cannot affect the replacement session.
+Idempotency uses §3's operation id and canonical binding: identical retries
+return the recorded outcome, changed bindings fail
+`ADM_IDEMPOTENCY_CONFLICT`. A conflicting operation holds a per-target lock
+and returns retryable `ADM_BUSY` to other commands; reconnects do not bypass
+that lock. Cancellation and recovery use declared safe points (before
+admission closure, after drain, after save), never interrupt an atomic DB
+effect or claim a save/restart succeeded before its receipt exists.
+
+`sanction.*` reuses the existing `platform_enforcement_commands` semantics
+implemented by migration `2835_platform_enforcement_commands.sql`, including
+its `game_platform_enforcement_*` receipt/stream/outbox evidence. Preserve
+`operation_id` (bound to `admin_operation_id`), `sanction_stream_id`,
+`decision_revision`, restrictive fencing, conflict handling and ordering.
+ADM transport is not a second sanction execution path. A profile not yet
+supported by Enforcement Command remains unavailable until PR-E adds its
+accepted profile; forms alone do not authorize execution.
+
+### 12.4 Host lifecycle boundary
+
+The `node.start` / `node.stop` / `node.restart` entries formerly in §6.3 move
+to the separate **ADM-03 host-lifecycle contract** (PR-B), with execution in
+PR-F. ADM-01 retains `node.drain` and the world-level restart orchestration;
+any host process transition required by `world.restart` delegates to ADM-03
+and waits for its receipt. No host lifecycle operation is advertised by this
+acceptance. Platform source reference (not copied): Oteryn-Platform
+`docs/architecture/LIVEOPS_ARCHITECTURE.md`, blob
+`b541dbcac9d455339c069e30bb97ebc46196f9ea`, section **Game-server management**.

@@ -1,0 +1,536 @@
+//! Preserve a foreground purchase while its existing journal/outbox owns fulfilment.
+use super::*;
+use super::super::server_modal::store::Completion;
+use crate::durability::{DurabilityError, store::StoreDurabilityError};
+use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure};
+use std::sync::Mutex;
+
+#[derive(Clone, Default)]
+pub(in crate::gameplay_transport) struct Recovery(Arc<Mutex<State>>);
+
+impl Recovery {
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) fn same_owner(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) fn was_issued(&self) -> bool {
+        self.0.lock().is_ok_and(|state| state.issued)
+    }
+
+    pub(in crate::gameplay_transport) fn matches(
+        &self,
+        command: CommandRef,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        command_type: u32,
+        payload: &[u8],
+    ) -> bool {
+        self.0.lock().is_ok_and(|state| {
+            state
+                .original
+                .as_ref()
+                .is_some_and(|(admitted, original, kind, wire)| {
+                    *original == command
+                        && admitted.item_fence == Some(fence)
+                        && *kind == command_type
+                        && wire == payload
+                })
+        })
+    }
+}
+
+#[derive(Default)]
+struct State {
+    journal: Option<PurchaseRequest>,
+    platform: bool,
+    token: bool,
+    failure: bool,
+    definitive: bool,
+    issued: bool,
+    attempt_value_issued: bool,
+    pending_noncommit_probe: bool,
+    owns_command: bool,
+    original: Option<(AdmittedSession, CommandRef, u32, Vec<u8>)>,
+    recovering: bool,
+    delivery_refused: bool,
+    restore_conflict: bool,
+    modal: Option<Completion>,
+}
+
+tokio::task_local! {
+    static PURCHASE: Recovery;
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static STALL_ANSWER_WRITE: ();
+    pub(in crate::gameplay_transport) static LOSE_TOKEN_COMMIT: ();
+    pub(in crate::gameplay_transport) static NONCOMMIT_PROBE_BARRIER: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
+fn update(f: impl FnOnce(&mut State)) {
+    let _ = PURCHASE.try_with(|recovery| {
+        if let Ok(mut state) = recovery.0.lock() {
+            f(&mut state);
+        }
+    });
+}
+
+pub(super) fn journal(request: &PurchaseRequest, token: bool) {
+    update(|state| {
+        state.journal = Some(request.clone());
+        state.token = token;
+    });
+}
+
+/// Capture a validated request before waiting for the Platform client.
+pub(super) fn platform(
+    _binding: &rules::PurchaseStoreOffer,
+    request: &PurchaseRequest,
+    _world: [u8; 16],
+    _currency: &str,
+    _unit: &str,
+) {
+    journal(request, false);
+}
+
+/// The remote purchase can debit from this point; waiting for its client lock cannot.
+pub(super) fn platform_sent() {
+    let mut owns_command = false;
+    update(|state| {
+        owns_command = state.owns_command;
+        state.platform = true;
+        if owns_command {
+            state.issued = true;
+            state.attempt_value_issued = true;
+            state.definitive = false;
+        }
+    });
+    if owns_command {
+        super::super::record_unresolved();
+    }
+}
+
+/// Only the retained original owner may retry under its reconnectable session.
+pub(super) fn recovering(admitted: AdmittedSession) -> bool {
+    PURCHASE
+        .try_with(|recovery| {
+            recovery.0.lock().is_ok_and(|state| {
+                state.recovering
+                    && state.original.as_ref().is_some_and(|(original, _, _, _)| {
+                        original.game_session_id == admitted.game_session_id
+                            && original.item_fence == admitted.item_fence
+                    })
+            })
+        })
+        .unwrap_or(false)
+}
+
+pub(super) fn flag(error: &StoreDurabilityError) {
+    if let StoreDurabilityError::Unavailable(error) = error {
+        flag_durable(error);
+    }
+}
+
+pub(super) fn flag_durable(error: &DurabilityError) {
+    super::super::flag_checkout_ref(error);
+    update(|state| {
+        state.failure = true;
+        state.definitive = matches!(
+            error,
+            DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout
+        );
+    });
+}
+
+fn issued(command: CommandRef) {
+    let mut value_write = false;
+    update(|state| {
+        // A reservation COMMIT can authorize a later debit. Its lost acknowledgement
+        // belongs to this command just as a debit or delivery COMMIT does.
+        value_write = state.owns_command;
+        if value_write {
+            state.issued = true;
+            state.attempt_value_issued = true;
+            state.definitive = false;
+        }
+    });
+    if value_write {
+        super::super::command_write::record_house_commit_issue(command);
+    }
+}
+
+pub(in crate::gameplay_transport) async fn execute(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command_id: u64,
+    command_type: u32,
+    payload: &[u8],
+    modal: Option<Completion>,
+) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
+    let (Some(fence), Ok(id)) = (admitted.item_fence, CommandId::new(command_id)) else {
+        return ReceiptOutcome::Committed(REJECTED);
+    };
+    let command = CommandRef::new(admitted.game_session_id, id);
+    let Some(recovery) = owner.states.command_ingress.bind_store_purchase(
+        command,
+        fence,
+        command_type,
+        payload,
+        || {
+            let recovery = Recovery::default();
+            if let Ok(mut state) = recovery.0.lock() {
+                state.modal = modal;
+                state.owns_command = true;
+                state.original = Some((admitted, command, command_type, payload.to_vec()));
+            }
+            recovery
+        },
+    ) else {
+        return ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::RetainedOwner);
+    };
+    run_attempt(owner, admitted, command, command_type, payload, &recovery).await
+}
+
+/// Both entry and resume preserve the same issue facts and classify this attempt.
+async fn run_attempt(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command: CommandRef,
+    command_type: u32,
+    payload: &[u8],
+    recovery: &Recovery,
+) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
+    let (terminal, modal) = {
+        let Ok(state) = recovery.0.lock() else {
+            return unresolved();
+        };
+        (
+            state.delivery_refused || state.restore_conflict,
+            state.modal.clone(),
+        )
+    };
+    let outcome = if terminal {
+        classify_attempt(owner, recovery, REJECTED).await
+    } else {
+        checkout_attempt(owner, admitted, command, command_type, payload, recovery, modal.as_ref())
+            .await
+    };
+    match modal {
+        Some(modal) => modal.settle(owner, outcome),
+        None => outcome,
+    }
+}
+
+async fn checkout_attempt(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command: CommandRef,
+    command_type: u32,
+    payload: &[u8],
+    recovery: &Recovery,
+    modal: Option<&Completion>,
+) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
+    let (pending_noncommit_probe, was_issued, token, journal) = {
+        let Ok(mut state) = recovery.0.lock() else {
+            return unresolved();
+        };
+        if !state.pending_noncommit_probe {
+            state.failure = false;
+            state.definitive = false;
+            state.attempt_value_issued = false;
+        }
+        (state.pending_noncommit_probe, state.issued, state.token, state.journal.clone())
+    };
+    // A token purchase has one atomic writer. After possible issuance it can
+    // only settle from the original receipt, including a locked miss.
+    if pending_noncommit_probe || (was_issued && token) {
+        return resolve_noncommit_probe(owner, recovery).await;
+    }
+    if was_issued {
+        let Some(journal) = journal else {
+            return unresolved();
+        };
+        // Continue fulfilment only for a durably accepted request. In particular,
+        // a failed first reservation may never lead to a first Platform debit here.
+        match owner.root.read_store_purchase_state(journal).await {
+            Ok(Some(_)) => {}
+            Ok(None) | Err(StoreDurabilityError::ConflictingBinding) => {
+                return ReceiptOutcome::Committed(REJECTED);
+            }
+            Err(error) => {
+                flag(&error);
+                return unresolved();
+            }
+        }
+    }
+    let (execute_type, execute_payload) = match modal {
+        Some(modal) => (wire::COMMAND_TYPE_STORE_PURCHASE, modal.purchase.as_slice()),
+        None => (command_type, payload),
+    };
+    let reply = PURCHASE
+        .scope(
+            recovery.clone(),
+            crate::durability::observe_store_command_commit(
+                command,
+                issued,
+                super::execute(
+                    owner,
+                    admitted,
+                    command.command_id().get(),
+                    execute_type,
+                    execute_payload,
+                ),
+            ),
+        )
+        .await;
+    classify_attempt(owner, recovery, reply).await
+}
+
+fn unresolved() -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
+    super::super::command_write::unresolved_write()
+        .unwrap_or(ReceiptOutcome::ReceiptReadFailed(
+            ReceiptReadFailure::RetainedOwner,
+        ))
+        .map(|()| REJECTED)
+}
+
+async fn classify_attempt(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    recovery: &Recovery,
+    reply: (CommandStatus, Vec<u8>),
+) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
+    let (delivery_refused, restore_conflict, admitted) = {
+        let Ok(state) = recovery.0.lock() else {
+            return unresolved();
+        };
+        (
+            state.delivery_refused,
+            state.restore_conflict,
+            state.original.as_ref().map(|original| original.0),
+        )
+    };
+    if delivery_refused || restore_conflict {
+        let Some(admitted) = admitted else {
+            return unresolved();
+        };
+        super::super::record_committed();
+        let code = if restore_conflict {
+            wire::StorePurchaseCode::OfferUnavailable
+        } else {
+            wire::StorePurchaseCode::PaidAwaitingDelivery
+        };
+        return ReceiptOutcome::Committed(purchase_refusal(
+            admitted
+                .continuity
+                .selected_capabilities
+                .contains(wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1),
+            code,
+        ));
+    }
+    if reply.0 == CommandStatus::Accepted {
+        super::super::record_committed();
+        return ReceiptOutcome::Committed(reply);
+    }
+    {
+        let Ok(mut state) = recovery.0.lock() else {
+            return unresolved();
+        };
+        if state.definitive && state.attempt_value_issued && state.token && !state.platform {
+            // Keep this fact through unreadable receipts and later resume turns.
+            // Recovery must finish the probe instead of reissuing the debit.
+            state.pending_noncommit_probe = true;
+        } else if state.issued {
+            return unresolved();
+        } else if state.failure && !state.definitive {
+            return ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable);
+        } else {
+            return ReceiptOutcome::Committed(reply);
+        }
+    }
+    resolve_noncommit_probe(owner, recovery).await
+}
+
+async fn resolve_noncommit_probe(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    recovery: &Recovery,
+) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
+    let journal = {
+        let Ok(state) = recovery.0.lock() else {
+            return unresolved();
+        };
+        let Some(journal) = state.journal.clone() else {
+            return unresolved();
+        };
+        journal
+    };
+    #[cfg(test)]
+    if let Ok(barrier) = NONCOMMIT_PROBE_BARRIER.try_with(std::sync::Arc::clone) {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
+    // A replay may also COMMIT after reading an earlier saved debit. Serialize
+    // with its request lock before treating the retry's rollback as absence.
+    match owner.root.read_store_purchase_answer(journal).await {
+        Ok(Some(bytes)) if wire::decode_purchase_result(&bytes).is_ok() => {
+            super::super::record_committed();
+            ReceiptOutcome::Committed((CommandStatus::Accepted, bytes))
+        }
+        Ok(None) => ReceiptOutcome::Committed(REJECTED),
+        Ok(Some(_)) => unresolved(),
+        Err(error) => {
+            flag(&error);
+            unresolved()
+        }
+    }
+}
+
+pub(in crate::gameplay_transport) async fn recover(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    command: CommandRef,
+    recovery: &Recovery,
+) -> Option<()> {
+    let (was_issued, original) = {
+        let mut state = recovery.0.lock().ok()?;
+        let original = state.original.clone()?;
+        if original.1 != command {
+            return None;
+        }
+        state.recovering = true;
+        (state.issued, original)
+    };
+    if !was_issued {
+        return owner
+            .states
+            .command_ingress
+            .complete_reconciled(command, true, &[]);
+    }
+    let (admitted, original, command_type, payload) = original;
+    // The original Store owner replays its exact request, journal and complete
+    // fulfilment. A saved Platform answer alone cannot prove item delivery.
+    match run_attempt(owner, admitted, original, command_type, &payload, recovery).await {
+        ReceiptOutcome::Committed((status, payload)) => {
+            if status == CommandStatus::Accepted
+                && command_type == wire::COMMAND_TYPE_STORE_PURCHASE
+            {
+                wire::decode_purchase_result_selected(
+                    admitted
+                        .continuity
+                        .selected_capabilities
+                        .contains(wire::CAPABILITY_STORE_PAID_AWAITING_DELIVERY_V1),
+                    &payload,
+                )
+                .ok()?;
+            }
+            owner.states.command_ingress.complete_reconciled(
+                command,
+                status == CommandStatus::Rejected,
+                &payload,
+            )
+        }
+        ReceiptOutcome::NotIssued
+        | ReceiptOutcome::ReceiptReadFailed(_)
+        | ReceiptOutcome::IssuedUnknown(_) => None,
+    }
+}
+
+/// Read-only commands share error classification without acquiring a purchase owner.
+pub(in crate::gameplay_transport) async fn read_execute(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command_id: u64,
+    command_type: u32,
+    payload: &[u8],
+) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
+    let recovery = Recovery::default();
+    let reply = PURCHASE
+        .scope(
+            recovery.clone(),
+            super::execute(owner, admitted, command_id, command_type, payload),
+        )
+        .await;
+    if recovery.0.lock().is_ok_and(|state| state.failure) {
+        ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable)
+    } else {
+        ReceiptOutcome::Committed(reply)
+    }
+}
+
+pub(super) fn read_failure() {
+    update(|state| state.failure = true);
+}
+
+pub(super) fn flag_protocol(_: &ProtocolError) {
+    read_failure();
+}
+/// Without the negotiated Store extension, preserve the legacy empty refusal.
+pub(in crate::gameplay_transport) fn purchase_refusal(
+    selected: bool,
+    code: wire::StorePurchaseCode,
+) -> (CommandStatus, Vec<u8>) {
+    if !selected {
+        return REJECTED;
+    }
+    match wire::encode_purchase_result_selected(true, &super::refusal(code)) {
+        Ok(bytes) => (CommandStatus::Rejected, bytes),
+        Err(_) => REJECTED,
+    }
+}
+
+pub(super) fn restore_conflict() {
+    update(|state| state.restore_conflict = true);
+}
+
+/// Called only after the delivery owner has returned a proven noncommit.
+pub(super) fn delivery_failure(error: &StoreDurabilityError) {
+    flag(error);
+    let refused = matches!(
+        error,
+        StoreDurabilityError::AuthorityRejected
+            | StoreDurabilityError::Inbox(
+                crate::durability::character_inbox::RewardClaimInboxError::CapacityExceeded
+            )
+            | StoreDurabilityError::Unavailable(
+                DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout
+            )
+    );
+    if refused {
+        update(|state| state.delivery_refused = true);
+    }
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod tests {
+    use super::*;
+    #[test]
+    fn paid_pending_refusal_keeps_legacy_command_bytes_without_capability_753() {
+        assert_eq!(
+            purchase_refusal(false, wire::StorePurchaseCode::PaidAwaitingDelivery),
+            (CommandStatus::Rejected, Vec::new())
+        );
+        assert_eq!(
+            purchase_refusal(true, wire::StorePurchaseCode::PaidAwaitingDelivery),
+            (CommandStatus::Rejected, vec![8, 7])
+        );
+        let offered = super::super::with_store_offer(&[], true);
+        assert!(
+            offered
+                .iter()
+                .any(|cap| cap.id == 753 && cap.requires == [154])
+        );
+        assert!(
+            !super::super::with_store_offer(&[], false)
+                .iter()
+                .any(|cap| cap.id == 753)
+        );
+    }
+
+    #[test]
+    fn restore_conflict_refusal_preserves_legacy_bytes() {
+        assert_eq!(
+            purchase_refusal(false, wire::StorePurchaseCode::OfferUnavailable),
+            (CommandStatus::Rejected, Vec::new())
+        );
+    }
+}

@@ -232,7 +232,7 @@ fn heal_credits_party_member(
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod shared_experience_activity_tests {
     use super::*;

@@ -5,6 +5,14 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 use tokio::sync::Notify;
+const UNSUPPORTED_RENAME_RECEIPT: &[u8] = concat!(
+    r#"{"contract_version":2,"operation":"PublishCharacterCommandReceiptV2","#,
+    r#""source_authority":"oteryn:character-authority:primary","command":"RenameCharacter","#,
+    r#""operation_id":"0192a000-0000-7000-8000-000000000003","outcome":"REJECTED","#,
+    r#""result_code":"CHAR_CMD_UNSUPPORTED","recovery_generation":"1","decided_at":"1790000202"}"#,
+)
+.as_bytes();
+
 #[derive(Clone, Default)]
 struct Clock(Arc<AtomicU64>);
 impl ReportClock for Clock {
@@ -63,12 +71,7 @@ impl CommandSource for Peer {
                 .to_vec()
             }
             Operation::PublishCharacterCommandReceiptV2 => {
-                assert_eq!(
-                    body.as_bytes(),
-                    include_bytes!(
-                        "../../../../docs/contracts/fixtures/character-services-v2/rejected.json"
-                    )
-                );
+                assert_eq!(body.as_bytes(), UNSUPPORTED_RENAME_RECEIPT);
                 self.state
                     .lock()
                     .map_err(|_| Failure::Unavailable)?
@@ -105,10 +108,12 @@ impl Decider for FixedDecider {
         &mut self,
         command: &str,
         operation: &str,
+        source_revision: u64,
         input: Input<'_>,
     ) -> Decision {
         assert_eq!(command, "RenameCharacter");
         assert_eq!(operation, "0192a000-0000-7000-8000-000000000003");
+        assert_eq!(source_revision, 19);
         assert_eq!(
             input,
             Input::Intent(include_bytes!(
@@ -116,11 +121,8 @@ impl Decider for FixedDecider {
             ))
         );
         Decision::Publish {
-            receipt: include_bytes!(
-                "../../../../docs/contracts/fixtures/character-services-v2/rejected.json"
-            )
-            .to_vec(),
-            result_code: "CHAR_CMD_NAME_UNAVAILABLE".into(),
+            receipt: UNSUPPORTED_RENAME_RECEIPT.to_vec(),
+            result_code: "CHAR_CMD_UNSUPPORTED".into(),
         }
     }
 }
@@ -188,6 +190,57 @@ fn character_services_v2_consumer_interleaves_versions_and_never_overlaps_exchan
 fn character_services_v2_consumer_off_keeps_v1_requests_unchanged()
 -> Result<(), Box<dyn std::error::Error>> {
     scenario(false)
+}
+
+#[test]
+fn world_transfer_receipt_publication_is_off_by_default() -> Result<(), Box<dyn std::error::Error>>
+{
+    struct Peer;
+    impl CommandSource for Peer {
+        async fn exchange(&mut self, _: Operation, _: &str) -> Result<Vec<u8>, Failure> {
+            Err(Failure::RateLimited)
+        }
+    }
+
+    let mut consumer = Consumer::new(
+        Clock::default(),
+        Peer,
+        FixedDecider,
+        "oteryn:character-authority:primary".into(),
+        |_| {},
+    )
+    .with_services(true);
+    consumer.services_wire = true;
+    let key = PendingEntry {
+        command: "TransferCharacterWorld".into(),
+        key: Key {
+            operation_id: "0192a000-0000-7000-8000-000000000005".into(),
+            source_revision: 21,
+        },
+    };
+    run_world_transfer_case(async move {
+        assert!(matches!(
+            consumer.process(&key).await,
+            Step::Settled(Settle::Done)
+        ));
+    })
+}
+
+fn run_world_transfer_case(
+    case: impl Future<Output = ()> + Send + 'static,
+) -> Result<(), Box<dyn std::error::Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(case);
+            Ok::<(), std::io::Error>(())
+        })?
+        .join()
+        .map_err(|_| "transfer receipt assertion failed")??;
+    Ok(())
 }
 
 #[test]
@@ -263,4 +316,339 @@ fn character_services_v2_backoff_never_delays_v1_and_grows_independently()
             assert!(v2[2] - v2[1] >= Duration::from_secs(4));
             Ok::<(), Box<dyn std::error::Error>>(())
         })
+}
+
+mod paid_world_receipts {
+    use super::*;
+    use crate::character_services_v2::PublishCharacterCommandReceiptV2;
+    use crate::transfer_placement::{
+        WORLD_TRANSFER_COMMAND, WorldTransferReceiptEvidence as Evidence,
+    };
+
+    const INTENT: &[u8] = include_bytes!(
+        "../../../../docs/contracts/admin-control/v1/fixtures/gpo-14-b/world-receipt-lookup.json"
+    );
+    const READ: &[u8] = include_bytes!(
+        "../../../../docs/contracts/admin-control/v1/fixtures/gpo-14-b/world-receipt-read-request.json"
+    );
+    const COMMITTED: &[u8] = include_bytes!(
+        "../../../../docs/contracts/admin-control/v1/fixtures/gpo-14-b/world-committed.json"
+    );
+    macro_rules! refused {
+        ($name:literal) => {
+            include_bytes!(concat!(
+                "../../../../docs/contracts/admin-control/v1/fixtures/gpo-14-b/world-rejected-",
+                $name,
+                ".json"
+            ))
+            .as_slice()
+        };
+    }
+
+    #[derive(Default)]
+    struct Peer {
+        publications: Vec<Vec<u8>>,
+        recovery_ack: Option<&'static [u8]>,
+    }
+
+    impl CommandSource for Peer {
+        async fn exchange(&mut self, operation: Operation, body: &str) -> Result<Vec<u8>, Failure> {
+            match operation {
+                Operation::ReadCharacterCommandIntentV2 => {
+                    assert_eq!(body.as_bytes(), READ);
+                    Ok(INTENT.to_vec())
+                }
+                Operation::PublishCharacterCommandReceiptV2 => {
+                    self.publications.push(body.as_bytes().to_vec());
+                    Ok(br#"{"contract_version":2,"result":"accepted"}"#.to_vec())
+                }
+                Operation::PublishWorldTransferRecoveryEvidenceV1 => {
+                    self.publications.push(body.as_bytes().to_vec());
+                    self.recovery_ack
+                        .map(<[u8]>::to_vec)
+                        .ok_or(Failure::InvalidResponse)
+                }
+                _ => Err(Failure::InvalidResponse),
+            }
+        }
+    }
+
+    struct Reconciler(Option<Evidence>, bool);
+
+    impl Decider for Reconciler {
+        async fn decide(&mut self, _: &str, _: &str, _: Input<'_>) -> Decision {
+            unreachable!("World receipt reconciliation must not call the legacy mutation path")
+        }
+
+        async fn decide_services(&mut self, _: &str, _: &str, _: u64, _: Input<'_>) -> Decision {
+            unreachable!("World receipt reconciliation must not execute a move")
+        }
+
+        async fn reconcile_paid_world_transfer_receipt(
+            &mut self,
+            key: &Key,
+            input: Input<'_>,
+            recover: bool,
+        ) -> Evidence {
+            assert_eq!(key, &entry().key);
+            assert_eq!(input, Input::Intent(INTENT));
+            assert_eq!(recover, self.1);
+            self.0.take().unwrap_or(Evidence::ReadFailed)
+        }
+    }
+
+    fn entry() -> PendingEntry {
+        PendingEntry {
+            command: WORLD_TRANSFER_COMMAND.into(),
+            key: Key {
+                operation_id: "0192a000-0000-7000-8000-000000000005".into(),
+                source_revision: 21,
+            },
+        }
+    }
+
+    async fn process(evidence: Evidence, expected: Option<&[u8]>, settle: Settle) {
+        let mut consumer = Consumer::new(
+            Clock::default(),
+            Peer::default(),
+            Reconciler(Some(evidence), false),
+            "oteryn:character-authority:primary".into(),
+            |_| {},
+        )
+        .with_services(true)
+        .with_world_transfer_receipts(true);
+        assert!(
+            matches!(consumer.process(&entry()).await, Step::Settled(result) if result == settle)
+        );
+        assert!(consumer.decider.0.is_none());
+        assert_eq!(
+            consumer.source.publications,
+            expected.into_iter().map(<[u8]>::to_vec).collect::<Vec<_>>(),
+        );
+    }
+
+    #[test]
+    fn world_transfer_receipt_reconciliation_publishes_only_original_terminal_bytes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let committed = PublishCharacterCommandReceiptV2::decode(COMMITTED)?;
+        assert_eq!(
+            committed.field("outcome"),
+            Some(&serde_json::json!("COMMITTED"))
+        );
+        let rejected = [
+            refused!("account-not-eligible"),
+            refused!("character-in-session"),
+            refused!("character-not-found"),
+            refused!("character-not-transferable"),
+            refused!("housing-not-prepared"),
+            refused!("intent-expired"),
+            refused!("lifecycle-conflict"),
+            refused!("owner-mismatch"),
+            refused!("stale-precondition"),
+            refused!("world-not-accepted"),
+        ]
+        .into_iter()
+        .map(|raw| {
+            let receipt = PublishCharacterCommandReceiptV2::decode(raw)?;
+            assert_eq!(
+                receipt.field("outcome"),
+                Some(&serde_json::json!("REJECTED"))
+            );
+            let code = receipt
+                .field("result_code")
+                .and_then(serde_json::Value::as_str)
+                .ok_or(SourceError::InvalidInput)?;
+            Ok::<_, SourceError>((raw, code.to_owned()))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+        run_world_transfer_case(async move {
+            process(
+                Evidence::Committed(COMMITTED.to_vec()),
+                Some(COMMITTED),
+                Settle::Done,
+            )
+            .await;
+            for (receipt, result_code) in rejected {
+                process(
+                    Evidence::Rejected {
+                        receipt: receipt.to_vec(),
+                        result_code,
+                    },
+                    Some(receipt),
+                    Settle::Done,
+                )
+                .await;
+            }
+        })
+    }
+
+    #[test]
+    fn world_transfer_receipt_reconciliation_keeps_uncertain_reservations_held()
+    -> Result<(), Box<dyn std::error::Error>> {
+        run_world_transfer_case(async {
+            for evidence in [
+                Evidence::NotIssued,
+                Evidence::ReadFailed,
+                Evidence::IssuedUnknown,
+            ] {
+                process(evidence, None, Settle::Retry).await;
+            }
+            process(Evidence::Conflict, None, Settle::Done).await;
+        })
+    }
+
+    #[test]
+    fn world_transfer_receipt_recovery_preserves_original_bytes_and_binds_acknowledgement()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::transfer_placement::WorldTransferRecoveryEvidence;
+        const SOURCE: &str = "oteryn:character-authority:primary";
+        const EVENT: &str = "0192a000-0000-7000-8000-0000000000a4";
+        macro_rules! recovery_fixture {
+            ($name:literal) => {
+                include_bytes!(concat!(
+                    "../../../../docs/contracts/admin-control/v1/fixtures/gpo-14-b/world-recovery-",
+                    $name,
+                    ".json"
+                ))
+                .as_slice()
+            };
+        }
+        let cases = [
+            (
+                COMMITTED,
+                recovery_fixture!("committed"),
+                recovery_fixture!("committed-ack"),
+                recovery_fixture!("rejected-ack"),
+            ),
+            (
+                refused!("intent-expired"),
+                recovery_fixture!("rejected"),
+                recovery_fixture!("rejected-ack"),
+                recovery_fixture!("committed-ack"),
+            ),
+        ];
+        let operation_id = entry().key.operation_id;
+        assert!(
+            WorldTransferRecoveryEvidence::survived(
+                SOURCE,
+                &operation_id,
+                3,
+                EVENT.into(),
+                INTENT,
+                COMMITTED.to_vec()
+            )
+            .is_err()
+        );
+        run_world_transfer_case(async move {
+            for (original, expected, ack, conflicting_ack) in cases {
+                for (peer_ack, settle, recover) in [
+                    (ack, Settle::Done, true),
+                    (conflicting_ack, Settle::Retry, true),
+                    (ack, Settle::Retry, false),
+                ] {
+                    let Ok(evidence) = WorldTransferRecoveryEvidence::survived(
+                        SOURCE,
+                        &operation_id,
+                        4,
+                        EVENT.into(),
+                        INTENT,
+                        original.to_vec(),
+                    ) else {
+                        unreachable!("canonical recovery fixture")
+                    };
+                    let mut consumer = Consumer::new(
+                        Clock::default(),
+                        Peer {
+                            recovery_ack: Some(peer_ack),
+                            ..Peer::default()
+                        },
+                        Reconciler(Some(Evidence::Recovered(Box::new(evidence))), recover),
+                        SOURCE.into(),
+                        |_| {},
+                    )
+                    .with_services(true)
+                    .with_world_transfer_receipts(true)
+                    .with_world_transfer_recovery(recover);
+                    assert!(
+                        matches!(consumer.process(&entry()).await, Step::Settled(actual) if actual == settle)
+                    );
+                    if recover {
+                        assert_eq!(consumer.source.publications, [expected]);
+                    } else {
+                        assert!(consumer.source.publications.is_empty());
+                    }
+                }
+            }
+
+            let lost = recovery_fixture!("lost-expired");
+            let mut consumer = Consumer::new(
+                Clock::default(),
+                Peer::default(),
+                Reconciler(
+                    Some(Evidence::Rejected {
+                        receipt: lost.to_vec(),
+                        result_code: "CHAR_CMD_INTENT_EXPIRED".into(),
+                    }),
+                    true,
+                ),
+                SOURCE.into(),
+                |_| {},
+            )
+            .with_services(true)
+            .with_world_transfer_receipts(true)
+            .with_world_transfer_recovery(true);
+            assert!(matches!(
+                consumer.process(&entry()).await,
+                Step::Settled(Settle::Done)
+            ));
+            assert_eq!(consumer.source.publications, [lost]);
+        })
+    }
+}
+
+#[test]
+fn character_services_v2_failed_stop_keeps_receipt_retryable()
+-> Result<(), Box<dyn std::error::Error>> {
+    struct RefusingPeer;
+    impl CommandSource for RefusingPeer {
+        async fn exchange(&mut self, op: Operation, body: &str) -> Result<Vec<u8>, Failure> {
+            match op {
+                Operation::ReadCharacterCommandIntentV2 => Ok(include_bytes!(
+                    "../../../../docs/contracts/fixtures/character-services-v2/rename.json"
+                )
+                .to_vec()),
+                Operation::PublishCharacterCommandReceiptV2 => {
+                    assert_eq!(body.as_bytes(), UNSUPPORTED_RENAME_RECEIPT);
+                    Err(Failure::Conflict)
+                }
+                _ => Err(Failure::InvalidResponse),
+            }
+        }
+    }
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let mut consumer = Consumer::new(
+                Clock::default(),
+                RefusingPeer,
+                FixedDecider,
+                "oteryn:character-authority:primary".into(),
+                |_| {},
+            )
+            .with_services(true);
+            let entry = PendingEntry {
+                command: "RenameCharacter".into(),
+                key: Key {
+                    operation_id: "0192a000-0000-7000-8000-000000000003".into(),
+                    source_revision: 19,
+                },
+            };
+            let step = consumer.process(&entry).await;
+            assert!(
+                matches!(step, Step::Settled(Settle::Retry)),
+                "a receipt publication refusal was treated as stopped without a durable stop"
+            );
+        });
+    Ok(())
 }

@@ -27,7 +27,7 @@ impl Default for ActionBar {
 #[derive(Debug, Clone, Copy)]
 struct CooldownTimer {
     received_at: Instant,
-    expires_at_ms: u64,
+    absolute_expiry_ms: Option<u64>,
     remaining_ms: u64,
     duration_ms: u64,
 }
@@ -37,6 +37,15 @@ impl CooldownTimer {
         let elapsed = now.saturating_duration_since(self.received_at).as_millis();
         self.remaining_ms
             .saturating_sub(u64::try_from(elapsed).unwrap_or(u64::MAX))
+    }
+
+    fn continues_in_snapshot(self, expiry_ms: u64, remaining_ms: u64, now: Instant) -> bool {
+        if let Some(old_expiry) = self.absolute_expiry_ms {
+            return expiry_ms == old_expiry;
+        }
+        // Sparse updates only give remaining time. Keep the duration of a
+        // locally active timer if the snapshot fits within that sample.
+        self.remaining_at(now) > 0 && remaining_ms <= self.remaining_ms
     }
 }
 
@@ -88,13 +97,15 @@ impl ActionBar {
             }
             let duration_ms = previous
                 .get(&key)
-                .filter(|old| old.expires_at_ms == entry.expires_at_ms)
+                .filter(|old| {
+                    old.continues_in_snapshot(entry.expires_at_ms, remaining_ms, update.received_at)
+                })
                 .map_or(remaining_ms, |old| old.duration_ms.max(remaining_ms));
             self.cooldown_timers.insert(
                 key,
                 CooldownTimer {
                     received_at: update.received_at,
-                    expires_at_ms: entry.expires_at_ms,
+                    absolute_expiry_ms: update.snapshot.then_some(entry.expires_at_ms),
                     remaining_ms,
                     duration_ms,
                 },

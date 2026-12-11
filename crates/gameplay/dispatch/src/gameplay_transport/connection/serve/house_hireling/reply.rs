@@ -1,6 +1,8 @@
 //! Existing bounded native reply payloads; House custody changes no wire format.
 use super::*;
-use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, append_refusal_detail};
+use oteryn_protocol_oteryn::refusal_detail::{
+    RefusalDetail, append_refusal_detail, append_use_refusal_detail,
+};
 
 pub(in super::super) fn result(
     selected: SelectedCapabilities,
@@ -16,7 +18,8 @@ pub(in super::super) fn result(
             | crate::gameplay_transport::server_modal::ServerModalOutcome::LoggedOut(payload),
         ) => (CommandStatus::Accepted, payload.clone()),
         Dispatch::ServerModal(
-            crate::gameplay_transport::server_modal::ServerModalOutcome::Unavailable,
+            crate::gameplay_transport::server_modal::ServerModalOutcome::Unavailable
+            | crate::gameplay_transport::server_modal::ServerModalOutcome::Receipt(_),
         ) => {
             return Err(ServeEnd::Disconnected);
         }
@@ -46,6 +49,9 @@ pub(in super::super) fn result(
                 RefusalDetail::of_step(outcome.disposition),
             ),
         ),
+        Dispatch::Guild(payload) | Dispatch::House(Some(payload)) => {
+            (CommandStatus::Accepted, payload.clone())
+        }
         Dispatch::Reply(status, payload) | Dispatch::NpcShop(status, payload, _, _) => {
             (*status, payload.clone())
         }
@@ -59,27 +65,30 @@ pub(in super::super) fn result(
                 outcome.disposition,
                 outcome.gate_message_id,
             );
+            let mut payload =
+                oteryn_protocol_oteryn::world_object::encode_use_result_with_utterance(
+                    disposition,
+                    gate,
+                    outcome.potion_utterance.filter(|_| {
+                        selected.contains(
+                            oteryn_protocol_oteryn::world_object::CAPABILITY_POTION_UTTERANCE_V1,
+                        )
+                    }),
+                )
+                .map_err(|_| ServeEnd::Disconnected)?;
+            append_use_refusal_detail(
+                &mut payload,
+                selected.as_slice(),
+                outcome.disposition,
+                outcome.refusal_detail,
+            );
             (
                 if disposition == UseDisposition::Rejected {
                     CommandStatus::Rejected
                 } else {
                     CommandStatus::Accepted
                 },
-                detail(
-                    oteryn_protocol_oteryn::world_object::encode_use_result_with_utterance(
-                        disposition,
-                        gate,
-                        outcome.potion_utterance.filter(|_| {
-                            selected.contains(
-                            oteryn_protocol_oteryn::world_object::CAPABILITY_POTION_UTTERANCE_V1,
-                        )
-                        }),
-                    )
-                    .map_err(|_| ServeEnd::Disconnected)?,
-                    outcome
-                        .refusal_detail
-                        .or(RefusalDetail::of_use(outcome.disposition)),
-                ),
+                payload,
             )
         }
         Dispatch::UseItem(decision, _) => {
@@ -124,22 +133,14 @@ pub(in super::super) fn result(
             },
             encode_npc_intent_result(*disposition),
         ),
-        Dispatch::Stash(reply) => {
-            let payload = oteryn_protocol_oteryn::stash::encode_stash_reply(reply)
-                .map_err(|_| ServeEnd::Disconnected)?;
-            let decoded = oteryn_protocol_oteryn::stash::decode_stash_reply(&payload)
-                .map_err(|_| ServeEnd::Disconnected)?;
-            if &decoded != reply {
-                return Err(ServeEnd::Disconnected);
-            }
-            (CommandStatus::Accepted, payload)
-        }
+        Dispatch::Stash(reply) => crate::gameplay_transport::stash::encode_command_reply(reply)
+            .map_err(|_| ServeEnd::Disconnected)?,
         Dispatch::Unregistered => (CommandStatus::Rejected, Vec::new()),
         _ => return Err(ServeEnd::Disconnected),
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use crate::gameplay_transport::server_modal::ServerModalOutcome;

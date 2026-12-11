@@ -2,15 +2,19 @@
   "mechanic": "0590-player-trade-artwork",
   "kind": "handlers",
   "id": "0590-player-trade-artwork-negotiation",
-  "status": "unsupported",
+  "status": "supported",
   "commands": [],
-  "direction": "bidirectional",
-  "reason": "The client lane wires this negotiated extension into its existing trade panel.",
+  "direction": "server_to_client",
+  "capability": 590,
+  "entry": "protocol.rs::apply_projection",
+  "reducer": "protocol.rs::apply_projection",
+  "push_messages": ["PlayerTradeStateV1"],
+  "test": "protocol.rs::gap_0590_player_trade_artwork_retains_both_offers_and_contents",
   "not_applicable": {
-    "state": "The existing trade state remains the owner.",
-    "protocol": "The capability extends the existing trade protocol.",
-    "view": "The existing trade panel owns presentation.",
-    "input": "The existing trade panel owns input.",
+    "state": "The player trade panel owns the decoded offers and contents.",
+    "protocol": "Session decodes artwork on domain 26 when capability 590 is selected.",
+    "view": "The native trade panel binds offers and contents to the scene item atlas.",
+    "input": "The trade panel uses its existing offer and indexed inspection actions.",
     "settings": "The extension has no application setting."
   }
 }

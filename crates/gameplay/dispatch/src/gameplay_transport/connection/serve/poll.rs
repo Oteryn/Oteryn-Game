@@ -8,7 +8,7 @@ pub(super) enum Next {
     Frame(std::io::Result<Vec<u8>>),
     /// A frame read while a step waited in the buffer, or while a logout ran.
     Held(Vec<u8>, bool, tokio::time::Instant),
-    StepDue,
+    StepDue(ParkWake),
     Probe,
     ServerMessage,
     Serene,
@@ -28,7 +28,7 @@ impl Next {
             Self::Frame(Ok(_)) => "frame",
             Self::Frame(Err(_)) => "frame_error",
             Self::Held(..) => "held",
-            Self::StepDue => "step_due",
+            Self::StepDue(_) => "step_due",
             Self::Probe => "probe",
             Self::ServerMessage => "server_message",
             Self::Serene => "serene",
@@ -48,12 +48,24 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
     authority: &A,
     session: &mut ServeState,
 ) -> Next {
+    next_with_held(stream, authority, session, 0).await
+}
+
+pub(super) async fn next_with_held<
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    held_offset: usize,
+) -> Next {
     // All futures are cancel-safe: the frame reader keeps partial bytes and a dropped
     // interval tick is not consumed. After periodic work, give ready input one turn
     // before timers: a slow refresh can otherwise remain due and starve even probe ACKs.
     // Only one input turn is granted, so flooding cannot starve the probe cadence.
     let held_frame = if session.buffered.is_none() {
-        session.held.pop_front()
+        session.held.remove(held_offset)
     } else {
         None
     };
@@ -61,11 +73,11 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
         session.input_after_refresh = false;
         Next::Held(frame, behind_step, received_at)
     } else {
-        let due = session.buffered.as_ref().map(|step| step.due);
+        let buffered = session.buffered.as_ref();
         let reading = session.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
         let mut step_due = std::pin::pin!(async {
-            match due {
-                Some(due) => tokio::time::sleep_until(due).await,
+            match buffered {
+                Some(step) => step.wait(authority.item_move_holder_root()).await,
                 None => std::future::pending().await,
             }
         });
@@ -123,8 +135,8 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
         });
         let input_after_refresh = session.input_after_refresh;
         let mut input = |context: &mut std::task::Context<'_>| {
-            if step_due.as_mut().poll(context).is_ready() {
-                return Some(Next::StepDue);
+            if let std::task::Poll::Ready(wake) = step_due.as_mut().poll(context) {
+                return Some(Next::StepDue(wake));
             }
             // CHASE-1: one ready client frame is read before a due chase step, so a client
             // step wins over the chase (RANGED-0 §8) and is never paced behind it; after
@@ -199,6 +211,60 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
     }
 }
 
-#[cfg(test)]
+pub(super) fn is_receipt_input(frame: &[u8], generation: u64) -> bool {
+    decode_wire_envelope(frame)
+        .and_then(|envelope| envelope.client_command(generation))
+        .is_ok_and(|command| {
+            crate::durability::command_replay::ReceiptKey::covers(command.command_type)
+        })
+}
+
+pub(super) async fn ready_input<S: AsyncRead + Unpin>(
+    stream: &mut S,
+    frames: &mut FrameReader,
+    held: &mut std::collections::VecDeque<(Vec<u8>, bool, tokio::time::Instant)>,
+    held_offset: Option<usize>,
+) -> Option<Next> {
+    if let Some(offset) = held_offset
+        && let Some((frame, behind_step, received_at)) = held.remove(offset)
+    {
+        return Some(Next::Held(frame, behind_step, received_at));
+    }
+    if held.len() >= MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP {
+        return None;
+    }
+    match read_ready_frame(stream, frames).await {
+        std::task::Poll::Ready(frame) => Some(Next::Frame(frame)),
+        std::task::Poll::Pending => None,
+    }
+}
+
+async fn read_ready_frame(
+    stream: &mut (impl AsyncRead + Unpin),
+    frames: &mut FrameReader,
+) -> std::task::Poll<std::io::Result<Vec<u8>>> {
+    let mut read = std::pin::pin!(frames.next(stream));
+    // The cancel-safe reader retains partial prefix and body bytes.
+    std::future::poll_fn(|cx| std::task::Poll::Ready(read.as_mut().poll(cx))).await
+}
+
+/// One nonblocking look ahead when a timer wins. Non-receipt frames keep
+/// their normal order and a partial frame stays in the cancel-safe reader.
+pub(super) async fn ready_receipt_input(
+    stream: &mut (impl AsyncRead + Unpin),
+    frames: &mut FrameReader,
+    generation: u64,
+) -> Option<Vec<u8>> {
+    match read_ready_frame(stream, frames).await {
+        std::task::Poll::Ready(Ok(frame)) if is_receipt_input(&frame, generation) => Some(frame),
+        std::task::Poll::Ready(frame) => {
+            frames.put_back(frame);
+            None
+        }
+        std::task::Poll::Pending => None,
+    }
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "poll_tests.rs"]
-mod tests;
+pub(super) mod tests;

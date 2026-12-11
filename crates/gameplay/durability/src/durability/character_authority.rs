@@ -73,6 +73,46 @@ impl ReconciledCharacterAuthority<'_, '_> {
     }
 }
 
+pub(super) async fn current_gameplay_fence_in_transaction(
+    store: &super::fresh_admission::FreshAdmissionStore,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    session: crate::foundation::GameSessionId,
+    reconnectable: bool,
+) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
+    let current = match store.current_session_in_transaction(tx, session).await {
+        Ok(current) => current,
+        Err(DurabilityError::Unavailable) => {
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid)",
+            )
+            .bind(session.as_bytes().as_slice()).fetch_one(&mut **tx).await
+            .map_err(DurabilityError::from)?;
+            return if exists { Err(DurabilityError::Unavailable.into()) } else { Ok(None) };
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if current.session_state() == crate::foundation::GameSessionState::Terminal
+        || (!reconnectable && current.session_state() != crate::foundation::GameSessionState::Active)
+    {
+        return Ok(None);
+    }
+    let character = *current.commit().character_id().as_bytes();
+    let character_id = CharacterId::from_bytes(character)
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let Some(record) = read_current_character_in_transaction(tx, character).await? else {
+        return Err(CharacterAuthorityError::Rejected);
+    };
+    Ok(Some(super::character_progression::CurrentCharacterGameplayFence {
+        character_id,
+        game_session_id: session,
+        connection_generation: current.current_connection_generation(),
+        character_lease_generation: current.current_character_lease().generation(),
+        runtime_scope: current.current_runtime_scope(),
+        scope_ownership_generation: current.current_scope_generation(),
+        expected_character_revision: record.revision,
+    }))
+}
+
 fn uuid_v7_shape(value: &[u8; 16]) -> bool {
     value[6] >> 4 == 7 && value[8] & 0xc0 == 0x80
 }
@@ -156,17 +196,62 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
     ) -> Result<CharacterAuthorityRecord> {
+        use super::CheckoutOutcome;
+        match self
+            .checkout_current_character(authority, character_id)
+            .await
+            .checkout_outcome()
+        {
+            CheckoutOutcome::Acquired(record) => Ok(record),
+            CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy).into()),
+            CheckoutOutcome::Failed(error) => Err(error),
+        }
+    }
+
+    pub(super) async fn checkout_current_character(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+    ) -> super::CheckoutResult<CharacterAuthorityRecord, CharacterAuthorityError> {
+        use super::{CheckoutOutcome, CheckoutResult};
         let character = *character_id.as_bytes();
-        let recovery = authority.record_for(self)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            let Some(record) = read_current_character_in_transaction(&mut tx, character).await? else {
-                return Ok(Err(CharacterAuthorityError::Rejected));
-            };
-            commit_semantic_read(tx, deadline).await?;
-            Ok(Ok(record))
-        })).await?
+        let recovery = match authority.record_for(self) {
+            Ok(recovery) => recovery,
+            Err(error) => return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error)),
+        };
+        let pass = match self.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
+            }
+            CheckoutOutcome::Failed(error) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error.into()));
+            }
+        };
+        let result = pass
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let Some(record) =
+                        read_current_character_in_transaction(&mut tx, character).await?
+                    else {
+                        return Ok(Err(CharacterAuthorityError::Rejected));
+                    };
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok(record))
+                })
+            })
+            .await;
+        CheckoutResult::from_outcome(
+            match result
+                .map_err(CharacterAuthorityError::from)
+                .and_then(|result| result)
+            {
+                Ok(record) => CheckoutOutcome::Acquired(record),
+                Err(error) => CheckoutOutcome::Failed(error),
+            },
+        )
     }
 
     /// Read a live session and its current Character revision in one fenced pass.
@@ -210,45 +295,18 @@ impl DurabilityRoot {
                 super::db::lock_admission_relations(&mut tx).await?;
                 tx
             };
-            let current = match store.current_session_in_transaction(&mut tx, session).await {
-                Ok(current) => current,
-                Err(DurabilityError::Unavailable) => {
-                    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid)")
-                        .bind(session.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-                    if exists {
-                        return Err(DurabilityError::Unavailable);
-                    }
-                    commit_semantic_read(tx, deadline).await?;
-                    return Ok(Ok(None));
-                }
-                Err(error) => return Err(error),
-            };
-            if current.session_state() == crate::foundation::GameSessionState::Terminal
-                || (!reconnectable && current.session_state() != crate::foundation::GameSessionState::Active)
-            {
-                commit_semantic_read(tx, deadline).await?;
-                return Ok(Ok(None));
+            let fence = current_gameplay_fence_in_transaction(&store, &mut tx, session, reconnectable).await;
+            if let Err(CharacterAuthorityError::Unavailable(error)) = fence {
+                return Err(error);
             }
-            let character = *current.commit().character_id().as_bytes();
-            let character_id = CharacterId::from_bytes(character)
-                .map_err(|_| DurabilityError::InvalidStoredState)?;
-            let Some(record) = read_current_character_in_transaction(&mut tx, character).await? else {
-                return Ok(Err(CharacterAuthorityError::Rejected));
-            };
-            commit_semantic_read(tx, deadline).await?;
-            Ok(Ok(Some(super::character_progression::CurrentCharacterGameplayFence {
-                character_id,
-                game_session_id: session,
-                connection_generation: current.current_connection_generation(),
-                character_lease_generation: current.current_character_lease().generation(),
-                runtime_scope: current.current_runtime_scope(),
-                scope_ownership_generation: current.current_scope_generation(),
-                expected_character_revision: record.revision,
-            })))
+            if fence.is_ok() {
+                commit_semantic_read(tx, deadline).await?;
+            }
+            Ok(fence)
         })).await?
     }
 
-    /// Immutable creation sex, read beneath the reconciled Character authority.
+    /// Current sex, read beneath the reconciled Character authority.
     pub async fn read_character_sex(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -469,7 +527,7 @@ impl DurabilityRoot {
             // snapshot includes any predecessor transaction that just completed.
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-recovery-admission', 0))")
                 .execute(&mut *tx).await?;
-            let current: Option<String> = sqlx::query_scalar("SELECT recovery_generation::text FROM game_character_recovery_admissions ORDER BY recovery_generation DESC LIMIT 1 FOR UPDATE")
+            let current: Option<String> = sqlx::query_scalar("SELECT recovery_generation::text FROM game_character_recovery_admissions a ORDER BY a.recovery_generation DESC LIMIT 1 FOR UPDATE")
                 .fetch_optional(&mut *tx).await?;
             let current = current.ok_or(DurabilityError::Unavailable)?.parse::<u64>().map_err(|_| DurabilityError::Unavailable)?;
             if current == record.recovery_generation {
@@ -593,6 +651,14 @@ async fn insert_recovery_admission(
     Ok(())
 }
 
+/// Match the local seal to the current admission and hold it through an offline write.
+pub async fn lock_character_recovery_seal(
+    tx: &mut sqlx::PgTransaction<'_>,
+    seal: &SealedCharacterRecoveryFence<'_>,
+) -> std::result::Result<(), DurabilityError> {
+    assert_recovery_fence(tx, seal.record()).await
+}
+
 /// Compare the latest admission with `record`, holding it FOR SHARE.
 pub(super) async fn assert_recovery_fence(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -632,12 +698,22 @@ pub(super) async fn recovery_fence_is_current(
             .execute(&mut **tx)
             .await?;
     }
-    let sql = "SELECT authority_scope_id, recovery_generation::text, recovery_event_id::text, predecessor_generation::text, predecessor_digest, issued_at::text, issuer_identity FROM game_character_recovery_admissions ORDER BY recovery_generation DESC LIMIT 1 FOR SHARE";
-    let sql = if lock { sql } else { sql.trim_end_matches(" FOR SHARE") };
+    let sql = if lock {
+        "SELECT authority_scope_id, recovery_generation::text, recovery_event_id::text, predecessor_generation::text, predecessor_digest, issued_at::text, issuer_identity FROM game_admin_lock_character_recovery_admission()"
+    } else {
+        "SELECT authority_scope_id, recovery_generation::text, recovery_event_id::text, predecessor_generation::text, predecessor_digest, issued_at::text, issuer_identity FROM game_character_recovery_admissions a ORDER BY a.recovery_generation DESC LIMIT 1"
+    };
     let row = sqlx::query(sql)
         .fetch_optional(&mut **tx)
         .await?
         .ok_or(DurabilityError::Unavailable)?;
+    compare_recovery_fence(&row, record)
+}
+
+pub(super) fn compare_recovery_fence(
+    row: &sqlx::postgres::PgRow,
+    record: &CharacterRecoveryFenceV1,
+) -> std::result::Result<bool, DurabilityError> {
     let generation = row
         .try_get::<String, _>("recovery_generation")?
         .parse::<u64>()
@@ -660,7 +736,7 @@ pub(super) async fn recovery_fence_is_current(
         || predecessor != record.predecessor_generation
         || issued_at != record.issued_at
         || row.try_get::<String, _>("issuer_identity")? != record.issuer_identity
-        || stored_predecessor_evidence(&row)? != predecessor_evidence(record)
+        || stored_predecessor_evidence(row)? != predecessor_evidence(record)
     {
         return Err(DurabilityError::Unavailable);
     }
@@ -695,7 +771,7 @@ async fn read_current_character_in_transaction(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: [u8; 16],
 ) -> std::result::Result<Option<CharacterAuthorityRecord>, DurabilityError> {
-    let row = sqlx::query("SELECT r.account_id::text, r.character_id::text, r.world_id::text, r.character_revision::text, o.event_id::text, o.transaction_id::text, o.account_id::text AS creation_account_id FROM game_character_roots r JOIN game_character_creation_receipts o USING (character_id) WHERE r.character_id = encode($1,'hex')::uuid AND r.lifecycle = 1 AND NOT game_account_closure_detached(r.character_id)")
+    let row = sqlx::query("SELECT r.account_id::text, r.character_id::text, r.world_id::text, r.character_revision::text, o.event_id::text, o.transaction_id::text, o.account_id::text AS creation_account_id, o.world_id::text AS creation_world_id FROM game_character_roots r JOIN game_character_creation_receipts o USING (character_id) WHERE r.character_id = encode($1,'hex')::uuid AND r.lifecycle = 1 AND NOT game_account_closure_detached(r.character_id)")
         .bind(character.as_slice()).fetch_optional(&mut **tx).await?;
     row.as_ref().map(decode_current_row).transpose()
 }
@@ -709,7 +785,7 @@ pub(super) async fn load_current_character(
     character_id: [u8; 16],
 ) -> std::result::Result<Option<CharacterAuthorityRecord>, DurabilityError> {
     assert_recovery_fence(tx, recovery).await?;
-    let row = sqlx::query("SELECT r.account_id::text, r.character_id::text, r.world_id::text, r.character_revision::text, o.event_id::text, o.transaction_id::text, o.account_id::text AS creation_account_id FROM game_character_roots r JOIN game_character_creation_receipts o USING (character_id) WHERE r.character_id = encode($1,'hex')::uuid AND r.lifecycle = 1 FOR SHARE OF r")
+    let row = sqlx::query("SELECT r.account_id::text, r.character_id::text, r.world_id::text, r.character_revision::text, o.event_id::text, o.transaction_id::text, o.account_id::text AS creation_account_id, o.world_id::text AS creation_world_id FROM game_character_roots r JOIN game_character_creation_receipts o USING (character_id) WHERE r.character_id = encode($1,'hex')::uuid AND r.lifecycle = 1 FOR SHARE OF r")
         .bind(character_id.as_slice())
         .fetch_optional(&mut **tx)
         .await?;
@@ -737,7 +813,7 @@ fn decode_current_row(
         payload: encode_bootstrap(
             &uuid_text(row.try_get("creation_account_id")?)?,
             &character,
-            &world,
+            &uuid_text(row.try_get("creation_world_id")?)?,
         ),
     })
 }
@@ -789,7 +865,7 @@ pub(super) async fn current_interpretation(
     Ok(Some((revision, interpretation)))
 }
 
-fn uuid_string(value: &[u8; 16]) -> String {
+pub(super) fn uuid_string(value: &[u8; 16]) -> String {
     let hex: String = value.iter().map(|byte| format!("{byte:02x}")).collect();
     format!(
         "{}-{}-{}-{}-{}",
@@ -835,20 +911,10 @@ pub(super) async fn account_security(
     now: i64,
 ) -> std::result::Result<Security, DurabilityError> {
     let account_id = uuid_string(account);
-    let Some(registered) = sqlx::query_scalar::<_, String>(
-        "SELECT source_authority FROM game_durability_native_source_registration WHERE registration_id = 1 FOR SHARE",
-    )
-    .fetch_optional(&mut **tx)
-    .await?
-    else {
-        return Ok(Security::Unknown);
-    };
     let Some(row) = sqlx::query(
-        "SELECT operation, source_revision::text, decision_identity, observed_at, semantic_facts \
-           FROM game_durability_native_source_floors \
-          WHERE registration_id = 1 AND source_authority = $1 AND floor_subject = $2 FOR SHARE",
+        "SELECT source_authority, operation, source_revision, decision_identity, observed_at, semantic_facts
+           FROM game_admin_lock_account_security_floor($1)",
     )
-    .bind(&registered)
     .bind(format!("account:{account_id}"))
     .fetch_optional(&mut **tx)
     .await?
@@ -856,13 +922,14 @@ pub(super) async fn account_security(
         return Ok(Security::Unknown);
     };
     let invalid = |_| DurabilityError::InvalidStoredState;
-    if row.try_get::<String, _>(0).map_err(invalid)? != ACCOUNT_SECURITY_OPERATION {
+    let registered: String = row.try_get("source_authority").map_err(invalid)?;
+    if row.try_get::<String, _>("operation").map_err(invalid)? != ACCOUNT_SECURITY_OPERATION {
         return Ok(Security::Unknown);
     }
-    let revision: String = row.try_get(1).map_err(invalid)?;
-    let decision: String = row.try_get(2).map_err(invalid)?;
-    let observed_at: i64 = row.try_get(3).map_err(invalid)?;
-    let body: Vec<u8> = row.try_get(4).map_err(invalid)?;
+    let revision: String = row.try_get("source_revision").map_err(invalid)?;
+    let decision: String = row.try_get("decision_identity").map_err(invalid)?;
+    let observed_at: i64 = row.try_get("observed_at").map_err(invalid)?;
+    let body: Vec<u8> = row.try_get("semantic_facts").map_err(invalid)?;
     let request = Request::Account {
         recovery: false,
         account_id: &account_id,
@@ -1318,11 +1385,11 @@ async fn verify_character_audit_payloads(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
 ) -> std::result::Result<(), DurabilityError> {
     // A self-consistent hash is not semantic evidence: every retained payload
-    // must be exactly the registered encoding of its root's identities.
+    // must encode the immutable creation identities.
     let mut after = String::from("00000000-0000-0000-0000-000000000000");
     loop {
         let rows = sqlx::query(
-            "SELECT a.event_id::text, a.payload, c.account_id::text, r.character_id::text, r.world_id::text \
+            "SELECT a.event_id::text, a.payload, c.account_id::text, r.character_id::text, c.world_id::text \
                FROM game_character_audit_outbox a JOIN game_character_roots r USING (character_id) JOIN game_character_creation_receipts c ON c.event_id=a.event_id \
               WHERE a.event_id > $1::uuid ORDER BY a.event_id LIMIT 256",
         )
@@ -1555,7 +1622,7 @@ async fn assert_predecessor_admission(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     record: &CharacterRecoveryFenceV1,
 ) -> std::result::Result<(), DurabilityError> {
-    let row = sqlx::query("SELECT authority_scope_id, recovery_generation::text, recovery_event_id::text, predecessor_generation::text, predecessor_digest, issued_at::text, issuer_identity FROM game_character_recovery_admissions ORDER BY recovery_generation DESC LIMIT 1")
+    let row = sqlx::query("SELECT authority_scope_id, recovery_generation::text, recovery_event_id::text, predecessor_generation::text, predecessor_digest, issued_at::text, issuer_identity FROM game_character_recovery_admissions a ORDER BY a.recovery_generation DESC LIMIT 1")
         .fetch_optional(&mut **tx)
         .await?
         .ok_or(DurabilityError::Unavailable)?;

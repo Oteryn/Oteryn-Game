@@ -1,0 +1,76 @@
+{
+  "race_id": 575,
+  "boss": false,
+  "damage_taken_percent": {
+    "physical": 0,
+    "earth": 0,
+    "fire": 0,
+    "death": 0,
+    "energy": 0,
+    "holy": 0,
+    "ice": 0,
+    "life_drain": 0,
+    "drowning": 0
+  },
+  "paralyze_immune": true,
+  "infobox": {
+    "behaviour": "Keeps distance from their target.",
+    "maxdmg": "0",
+    "implemented": "8.50",
+    "creatureclass": "The Undead",
+    "primarytype": "Ghosts",
+    "secondarytype": "Event Creatures",
+    "status": "event"
+  },
+  "archived_place": "Every city.",
+  "outfit": {
+    "look_type": 294
+  },
+  "abilities": [
+    {
+      "name": "Small Mass Healing",
+      "kind": "spell",
+      "wiki_ability": "{{Ability|Small [[Mass Healing]]|0-50|element=healing}}",
+      "magnitude": {
+        "minimum": 0,
+        "maximum": 50
+      },
+      "element": "healing",
+      "authored": true
+    }
+  ],
+  "loot": [],
+  "fallbacks": [
+    "creature/stats/max_health",
+    "creature/stats/experience",
+    "creature/stats/speed",
+    "creature/stats/armor",
+    "creature/stats/defense",
+    "creature/stats/critical_chance_percent",
+    "creature/stats/initial_health",
+    "creature/resistances",
+    "creature/damage_reflection",
+    "creature/healing_from_damage",
+    "creature/flags/health_hidden",
+    "creature/summoning/is_familiar",
+    "behavior/movement/pass_through",
+    "behavior/movement/push_creatures",
+    "behavior/targeting/can_target",
+    "behavior/targeting/target_distance_tiles",
+    "behavior/targeting/static_attack_chance_percent",
+    "behavior/targeting/flee_health",
+    "behavior/attacks",
+    "behavior/event_bindings",
+    "presentation/appearance/palette_bindings",
+    "presentation/appearance/attachment_bindings",
+    "presentation/appearance/visual_effect_bindings",
+    "presentation/light",
+    "presentation/audio"
+  ],
+  "client_identity": "absent_from_creature_and_boss_tables",
+  "tibiadata": {
+    "race_slug": "spiritoflight",
+    "detail_http_status": 502,
+    "listed": false
+  }
+}

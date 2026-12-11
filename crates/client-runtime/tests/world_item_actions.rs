@@ -8,6 +8,104 @@ use tokio::io::AsyncReadExt;
 
 use support::{BoxError, ORIGIN, OWN, envelope, field, handle, joined, message, run, scalar};
 
+#[test]
+fn client_admitted_then_disconnected_keeps_pending_command_unconfirmed() -> Result<(), BoxError> {
+    run(|| async {
+        let (mut session, mut peer) = joined().await?;
+        let command = plain_use(2);
+        let server = tokio::spawn(async move {
+            let _command = read_frame(&mut peer).await?;
+            Ok::<_, BoxError>(())
+        });
+
+        assert!(
+            world_interaction::send(&mut session, &command)
+                .await
+                .is_err()
+        );
+        server.await??;
+        assert_eq!(session.next_command_id(), 8);
+        assert!(!session.is_usable());
+        Ok(())
+    })
+}
+
+#[test]
+fn stash_picker_respects_stack_maximum_capability_on_both_receive_paths() -> Result<(), BoxError> {
+    run(|| async {
+        use oteryn_client_runtime::stash::{self as runtime, StashCommand, stash};
+
+        for (selected, expected) in [(false, (None, 100)), (true, (Some(1), 20))] {
+            let mut capabilities = vec![stash::CAPABILITY_STASH_V1];
+            if selected {
+                capabilities.push(stash::CAPABILITY_STASH_STACK_MAXIMUM_V1);
+            }
+            let (mut session, mut peer) =
+                support::joined_with_capabilities(None, &capabilities).await?;
+            let command = StashCommand::new(stash::StashIntent {
+                page: 0,
+                action: stash::StashAction::Browse,
+            })
+            .ok_or("stash browse")?;
+            let payload = stash::encode_stash_reply(&stash::StashReply {
+                outcome: stash::StashOutcome::Opened,
+                stowed_quantity: 0,
+                transaction: None,
+                page: 0,
+                has_more: false,
+                rows: vec![stash::StashRow {
+                    handle: [7; 16],
+                    definition_key: "item.fixture".into(),
+                    definition_revision: "r1".into(),
+                    quantity: 100,
+                    migration_required: false,
+                    stack_maximum: Some(1),
+                }],
+            })
+            .map_err(|error| format!("stash reply: {error:?}"))?;
+            let sent = command.payload.clone();
+            let server = tokio::spawn(async move {
+                let request = message(&[
+                    scalar(1, 7),
+                    scalar(2, u64::from(stash::COMMAND_TYPE_STASH_INTENT)),
+                    field(4, &sent),
+                ]);
+                assert_eq!(read_frame(&mut peer).await?, envelope(7, 1, 0, &request));
+                let result = message(&[scalar(1, 7), scalar(2, 1), field(5, &payload)]);
+                write_frame(&mut peer, &envelope(8, 1, 41, &result)).await?;
+                let delta = message(&[
+                    scalar(1, u64::from(stash::DOMAIN_STASH)),
+                    scalar(3, 1),
+                    scalar(4, 1),
+                    field(5, &payload),
+                ]);
+                write_frame(&mut peer, &envelope(9, 1, 42, &delta)).await?;
+                Ok::<_, BoxError>(peer)
+            });
+            let response = runtime::send(&mut session, &command).await?;
+            let _peer = server.await??;
+            let events = session
+                .wait_for_events(std::time::Duration::from_secs(1))
+                .await?;
+            let [oteryn_session::SessionEvent::GatedSnapshotReplaced(delta)] = events.as_slice()
+            else {
+                return Err("expected stash mirror".into());
+            };
+            assert_eq!(delta.server_sequence, 42);
+            assert_eq!(delta.value.domain_id, stash::DOMAIN_STASH);
+            let mirrored = stash::decode_stash_reply(&delta.value.payload)
+                .map_err(|error| format!("stash mirror: {error:?}"))?;
+            let picker = |row: &stash::StashRow| (row.stack_maximum, row.withdraw_maximum());
+            assert_eq!(
+                (picker(&response.reply.rows[0]), picker(&mirrored.rows[0])),
+                (expected, expected),
+                "command result and domain delta with capability 735 selected = {selected}"
+            );
+        }
+        Ok(())
+    })
+}
+
 fn plain_use(source: u64) -> Command {
     Command {
         target: Target::Item(handle(source)),

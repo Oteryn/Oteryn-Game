@@ -82,6 +82,84 @@ fn t115_cost_and_chance_detail_follows_the_selected_offer_and_its_quote() {
     assert!(text.contains("4 × oteryn:item.gold_token"));
     assert!(panel.select_slot(0));
     assert!(panel.can_apply());
-    panel.details = None;
+    if let Some(details) = &mut panel.details {
+        details.quotes[0].recipe_available = false;
+    }
     assert!(!panel.can_apply());
+}
+
+#[test]
+fn imbuement_parity_rejects_conflicting_families_in_different_slots() {
+    let mut panel = panel();
+    panel.details_selected = false;
+    if let Some(window) = &mut panel.window {
+        window.applied[0].family = 21;
+        window.offers[0].family = 22;
+    }
+    assert!(panel.select_slot(0));
+    assert!(request(&mut panel, Intent::Apply).is_none());
+    assert!(panel.select_offer(1));
+    assert!(request(&mut panel, Intent::Apply).is_some());
+}
+
+#[test]
+fn imbuement_parity_clears_stale_window_on_transport_refusal() {
+    let mut panel = panel();
+    panel.pending = true;
+    panel.success = vec![75, 100];
+    panel.details_affordable = vec![true, false];
+    apply_result(
+        &mut panel,
+        &ImbueResponse {
+            status: oteryn_client_runtime::imbue::CommandStatus::Rejected,
+            reply: None,
+            success: vec![],
+        },
+    );
+    assert!(!panel.pending);
+    assert!(panel.window.is_none());
+    assert!(panel.success.is_empty());
+    assert!(panel.details_affordable.is_empty());
+    assert!(panel.feedback.is_some());
+    assert!(request(&mut panel, Intent::Apply).is_none());
+}
+
+#[test]
+fn imbuement_parity_allows_apply_after_material_details_refusal() -> Result<(), &'static str> {
+    let mut panel = panel();
+    let command = details::request(&mut panel).ok_or("material details request")?;
+    details::apply(
+        &mut panel,
+        &command,
+        &oteryn_client_runtime::raw_feature::GatedCommandResult {
+            command_id: 1,
+            status: oteryn_client_runtime::raw_feature::CommandStatus::Rejected,
+            server_sequence: 1,
+            payload: vec![],
+        },
+    );
+    assert!(panel.details_feedback.is_some());
+    assert!(request(&mut panel, Intent::Apply).is_some());
+    Ok(())
+}
+
+#[test]
+fn imbuement_parity_sends_apply_despite_an_old_unaffordable_quote() {
+    let mut panel = panel();
+    panel.affordability_selected = true;
+    panel.details_affordable = vec![false];
+    panel.details = Some(oteryn_client_runtime::imbuement_details::Reply {
+        item: ItemHandle::MIN,
+        quotes: vec![oteryn_client_runtime::imbuement_details::Quote {
+            family: 4,
+            tier: 2,
+            gold: 90,
+            requires_premium: false,
+            recipe_available: true,
+            success_percent: 100,
+            materials: vec![],
+        }],
+    });
+    assert_eq!(details::gold_affordable(&panel, 0), Some(false));
+    assert!(request(&mut panel, Intent::Apply).is_some());
 }

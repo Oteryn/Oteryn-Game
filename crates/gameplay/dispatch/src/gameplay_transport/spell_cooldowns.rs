@@ -6,7 +6,10 @@ use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use crate::spell::{Cooldowns, SpellBook, cast::PlayerSpellState};
 use oteryn_protocol_oteryn::presentation as wire;
 use std::collections::BTreeMap;
+use std::future::{Future, poll_fn};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::task::Poll;
+use tokio::sync::{Notify, futures::OwnedNotified};
 
 type Key = (wire::ActorCooldownKind, u32);
 pub type Vitals = (u64, ActorVitals);
@@ -19,7 +22,99 @@ pub struct CooldownFeed {
     snapshot: BTreeMap<Key, u64>,
     pending: Arc<Mutex<Option<CommittedCooldowns>>>,
     connection_generation: u64,
+    recovery: Arc<RecoveringTransportViews>,
 }
+
+/// Shared by the retained actor's views and its transport mailbox. The lock
+/// covers only local checks and updates, so a database wait is session-local.
+#[derive(Debug, Default)]
+pub(super) struct RecoveringTransportViews {
+    state: Mutex<TransportViewState>,
+    changed: Arc<Notify>,
+}
+
+#[derive(Debug, Default)]
+struct TransportViewState {
+    paused: Vec<Arc<PausedTransportViews>>,
+    generation_floor: u64,
+    retired: bool,
+    #[cfg(test)]
+    pause_after_write: bool,
+}
+
+impl RecoveringTransportViews {
+    fn state(&self) -> std::sync::MutexGuard<'_, TransportViewState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(super) fn retire(&self) {
+        self.state().retired = true;
+        self.changed.notify_waiters();
+    }
+
+    fn wait_for_decision(&self, generation: u64) -> Option<OwnedNotified> {
+        // Register under the same lock used to clear a pause so rollback cannot
+        // race the waiter between its check and registration.
+        self.state()
+            .paused
+            .iter()
+            .any(|paused| paused.0 == generation)
+            .then(|| self.changed.clone().notified_owned())
+    }
+}
+
+/// A snapshot may keep its partially written frame across a refused recovery.
+#[derive(Default)]
+pub struct JoinSnapshotFence(Option<(Arc<RecoveringTransportViews>, u64)>);
+
+impl JoinSnapshotFence {
+    /// A fence over a fresh recovery view that pauses its own generation in the same
+    /// locked poll that completes the fenced write, the tightest point a pause can land.
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) fn pausing_after_write(generation: u64) -> Self {
+        let recovery = Arc::<RecoveringTransportViews>::default();
+        recovery.state().pause_after_write = true;
+        Self(Some((recovery, generation)))
+    }
+
+    pub(super) async fn publish<T>(&self, write: impl Future<Output = T>) -> Option<T> {
+        let Some((recovery, generation)) = &self.0 else {
+            return Some(write.await);
+        };
+        let mut write = std::pin::pin!(write);
+        loop {
+            let changed = recovery.changed.notified();
+            let step = poll_fn(|cx| {
+                // Serialize each socket poll with the recovery pause and replacement.
+                // A pending write releases the lock, but cannot resume after replacement.
+                #[cfg_attr(not(test), allow(unused_mut))]
+                let mut state = recovery.state();
+                if state.retired || state.generation_floor > *generation {
+                    Poll::Ready(None)
+                } else if state.paused.iter().any(|pause| pause.0 == *generation) {
+                    Poll::Pending
+                } else {
+                    let step = write.as_mut().poll(cx).map(Some);
+                    #[cfg(test)]
+                    if step.is_ready() && std::mem::take(&mut state.pause_after_write) {
+                        state
+                            .paused
+                            .push(Arc::new(PausedTransportViews(*generation)));
+                    }
+                    step
+                }
+            });
+            tokio::select! {
+                biased;
+                () = changed => {}
+                result = step => return result,
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct PausedTransportViews(u64);
 
 #[derive(Debug, Default)]
 pub(super) struct CommittedCooldowns {
@@ -33,13 +128,27 @@ pub(super) struct Subscriber {
     spell_indices: BTreeMap<String, u32>,
     pending: Weak<Mutex<Option<CommittedCooldowns>>>,
     sparse: bool,
+    recovery: Arc<RecoveringTransportViews>,
 }
 
 impl CooldownFeed {
-    pub(super) fn take_snapshot(&mut self) -> Option<BTreeMap<Key, u64>> {
-        let pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
-        pending.as_ref()?;
-        Some(std::mem::take(&mut self.snapshot))
+    pub(super) async fn take_snapshot(&mut self) -> Option<BTreeMap<Key, u64>> {
+        loop {
+            let decision = {
+                let recovery = self.recovery.state();
+                let pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+                pending.as_ref()?;
+                if !recovery
+                    .paused
+                    .iter()
+                    .any(|paused| paused.0 == self.connection_generation)
+                {
+                    return Some(std::mem::take(&mut self.snapshot));
+                }
+                self.recovery.changed.clone().notified_owned()
+            };
+            decision.await;
+        }
     }
 
     pub(super) fn take(
@@ -48,6 +157,14 @@ impl CooldownFeed {
         cast_revision: Option<u64>,
     ) -> Option<CommittedCooldowns> {
         if self.connection_generation != connection_generation {
+            return None;
+        }
+        let recovery = self.recovery.state();
+        if recovery
+            .paused
+            .iter()
+            .any(|paused| paused.0 == connection_generation)
+        {
             return None;
         }
         let mut mailbox = self.pending.lock().unwrap_or_else(|e| e.into_inner());
@@ -69,6 +186,7 @@ impl Subscriber {
     fn invalidate(&self) {
         if let Some(mailbox) = self.pending.upgrade() {
             *mailbox.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            self.recovery.changed.notify_waiters();
         }
     }
 
@@ -142,6 +260,69 @@ fn current(
 }
 
 impl ChannelSpellStates {
+    fn transport_recovery(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Arc<RecoveringTransportViews> {
+        let (held_actor, recovery) = self
+            .recovering_transports
+            .entry(session)
+            .or_insert_with(|| (actor, Arc::default()));
+        if *held_actor != actor {
+            recovery.retire();
+            *held_actor = actor;
+            *recovery = Arc::default();
+        }
+        recovery.clone()
+    }
+
+    pub(super) fn join_snapshot_fence(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        generation: u64,
+    ) -> JoinSnapshotFence {
+        JoinSnapshotFence(Some((self.transport_recovery(actor, session), generation)))
+    }
+
+    pub(super) fn pause_transport_views(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Arc<PausedTransportViews> {
+        let paused = Arc::new(PausedTransportViews(
+            self.cooldown_transport_generation(actor, session),
+        ));
+        let recovery = self.transport_recovery(actor, session);
+        recovery.state().paused.push(paused.clone());
+        recovery.changed.notify_waiters();
+        paused
+    }
+
+    pub(super) fn resolve_transport_views(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        resolved: &Arc<PausedTransportViews>,
+        generation: Option<u64>,
+    ) {
+        if let Some(generation) = generation
+            && generation > self.cooldown_transport_generation(actor, session)
+        {
+            self.replace_cooldown_transport(actor, session, generation);
+        }
+        if let Some((held_actor, recovery)) = self.recovering_transports.get(&session)
+            && *held_actor == actor
+        {
+            recovery.state().paused.retain(|paused| {
+                !Arc::ptr_eq(paused, resolved)
+                    && generation.is_none_or(|current| paused.0 >= current)
+            });
+            recovery.changed.notify_waiters();
+        }
+    }
+
     pub(super) fn replace_cooldown_transport(
         &mut self,
         actor: ExactActorRef,
@@ -159,6 +340,14 @@ impl ChannelSpellStates {
             // A durable recovery receipt can replay for the same transport.
             return;
         }
+        if let Some((held_actor, recovery)) = self.recovering_transports.get(&session) {
+            if *held_actor == actor {
+                recovery.state().generation_floor = generation;
+                recovery.changed.notify_waiters();
+            } else {
+                recovery.retire();
+            }
+        }
         self.cooldown_generations
             .insert(key, (actor, session, generation));
         if let Some(subscriber) = self.cooldown_subscribers.remove(&key) {
@@ -172,8 +361,39 @@ impl ChannelSpellStates {
         session: GameSessionId,
         generation: u64,
     ) -> bool {
-        let current = self
-            .cooldown_generations
+        generation == self.cooldown_transport_generation(actor, session)
+            && !self
+                .recovering_transports
+                .get(&session)
+                .is_some_and(|(held_actor, recovery)| {
+                    *held_actor == actor
+                        && recovery
+                            .state()
+                            .paused
+                            .iter()
+                            .any(|paused| paused.0 == generation)
+                })
+    }
+
+    pub(super) fn transport_view_pause(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        generation: u64,
+    ) -> Option<OwnedNotified> {
+        let (held_actor, recovery) = self.recovering_transports.get(&session)?;
+        if *held_actor != actor {
+            return None;
+        }
+        recovery.wait_for_decision(generation)
+    }
+
+    pub(super) fn cooldown_transport_generation(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> u64 {
+        self.cooldown_generations
             .get(&actor.placement_identity())
             .filter(|(held_actor, held_session, _)| {
                 *held_actor == actor && *held_session == session
@@ -181,8 +401,7 @@ impl ChannelSpellStates {
             .map_or(
                 super::connection::SessionContinuity::FRESH.connection_generation,
                 |(_, _, generation)| *generation,
-            );
-        generation == current
+            )
     }
 
     pub(super) fn subscribe_cooldowns(
@@ -205,6 +424,7 @@ impl ChannelSpellStates {
         {
             return None;
         }
+        let recovery = self.transport_recovery(actor, session);
         let state = if runtime.house_actor_state(actor, session).is_ok() {
             self.house_spell_state(runtime, actor, session, fence)?
         } else {
@@ -212,6 +432,7 @@ impl ChannelSpellStates {
         };
         let pending = Arc::new(Mutex::new(Some(CommittedCooldowns::default())));
         let subscriber = Subscriber {
+            recovery: recovery.clone(),
             fence,
             spell_indices: (1..=u32::try_from(book.source_len()).ok()?)
                 .filter_map(std::num::NonZeroU32::new)
@@ -243,6 +464,7 @@ impl ChannelSpellStates {
             snapshot,
             pending,
             connection_generation: fence.connection_generation.get(),
+            recovery,
         })
     }
 
@@ -254,6 +476,7 @@ impl ChannelSpellStates {
         before: &PlayerSpellState,
         after: &PlayerSpellState,
     ) {
+        after.sync_timed_equipment_life(before);
         let activation = after.wheel_gift_activation();
         let rescued = activation
             .filter(|value| Some(*value) != before.wheel_gift_activation())
@@ -363,6 +586,7 @@ pub(super) fn payload(
 
 #[cfg(test)]
 pub(super) struct TestReceipt {
+    recovery: Arc<RecoveringTransportViews>,
     pending: Arc<Mutex<Option<CommittedCooldowns>>>,
     rescued: std::cell::Cell<Option<Vitals>>,
 }
@@ -371,6 +595,7 @@ pub(super) struct TestReceipt {
 impl Default for TestReceipt {
     fn default() -> Self {
         Self {
+            recovery: Arc::default(),
             pending: Arc::new(Mutex::new(Some(CommittedCooldowns::default()))),
             rescued: Default::default(),
         }
@@ -384,7 +609,19 @@ impl TestReceipt {
             snapshot: BTreeMap::new(),
             pending: Arc::clone(&self.pending),
             connection_generation: admitted.continuity.connection_generation,
+            recovery: self.recovery.clone(),
         }
+    }
+
+    pub(super) fn set_paused(&self, generation: u64, paused: bool) {
+        let mut recovery = self.recovery.state();
+        recovery.paused.clear();
+        if paused {
+            recovery
+                .paused
+                .push(Arc::new(PausedTransportViews(generation)));
+        }
+        self.recovery.changed.notify_waiters();
     }
 
     pub(super) fn rescue(&self, vitals: Vitals) -> Option<()> {

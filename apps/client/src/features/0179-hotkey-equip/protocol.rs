@@ -18,7 +18,21 @@ impl Outbox {
         &self,
         response: &oteryn_client_runtime::server_mechanic::ServerMechanicResponse,
     ) {
-        oteryn_client_ui::hotkey_equip::apply_result(&mut lock(&self.0).hotkey_equip, response);
+        let mut mailbox = lock(&self.0);
+        let notice = oteryn_client_ui::hotkey_equip::apply_result(&mut mailbox.hotkey_equip, response);
+        if std::mem::take(&mut mailbox.bar_actions.equip_pending)
+            && let Some(notice) = notice
+        {
+            #[cfg(not(bevy_shell))]
+            {
+                mailbox.action_feedback = Some(Some(notice));
+            }
+            #[cfg(bevy_shell)]
+            mailbox.window_notice(
+                crate::play::feature_local_text_messages::view::NoticeKind::System,
+                notice.into(),
+            );
+        }
     }
 }
 
@@ -27,6 +41,13 @@ impl Outbox {
     pub(crate) fn bevy_equip_capabilities(&self, tiered: bool) {
         self.hotkey_equip_initialize(true);
         self.hotkey_equip_tiered(tiered);
+    }
+
+    pub(crate) fn bevy_hotkey_equip_result(
+        &self,
+        response: &oteryn_client_runtime::server_mechanic::ServerMechanicResponse,
+    ) {
+        self.hotkey_equip_result(response);
     }
 
     /// The equippable carried definitions the server reports, for the Bevy action editor.

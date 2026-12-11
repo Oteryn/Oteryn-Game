@@ -17,7 +17,7 @@ pub(in crate::gameplay_transport) async fn read(
     let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
         return Some(Err(wire::Refusal::NotInHouse));
     };
-    let _lane = owner.spell_lane_permit().await?;
+    let _lane = owner.optional_spell_lane_permit().await?;
     let (house, position) = {
         let runtime = owner.runtime.lock().await;
         let Ok(state) = runtime.house_actor_state(actor, admitted.game_session_id) else {

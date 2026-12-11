@@ -3,7 +3,8 @@
 pub const CAPABILITY_ACTOR_SPELL_PARAMETERS_V2: u32 = 608;
 pub const COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2: u32 = 6380;
 use crate::actor_spell::{
-    ActorSpellError, SpellCastIntent, decode_spell_cast_intent, encode_spell_cast_intent,
+    ActorSpellError, SpellCastIntent, SpellTarget, decode_spell_cast_intent,
+    encode_spell_cast_intent,
 };
 
 pub const CAPABILITY_NAME: &str = "ACTOR_SPELL_PARAMETERS_V2";
@@ -61,6 +62,9 @@ fn validate(text: &str) -> Result<(), ActorSpellError> {
 pub fn encode_parameter_spell_cast_intent(
     value: &ParameterSpellCastIntent,
 ) -> Result<Vec<u8>, ActorSpellError> {
+    if value.intent.target == SpellTarget::SelfOrigin {
+        return Err(ActorSpellError::Malformed);
+    }
     if let Some(text) = &value.parameter {
         validate(text)?;
     }
@@ -132,6 +136,15 @@ mod tests {
                 .unwrap()
                 .parameter,
             Some(String::new())
+        );
+    }
+    #[test]
+    fn parameter_command_cannot_encode_self_origin() {
+        let mut decoded = decode_parameter_spell_cast_intent(&[8, 2, 18, 4, 8, 1, 16, 1]).unwrap();
+        decoded.intent.target = SpellTarget::SelfOrigin;
+        assert_eq!(
+            encode_parameter_spell_cast_intent(&decoded),
+            Err(ActorSpellError::Malformed)
         );
     }
     #[test]

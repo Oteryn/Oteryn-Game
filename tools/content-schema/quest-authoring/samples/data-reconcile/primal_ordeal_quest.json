@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.primal_ordeal_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The two source directories expose separate boss-death and encounter state handlers. The charged-flame branch creates fields around the used target position and the stage handlers depend on live encounter membership. The pinned sources and wiki do not establish a single callback attachment and field mapping for the full aggregate."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The two source directories expose separate boss-death and encounter state handlers. The charged-flame branch creates fields around the used target position and the stage handlers depend on live encounter membership. The pinned sources and wiki do not establish a single callback attachment and field mapping for the full aggregate. The two named death handlers show player-side kill effects. Their presence does not establish the complete quest journey, attachment to the encounters or equivalence of alternate handlers."
+    }
+  ]
+}

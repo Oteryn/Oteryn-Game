@@ -13,13 +13,15 @@ pub enum TargetOption {
     #[default]
     FacingDirection,
     TowardsCursor,
+    SelfOrigin,
 }
 impl TargetOption {
     /// Dialog order.
-    pub const ALL: [Self; 3] = [
+    pub const ALL: [Self; 4] = [
         Self::TowardsTarget,
         Self::FacingDirection,
         Self::TowardsCursor,
+        Self::SelfOrigin,
     ];
     #[must_use]
     pub fn label(self) -> &'static str {
@@ -27,6 +29,7 @@ impl TargetOption {
             Self::TowardsTarget => tr!("Cast towards target"),
             Self::FacingDirection => tr!("Cast in facing direction"),
             Self::TowardsCursor => tr!("Cast towards cursor position"),
+            Self::SelfOrigin => tr!("Center on my tile"),
         }
     }
 }
@@ -56,6 +59,8 @@ mod tests {
             available: learned,
             cooldown_groups: vec![],
             rune_item,
+            needs_direction: None,
+            target_or_direction: None,
         }
     }
     #[test]
@@ -66,7 +71,8 @@ mod tests {
             [
                 "Cast towards target",
                 "Cast in facing direction",
-                "Cast towards cursor position"
+                "Cast towards cursor position",
+                "Center on my tile"
             ]
         );
         assert_eq!(TargetOption::default(), TargetOption::FacingDirection);

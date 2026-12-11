@@ -2,6 +2,7 @@ use super::*;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Intent {
     Browse,
+    NextPage,
     Take,
     CollectGroup,
     CollectAll,
@@ -21,6 +22,10 @@ pub fn request(panel: &mut BossRewardsPanel, intent: Intent) -> Option<BossRewar
             death: panel.death,
             after_ordinal: panel.after_ordinal,
         }),
+        Intent::NextPage => BossRewardsCommand::Browse(boss_rewards::BrowseRequest {
+            death: panel.death,
+            after_ordinal: panel.next_ordinal()?,
+        }),
         Intent::Take => BossRewardsCommand::Take(boss_rewards::TakeRequest {
             death: panel.death,
             ordinal: panel.selected_ordinal,
@@ -28,31 +33,37 @@ pub fn request(panel: &mut BossRewardsPanel, intent: Intent) -> Option<BossRewar
         Intent::CollectGroup => BossRewardsCommand::CollectAll(boss_rewards::CollectAllRequest {
             death: Some(panel.death),
         }),
-        Intent::CollectAll => {
-            BossRewardsCommand::CollectAll(boss_rewards::CollectAllRequest { death: None })
-        }
+        Intent::CollectAll => match &panel.browse {
+            Some(page) => BossRewardsCommand::CollectAllAndRefresh(page.death),
+            None => BossRewardsCommand::CollectAll(boss_rewards::CollectAllRequest { death: None }),
+        },
     };
     let valid = match &command {
         BossRewardsCommand::Browse(v) => boss_rewards::encode_browse_request(v).is_ok(),
         BossRewardsCommand::Take(v) => boss_rewards::encode_take_request(v).is_ok(),
         BossRewardsCommand::CollectAll(v) => boss_rewards::encode_collect_all_request(v).is_ok(),
+        BossRewardsCommand::CollectAllAndRefresh(_) => true,
     };
     if !valid {
         panel.feedback = Some(tr!("Enter a valid nonzero death id and reward ordinal"));
         return None;
     }
     panel.pending = true;
+    panel.collection_receipt = None;
     panel.feedback = None;
     Some(command)
 }
 
 pub fn apply_result(panel: &mut BossRewardsPanel, response: &BossRewardsResponse) -> bool {
     panel.pending = false;
-    if !matches!(
-        response.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
-        panel.feedback = Some(tr!("The server refused the boss reward action"));
+    panel.feedback = match response.status {
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay => None,
+        CommandStatus::Rejected => Some(tr!("The server refused the boss reward action")),
+        CommandStatus::DuplicateOutcomeExpired => Some(tr!(
+            "The boss reward outcome expired. Browse again to check what remains."
+        )),
+    };
+    if panel.feedback.is_some() {
         return false;
     }
     let Some(reply) = &response.reply else {
@@ -63,12 +74,23 @@ pub fn apply_result(panel: &mut BossRewardsPanel, response: &BossRewardsResponse
         BossRewardsReply::Browse(value) => {
             panel.death = value.death;
             panel.browse = Some(value.clone());
+            panel.item_names.clone_from(&response.item_names);
             value.status
         }
-        BossRewardsReply::Collect(value) => {
-            // The browsed rows no longer match the server once items moved or none remain.
-            if value.moved > 0 || value.remaining == 0 {
+        BossRewardsReply::Collect(value)
+        | BossRewardsReply::CollectWithPage {
+            collection: value, ..
+        } => {
+            if value.status == boss_rewards::BossRewardStatus::Ok {
+                panel.collection_receipt = Some(*value);
+            }
+            if let BossRewardsReply::CollectWithPage { page, .. } = reply {
+                panel.death = page.death;
+                panel.browse = Some(page.clone());
+                panel.item_names.clone_from(&response.item_names);
+            } else if value.moved > 0 || value.remaining == 0 {
                 panel.browse = None;
+                panel.item_names.clear();
             }
             value.status
         }

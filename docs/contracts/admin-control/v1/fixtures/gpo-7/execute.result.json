@@ -1,0 +1,22 @@
+{
+  "request_id": "019a5620-0000-7000-8000-000000000007",
+  "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+  "status": "succeeded",
+  "error": null,
+  "result": {
+    "previous_name": "Fixture Hero",
+    "name": "Redwood Vale",
+    "character_revision": "2",
+    "projection_epoch": "1",
+    "projection_revision": "1"
+  },
+  "dry_run_preview": null,
+  "game_ledger_id": "019a5620-0000-7000-8000-00000000000b",
+  "audit_event_ids": [],
+  "effective_revision": "2",
+  "progress": null,
+  "completed_at": "2026-11-05T12:00:00Z",
+  "agent_id": "test-agent",
+  "agent_build": "test-build",
+  "signature": "V_sus91CrUXyPSNuBKXkTJ1iUnwUko3GKMAKSp7gs3-YBuxmn0DyNVIAloRu4wR-ltu5q3LnNs7RGEmDdzkqCA"
+}

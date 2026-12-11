@@ -26,3 +26,20 @@ pub(crate) fn edit_chat_fixture(
 ) {
     edit(&mut lock(&link.mailbox).chat);
 }
+
+#[cfg(all(test, bevy_shell))]
+impl crate::play::PlayLink {
+    pub(crate) fn bevy_chat_result(
+        &self,
+        intent: &oteryn_session::ChatIntent,
+        completion: Option<&crate::combat_input::ChatCompletion>,
+        outcome: &oteryn_session::ChatOutcome,
+    ) {
+        let outbox = Outbox(self.mailbox.clone());
+        if let Some(completion) = completion {
+            outbox.chat_composer_result(intent, completion, outcome);
+        } else {
+            outbox.chat_result(intent, outcome);
+        }
+    }
+}

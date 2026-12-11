@@ -8,6 +8,31 @@ use crate::quest::{QuestRefusal, QuestTrackChange};
 const NOW: i64 = 1_800_000_000;
 
 #[test]
+fn elite_points_accept_the_pre_winter_pin_and_default_only_the_new_balance() {
+    let empty = QuestStateCatalogue::empty("test").expect("empty catalogue");
+    let board = extend(&empty).expect("current board");
+    let previous = super::super::published_quest_pins::hash(
+        b"36845d4c6bb4ecd42e6cfe44997804d4a8359c230a39e9f4dff0eefb3fa3016c",
+    );
+    let old_tracks = tracks()
+        .into_iter()
+        .filter(|track| track.key != ELITE_BOUNTY_POINTS)
+        .collect();
+    let old_board = empty
+        .with_quest(old_tracks, transitions())
+        .expect("pre-Winter board");
+    assert_eq!(old_board.definition_hash(QUEST), Some(previous));
+    assert_ne!(board.definition_hash(QUEST), Some(previous));
+    let defaults = super::super::npc_rules::legacy_defaults(&board, QUEST, &previous)
+        .expect("exact predecessor");
+    assert_eq!(
+        defaults,
+        &BTreeMap::from([(ELITE_BOUNTY_POINTS.to_owned(), 0)])
+    );
+    assert!(super::super::npc_rules::legacy_defaults(&board, QUEST, &[0; 32]).is_none());
+}
+
+#[test]
 fn talisman_upgrade_paths_keep_the_accepted_canary_profile() {
     for path in 0..4 {
         assert_eq!(talisman_upgrade_cost_for_path(path, 0), Some(5));

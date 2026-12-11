@@ -1,4 +1,5 @@
 //! Counted command 9 -> real composed dispatch -> existing fenced loop receipts -> reload.
+use super::antidup;
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, MovementLocalPosition};
@@ -10,6 +11,11 @@ use crate::gameplay_transport::connection::{
 };
 use oteryn_protocol_oteryn::item_view::*;
 use tokio::io::AsyncWriteExt;
+
+#[path = "stack_quantity/item_move_9.rs"]
+mod item_move_9;
+
+const MOVE_WRITE_LOCK: &str = "SELECT pg_advisory_xact_lock(938009)";
 
 #[test]
 fn stack_quantity_dispatch_split_merge_drop_replay_and_atomic_refusals() -> TestResult {
@@ -52,11 +58,18 @@ fn inventory_capacity_rereads_after_own_drop_postgres() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn value_command_guard() -> TestResult {
+    antidup::value_command_guard()
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Stack,
     BossFences,
     CapacityReread,
+    InterruptedMove,
+    RelogMove,
 }
 
 fn scenario(mode: Mode) -> TestResult {
@@ -65,6 +78,7 @@ fn scenario(mode: Mode) -> TestResult {
         let harness =
             Harness::create_with_admission_seed(admin, "stack_quantity", true, false).await?;
         super::reset();
+        let contender = antidup::prepare_session_contender(&harness, mode == Mode::RelogMove).await?;
         prepare_current_session(&harness).await?;
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
@@ -178,6 +192,7 @@ fn scenario(mode: Mode) -> TestResult {
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        deps.bind_lease(fence).await?;
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
             owner.offered_capabilities(),
             if boss_item_fences {
@@ -230,6 +245,65 @@ fn scenario(mode: Mode) -> TestResult {
             drop(owner);
             drop(authority);
             drop(seal);
+            return harness.cleanup().await;
+        }
+        if matches!(mode, Mode::InterruptedMove | Mode::RelogMove) {
+            // The carried move's 1 ms lock timeout is shorter than the fixture's
+            // observation cadence. Pause only the receipt insert so we can observe
+            // the staged move while the ordinary statement and pass deadlines apply.
+            sqlx::raw_sql(
+                "CREATE FUNCTION antidup_move_wait_at_receipt() RETURNS trigger LANGUAGE plpgsql
+                 SET lock_timeout = '0' AS $$
+                 BEGIN
+                     PERFORM pg_advisory_xact_lock(938009);
+                     RETURN NEW;
+                 END $$;
+                 CREATE TRIGGER antidup_move_receipt_gate
+                 BEFORE INSERT ON game_item_loop_move_receipts
+                 FOR EACH ROW EXECUTE FUNCTION antidup_move_wait_at_receipt();",
+            )
+            .execute(&harness.pool)
+            .await?;
+            harness.root.await_ready().await?;
+            let before = antidup::totals(&harness.pool).await?;
+            let move_stack = exchange(&owner, admitted, 1, None, 100, true, true);
+            let next = if mode == Mode::InterruptedMove {
+                antidup::interrupt(
+                    &harness.pool,
+                    MOVE_WRITE_LOCK,
+                    move_stack,
+                )
+                .await?;
+                admitted
+            } else {
+                let (next, outcome, _) = antidup::with_competing_session(
+                    &harness.pool,
+                    contender.as_ref().ok_or("missing move contender")?,
+                    MOVE_WRITE_LOCK,
+                    move_stack,
+                )
+                .await?;
+                assert_eq!(outcome, ItemMoveOutcome::Moved);
+                let nested: Vec<i64> = sqlx::query_scalar(
+                    "SELECT i.quantity FROM game_item_nested_entries n
+                     JOIN game_item_instances i USING (item_instance_id)
+                     WHERE n.parent_item_instance_id = encode($1,'hex')::uuid",
+                )
+                .bind(id(72).as_slice())
+                .fetch_all(&harness.pool)
+                .await?;
+                assert_eq!(nested, [100]);
+                next
+            };
+            antidup::unchanged_after(&harness.pool, &before, async {
+                antidup::relogin(&harness, next).await?;
+                Ok(())
+            })
+            .await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            harness.root.close_test_pools().await;
             return harness.cleanup().await;
         }
         // Split 30 into the visible carried bag. Source keeps its identity and 70 units.
@@ -511,7 +585,6 @@ async fn exchange_with_boss_fences(
             &actual,
         )
         .await?;
-        client.shutdown().await?;
         loop {
             let raw = super::item_look_fixtures::read_frame(&mut client).await?;
             let envelope = crate::foundation::decode_wire_envelope(&raw)?;
@@ -520,6 +593,7 @@ async fn exchange_with_boss_fences(
                 if result.command_id == command_id {
                     let disposition = decode_item_move_result_with_equip_drop(result.payload, true)
                         .map_err(debug)?;
+                    client.shutdown().await?;
                     return Ok::<_, Box<dyn std::error::Error>>((disposition, actual));
                 }
             }

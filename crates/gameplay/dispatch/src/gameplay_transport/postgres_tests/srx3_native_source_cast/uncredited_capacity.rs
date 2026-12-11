@@ -42,7 +42,7 @@ pub(super) async fn fill_source_tile(
         content_revision: digest(begin.content_digest()),
         native_room_placement_context: begin.frame_digest().to_vec(),
     };
-    let permit = owner.spell_lane_permit().await.ok_or("Ground MINT lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("Ground MINT lane")?;
     // Genuine ordinary MINTs occupy the exact native tile. Neither synthetic
     // corpse rows nor a replaced capacity limit can satisfy this regression.
     for ordinal in 0..64 {

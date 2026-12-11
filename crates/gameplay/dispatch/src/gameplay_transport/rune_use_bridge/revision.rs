@@ -59,7 +59,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 NativeCastDispatch::Outcome(super::super::actor_spell::SpellCastOutcome::rejected())
             })?
         };
-        let Ok(pass) = self.root.try_issue_semantic_pass() else {
+        let Some(pass) = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                None
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                None
+            }
+        }) else {
             return Err(NativeCastDispatch::Pending);
         };
         let mut context = (self, permit, source, placement, content);

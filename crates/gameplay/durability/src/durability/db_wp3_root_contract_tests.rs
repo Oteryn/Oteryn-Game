@@ -136,7 +136,7 @@ fn retained_configuration_rejects_every_first_byte_above_as_unavailable() {
         DurabilityRootConfig::new(ip, 5432, "a", "d", "u", &password_over, &valid_ca),
         DurabilityRootConfig::new(ip, 5432, "a", "d", "u", "p", &root_ca_over),
     ] {
-        assert!(matches!(result, Err(DurabilityError::RootUnavailable)));
+        assert!(matches!(result, Err(DurabilityError::RootNotReady)));
     }
 
     assert!(matches!(
@@ -157,11 +157,11 @@ fn retained_configuration_rejects_every_first_byte_above_as_unavailable() {
             PASSWORD_MAX_BYTES,
             ROOT_CA_PEM_MAX_BYTES,
         ]),
-        Err(DurabilityError::RootUnavailable)
+        Err(DurabilityError::RootNotReady)
     ));
     assert!(matches!(
         checked_retained_config_input_len([usize::MAX, 1, 0, 0, 0]),
-        Err(DurabilityError::RootUnavailable)
+        Err(DurabilityError::RootNotReady)
     ));
 }
 
@@ -178,7 +178,7 @@ fn retained_configuration_enforces_dns_and_secret_grammar() {
     ] {
         assert!(matches!(
             DurabilityRootConfig::new(ip, 5432, &tls, "d", "u", "p", &ca),
-            Err(DurabilityError::RootUnavailable)
+            Err(DurabilityError::RootNotReady)
         ));
     }
     assert!(matches!(
@@ -227,12 +227,12 @@ fn retained_root_ca_rejects_count_der_aggregate_and_noncanonical_text() {
     ] {
         assert!(matches!(
             DurabilityRootConfig::new(ip, 5432, "db.example", "d", "u", "p", ca),
-            Err(DurabilityError::RootUnavailable)
+            Err(DurabilityError::RootNotReady)
         ));
     }
     assert!(matches!(
         checked_root_der_total(ROOT_CA_MAX_AGGREGATE_DER_BYTES, 1),
-        Err(DurabilityError::RootUnavailable)
+        Err(DurabilityError::RootNotReady)
     ));
 }
 
@@ -300,7 +300,7 @@ fn dedicated_runtime_representation_is_complete_for_frozen_topology()
     );
     assert!(matches!(
         checked_runtime_stack_reservation(usize::MAX, 2),
-        Err(DurabilityError::RootUnavailable)
+        Err(DurabilityError::RootNotReady)
     ));
     #[cfg(windows)]
     assert_eq!(
@@ -353,7 +353,7 @@ fn retained_config_is_reserved_against_same_root_i_for_its_full_lifetime()
             &ca,
             RootLedgerHandle::Test(denied.clone()),
         ),
-        Err(DurabilityError::RootUnavailable)
+        Err(DurabilityError::RootNotReady)
     ));
     assert_eq!(denied.used(), 0);
 
@@ -419,26 +419,37 @@ fn foreground_preference_is_shared_only_by_clones_without_requesting_maintenance
     let demand = root.foreground_demand()?;
     let now = Instant::now();
     assert_eq!(
-        clone.holder_priority.background(now, ROOT_RECOVERY_WINDOW, || Some(())),
+        clone
+            .holder_priority
+            .background(now, ROOT_RECOVERY_WINDOW, || Some(())),
         None
     );
     assert_eq!(
-        other.holder_priority.background(now, ROOT_RECOVERY_WINDOW, || Some(())),
+        other
+            .holder_priority
+            .background(now, ROOT_RECOVERY_WINDOW, || Some(())),
         Some(())
     );
     assert!(matches!(
         clone.try_issue_background_semantic_pass(),
-        Err(DurabilityError::RootUnavailable)
+        Err(DurabilityError::RootNotReady)
     ));
     assert!(!root.has_ready_demand());
     assert_eq!(root.pool.size(), 0);
     drop(demand);
     assert!(matches!(
         clone.try_issue_background_semantic_pass(),
-        Err(DurabilityError::RootUnavailable)
+        Err(DurabilityError::RootNotReady)
     ));
-    assert!(root.has_ready_demand(), "a real ready miss must request recovery");
-    assert_eq!(root.pool.size(), 0, "neither admission creates a connection");
+    assert!(
+        root.has_ready_demand(),
+        "a real ready miss must request recovery"
+    );
+    assert_eq!(
+        root.pool.size(),
+        0,
+        "neither admission creates a connection"
+    );
     Ok(())
 }
 
@@ -462,7 +473,8 @@ fn no_demand_maintenance_is_a_noop_and_never_connects() -> Result<(), Box<dyn st
 }
 
 #[test]
-fn budgeted_pass_never_outlives_its_outer_budget() -> Result<(), Box<dyn std::error::Error>> {
+fn explicit_pass_budget_bounds_the_pass_and_expired_budget_refuses_start()
+-> Result<(), Box<dyn std::error::Error>> {
     let now = TokioInstant::now();
     let pass = DB_PASS_DEADLINE;
     assert_eq!(
@@ -485,6 +497,62 @@ fn budgeted_pass_never_outlives_its_outer_budget() -> Result<(), Box<dyn std::er
 }
 
 #[test]
+fn expired_join_deadline_does_not_refuse_a_pass_start() -> Result<(), Box<dyn std::error::Error>> {
+    let Ok(database_url) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        let root = DurabilityRoot::connect_test_runtime(&database_url)?;
+        let holder = root.pool.acquire().await?;
+        drop(holder);
+        while root.pool.num_idle() == 0 {
+            tokio::task::yield_now().await;
+        }
+        let join_deadline = TokioInstant::now();
+        with_holder_deadline(join_deadline, async {
+            let issued =
+                root.try_issue_semantic_pass_by(TokioInstant::now() + Duration::from_secs(1))?;
+            assert!(issued.deadline > join_deadline);
+            Ok::<(), DurabilityError>(())
+        })
+        .await
+    })?;
+    Ok(())
+}
+
+#[test]
+fn join_sql_leaf_deadline_uses_later_of_join_and_pass_floor() {
+    let now = TokioInstant::now();
+    let expired = now - Duration::from_secs(1);
+    let later = now + DB_PASS_DEADLINE + Duration::from_secs(1);
+    assert_eq!(join_leaf_deadline_from(Some(expired), now), now + DB_PASS_DEADLINE);
+    assert_eq!(join_leaf_deadline_from(Some(later), now), later);
+    assert_eq!(join_leaf_deadline_from(None, now), now + DB_PASS_DEADLINE);
+}
+
+#[test]
+fn postgres_lock_timeout_uses_pass_bound_after_expired_join_and_never_disables()
+-> Result<(), Box<dyn std::error::Error>> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        let now = TokioInstant::now();
+        let pass = now + Duration::from_secs(2);
+        with_holder_deadline(now, async {
+            assert_eq!(postgres_lock_timeout_millis(pass, now)?, 2_000);
+            assert_eq!(postgres_lock_timeout_millis(now, now)?, 1);
+            Ok::<(), DurabilityError>(())
+        })
+        .await
+    })?;
+    Ok(())
+}
+
+#[test]
 fn expired_commit_deadline_is_known_uncommitted_and_does_not_send_commit()
 -> Result<(), Box<dyn std::error::Error>> {
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -501,6 +569,27 @@ fn expired_commit_deadline_is_known_uncommitted_and_does_not_send_commit()
         Err(DurabilityError::RootPassDeadlineExceeded)
     ));
     assert!(!commit_sent);
+    Ok(())
+}
+
+#[tokio::test]
+async fn fixture_pool_close_drains_shared_pools_and_disables_lazy_publisher()
+-> Result<(), DurabilityError> {
+    // Both pools are lazy with no minimum connections. No database route is needed.
+    let url = "postgres://localhost/unused";
+    let root = DurabilityRoot::connect_test_runtime(url)?;
+    let clone = root.clone();
+    let publisher = clone.retained_receipt_publisher_pool()?;
+    root.close_test_pools().await;
+    assert!(clone.pool.is_closed());
+    assert!(publisher.is_closed());
+
+    let root = DurabilityRoot::connect_test_runtime(url)?;
+    root.close_test_pools().await;
+    assert!(matches!(
+        root.retained_receipt_publisher_pool(),
+        Err(DurabilityError::RootNotReady)
+    ));
     Ok(())
 }
 

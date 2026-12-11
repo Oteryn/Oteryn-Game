@@ -3,6 +3,8 @@ commands=40,41,68,69,119
 transport=guild_intent
 composed=guild_intent
 authority=guild_intent
+offer=742,guild_bank::offer_entry_source,guild_wire_records_available
+offer=743,guild_war::offer_stakes,guild_wire_records_available
 [route]
 match routing::guild::route(authority, &session.admitted, command).await {
     Some(dispatch) => dispatch,

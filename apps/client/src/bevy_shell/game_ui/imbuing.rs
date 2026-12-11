@@ -31,6 +31,7 @@ enum Kind {
     BaseType(u8),
     Offer(usize),
     Apply,
+    RequestProtection,
     Clear,
     Confirm,
     Cancel,
@@ -49,6 +50,7 @@ impl Selection {
             && expected.offer == current.offer
             && expected.window == current.window
             && expected.details == current.details
+            && expected.details_affordable == current.details_affordable
             && expected.success == current.success
             && expected.success_selected == current.success_selected
             && expected.selected == current.selected
@@ -56,7 +58,10 @@ impl Selection {
             && expected.refresh_required == current.refresh_required
     }
     fn can_apply(&self, panel: &ImbuePanel) -> bool {
-        self.slot == Some(panel.slot) && self.offer == Some(panel.offer) && panel.can_apply()
+        self.has_apply_selection(panel) && panel.can_apply()
+    }
+    fn has_apply_selection(&self, panel: &ImbuePanel) -> bool {
+        self.slot == Some(panel.slot) && self.offer == Some(panel.offer)
     }
     fn intent(&mut self, panel: &ImbuePanel, kind: Kind) -> Option<Intent> {
         match kind {
@@ -92,6 +97,7 @@ struct State {
     generation: u64,
     serial: u64,
     panel: Option<ImbuePanel>,
+    notice: Option<&'static str>,
     items: Vec<ItemEntry>,
     selection: Selection,
     root: Option<Entity>,
@@ -166,6 +172,15 @@ fn offer_rows(panel: &ImbuePanel, base_type: Option<u8>) -> Vec<(usize, String)>
             if let Some(chance) = chance {
                 label.push_str(&format!(" — {chance}% success"));
             }
+            if let Some(affordable) =
+                oteryn_client_ui::imbue::details::gold_affordable(panel, index)
+            {
+                label.push_str(if affordable {
+                    " — Gold cost covered"
+                } else {
+                    " — Insufficient gold"
+                });
+            }
             if offer.requires_premium {
                 label.push_str(" (premium required)");
             }
@@ -196,8 +211,10 @@ fn project(
     {
         play.link.imbue_details_request();
     }
+    let notice = play.and_then(|play| play.link.imbue_outcome_notice());
     if state.generation == owner.generation()
         && state.panel == panel
+        && state.notice == notice
         && state.items == items
         && !state.dirty
     {
@@ -227,6 +244,7 @@ fn project(
     state.generation = owner.generation();
     state.serial = state.serial.saturating_add(1);
     state.panel = panel;
+    state.notice = notice;
     state.items = items;
     state.dirty = false;
     if let Some(panel) = &state.panel {
@@ -235,7 +253,7 @@ fn project(
             &skins,
             state.generation,
             state.serial,
-            panel,
+            (panel, state.notice),
             &state.items,
             &state.selection,
         ));
@@ -296,6 +314,11 @@ fn perform(owner: &HostOwner, state: &mut State, control: &Control) {
             state.selection.confirmation = None;
             state.dirty = true;
             return;
+        }
+        Kind::RequestProtection
+            if state.selection.has_apply_selection(panel) && panel.can_request_protection() =>
+        {
+            ImbueViewAction::RequestProtection
         }
         kind => {
             let intent = state.selection.intent(panel, kind);

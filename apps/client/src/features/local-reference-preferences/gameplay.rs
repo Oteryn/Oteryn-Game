@@ -14,6 +14,9 @@ pub struct GameplayPreferences {
     pub secondary_click_loots_nearby: bool,
 }
 
+#[cfg(any(test, bevy_shell))]
+const RIGHT_CLICK_LOOT: u8 = 1;
+
 impl Default for GameplayPreferences {
     fn default() -> Self {
         Self {
@@ -55,24 +58,14 @@ impl PlayView {
     ) -> bool {
         if !matches!(
             (self.preferences().gameplay.loot_click, secondary, shortcut),
-            (1, true, None)
+            (RIGHT_CLICK_LOOT, true, None)
                 | (2, true, Some(oteryn_input_actions::Modifier::Shift))
                 | (3, false, None)
         ) {
             return false;
         }
-        if self.gameplay_input_blocked(link) || self.cursor_spell.is_some() {
+        if !self.quick_loot_available(link) {
             return false;
-        }
-        {
-            let mailbox = crate::play::mailbox::lock(&link.mailbox);
-            if mailbox.world_context.targeting_action().is_some()
-                || mailbox.use_with_pending
-                || mailbox.hireling_picking
-                || !mailbox.discovery.loot.selected
-            {
-                return false;
-            }
         }
         let Some(entity) = self.entities.iter().rev().find(|row| {
             row.position.x == tile.x && row.position.y == tile.y && row.position.floor == self.floor
@@ -87,6 +80,24 @@ impl PlayView {
         ));
         true
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn secondary_click_reserved_for_loot(&self) -> bool {
+        let gameplay = &self.preferences().gameplay;
+        gameplay.loot_click == RIGHT_CLICK_LOOT || gameplay.secondary_click_loots_nearby
+    }
+
+    #[cfg(any(test, bevy_shell))]
+    pub(crate) fn quick_loot_available(&self, link: &PlayLink) -> bool {
+        if self.gameplay_input_blocked(link) || self.cursor_spell.is_some() {
+            return false;
+        }
+        let mailbox = crate::play::mailbox::lock(&link.mailbox);
+        mailbox.discovery.loot.selected
+            && mailbox.world_context.targeting_action().is_none()
+            && !mailbox.use_with_pending
+            && !mailbox.hireling_picking
+    }
+
     /// A configured secondary click is consumed even when the server refuses looting.
     pub fn gameplay_secondary_click(&self, link: &PlayLink) -> bool {
         if !self.preferences().gameplay.secondary_click_loots_nearby {

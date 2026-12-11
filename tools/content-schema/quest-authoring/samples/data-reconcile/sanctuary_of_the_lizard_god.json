@@ -1,0 +1,12 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.sanctuary_of_the_lizard_god",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Crystal gives the egg sacrifice and discovered-state writer in actions_legion_helmet.lua, and the attached gate at teleport UID 35010. Retained TibiaWiki specifies levels 2 through 20 for the historical Dawnport quest. The full Dawnport tools and traversal route through this source’s map is still unverified."
+    }
+  ]
+}

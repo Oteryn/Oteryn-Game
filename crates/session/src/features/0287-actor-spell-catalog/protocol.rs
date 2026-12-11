@@ -16,7 +16,11 @@ pub struct SpellCatalog {
 }
 
 /// Decode the existing bounded wire format without changing confirmed state.
-pub fn decode_snapshot(row: &GatedSnapshot) -> Result<SpellCatalog, SessionError> {
+pub fn decode_snapshot(
+    row: &GatedSnapshot,
+    direction_selected: bool,
+    target_or_direction_selected: bool,
+) -> Result<SpellCatalog, SessionError> {
     if row.domain_id != STATE_DOMAIN_ACTOR_SPELL_CATALOG
         || row.snapshot_type != 1
         || row.revision == 0
@@ -25,20 +29,27 @@ pub fn decode_snapshot(row: &GatedSnapshot) -> Result<SpellCatalog, SessionError
     }
     Ok(SpellCatalog {
         revision: row.revision,
-        entries: decode_catalog(&row.payload).map_err(|_| malformed())?,
+        entries: decode_catalog_for_session(
+            &row.payload,
+            direction_selected,
+            target_or_direction_selected,
+        )
+        .map_err(|_| malformed())?,
     })
 }
 
 pub(crate) fn validate_snapshot(
     row: &GatedSnapshot,
     previous: Option<u64>,
+    direction_selected: bool,
+    target_or_direction_selected: bool,
 ) -> Result<(), SessionError> {
     // oteryn-choice: recovery snapshots may repeat or skip revisions, like other domain snapshots,
     // but must not roll back confirmed state; fresh admissions start at revision 1.
     if previous.map_or(row.revision != 1, |revision| row.revision < revision) {
         return Err(malformed());
     }
-    decode_snapshot(row)?;
+    decode_snapshot(row, direction_selected, target_or_direction_selected)?;
     Ok(())
 }
 
@@ -46,7 +57,13 @@ impl<S: SessionStream> Session<S> {
     /// Latest validated complete catalogue; a fresh session has no inherited catalogue.
     pub fn spell_catalog(&self) -> Result<Option<SpellCatalog>, SessionError> {
         self.gated_snapshot(STATE_DOMAIN_ACTOR_SPELL_CATALOG)
-            .map(decode_snapshot)
+            .map(|row| {
+                decode_snapshot(
+                    row,
+                    self.is_selected(CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1),
+                    self.is_selected(CAPABILITY_ACTOR_SPELL_CATALOG_TARGET_OR_DIRECTION_V1),
+                )
+            })
             .transpose()
     }
 
@@ -62,6 +79,9 @@ impl<S: SessionStream> Session<S> {
                 domain_id: STATE_DOMAIN_ACTOR_SPELL_CATALOG,
             });
         }
+        let direction_selected = self.is_selected(CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1);
+        let target_or_direction_selected =
+            self.is_selected(CAPABILITY_ACTOR_SPELL_CATALOG_TARGET_OR_DIRECTION_V1);
         let revision = self
             .gated_revisions
             .iter_mut()
@@ -79,7 +99,8 @@ impl<S: SessionStream> Session<S> {
         if kind != 1 || base != row.revision || base.checked_add(1) != Some(new) {
             return Err(malformed());
         }
-        decode_catalog(payload).map_err(|_| malformed())?;
+        decode_catalog_for_session(payload, direction_selected, target_or_direction_selected)
+            .map_err(|_| malformed())?;
         let next = GatedSnapshot {
             revision: new,
             payload: payload.to_vec(),

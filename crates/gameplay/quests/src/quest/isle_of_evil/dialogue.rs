@@ -132,8 +132,10 @@ impl Book {
                     };
                     return self.say(npc, line, Some(topic + 1), None);
                 }
-                // Source topic9 is outside the enclosing 1..8 test (boat.lua:102,137).
-                // Do not activate its unreachable teleport without the travel owner.
+                // The repeat confirmation uses the travel owner and writes no quest progress.
+                if has("yes") && topic == 9 && kv("rapanaio-travel") == 1 {
+                    return Some(Decision::held());
+                }
                 if has("no") && topic >= 1 {
                     return self.say(npc, 146, Some(0), None);
                 }

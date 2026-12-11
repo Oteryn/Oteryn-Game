@@ -33,6 +33,8 @@ fn fixture() -> Result<Fixture, Box<dyn std::error::Error>> {
                 available: true,
                 cooldown_groups: vec![],
                 rune_item: None,
+                needs_direction: None,
+                target_or_direction: None,
             }])
             .map_err(|e| format!("{e:?}"))?,
         ),
@@ -357,11 +359,141 @@ fn activity_transition_cancels_pending_and_deferred_item_reads()
     );
     outbox.bar_item_cooldowns_result(outbox.bar_action_scope(), &result(0)?);
     link.pump_bar_item_cooldowns(false);
-    view.logout();
+    view.logout(&link);
     view.tick(&link).map_err(|_| "tick")?;
     assert!(matches!(
         commands.try_recv()?,
         crate::combat_input::PlayCommand::Logout
     ));
     Ok(())
+}
+
+#[test]
+fn item_cooldown_result_selects_the_spell_fallback()
+-> Result<(), Box<dyn std::error::Error>> {
+    // audit row L13-294
+    let (link, mut commands, outbox, mut view, _) = fixture()?;
+    view.cast(NonZeroU32::MIN);
+    view.tick(&link).map_err(|_| "bar query")?;
+    let crate::combat_input::PlayCommand::Feature(first_query) = commands.try_recv()? else {
+        return Err("missing action-bar cooldown query".into());
+    };
+    assert_eq!(wire::decode_query(&first_query.payload), Some(vec![256]));
+    outbox.bar_item_cooldowns_result(outbox.bar_action_scope(), &result(750)?);
+    {
+        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+        let (received, remaining_ms) = mailbox.bar_actions.item_cooldowns.get_mut(&256).ok_or("cooldown reply")?;
+        assert_eq!(*remaining_ms, 750);
+        *received = received
+            .checked_add(std::time::Duration::from_secs(31_536_000))
+            .ok_or("fixed cooldown receipt")?;
+    }
+    view.tick(&link).map_err(|_| "bar cooldown")?;
+    assert!(matches!(commands.try_recv()?,
+        crate::combat_input::PlayCommand::Combat(crate::combat_input::CombatCommand::Cast(id)) if id.get() == 71
+    ));
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
+fn item_cooldown_refusal_and_malformed_reply_reach_action_bar_hint()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::CommandStatus;
+
+    for (status, expected) in [
+        (CommandStatus::Rejected, "Item cooldown query was refused. No action sent."),
+        (CommandStatus::Accepted, "Invalid item cooldown reply. No action sent."),
+    ] {
+        let (link, mut commands, outbox, mut view, _) = fixture()?;
+        view.cast(NonZeroU32::MIN);
+        view.tick(&link).map_err(|_| "query tick")?;
+        assert!(matches!(
+            commands.try_recv()?,
+            crate::combat_input::PlayCommand::Feature(_)
+        ));
+        let mut reply = result(0)?;
+        reply.status = status;
+        reply.payload.clear();
+        outbox.bar_item_cooldowns_result(outbox.bar_action_scope(), &reply);
+        assert_eq!(link.spell_parameter_feedback().as_deref(), Some(expected));
+        view.tick(&link).map_err(|_| "result tick")?;
+        assert!(commands.try_recv().is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn logout_discards_multiaction_cooldown_activation() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+
+    let (link, mut commands, outbox, mut view, _) = fixture()?;
+    view.cast(NonZeroU32::MIN);
+    view.tick(&link).map_err(|_| "cooldown query tick")?;
+    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(query) if query.kind == 6147));
+
+    view.logout(&link);
+    outbox.bar_item_cooldowns_result(outbox.bar_action_scope(), &result(0)?);
+    view.tick(&link).map_err(|_| "logout tick")?;
+    let sent: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
+    assert_eq!(sent, [PlayCommand::Logout]);
+    Ok(())
+}
+
+#[cfg(bevy_shell)]
+impl crate::play::Outbox {
+    pub(crate) fn bevy_logout_cooldown_fixture(&self) {
+        self.bar_item_cooldowns_initialize(true);
+        self.targeting_initialize(true);
+        self.inventory_initialize(
+            Some(oteryn_session::CharacterInventory {
+                entries: vec![oteryn_session::ItemEntry {
+                    handle: NonZeroU64::MIN,
+                    item_definition_ref: NonZeroU32::new(256).unwrap_or(NonZeroU32::MIN),
+                    appearance_id: 0,
+                    count: NonZeroU32::MIN,
+                    sub_type: 0,
+                }],
+                ..Default::default()
+            }),
+            true,
+        );
+    }
+
+    pub(crate) fn bevy_logout_cooldown_reply(&self) -> Result<(), Box<dyn std::error::Error>> {
+        self.bar_item_cooldowns_result(self.bar_action_scope(), &result(0)?);
+        Ok(())
+    }
+}
+
+#[cfg(bevy_shell)]
+impl crate::play::Outbox {
+    pub(crate) fn bevy_logout_spell_fixture(
+        &self,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let entries = ["First", "Second"]
+            .into_iter()
+            .enumerate()
+            .map(|(index, name)| SpellCatalogEntry {
+                cast_index: 71 + index as u32,
+                name: name.into(),
+                words: name.to_ascii_lowercase(),
+                level: 1,
+                mana: 0,
+                mana_percent: false,
+                soul: 0,
+                learned: true,
+                available: true,
+                cooldown_groups: vec![],
+                rune_item: None,
+                needs_direction: None,
+                target_or_direction: None,
+            })
+            .collect::<Vec<_>>();
+        self.spell_catalog_initialize(
+            true,
+            Some(encode_catalog(&entries).map_err(|error| format!("{error:?}"))?),
+        )?;
+        Ok(())
+    }
 }

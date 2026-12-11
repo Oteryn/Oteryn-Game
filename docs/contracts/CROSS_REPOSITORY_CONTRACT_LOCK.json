@@ -152,7 +152,105 @@
       "notes": "Canonical Game contract and bounded reference producer merged through PR #57. Current native capability fixture remains unsupported/unknown and grants no content completeness, absence, publication or production activation authority.",
       "canonical_contract_revision": 1,
       "source_pull_request": 57,
-      "merged_at": "2026-08-22T20:27:22Z"
+      "merged_at": "2026-08-22T20:27:22Z",
+      "authenticated_publication_profile": "docs/contracts/OTERYN_GAME_PLATFORM_CATALOG_EXPORT_V1.md#12-authenticated-publication-profile",
+      "authenticated_publication_profile_status": "PENDING_PULL_REQUEST_3832",
+      "acceptance_record": "docs/architecture/reviews/OTERYN_GAME_PLATFORM_CATALOG_EXPORT_V1_ACCEPTANCE_2026-12-06.md",
+      "acceptance_record_status": "PENDING_PULL_REQUEST_3832"
+    },
+    {
+      "coordination_id": "OTERYN-GAME-PLATFORM-CLIENT-DIRECTORY-V1",
+      "contract_name": "oteryn.game-platform-client-directory",
+      "status": "PENDING_CANONICAL_MERGE",
+      "pending_pull_request": 3873,
+      "canonical_repository": "Oteryn/Oteryn-Game",
+      "canonical_contract_path": "docs/contracts/OTERYN_GAME_PLATFORM_CLIENT_DIRECTORY_V1.md",
+      "schema_version": "1.0.0",
+      "contract_status": "PLATFORM_WIRE_V1_CONFIRMED_GAME_CONSUMER_CANDIDATE",
+      "governing_issues": [
+        "Oteryn/Oteryn-Platform#1473"
+      ],
+      "method": "GET",
+      "path": "/v1/client/directory",
+      "accepted_response_schema": {
+        "root": {
+          "epoch": "unsigned 64-bit integer",
+          "worlds": "array<DirectoryWorld>"
+        },
+        "world": {
+          "id": "DirectoryWorldRef string",
+          "name": "bounded display-name string",
+          "channels": "array<DirectoryChannel>",
+          "characters": "array<DirectoryCharacter>; [] anonymously, current owner's labels with bearer"
+        },
+        "channel": {
+          "id": "DirectoryChannelRef string",
+          "name": "bounded display-name string",
+          "pvp_type": "OPTIONAL_PVP | OPEN_PVP",
+          "region": "bounded region string"
+        },
+        "character": {
+          "id": "DirectoryCharacterRef string",
+          "name": "bounded display-name string"
+        },
+        "client_decoder_checks": {
+          "world_id": "bounded DirectoryWorldRef text; UUID version is not checked",
+          "channel_id": "bounded DirectoryChannelRef text; UUID version is not checked",
+          "character_id": "bounded DirectoryCharacterRef text; UUID version is not checked",
+          "worlds": "at most 256",
+          "channels_per_world": "at most 128",
+          "characters_per_world": "at most 256",
+          "world_channel_character_name": "at most 96 UTF-8 bytes",
+          "region": "at most 32 UTF-8 bytes",
+          "body": "at most 1048576 bytes"
+        },
+        "producer_identity_requirement": {
+          "world_id": "canonical lowercase UUIDv7",
+          "channel_id": "canonical lowercase UUIDv7",
+          "character_id": "canonical lowercase UUIDv7"
+        }
+      },
+      "result_semantics": {
+        "available": 200,
+        "invalid_request": "400 for a query or nonempty body; 413 for a body over 2048 bytes",
+        "invalid_bearer": "401 {\"error\":\"unauthenticated\"}",
+        "route_disabled": "404 when tickets are unavailable",
+        "rate_limited": "429 with Retry-After: 60",
+        "registry_unavailable": "503 {\"error\":\"directory_unavailable\",\"retryable\":true} with Content-Type: application/json and Retry-After: 60",
+        "snapshot_or_projection_unavailable": "503 with an empty body",
+        "every_response_headers": "Cache-Control: no-store, private; Pragma: no-cache; Vary: Authorization"
+      },
+      "fixtures_path": "docs/contracts/fixtures/client-directory-v1",
+      "channel_fixtures_path": "docs/contracts/fixtures/client-directory-v1-channels",
+      "fixture_pin_predicates": "Exact copy of the seven vectors, manifest and README from Oteryn/Oteryn-Platform@15fde6555d7c2e8b5a272b4992652f7cc0cc74f3 (PR #2126). Each body matches its manifest length and SHA-256 and omits a trailing newline. The separate manifest-pinned Game channel set contains two positive cases, with no trailing newline in either body and Cache-Control no-store, private, Pragma no-cache and Vary Authorization on each 200 case.",
+      "accepted_for_fnd02": false,
+      "production_enabled": false,
+      "decided_by_accepted_platform_contract": "Oteryn/Oteryn-Platform@944759d5c40bacf6a7710727ba7b3c1e444331b2 docs/contracts/OTERYN_V2_CLIENT_DIRECTORY_CONTRACT.md (#1473 revision), with the seven vectors in docs/contracts/fixtures/client-directory-v1 verified against Platform PRs #2126 and #2129.",
+      "native_entry": {
+        "before_authentication": "Start with the remembered-device attempt. Without an active remembered session, start browser OAuth before fetching the directory.",
+        "after_authentication": "After acquiring the separate roster, fetch the directory with the OAuth bearer or anonymously for the remembered-device path. If the device roster request fails, fall back to browser OAuth before the bearer directory read.",
+        "ticket_eligibility": "The roster must mark the character available and the character's World must be in the directory. Check Channel membership when the Play action supplies a Channel ID, then request the ticket. Gateway login encodes channel_id as null for a valid preselection without a Channel.",
+        "directory_failure": "Stop the entry attempt through the generic retry-login path without requesting a ticket."
+      },
+      "producers": [
+        {
+          "repository": "Oteryn/Oteryn-Platform",
+          "status": "PLATFORM_DIRECTORY_IMPLEMENTED"
+        }
+      ],
+      "consumers": [
+        {
+          "repository": "Oteryn/Oteryn-Game",
+          "status": "NATIVE_ENTRY_CONSUMER_IMPLEMENTED",
+          "staging_parser_commit": "41f5be0f455e22e0fb81771bcf54dc4a52235837"
+        }
+      ],
+      "rollout_order": [
+        "lock the merged Game contract",
+        "qualify the Platform route and Game browser and remembered-device entry, including zero ticket requests on directory failure",
+        "exercise disabled 404 and unavailable 503 separately",
+        "activate through the separate production gate"
+      ]
     },
     {
       "coordination_id": "OTV2-20260929-N4P-NATIVE-GATEWAY-LOGIN",
@@ -231,6 +329,40 @@
       ],
       "production_enabled": false,
       "notes": "Re-pinned 2026-10-05 from ed6c0d38 (#1420) to f880cd74 (#1427, on Platform main 71bbe6c): the U16 row carries the #1426 epoch finding, new section 17 Amendment N4P-3 adds testing/preproduction issuance modes 33a (D171) and 34a (D172), and Non-authorization is section 18. Accepted by the Game architect and the owner (D721) for testing and preproduction only through docs/architecture/reviews/OTERYN_GAME_ARCH_LOGIN_FIRST_PACKETS_2026-10-05.md; the contract file Status line still reads CANDIDATE (Platform-side edit). Acceptance grants no implementation, deployment or activation authority by itself. Production still needs U1, U3, U8, U9, the mode 33a release gate (CHAR-NAME-1, LCFA-1), the mode 34a release gate (U3, D3, U7) and the full ADR-0020 section 7 entry."
+    },
+    {
+      "coordination_id": "OTERYN-G4-ACHIEVEMENT-FEED-V1",
+      "contract_name": "oteryn.game-achievement-feed.v1",
+      "status": "PENDING_CANONICAL_MERGE",
+      "pending_pull_request": 3864,
+      "canonical_repository": "Oteryn/Oteryn-Game",
+      "canonical_contract_path": "docs/contracts/OTERYN_GAME_ACHIEVEMENT_FEED_V1.md",
+      "schema_path": "docs/contracts/fixtures/achievement-feed-v1/schema.json",
+      "contract_status": "DESIGN_ACCEPTED_2026-12-08",
+      "governing_issues": [
+        "Oteryn/Oteryn-Platform#323"
+      ],
+      "accepted_for_fnd02": false,
+      "production_enabled": false,
+      "producers": [
+        {
+          "repository": "Oteryn/Oteryn-Game",
+          "owner": "Character Authority",
+          "status": "PRODUCER_CANDIDATE"
+        }
+      ],
+      "consumers": [
+        {
+          "repository": "Oteryn/Oteryn-Platform",
+          "status": "INACTIVE_COMPATIBILITY_PENDING"
+        }
+      ],
+      "rollout_order": [
+        "lock the merged Game schema and digest",
+        "qualify the Game producer",
+        "verify inactive Platform compatibility",
+        "activate through the separate production gate"
+      ]
     },
     {
       "coordination_id": "GAME-PUBLIC-PROJ-0",
@@ -477,6 +609,135 @@
         "Platform serves create v2 and bootstrap v4; retired producer versions fail closed",
         "deploy Game v2/v4 consumers and reconcile retained historical receipts",
         "qualify the coordinated testing stack before separate environment enablement"
+      ]
+    },
+    {
+      "coordination_id": "GAME-CHAR-CMD-V2",
+      "contract_name": "oteryn-game-character-authority-commands-v2",
+      "status": "PENDING_CANONICAL_MERGE",
+      "canonical_repository": "Oteryn/Oteryn-Game",
+      "canonical_contract_path": "docs/contracts/OTERYN_GAME_CHARACTER_AUTHORITY_COMMANDS_V2.md",
+      "pending_pull_request": 3832,
+      "contract_status": "ACCEPTED_WITH_NOTES_TESTING_PREPRODUCTION_STAGING_PENDING_CANONICAL_MERGE",
+      "governing_decision": "Owner implementation authorization 2026-11-13; testing, pre-production and staging acceptance with notes 2026-11-28",
+      "accepted_for_fnd02": false,
+      "production_enabled": false,
+      "consumer_side_evidence": {
+        "repository": "Oteryn/Oteryn-Platform",
+        "commit": "01fe12b496672089d09e70936f2781f9dded0410",
+        "path": "docs/contracts/OTERYN_V2_CHARACTER_SERVICES_COMMAND_CONTRACT_PROPOSAL.md",
+        "sha256": "f8d8d9c4789fa429eec5cb1d4cf3875ebd238da74faee61ea056c589a6e18359",
+        "revision": 2,
+        "disposition": "ACCEPT_WITH_NOTES"
+      },
+      "producers": [
+        {
+          "repository": "Oteryn/Oteryn-Game",
+          "status": "IMPLEMENTED_DEFAULT_OFF_PENDING_CANONICAL_MERGE"
+        }
+      ],
+      "consumers": [
+        {
+          "repository": "Oteryn/Oteryn-Platform",
+          "status": "PROPOSAL_PINNED_ACCEPTED_WITH_NOTES"
+        }
+      ],
+      "rollout_order": [
+        "merge the Game canonical contract and record its merge commit, schema revision and digest before switching this entry to LOCKED",
+        "keep Game command decisions and receipts default off while Platform consumer integration uses shared golden fixtures",
+        "gate fresh v2 execution to schedule and cancel before any environment turns the v2 switch on (fresh rename and sex change unsupported, World transfer a follow-up)",
+        "qualify the coordinated testing stack, then pre-production and staging",
+        "production requires separate explicit authority"
+      ],
+      "notes": "Accepted with notes for testing, pre-production and staging (owner 2026-11-28); production needs a separate owner decision. Activation needs a Game per-command gate first: the shared v2 switch currently dispatches every v2 command, including sex change and World transfer. ChangeCharacterSex remains unsupported and flag-off. World transfer (Oteryn/Oteryn-Platform#320) is a follow-up only and outside this slice. No canonical Game commit is recorded before merge."
+    },
+    {
+      "coordination_id": "GAME-CHAR-DELETION-V1",
+      "contract_name": "oteryn-game-character-deletion-v1",
+      "status": "PENDING_CANONICAL_MERGE",
+      "pending_pull_request": 3874,
+      "canonical_repository": "Oteryn/Oteryn-Game",
+      "canonical_contract_path": "docs/contracts/OTERYN_GAME_CHARACTER_DELETION_V1.md",
+      "contract_status": "DRAFT_PENDING_CANONICAL_MERGE",
+      "governing_issues": [
+        "Oteryn/Oteryn-Platform#317"
+      ],
+      "accepted_for_fnd02": false,
+      "production_enabled": false,
+      "consumer_side_evidence": {
+        "repository": "Oteryn/Oteryn-Platform",
+        "pull_request": 2132,
+        "commit": "b75ee1055b82ee5aa06484ead16a475346173f04",
+        "path": "docs/contracts/OTERYN_V2_CHARACTER_DELETION_LIFECYCLE_DRAFT.md",
+        "sha256": "8e48a20c2b83bf831e19245806a34b01b80409f016ead37d4679a03d68fc9ef1",
+        "disposition": "COMPARED_READ_ONLY_DRAFT"
+      },
+      "producers": [
+        {
+          "repository": "Oteryn/Oteryn-Game",
+          "owner": "Character Authority",
+          "status": "PRODUCER_CANDIDATE"
+        }
+      ],
+      "consumers": [
+        {
+          "repository": "Oteryn/Oteryn-Platform",
+          "status": "INACTIVE_COMPATIBILITY_PENDING"
+        }
+      ],
+      "rollout_order": [
+        "lock the merged Game contract revision and digest",
+        "Platform must send the owner-confirmed name revision as expected_character_revision before issuance is enabled",
+        "keep v2 issuance off in restored scopes until freshness proof and missing-receipt reconciliation qualify",
+        "qualify offline and session-generation fences for schedule, cancel and automatic finalization",
+        "qualify the deletion tombstone, Platform restore reconciliation and cancellation drain before enabling scheduling",
+        "qualify the existing Platform v2 exchange before coordinated activation",
+        "production requires separate explicit authority"
+      ]
+    },
+    {
+      "coordination_id": "GAME-CHAR-RENAME-V1",
+      "contract_name": "oteryn-game-character-rename-v1",
+      "status": "PENDING_CANONICAL_MERGE",
+      "pending_pull_request": 3874,
+      "canonical_repository": "Oteryn/Oteryn-Game",
+      "canonical_contract_path": "docs/contracts/OTERYN_GAME_CHARACTER_RENAME_V1.md",
+      "contract_status": "DRAFT_PENDING_CANONICAL_MERGE",
+      "governing_issues": [
+        "Oteryn/Oteryn-Platform#319"
+      ],
+      "accepted_for_fnd02": false,
+      "production_enabled": false,
+      "consumer_side_evidence": {
+        "repository": "Oteryn/Oteryn-Platform",
+        "pull_request": 2132,
+        "commit": "b75ee1055b82ee5aa06484ead16a475346173f04",
+        "path": "docs/contracts/OTERYN_V2_CHARACTER_RENAME_DRAFT.md",
+        "sha256": "dfdf5de8ae928b2716483404377a9c41d3f7bfc81342e6a41566995827dda4d0",
+        "disposition": "COMPARED_READ_ONLY_DRAFT"
+      },
+      "producers": [
+        {
+          "repository": "Oteryn/Oteryn-Game",
+          "owner": "Character Authority",
+          "status": "PRODUCER_CANDIDATE"
+        }
+      ],
+      "consumers": [
+        {
+          "repository": "Oteryn/Oteryn-Platform",
+          "status": "INACTIVE_COMPATIBILITY_PENDING"
+        }
+      ],
+      "rollout_order": [
+        "lock the merged Game contract revision and digest",
+        "Platform must send the owner-confirmed name revision as expected_character_revision before issuance is enabled",
+        "keep v2 issuance off in restored scopes until freshness proof and missing-receipt reconciliation qualify",
+        "#3882 refuses fresh portal rename with CHAR_CMD_UNSUPPORTED, preserves retained receipt replay and blocks admin World placement over a pending ADM5 hold. Keep paid portal rename off until a trusted ADM5 purchase binding exists",
+        "qualify reuse of the ADM5 paid reservation, Platform cooldown and single settlement",
+        "qualify offline ADM5 reuse, Platform restore reconciliation and rename drain before enabling paid issuance",
+        "qualify the existing Platform v2 exchange before coordinated activation",
+        "production requires separate explicit authority"
       ]
     }
   ]

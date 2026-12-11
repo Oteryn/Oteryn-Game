@@ -31,7 +31,6 @@ pub(super) fn submit_profile(
         None
     } else {
         let Some(target) = parse_target(values[2].trim()) else {
-            p.feedback = Some("Enter a valid target UUID");
             return Some(None);
         };
         Some(target)

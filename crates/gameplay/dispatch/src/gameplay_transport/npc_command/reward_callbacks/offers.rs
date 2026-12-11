@@ -4,8 +4,15 @@ use super::*;
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
-// Bound the composed catalogue and test overlays (train 9 authors 757 offers).
-const MAX_OFFERS: usize = 768;
+#[cfg(test)]
+#[path = "r4a3_offer_entries.rs"]
+mod r4a3_offer_entries;
+
+// Bound the composed catalogue, including the 771 offers in the Shaman test overlay.
+const MAX_OFFERS: usize = 784;
+// Each Phase B key may publish a shard. Bound their combined rows separately
+// from the existing sources, which already use nearly all of MAX_OFFERS.
+const MAX_ENTRY_OFFERS: usize = oteryn_gameplay_quests::quest::authored_bindings::MAX_BOUND_QUESTS;
 const SHARED_OFFERS: &str =
     include_str!("../../../../../../../content/quests/shared-reward-offers.json");
 const SOURCES: &[&str] = &[
@@ -16,7 +23,9 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/an-interest-in-botany.json"),
     include_str!("../../../../../../../content/quests/npc-offers/ape-city.json"),
     include_str!("../../../../../../../content/quests/npc-offers/classic-quests.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/emael-catalysts.json"),
     include_str!("../../../../../../../content/quests/npc-offers/explorer-society.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/frosty-sleighs.json"),
     include_str!("../../../../../../../content/quests/npc-offers/l6-stories.json"),
     include_str!("../../../../../../../content/quests/npc-offers/m09-rookie.json"),
     include_str!("../../../../../../../content/quests/npc-offers/m16-targuna-marker.json"),
@@ -28,6 +37,7 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/qnpcfx-koshei.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qnpcfx-m10.json"),
     include_str!("../../../../../../../content/quests/npc-offers/rookgaard-exchanges.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/stampor.json"),
     include_str!("../../../../../../../content/quests/npc-offers/threatened-dreams.json"),
     include_str!("../../../../../../../content/quests/npc-offers/classic-missions.json"),
     include_str!("../../../../../../../content/quests/npc-offers/newhaven-gustavo.json"),
@@ -52,36 +62,100 @@ pub(super) fn load(
     if let Some(rows) = admission.states.npc_conversations.fixture_offer_rows.get() {
         let mut combined = offers.offers.clone();
         combined.extend(rows.iter().cloned());
-        return valid(&combined).then_some(Cow::Owned(combined));
+        let capacity = if crate::r4_entries::R4_NPC_OFFERS.is_empty() {
+            MAX_OFFERS
+        } else {
+            MAX_OFFERS + MAX_ENTRY_OFFERS
+        };
+        return valid(&combined, capacity).then_some(Cow::Owned(combined));
     }
     Some(Cow::Borrowed(&offers.offers))
 }
 
 pub(super) fn embedded() -> Option<&'static Offers> {
     static OFFERS: OnceLock<Option<Offers>> = OnceLock::new();
-    OFFERS.get_or_init(|| parse(SOURCES)).as_ref()
+    OFFERS
+        .get_or_init(|| parse(SOURCES, crate::r4_entries::R4_NPC_OFFERS))
+        .as_ref()
 }
 
-fn parse(sources: &[&str]) -> Option<Offers> {
+fn parse(sources: &[&str], entries: &[(&str, &str)]) -> Option<Offers> {
     let mut offers = Offers {
         schema: 1,
         offers: Vec::new(),
     };
     for source in sources {
-        let document: Offers = serde_json::from_str(source).ok()?;
-        if document.schema != 1 {
-            return None;
-        }
-        offers.offers.extend(document.offers);
+        offers.offers.extend(parse_document(source)?.offers);
     }
     offers
         .offers
         .extend(super::offer_match::rafzan_offers()?.offers);
-    valid(&offers.offers).then_some(offers)
+    if !valid(&offers.offers, MAX_OFFERS) {
+        return None;
+    }
+    let entry_start = offers.offers.len();
+    for &(_, source) in entries {
+        for offer in parse_document(source)?.offers {
+            if offers.offers.len() - entry_start >= MAX_ENTRY_OFFERS
+                || offers
+                    .offers
+                    .iter()
+                    .any(|existing| same_offer_event(existing, &offer))
+            {
+                return None;
+            }
+            offers.offers.push(offer);
+        }
+    }
+    valid(&offers.offers[entry_start..], MAX_ENTRY_OFFERS).then_some(offers)
 }
 
-fn valid(offers: &[Offer]) -> bool {
-    offers.len() <= MAX_OFFERS
+fn parse_document(source: &str) -> Option<Offers> {
+    let document: Offers = serde_json::from_str(source).ok()?;
+    (document.schema == 1).then_some(document)
+}
+
+fn same_offer_event(left: &Offer, right: &Offer) -> bool {
+    let same_speaker = left.matches_npc(&right.npc)
+        || right.matches_npc(&left.npc)
+        || right
+            .shared_with
+            .as_deref()
+            .is_some_and(|npc| left.matches_npc(npc));
+    let same_topic = if left.any_topic {
+        right.any_topic || left.matches_topic(right.topic)
+    } else {
+        left.matches_topic(left.topic) && right.matches_topic(left.topic)
+    };
+    same_speaker
+        && same_topic
+        && (matches_phrase(left) && matches_phrase(right)
+            || left
+                .keywords
+                .iter()
+                .chain(&right.keywords)
+                .any(|word| left.matches_keyword(word) && right.matches_keyword(word)))
+}
+
+fn matches_phrase(offer: &Offer) -> bool {
+    offer.keywords.iter().any(|word| {
+        offer.msg_contains
+            || offer.crystal_keyword
+            || matches!(
+                (offer.npc.as_str(), word.as_str()),
+                ("oteryn:npc.skjaar", _)
+                    | (
+                        "oteryn:npc.gnomargery",
+                        "deliver" | "delivery" | "temperature" | "report"
+                    )
+                    | ("oteryn:npc.gnomilly", "track" | "tracking" | "report")
+                    | ("oteryn:npc.jorge", "souvenir")
+            )
+    })
+}
+
+fn valid(offers: &[Offer], capacity: usize) -> bool {
+    offers.len() <= capacity
         && !offers.iter().any(|offer| {
             // Only the two Explorer Society leaders share these source offers.
             offer.shared_with.as_deref().is_some_and(|other| {
@@ -103,7 +177,7 @@ fn valid(offers: &[Offer]) -> bool {
         })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 
@@ -113,9 +187,86 @@ mod tests {
         sources.push(include_str!(
             "../../../../../../../content/quests/npc-offers/shaman-outfits.json"
         ));
-        let composed = parse(&sources).ok_or("train 9 offer catalogue exceeds its budget")?;
+        let composed = parse(&sources, crate::r4_entries::R4_NPC_OFFERS)
+            .ok_or("train 9 offer catalogue exceeds its budget")?;
         let live = embedded().ok_or("registered quest offers")?;
         assert!(composed.offers.len() > live.offers.len());
+        Ok(())
+    }
+
+    #[test]
+    fn frosty_opens_the_colour_menu_for_percht_skull() -> Result<(), String> {
+        let registered = embedded().ok_or("registered quest offers")?;
+        let opening = registered
+            .offers
+            .iter()
+            .find(|offer| offer.matches_npc("oteryn:npc.frosty") && offer.next_topic == 4)
+            .ok_or("Frosty's skull offer")?;
+        assert!(opening.matches_topic(0));
+        assert!(opening.matches_keyword("percht skull"));
+        assert!(opening.matches_keyword("skull"));
+        Ok(())
+    }
+
+    #[test]
+    fn emael_catalysts_quote_only_the_two_admitted_paid_recipes() -> Result<(), String> {
+        const EMAEL: &str = "oteryn:npc.emael";
+        let state = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = state.catalogue();
+        let tracks = std::collections::BTreeMap::new();
+        let offers = &embedded().ok_or("registered quest offers")?.offers;
+        let offer = |topic, text| {
+            let mut matching = offers
+                .iter()
+                .filter(|offer| offer.admits(EMAEL, topic, text, catalogue, &tracks, None));
+            let first = matching.next()?;
+            assert!(
+                matching.next().is_none(),
+                "ambiguous Emael offer: {topic}/{text}"
+            );
+            Some(first.next_topic)
+        };
+        assert_eq!(offer(0, "catalyst"), Some(1));
+        assert_eq!(offer(1, "no"), Some(0));
+
+        let callbacks = reward_callbacks::offered_for(catalogue)?;
+        let emael: Vec<_> = callbacks
+            .iter()
+            .filter(|callback| callback.npc == EMAEL)
+            .collect();
+        assert_eq!(emael.len(), 2);
+        for (keyword, topic, item, count) in [
+            ("lesser", 2, "oteryn:item.tibia.i54266", 20),
+            ("proficiency", 3, "oteryn:item.tibia.i51588", 4),
+        ] {
+            assert_eq!(offer(0, keyword), None);
+            assert_eq!(offer(1, keyword), Some(topic));
+            assert_eq!(offer(topic, "no"), Some(0));
+            assert_eq!(offer(topic, "yes"), None);
+            let callback = emael
+                .iter()
+                .find(|callback| callback.topic == topic)
+                .ok_or_else(|| format!("missing paid confirmation for {keyword}"))?;
+            assert_eq!(
+                callback.key,
+                format!("oteryn:quest-reward/emael/{keyword}-catalysts")
+            );
+            assert!(super::super::matches_reward_keyword(callback, "yes"));
+            assert!(!super::super::matches_reward_keyword(callback, "no"));
+            assert_eq!(callback.take.len(), 1);
+            assert_eq!(callback.take[0].item, item);
+            assert_eq!(callback.take[0].count, count);
+            let reward = callback.give.as_ref().ok_or("greater catalyst reward")?;
+            assert_eq!(
+                (reward.item.as_str(), reward.count),
+                ("oteryn:item.tibia.i51589", 1)
+            );
+            assert_eq!(callback.next_topic, topic);
+            assert!(callback.repeatable && callback.clear_topic_on_refusal);
+            assert!(!callback.completes);
+            assert!(callback.storage.is_empty() && callback.state_ops.is_empty());
+        }
         Ok(())
     }
 
@@ -170,6 +321,12 @@ mod tests {
         );
         let expected: usize = SOURCES
             .iter()
+            .copied()
+            .chain(
+                crate::r4_entries::R4_NPC_OFFERS
+                    .iter()
+                    .map(|&(_, text)| text),
+            )
             .map(|source| serde_json::from_str::<Offers>(source).map(|shard| shard.offers.len()))
             .sum::<Result<_, _>>()
             .map_err(|error| error.to_string())?;
@@ -187,13 +344,17 @@ mod tests {
                 (if next_topic % 2 == 0 { "premium" } else { "requires_premium" }): next_topic % 2 != 0
             })).collect::<Vec<_>>(),
         });
-        let parsed = parse(&[&offers.to_string()]).ok_or("composed offer schema and extent")?;
+        let parsed =
+            parse(&[&offers.to_string()], &[]).ok_or("composed offer schema and extent")?;
         assert!(parsed.offers.len() > 512);
-        assert!(registered.offers.len() <= MAX_OFFERS);
+        assert!(parse(SOURCES, &[]).is_some_and(|legacy| legacy.offers.len() <= MAX_OFFERS));
         for (index, offer) in parsed.offers.iter().take(529).enumerate() {
             assert_eq!(offer.requires_premium, Some(index % 2 != 0));
         }
-        assert!(!valid(&vec![parsed.offers[0].clone(); MAX_OFFERS + 1]));
+        assert!(!valid(
+            &vec![parsed.offers[0].clone(); MAX_OFFERS + 1],
+            MAX_OFFERS
+        ));
         Ok(())
     }
 }

@@ -1,0 +1,29 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.inukaya_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.u8_0.shardsof_ancient_winters.inukaya",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/u8_0/shardsof_ancient_winters/inukaya"
+      },
+      "recipe_digest": "sha256:dacb6fd9efd9a6d1a2d68298b9e848c836dee54b13e0fc42e7217d345220fdaf",
+      "native": {
+        "path": "content/quests/native-reward-placement-aliases.json",
+        "entry": "oteryn:reward-claim.quest.u8_0.shardsof_ancient_winters.inukaya"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.u8_0.shardsof_ancient_winters.inukaya"
+      },
+      "pg_case": "inukaya_untagged_igloo_barrel_mints_fur_bag_once",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

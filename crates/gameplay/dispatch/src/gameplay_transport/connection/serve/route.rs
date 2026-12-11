@@ -1,9 +1,12 @@
 //! Execute command routing after ingress, input and capability gates.
 
 use super::*;
+use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
 
+#[must_use]
 pub(super) enum StepAction {
     Wait(tokio::time::Instant),
+    HolderBusy(crate::gameplay_transport::HolderBusy),
     Dispatch(Dispatch),
 }
 
@@ -42,43 +45,77 @@ pub(super) async fn step<A: FreshAdmissionAuthority>(
                 // CHASE-1: client intent wins; the pending chase step and its route drop.
                 session.chase_due = None;
                 session.chase_yielded = false;
-                authority
-                    .yield_chase_to_client(session.actor, session.admitted.game_session_id)
-                    .await;
-                let now = tokio::time::Instant::now();
-                let wait = match session.pacer.wait_until(now) {
-                    Some(due) => Some(due),
-                    None => {
-                        begin_actor_step(
-                            &mut session.pacer,
-                            authority,
-                            session.actor,
-                            &session.step_holder,
-                        )
-                        .await
+                let deadline = crate::gameplay_transport::operation_deadline(
+                    crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                );
+                let Ok(wait) = crate::gameplay_transport::within_operation(deadline, async {
+                    authority
+                        .yield_chase_to_client(session.actor, session.admitted.game_session_id)
+                        .await;
+                    match session.pacer.wait_until(tokio::time::Instant::now()) {
+                        Some(due) => Some(due),
+                        None => {
+                            begin_actor_step(
+                                &mut session.pacer,
+                                authority,
+                                session.actor,
+                                &session.step_holder,
+                            )
+                            .await
+                        }
                     }
+                })
+                .await
+                else {
+                    return StepAction::Dispatch(Dispatch::Interrupted(
+                        crate::gameplay_transport::WriteState::not_issued(),
+                    ));
                 };
                 if let Some(due) = wait {
                     return StepAction::Wait(due);
                 }
-                let (outcome, duration) = authority
-                    .paced_step(session.actor, session.admitted.game_session_id, direction)
+                let (outcome, duration) =
+                    match crate::gameplay_transport::detect_parked_command(authority.paced_step(
+                        session.actor,
+                        session.admitted.game_session_id,
+                        direction,
+                    ))
+                    .await
+                    {
+                        Ok(outcome) => outcome,
+                        Err(busy) => {
+                            record_actor_step(
+                                &mut session.pacer,
+                                authority,
+                                session.actor,
+                                &session.step_holder,
+                                None,
+                            )
+                            .await;
+                            return StepAction::HolderBusy(busy);
+                        }
+                    };
+                // The command still terminalizes its committed STEP if
+                // owner notification used up the remaining publication time.
+                let deadline = crate::gameplay_transport::operation_deadline(
+                    crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                );
+                let _ = crate::gameplay_transport::within_operation(deadline, async {
+                    record_actor_step(
+                        &mut session.pacer,
+                        authority,
+                        session.actor,
+                        &session.step_holder,
+                        duration,
+                    )
                     .await;
-                // The clock starts when the step committed, so a slow owner turn never
-                // shortens the next step's wait.
-                record_actor_step(
-                    &mut session.pacer,
-                    authority,
-                    session.actor,
-                    &session.step_holder,
-                    duration,
-                )
+                    if outcome.disposition == StepDisposition::Moved {
+                        authority
+                            .committed_paced_movement(session.admitted, outcome.moved_to)
+                            .await;
+                    }
+                })
                 .await;
-                if outcome.disposition == StepDisposition::Moved {
-                    authority
-                        .committed_paced_movement(session.admitted, outcome.moved_to)
-                        .await;
-                }
                 // STEP-PACE-WIRE-1: a moved step's receipt is the duration just recorded.
                 let wait = if outcome.disposition == StepDisposition::Moved {
                     moved_step_wait_ms(duration)
@@ -89,6 +126,143 @@ pub(super) async fn step<A: FreshAdmissionAuthority>(
             }
         },
     )
+}
+
+fn waiting_command(
+    frame: &[u8],
+    admitted: AdmittedSession,
+    require_session_binding: bool,
+) -> Option<oteryn_protocol_oteryn::ClientCommandView<'_>> {
+    let command = decode_wire_envelope(frame)
+        .and_then(|envelope| envelope.client_command(admitted.continuity.connection_generation))
+        .ok()?;
+    matches!(
+        command_session_matches(frame, admitted, require_session_binding),
+        Ok(true)
+    )
+    .then_some(command)
+}
+
+pub(super) fn second_logout(
+    frame: &[u8],
+    admitted: AdmittedSession,
+    require_session_binding: bool,
+    next_command_id: u64,
+) -> bool {
+    is_logout_command(frame, admitted.continuity.connection_generation)
+        && waiting_command(frame, admitted, require_session_binding)
+            .is_some_and(|command| command.command_id >= next_command_id)
+}
+
+pub(super) struct WaitingCommands<'a> {
+    pub(super) admitted: &'a mut AdmittedSession,
+    pub(super) commands: &'a mut SessionCommandStream,
+    pub(super) integrity: &'a mut integrity::Integrity,
+    pub(super) look_views: routing::item_look::LookViews<'a>,
+    pub(super) require_session_binding: bool,
+    pub(super) interval: std::time::Duration,
+}
+
+impl WaitingCommands<'_> {
+    /// Consume a retry while the ledger still holds its outcome or pending reservation.
+    pub(super) async fn consume_duplicate(
+        &mut self,
+        stream: &mut (impl AsyncWrite + Unpin),
+        authority: &impl FreshAdmissionAuthority,
+        frame: &[u8],
+    ) -> Result<bool, ServeEnd> {
+        let Some(command) = waiting_command(frame, *self.admitted, self.require_session_binding)
+        else {
+            return Ok(false);
+        };
+        if command.command_id >= self.commands.next_command_id() {
+            return Ok(false);
+        }
+        tokio::time::timeout(
+            self.interval,
+            super::command::selected_for_controller(authority, *self.admitted, command),
+        )
+        .await
+        .map_err(|_| ServeEnd::Disconnected)??;
+        let sequence = self.admitted.continuity.server_sequence;
+        let replay = match self
+            .commands
+            .begin_command(command, self.admitted, sequence, false)
+        {
+            Ok(CommandAction::Pending) => None,
+            Ok(CommandAction::Replay(reply, binding)) => Some((reply, binding)),
+            // Preserve the ordinary protocol-error path for expired or invalid input.
+            Ok(CommandAction::Execute) | Err(_) => return Ok(false),
+        };
+        self.integrity.admit().await;
+        if let Some((reply, binding)) = replay {
+            tokio::time::timeout(
+                self.interval,
+                Box::pin(outbound::replay(
+                    stream,
+                    authority,
+                    self.admitted,
+                    command,
+                    reply,
+                    &binding,
+                    self.look_views,
+                )),
+            )
+            .await
+            .map_err(|_| {
+                crate::gameplay_transport::tcp_tls::record_transport_timeout("replay");
+                ServeEnd::Disconnected
+            })??;
+        }
+        Ok(true)
+    }
+}
+
+pub(super) async fn consume_waiting_duplicate(
+    stream: &mut (impl AsyncWrite + Unpin),
+    authority: &impl FreshAdmissionAuthority,
+    session: &mut ServeState,
+    frame: &[u8],
+) -> Result<bool, ServeEnd> {
+    session.admitted.continuity.server_sequence = session.sequence;
+    let outcome = WaitingCommands {
+        admitted: &mut session.admitted,
+        commands: &mut session.commands,
+        integrity: &mut session.integrity,
+        look_views: routing::item_look::LookViews {
+            items: session.item_view.as_ref(),
+            visibility: session.visibility.as_ref(),
+        },
+        require_session_binding: session.require_session_binding,
+        interval: session.policy.interval,
+    }
+    .consume_duplicate(stream, authority, frame)
+    .await;
+    session.sequence = session.admitted.continuity.server_sequence;
+    outcome
+}
+
+async fn hold_logout_input(
+    stream: &mut (impl AsyncWrite + Unpin),
+    authority: &impl FreshAdmissionAuthority,
+    session: &mut ServeState,
+    input: (Vec<u8>, bool, tokio::time::Instant),
+    outcome: &mut CommandOutcome,
+) {
+    match consume_waiting_duplicate(stream, authority, session, &input.0).await {
+        Ok(true) => {}
+        Ok(false) => {
+            outcome.second_logout |= second_logout(
+                &input.0,
+                session.admitted,
+                session.require_session_binding,
+                session.commands.next_command_id(),
+            );
+            session.held.push_back(input);
+        }
+        // As with EOF, keep polling the logout owner through its settlement.
+        Err(_) => outcome.lost_while_logging_out = true,
+    }
 }
 
 async fn logout<S, A>(
@@ -104,53 +278,65 @@ where
 {
     Ok(
         // LOGOUT-WIRE-1 (§1.6): a non-empty intent is REJECTED with an empty payload before
-        // any authority call. While the logout runs, frames are read and held, in order, for
-        // after its result (LOGOUT-RL-01): a second logout among them is a protocol error.
+        // any authority call. While the logout runs, new commands are held in order for
+        // after its result (LOGOUT-RL-01): another logout among them is a protocol error.
         if decode_logout_intent(command.payload).is_err() {
             Dispatch::Unregistered
         } else {
-            // A paced step can already have held the frames that follow this logout; a
-            // second logout among them was read before this result too (#2127 Codex P2
-            // 4279788741).
-            outcome.second_logout = session
-                .held
-                .iter()
-                .any(|(frame, _, _)| is_logout_command(frame, session.generation));
+            let Some(original) = crate::gameplay_transport::PendingCommand::from_wire(
+                session.admitted.game_session_id,
+                command,
+            ) else {
+                return Ok(Dispatch::Unregistered);
+            };
+            // A paced step can already have held the frames that follow this logout.
+            for _ in 0..session.held.len() {
+                let Some(input) = session.held.pop_front() else {
+                    break;
+                };
+                Box::pin(hold_logout_input(
+                    stream, authority, session, input, outcome,
+                ))
+                .await;
+                if outcome.lost_while_logging_out {
+                    break;
+                }
+            }
             let mut logout =
                 std::pin::pin!(authority.logout_command(session.admitted, command.command_id));
             let reply = loop {
                 let reading = !outcome.lost_while_logging_out
                     && session.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
-                let mut read = std::pin::pin!(session.frames.next(stream));
-                let next = std::future::poll_fn(|context| {
-                    if let std::task::Poll::Ready(reply) = logout.as_mut().poll(context) {
-                        return std::task::Poll::Ready(Ok(reply));
-                    }
-                    if reading && let std::task::Poll::Ready(read) = read.as_mut().poll(context) {
-                        return std::task::Poll::Ready(Err(read));
-                    }
-                    std::task::Poll::Pending
-                })
-                .await;
+                let next = {
+                    let mut read = std::pin::pin!(session.frames.next(stream));
+                    std::future::poll_fn(|context| {
+                        if let std::task::Poll::Ready(reply) = logout.as_mut().poll(context) {
+                            return std::task::Poll::Ready(Ok(reply));
+                        }
+                        if reading && let std::task::Poll::Ready(read) = read.as_mut().poll(context)
+                        {
+                            return std::task::Poll::Ready(Err(read));
+                        }
+                        std::task::Poll::Pending
+                    })
+                    .await
+                };
                 match next {
                     Ok(reply) => break reply,
                     Err(Ok(frame)) => {
-                        outcome.second_logout |= is_logout_command(&frame, session.generation);
-                        session
-                            .held
-                            .push_back((frame, false, tokio::time::Instant::now()));
+                        Box::pin(hold_logout_input(
+                            stream,
+                            authority,
+                            session,
+                            (frame, false, tokio::time::Instant::now()),
+                            outcome,
+                        ))
+                        .await;
                     }
                     Err(Err(_)) => outcome.lost_while_logging_out = true,
                 }
             };
-            match reply {
-                LogoutReply::NoLogout => Dispatch::NoLogout,
-                LogoutReply::Result(result) => Dispatch::Logout(result),
-                // §1.6 unknown outcome: no result; the loss lifecycle reconciles the row.
-                LogoutReply::Unknown => {
-                    return Err(ServeEnd::Disconnected);
-                }
-            }
+            Dispatch::logout(reply, original)
         },
     )
 }
@@ -177,8 +363,236 @@ async fn training(
     Ok(Dispatch::Training(result))
 }
 
+// Build the selected handler future without reserving its storage in the router poll frame.
+#[inline(never)]
+fn start_registered<F: Future>(make: impl FnOnce() -> F) -> std::pin::Pin<Box<F>> {
+    Box::pin(make())
+}
+
 include!(concat!(env!("OUT_DIR"), "/mechanic_routes.rs"));
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "registry_tests.rs"]
 mod registry_tests;
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod tests {
+    use super::*;
+    use crate::gameplay_transport::{
+        ReceiptOutcome,
+        capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+        item_view::{InventoryItems, ViewItem},
+        session_ingress::SessionCommands,
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue,
+        container_tree::CAPABILITY_CONTAINER_TREE_V1,
+        decode_command_result, encode_client_command,
+        hotkey_equip::{CAPABILITY_HOTKEY_EQUIP_V1, COMMAND_TYPE_HOTKEY_EQUIP, Request},
+        item_view::{
+            CAPABILITY_ITEM_EQUIP_DROP_V1, CAPABILITY_ITEM_VIEW_MOVE_V1, EquipmentSlot,
+            ItemMoveOutcome,
+        },
+        logout::{self, LogoutResult},
+        world_spatial::encode_step_intent,
+    };
+    use std::{cell::RefCell, error::Error, time::Duration};
+
+    #[derive(Default)]
+    struct Owner {
+        commands: SessionCommands,
+        equips: RefCell<Vec<u64>>,
+    }
+
+    impl FreshAdmissionAuthority for Owner {
+        fn session_commands(&self) -> Option<&SessionCommands> {
+            Some(&self.commands)
+        }
+
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+
+        async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
+            Some(super::super::poll::tests::observation())
+        }
+
+        async fn observe_character_inventory(
+            &self,
+            _: ExactActorRef,
+            _: GameSessionId,
+        ) -> Option<InventoryItems> {
+            Some(InventoryItems::default())
+        }
+
+        async fn observe_character_equipment(
+            &self,
+            _: ExactActorRef,
+            _: GameSessionId,
+        ) -> Option<Vec<(EquipmentSlot, ViewItem)>> {
+            Some(Vec::new())
+        }
+
+        async fn hotkey_equip_wait(
+            &self,
+            _: ExactActorRef,
+            command: UseCommand,
+            _: Request,
+            _: Duration,
+        ) -> Option<Duration> {
+            Some(if command.command_id == 2 {
+                Duration::from_millis(200)
+            } else {
+                Duration::ZERO
+            })
+        }
+
+        async fn hotkey_equip(
+            &self,
+            _: ExactActorRef,
+            command: UseCommand,
+            _: Request,
+        ) -> Result<ReceiptOutcome<ItemMoveOutcome>, crate::durability::HolderBusy> {
+            self.equips.borrow_mut().push(command.command_id);
+            Ok(ReceiptOutcome::Committed(ItemMoveOutcome::Moved))
+        }
+
+        async fn logout(&self, _: AdmittedSession) -> LogoutReply {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            LogoutReply::Result(LogoutResult::Busy)
+        }
+    }
+
+    #[test]
+    fn retained_retry_does_not_hide_hotkey_replacement() -> Result<(), Box<dyn Error>> {
+        run_connection_test(|| retry_during_wait(false))
+    }
+
+    #[test]
+    fn retained_retry_does_not_drop_successor_after_refused_logout() -> Result<(), Box<dyn Error>> {
+        run_connection_test(|| retry_during_wait(true))
+    }
+
+    async fn retry_during_wait(logging_out: bool) -> Result<(), Box<dyn Error>> {
+        tokio::time::pause();
+        let authority = Owner::default();
+        let mut admitted =
+            super::super::poll::tests::admitted().map_err(|error| error.to_string())?;
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            BUNDLE_WORLD_OFFERED_CAPABILITIES,
+            &[
+                CAPABILITY_ITEM_VIEW_MOVE_V1,
+                CAPABILITY_WORLD_SPATIAL_ENTITIES,
+                CAPABILITY_ITEM_EQUIP_DROP_V1,
+                CAPABILITY_CONTAINER_TREE_V1,
+                logout::CAPABILITY_LOGOUT_V1,
+                CAPABILITY_HOTKEY_EQUIP_V1,
+            ],
+        )
+        .ok_or("wait fixture capabilities")?;
+        let generation = admitted.continuity.connection_generation;
+        let frame = |command_id, command_type, payload: &[u8]| {
+            encode_client_command(
+                generation,
+                &ClientCommandValue {
+                    command_id,
+                    command_type,
+                    payload,
+                },
+            )
+        };
+        let prior = frame(
+            1,
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+            &encode_step_intent(StepDirection::East),
+        )?;
+        let pending = if logging_out {
+            frame(
+                2,
+                logout::COMMAND_TYPE_LOGOUT_INTENT,
+                &logout::encode_logout_intent(),
+            )?
+        } else {
+            frame(2, COMMAND_TYPE_HOTKEY_EQUIP, &1_u32.to_be_bytes())?
+        };
+        let successor = frame(3, COMMAND_TYPE_HOTKEY_EQUIP, &2_u32.to_be_bytes())?;
+        let (mut server, mut client) = tokio::io::duplex(1 << 20);
+        let serving = async {
+            super::super::super::serve_admitted(&mut server, admitted, &authority, IDLE_LIVENESS)
+                .await
+        };
+        let peer = async {
+            for input in [&prior, &pending, &prior, &successor] {
+                write_frame(&mut client, input).await?;
+            }
+            let mut reader = FrameReader::default();
+            let mut results = Vec::new();
+            loop {
+                let response = reader.next(&mut client).await?;
+                let envelope = decode_wire_envelope(&response)?;
+                assert_ne!(
+                    envelope.message_type(),
+                    MessageType::ProtocolError,
+                    "retry closed the connection: {:?}",
+                    oteryn_protocol_oteryn::decode_protocol_error(envelope.payload())
+                );
+                if envelope.message_type() == MessageType::CommandResult {
+                    let result = decode_command_result(envelope.payload())?;
+                    results.push((
+                        result.command_id,
+                        result.status,
+                        result.payload.to_vec(),
+                        envelope.server_sequence(),
+                    ));
+                    if result.command_id == 3 {
+                        break;
+                    }
+                }
+            }
+            tokio::io::AsyncWriteExt::shutdown(&mut client).await?;
+            Ok::<_, Box<dyn Error>>(results)
+        };
+        let (end, results) = tokio::time::timeout(Duration::from_secs(2), async {
+            tokio::join!(serving, peer)
+        })
+        .await?;
+        let results = results?;
+        assert!(
+            matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+            "{end:?}"
+        );
+        assert_eq!(
+            results.iter().map(|result| result.0).collect::<Vec<_>>(),
+            [1, 1, 2, 3]
+        );
+        assert_eq!(results[1].1, CommandStatus::DuplicateReplay);
+        assert_eq!(results[1].2, results[0].2);
+        assert!(results.windows(2).all(|pair| pair[0].3 < pair[1].3));
+        if logging_out {
+            assert_eq!(results[2].1, CommandStatus::Rejected);
+            assert_eq!(
+                logout::decode_logout_result(&results[2].2)
+                    .map_err(|error| format!("{error:?}"))?,
+                LogoutResult::Busy
+            );
+        } else {
+            assert_eq!(results[2].1, CommandStatus::Accepted);
+            assert_eq!(
+                oteryn_protocol_oteryn::hotkey_equip::decode_reply(&results[2].2)
+                    .map_err(|error| format!("{error:?}"))?,
+                ItemMoveOutcome::Rejected
+            );
+        }
+        assert_eq!(results[3].1, CommandStatus::Accepted);
+        assert_eq!(
+            oteryn_protocol_oteryn::hotkey_equip::decode_reply(&results[3].2)
+                .map_err(|error| format!("{error:?}"))?,
+            ItemMoveOutcome::Moved
+        );
+        assert_eq!(*authority.equips.borrow(), [3]);
+        Ok(())
+    }
+}

@@ -84,6 +84,7 @@ pub(super) struct HostOwner {
     pub(super) dialogs: super::gameplay_dialogs::Dialogs,
     /// chsw: the target Channel's row, shown as the arrival line after the fresh admission.
     arrival: Option<oteryn_client_ui::channel_switch::ChannelRow>,
+    arrival_advice: String,
     /// Counts ShowOptionsHotkeys requests; the options window turns to its hotkey page on a new one.
     pub(super) hotkey_options: u64,
 }
@@ -134,6 +135,7 @@ impl HostOwner {
             services: super::account_services::Services::new(),
             dialogs: Default::default(),
             arrival: None,
+            arrival_advice: String::new(),
             hotkey_options: 0,
         })
     }
@@ -164,7 +166,9 @@ impl HostOwner {
         let Some(character) = view.preference_character() else {
             // Never substitute a login hint, display name or invented identity.
             drop((view, link));
-            self.leave("Admission did not provide a character identity.");
+            let mut message = "Admission did not provide a character identity.".to_owned();
+            append_play_advice(&mut message, &self.arrival_advice);
+            self.leave(&message);
             return false;
         };
         self.retire_play();
@@ -172,9 +176,11 @@ impl HostOwner {
         view.use_shared_frontend();
         view.enable_background_minimap_save();
         link.use_shared_frontend();
+        self.settings.bind_pvp_screenshot_session(&link);
         if let Some(row) = self.arrival.take() {
             view.announce_channel_arrival(&row);
         }
+        view.announce_channel_switch_advice(&std::mem::take(&mut self.arrival_advice));
         self.play = Some(ActivePlay { view, link });
         self.phase = Phase::Playing;
         self.status = "Connected to Oteryn.".into();
@@ -182,6 +188,7 @@ impl HostOwner {
     }
     pub(super) fn leave(&mut self, message: &str) {
         self.arrival = None;
+        self.arrival_advice.clear();
         self.retire_play();
         self.change_scope(None);
         self.phase = Phase::Offline;
@@ -199,12 +206,17 @@ impl HostOwner {
     ) {
         self.login.load(path, lookup);
     }
+    pub(super) fn login_dialog_visible(&self) -> bool {
+        self.login.visible && self.phase != Phase::Playing
+    }
+
     pub fn modal_active(&self) -> bool {
         self.draft.is_some()
             || self.forget_intent.is_some()
-            || self.login.visible
+            || self.login_dialog_visible()
             || self.login.bulletin.visible
             || self.selection.pending().is_some()
+            || self.selection.topology_pending().is_some()
             || self.services.pending().is_some()
             || self.dialogs.active()
             || self
@@ -254,6 +266,7 @@ impl HostOwner {
         config.preference_path.clone_from(&self.preferences_path);
         config.session_options = Some(self.settings.preferences.miscellaneous);
         config.select_character = self.selector.clone();
+        config.select_topology = Some(self.selection.topology_selector());
         let explicit_character = !config.character_id.is_empty();
         self.services.configure(&mut config);
         self.selection.cancel();
@@ -330,11 +343,14 @@ impl HostOwner {
         if self.entry.as_ref().is_some_and(Reentry::is_entering) {
             self.phase = Phase::Entering;
         }
-        if let Some(message) = self
-            .entry
-            .as_mut()
-            .and_then(|e| e.poll_wait(std::time::Instant::now()))
-        {
+        if let Some(message) = self.entry.as_mut().and_then(|entry| {
+            let mut message = entry.poll_wait(std::time::Instant::now())?;
+            if let Some(info) = entry.world_info_text() {
+                message.push('\n');
+                message.push_str(&info);
+            }
+            Some(message)
+        }) {
             self.status.clone_from(&message);
             self.login.form.feedback(message);
         }
@@ -345,9 +361,33 @@ impl HostOwner {
             && let Some(result) = self.entry.as_mut().and_then(Reentry::poll)
         {
             let bulletin = self.entry.as_mut().and_then(Reentry::take_bulletin);
+            let world_info = self.entry.as_mut().and_then(Reentry::take_world_info);
             self.finish_admission(result, bulletin);
+            if let Some(info) = world_info {
+                if let Some(play) = &self.play {
+                    play.link.world_login_notice(info);
+                } else if self.phase == Phase::Offline {
+                    self.login
+                        .form
+                        .feedback(format!("{}\n{}", self.status, info));
+                }
+            }
             if self.phase == Phase::Closed {
                 return;
+            }
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(entry) = &self.entry
+            && entry.take_storage_notice()
+        {
+            let message = tr!(
+                "Secure credential storage is unavailable. You will stay signed in only while Oteryn is running."
+            );
+            self.settings.feedback = message.into();
+            if let Some(play) = &self.play {
+                play.link.local_persistence_notice(message.into());
+            } else if self.login.form.pending() {
+                self.login.form.feedback(message.into());
             }
         }
         let mut end = None;
@@ -358,7 +398,7 @@ impl HostOwner {
             self.settings.sync_item_hotkeys(&play.link);
             self.settings.sync_bar_actions(&play.link);
             self.settings.sync_spellbook_filter(&play.link);
-            self.settings.sync_stash_sort(&play.link);
+            self.settings.sync_stash_preferences(&play.link);
             self.settings.sync_archive_bindings(&play.link);
             self.settings.refresh_custom_choices(&play.link);
             self.settings.sync_presentation(&play.link);
@@ -375,22 +415,46 @@ impl HostOwner {
                 };
             }
             end = play.view.tick(&play.link).err();
+            if end.is_none() {
+                if play.link.take_multi_training_offer()
+                    && let Some(entry) = &self.entry
+                {
+                    let (rows, preselect) = entry.training_roster();
+                    self.selection.open_training(rows, preselect);
+                }
+                if let Some(batch) = self.selection.take_training()
+                    && self
+                        .entry
+                        .as_ref()
+                        .is_some_and(|entry| entry.accepts_training_batch(&batch))
+                {
+                    play.link.request_training_logout(batch);
+                }
+            }
             if end.is_some() {
-                switch = play.link.channel_switch_target();
+                switch = play
+                    .link
+                    .terminal_report()
+                    .and_then(|report| report.switch)
+                    .map(|target| (target, play.link.terminal_outcomes()));
             }
         }
-        if let Some(target) = switch.filter(|_| end.is_some()) {
-            // chsw: the server released the session for a switch; enter the target Channel.
-            self.leave(oteryn_client_ui::channel_switch::wait_text());
+        if let Some((target, advice)) = switch {
+            let mut status = oteryn_client_ui::channel_switch::wait_text().to_owned();
+            append_play_advice(&mut status, &advice);
+            self.leave(&status);
             self.arrival = target.row;
+            self.arrival_advice = advice;
             if self.entry.as_mut().is_some_and(|entry| {
                 entry.set_session_options(self.settings.preferences.miscellaneous);
                 entry.request_switch(target.character_id, target.channel_id)
             }) {
                 self.phase = Phase::Entering;
-                self.status = oteryn_client_ui::channel_switch::wait_text().into();
+                self.status = status;
             } else {
                 self.arrival = None;
+                self.arrival_advice.clear();
+                self.login.show();
             }
             return;
         }
@@ -413,9 +477,14 @@ impl HostOwner {
             self.close();
             return;
         }
-        self.login
-            .form
-            .finish(result.as_ref().map(|_| ()).map_err(Clone::clone));
+        self.login.form.finish_with_advice(
+            result.as_ref().map(|_| ()).map_err(Clone::clone),
+            if result.is_err() {
+                self.arrival_advice.clone()
+            } else {
+                String::new()
+            },
+        );
         if result.is_ok() {
             self.login.visible = false;
         }
@@ -441,7 +510,9 @@ impl HostOwner {
                 }
             }
             Err(error) => {
-                self.leave(&error_text(error));
+                let mut message = error_text(error);
+                append_play_advice(&mut message, &self.arrival_advice);
+                self.leave(&message);
                 if !self.login.visible {
                     self.login.show();
                 }
@@ -505,72 +576,7 @@ mod tests;
 mod live_asset_tests;
 
 #[cfg(test)]
-mod selection_return_tests {
-    use super::*;
-    #[test]
-    fn confirmed_logout_restarts_admission_but_disconnect_does_not()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let mut owner = HostOwner::new(None)?;
-        owner.finish_play(PlayEnd::Ended(
-            oteryn_platform_client::native_login::PublicClass::SessionUnavailable,
-        ));
-        assert_eq!(owner.phase, Phase::Offline);
-        owner.finish_play(PlayEnd::LoggedOut);
-        assert_eq!(owner.phase, Phase::Entering);
-        assert!(owner.entry.as_ref().is_some_and(Reentry::is_entering));
-        owner.close();
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn logout_reaches_the_picker_even_when_quick_login_has_a_valid_selection()
--> Result<(), Box<dyn std::error::Error>> {
-    std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
-        use crate::character_selection::SelectionAction;
-        use crate::native_entry::test_support::{Stack, channel_node::CHANNEL_B};
-        use std::sync::Arc;
-
-        let run = || -> Result<(), Box<dyn std::error::Error>> {
-            let stack = Stack::start_two_channels()?;
-            let folder = tempfile::tempdir()?;
-            let mut config = stack.config();
-            let preferences = folder.path().join("preferences.json");
-            crate::play::MiscellaneousPreferences {
-                stay_logged_in: true,
-                quick_login: true,
-                ..Default::default()
-            }.save(&preferences.with_extension("session-options.json"))?;
-            config.preference_path = Some(preferences);
-            config.device_sessions = Arc::new(crate::device_login::DeviceLogin::test_fixture(
-                folder.path().to_path_buf(),
-            ));
-            std::fs::write(folder.path().join("last-character.json"), serde_json::to_vec(
-                &serde_json::json!({ "character": &config.character_id, "channel": CHANNEL_B }),
-            )?)?;
-            let (calls, observed) = std::sync::mpsc::channel();
-            let character = config.character_id.clone();
-            config.select_character = Arc::new(move |rows, _, _| {
-                let available = rows.iter().any(|row| {
-                    row.available && row.character.character_id == character
-                        && row.channels.iter().any(|channel| channel.id == CHANNEL_B)
-                });
-                let _ = calls.send(available);
-                SelectionAction::Cancel
-            });
-            let mut owner = HostOwner::new(None)?;
-            assert!(owner.entry.as_mut().ok_or("entry")?.configure(config));
-            owner.finish_play(PlayEnd::LoggedOut);
-            assert_eq!(owner.phase, Phase::Entering);
-            assert!(observed.recv_timeout(std::time::Duration::from_secs(10))?);
-            owner.close();
-            stack.finish();
-            Ok(())
-        };
-        run().map_err(|error| error.to_string())
-    })?.join().map_err(|_| "logout picker scenario panicked")?.map_err(Into::into)
-}
+mod selection_return_tests;
 
 #[cfg(test)]
 #[path = "owner/options_revoke_tests.rs"]
@@ -582,3 +588,10 @@ mod admission_tests;
 
 #[cfg(test)]
 mod reentry_tests;
+
+pub(super) fn append_play_advice(message: &mut String, advice: &str) {
+    if !advice.is_empty() {
+        message.push('\n');
+        message.push_str(advice);
+    }
+}

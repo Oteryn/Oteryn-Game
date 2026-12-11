@@ -4,6 +4,7 @@ mod protocol;
 mod state;
 mod view;
 pub use input::open_key;
+pub(crate) use protocol::apply_page_result;
 pub use protocol::{Intent, apply_result, catalog_next_request, request};
 pub use state::AchievementsPanel;
 pub use view::panel_text;

@@ -70,8 +70,10 @@ pub(super) enum Case {
     IntenseHealingOwnSummon,
     ParalyzeMonster,
     ParalyzePlayer,
+    OffensiveRune(u32, OffensiveTarget),
     Replay,
     Protection,
+    RuntimeCondition,
     TooFar,
     NoCapability,
     UnqualifiedSource,
@@ -80,6 +82,24 @@ pub(super) enum Case {
     BeforeCommit,
     AfterCommit,
     StaleRevision,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum OffensiveTarget {
+    Near,
+    Horizontal,
+    Vertical,
+    VerticalEmpty,
+    Stack,
+    HiddenStack,
+    NativeHiddenStack,
+    Bare,
+}
+
+impl Case {
+    fn player_target(self) -> bool {
+        matches!(self, Self::ParalyzePlayer | Self::OffensiveRune(..))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -145,6 +165,93 @@ async fn send_use(
         }
         return Ok(());
     }
+}
+
+fn hide_native_creature(
+    runtime: &mut crate::foundation::ChannelRuntimeV1,
+    actor: crate::foundation::ExactActorRef,
+    now: oteryn_simulation_determinism::SemanticTimeMicros,
+) -> TestResult {
+    use crate::foundation::{
+        ActorConditionTransition, ApplicationFacts, ConditionDefinition, ConditionSource,
+        ConditionSourceKind, ConditionValues,
+    };
+    use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
+
+    let definition = ConditionDefinition::new(
+        "fixture.rune_target_invisible",
+        1,
+        ConditionValues::Invisible {
+            duration_ms: 120_000,
+        },
+    )
+    .ok_or("native invisibility definition")?;
+    let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
+    let plan = runtime
+        .prepare_actor_condition(
+            actor,
+            None,
+            ActorConditionTransition::Apply {
+                definition: &definition,
+                source: ConditionSource {
+                    actor,
+                    session: None,
+                    kind: ConditionSourceKind::SelfUse,
+                },
+                immunities: &[],
+                facts: ApplicationFacts {
+                    now: now.get(),
+                    base_speed: 100,
+                    mana_shield_capacity: 0,
+                    target_reentry_protected: false,
+                    source_reentry_protected: false,
+                    target_is_player: false,
+                    decision_root: &root,
+                    occurrence: DecisionOccurrenceId::from_bytes(actor.placement_identity()),
+                },
+            },
+            now,
+        )
+        .map_err(debug)?;
+    assert!(runtime.commit_actor_condition(&plan, now).map_err(debug)?);
+    assert!(
+        runtime
+            .actor_conditions(actor, None)
+            .map_err(debug)?
+            .invisible_at(now.get())
+    );
+    Ok(())
+}
+
+async fn move_rune_actor(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    destination: MovementLocalPosition,
+) -> TestResult<SpellTargetPosition> {
+    let mut runtime = owner.runtime.lock().await;
+    let mut at = runtime.read_actor_position(actor).map_err(debug)?;
+    assert_eq!(at.position().floor, destination.floor);
+    while at.position() != destination {
+        let mut next = at.position();
+        if next.x != destination.x {
+            next.x += (destination.x - next.x).signum();
+        } else {
+            next.y += (destination.y - next.y).signum();
+        }
+        at = runtime
+            .borrow_movement_position()
+            .commit_cardinal(at, next)
+            .map_err(debug)?;
+    }
+    let wire = owner
+        .wire_position_frame(&runtime)
+        .and_then(|frame| frame.project(at.position()))
+        .ok_or("player position in wire frame")?;
+    Ok(SpellTargetPosition {
+        x: wire.x,
+        y: wire.y,
+        floor: wire.floor,
+    })
 }
 
 async fn client_cast(
@@ -248,10 +355,18 @@ async fn client_cast(
     };
     match case {
         Case::IntenseHealingOwnSummon => {
-            assert!(own_summon_visible, "the admitted client must see the exact summon");
+            assert!(
+                own_summon_visible,
+                "the admitted client must see the exact summon"
+            );
             assert_eq!(before, 1, "the owned summon must be healable");
-            send_use(client, first_id, &intent, Expected::Result(UseDisposition::TargetIllegal))
-                .await?;
+            send_use(
+                client,
+                first_id,
+                &intent,
+                Expected::Result(UseDisposition::TargetIllegal),
+            )
+            .await?;
         }
         Case::EngencTraining | Case::ClosedSuddenDeath => {
             send_use(
@@ -263,26 +378,154 @@ async fn client_cast(
             .await?;
             send_use(client, first_id, &intent, Expected::Replay).await?;
         }
-        Case::ParalyzeMonster | Case::ParalyzePlayer => {
-            if case == Case::ParalyzePlayer {
+        Case::ParalyzeMonster | Case::ParalyzePlayer | Case::OffensiveRune(..) => {
+            let mut command_id = first_id;
+            if matches!(case, Case::OffensiveRune(_, OffensiveTarget::Horizontal)) {
+                send_use(
+                    client,
+                    command_id,
+                    &intent,
+                    Expected::Result(UseDisposition::TargetIllegal),
+                )
+                .await?;
+                command_id += 1;
+            }
+            if case.player_target() {
                 let mut modes = oteryn_protocol_oteryn::pvp_expert::ExpertFightModes::default();
                 modes.modes.secure = false;
                 modes.expert = oteryn_protocol_oteryn::pvp_expert::ExpertMode::RedFist;
                 assert_eq!(
                     owner
-                        .set_expert_fight_modes(actor, session, first_id, modes)
-                        .await.map_err(debug)?,
+                        .set_expert_fight_modes(actor, session, command_id, modes)
+                        .await
+                        .map_err(debug)?,
                     oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
                 );
             }
+            let mut hit = intent.clone();
+            if let Case::OffensiveRune(item, target) = case {
+                let opponent = victim_actor.ok_or("live player target")?;
+                match target {
+                    OffensiveTarget::Near => (),
+                    OffensiveTarget::Horizontal
+                    | OffensiveTarget::Vertical
+                    | OffensiveTarget::VerticalEmpty => {
+                        let (source, distant) = if target == OffensiveTarget::Horizontal {
+                            let range = owner
+                                .spells
+                                .rune(item)
+                                .and_then(|spell| spell.authored.as_ref())
+                                .and_then(|profile| profile.header.targeting.range_tiles)
+                                .ok_or("authored rune range")?;
+                            // This row is clear from x = -3 through x = 5.
+                            let x = -3;
+                            (
+                                MovementLocalPosition {
+                                    x: x + i32::try_from(range)? + 1,
+                                    ..CASTER
+                                },
+                                MovementLocalPosition { x, ..VICTIM },
+                            )
+                        } else {
+                            // This column is clear from y = 9 through y = 15.
+                            (
+                                MovementLocalPosition {
+                                    x: 4,
+                                    y: 15,
+                                    ..CASTER
+                                },
+                                MovementLocalPosition {
+                                    x: 4,
+                                    y: 9,
+                                    ..VICTIM
+                                },
+                            )
+                        };
+                        move_rune_actor(owner, actor, source).await?;
+                        let far = move_rune_actor(owner, opponent, distant).await?;
+                        let tile_intent = UseIntent {
+                            use_with: None,
+                            use_with_position: Some(far),
+                            ..intent.clone()
+                        };
+                        if target == OffensiveTarget::VerticalEmpty {
+                            move_rune_actor(owner, opponent, VICTIM).await?;
+                        }
+                        let requests: &[&UseIntent] = if target == OffensiveTarget::VerticalEmpty {
+                            &[&tile_intent]
+                        } else {
+                            &[&intent, &tile_intent]
+                        };
+                        for request in requests {
+                            send_use(
+                                client,
+                                command_id,
+                                request,
+                                Expected::Result(UseDisposition::TooFar),
+                            )
+                            .await?;
+                            command_id += 1;
+                        }
+                        move_rune_actor(owner, opponent, VICTIM).await?;
+                        move_rune_actor(owner, actor, CASTER).await?;
+                    }
+                    OffensiveTarget::Stack | OffensiveTarget::HiddenStack => {
+                        if target == OffensiveTarget::HiddenStack {
+                            let adjacent = MovementLocalPosition {
+                                x: VICTIM.x - 1,
+                                ..VICTIM
+                            };
+                            move_rune_actor(owner, opponent, adjacent).await?;
+                        }
+                        hit.use_with = None;
+                        hit.use_with_position =
+                            Some(move_rune_actor(owner, opponent, VICTIM).await?);
+                    }
+                    OffensiveTarget::NativeHiddenStack => {
+                        let adjacent = MovementLocalPosition {
+                            x: VICTIM.x - 1,
+                            ..VICTIM
+                        };
+                        let tile = move_rune_actor(owner, opponent, VICTIM).await?;
+                        move_rune_actor(owner, opponent, adjacent).await?;
+                        hit.use_with = None;
+                        hit.use_with_position = Some(tile);
+                        send_use(
+                            client,
+                            command_id,
+                            &hit,
+                            Expected::Result(UseDisposition::NoTarget),
+                        )
+                        .await?;
+                        command_id += 1;
+                        move_rune_actor(owner, opponent, VICTIM).await?;
+                    }
+                    OffensiveTarget::Bare => {
+                        let bare = UseIntent {
+                            use_with: None,
+                            ..intent.clone()
+                        };
+                        send_use(
+                            client,
+                            command_id,
+                            &bare,
+                            Expected::Result(UseDisposition::TargetIllegal),
+                        )
+                        .await?;
+                        command_id += 1;
+                    }
+                }
+            }
             send_use(
                 client,
-                first_id,
-                &intent,
+                command_id,
+                &hit,
                 Expected::Result(UseDisposition::Committed),
             )
             .await?;
-            super::paralyze_rune_fixtures::assert_paralyzed(owner, victim, case).await?;
+            if matches!(case, Case::ParalyzeMonster | Case::ParalyzePlayer) {
+                super::paralyze_rune_fixtures::assert_paralyzed(owner, victim, case).await?;
+            }
         }
         Case::Replay => {
             let bad = UseIntent {
@@ -404,6 +647,60 @@ async fn client_cast(
             )
             .await?;
         }
+        Case::RuntimeCondition => {
+            use oteryn_gameplay_spell_rules::cast::{STAIRHOP_COOLDOWN_KEY, STAIRHOP_MICROS};
+            use oteryn_simulation_determinism::SemanticTimeMicros;
+            use std::sync::atomic::Ordering;
+
+            owner.states.test_owner_time.store(1, Ordering::Relaxed);
+            {
+                let mut runtime = owner.runtime.lock().await;
+                crate::gameplay_transport::attack::gate_tests::gate(
+                    &mut runtime,
+                    actor,
+                    session,
+                    "pacified",
+                );
+                owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .get_mut(&runtime, actor, session)
+                    .ok_or("current player")?
+                    .cooldowns
+                    .groups
+                    .insert(
+                        STAIRHOP_COOLDOWN_KEY.into(),
+                        SemanticTimeMicros::from_micros(STAIRHOP_MICROS),
+                    );
+            }
+            let bad = UseIntent {
+                use_with: Some(EntityRef {
+                    generation: victim.generation + 1,
+                    ..victim
+                }),
+                ..intent.clone()
+            };
+            send_use(
+                client,
+                first_id,
+                &bad,
+                Expected::Result(UseDisposition::RequirementNotMet),
+            )
+            .await?;
+            owner
+                .states
+                .test_owner_time
+                .store(STAIRHOP_MICROS + 1, Ordering::Relaxed);
+            send_use(
+                client,
+                first_id + 1,
+                &bad,
+                Expected::Result(UseDisposition::RequirementNotMet),
+            )
+            .await?;
+        }
         Case::TooFar => {
             send_use(
                 client,
@@ -494,6 +791,14 @@ async fn client_cast(
             send_use(client, first_id, &intent, Expected::Disconnect).await?;
         }
     }
+    if RUNE_SERVING_TIMEOUT
+        .try_with(|(_, reached)| reached.set(true))
+        .is_ok()
+    {
+        // Hold the real peer open after validating its USE reply. The shared
+        // serving deadline must cancel this exchange and clean up its database.
+        std::future::pending::<()>().await;
+    }
     client.shutdown().await?;
     Ok(intent)
 }
@@ -548,20 +853,62 @@ async fn serve_cast(
     Ok((admitted?, cast?))
 }
 
+pub(super) fn install_source_rune_rooms<'a>(
+    owner: &mut ComposedFreshAdmission<'a, '_, '_>,
+    room: &'a crate::content::QualifiedNativeEntryRoom,
+) {
+    owner.rooms = SeamRooms::new(Some(room), Some(room));
+}
+
+tokio::task_local! {
+    pub(super) static RUNE_SERVING_TIMEOUT:
+        (std::cell::RefCell<Option<String>>, std::cell::Cell<bool>);
+}
+
 pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
+    run_case_with_reward_holder(admin, case, false).await
+}
+
+pub(super) async fn run_case_with_reward_holder(
+    admin: String,
+    case: Case,
+    hold_reward_checkout: bool,
+) -> TestResult {
     let trained_caster = matches!(
         case,
         Case::ParalyzeMonster
             | Case::ParalyzePlayer
             | Case::IntenseHealingOwnSummon
+            | Case::OffensiveRune(..)
             | Case::ClosedSuddenDeath
     );
     let harness =
         Harness::create_with_admission_seed(admin, "rune_bridge", !trained_caster, false).await?;
-    prepare_current_session(&harness).await?;
-    if case == Case::ParalyzePlayer {
+    super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(harness, async |harness| {
+        if RUNE_SERVING_TIMEOUT.try_with(|_| ()).is_ok() {
+            let name = sqlx::query_scalar::<_, String>("SELECT current_database()")
+                .fetch_one(&harness.pool)
+                .await?;
+            RUNE_SERVING_TIMEOUT.with(|(database, _)| {
+                assert!(database.replace(Some(name)).is_none());
+            });
+        }
+        run_fixture(harness, case, trained_caster, hold_reward_checkout).await
+    })
+    .await
+}
+
+async fn run_fixture(
+    harness: &Harness,
+    case: Case,
+    trained_caster: bool,
+    hold_reward_checkout: bool,
+) -> TestResult {
+    prepare_current_session(harness).await?;
+    if case.player_target() {
         harness.seed_pvp_target().await?;
-        super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(&harness).await?;
+        super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(harness)
+            .await?;
     }
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
@@ -613,10 +960,21 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         room.map_revision_digest(),
         (start.x, start.y, start.floor),
     );
-    let dependencies = Dependencies::with_content(
+    let stack_at = match case {
+        Case::OffensiveRune(
+            _,
+            OffensiveTarget::Stack
+            | OffensiveTarget::HiddenStack
+            | OffensiveTarget::NativeHiddenStack,
+        ) => Some(VICTIM),
+        Case::OffensiveRune(_, OffensiveTarget::Bare) => Some(CASTER),
+        _ => None,
+    };
+    let dependencies = Dependencies::with_content_and_capacity(
         channel_pin.clone(),
         room.clone(),
         native.spell_book().clone(),
+        2 + usize::from(stack_at.is_some()),
     )?;
     let (actor, session) = (dependencies.actor, dependencies.admitted.game_session_id);
     let target_key = if case == Case::EngencTraining {
@@ -660,15 +1018,23 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         runtime
             .initialize_first_entry_position(actor)
             .map_err(debug)?;
-        if case != Case::ParalyzePlayer {
+        if !case.player_target() {
             runtime
-                .realize_native_qualification_spawn(channel_pin, target_key, target_position)
+                .realize_native_qualification_spawn(
+                    channel_pin.clone(),
+                    target_key,
+                    target_position,
+                )
                 .map_err(debug)?;
             let creature = runtime.visible_entities().creatures[0];
             if case == Case::IntenseHealingOwnSummon {
-                runtime.set_test_creature_health(creature.actor, 1).map_err(debug)?;
+                runtime
+                    .set_test_creature_health(creature.actor, 1)
+                    .map_err(debug)?;
                 let snapshot = runtime.companion_snapshot(creature.actor).map_err(debug)?;
-                let assigned = runtime.compare_assign_companion(actor, session, &snapshot).map_err(debug)?;
+                let assigned = runtime
+                    .compare_assign_companion(actor, session, &snapshot)
+                    .map_err(debug)?;
                 let master = assigned.state.master.ok_or("summon master")?;
                 assert_eq!((master.actor, master.session), (actor, session));
             }
@@ -678,13 +1044,49 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
             });
         }
     }
-    let mut owner = dependencies.owner(&harness, &authority);
+    let mut owner = dependencies.owner(harness, &authority);
     owner.active_generation = Some(active);
-    owner.rooms = SeamRooms::new(Some(&room), Some(&room));
-    if case == Case::ParalyzePlayer {
-        victim = Some(super::paralyze_rune_fixtures::initialize_player(&dependencies, &owner).await?);
+    install_source_rune_rooms(&mut owner, &room);
+    if case.player_target() {
+        victim =
+            Some(super::paralyze_rune_fixtures::initialize_player(&dependencies, &owner).await?);
     }
     let victim = victim.ok_or("rune target")?;
+    let native_hidden_stack = matches!(
+        case,
+        Case::OffensiveRune(_, OffensiveTarget::NativeHiddenStack)
+    );
+    let _owner_clock = native_hidden_stack.then(|| owner.freeze_owner_clock_for_test());
+    let hidden_at = native_hidden_stack.then(|| owner.owner_now());
+    let stacked_rat = if let Some(at) = stack_at {
+        let mut runtime = owner.runtime.lock().await;
+        runtime
+            .realize_native_qualification_spawn(
+                channel_pin,
+                target_key,
+                MovementLocalPosition { y: at.y + 1, ..at },
+            )
+            .map_err(debug)?;
+        let rat = runtime.visible_entities().creatures[0].actor;
+        if let Some(now) = hidden_at {
+            hide_native_creature(&mut runtime, rat, now)?;
+        }
+        let before = runtime.read_actor_position(rat).map_err(debug)?;
+        runtime
+            .borrow_movement_position()
+            .commit_cardinal(before, at)
+            .map_err(debug)?;
+        let initial = runtime
+            .live_creature_health(rat)
+            .ok_or("live stacked rat")?;
+        assert_eq!(
+            runtime.current_top_actor_on_cell(at).map_err(debug)?,
+            Some(rat)
+        );
+        Some((rat, initial))
+    } else {
+        None
+    };
     let mut admitted = dependencies.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
     let (current, _) = FreshAdmissionStore::from_root(harness.root.clone())
@@ -707,7 +1109,13 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         ).await.map_err(debug)?;
     }
     let formula = native.training_formula().ok_or("training formula")?;
-    let druid = convert_vocation(formula, &DurableBuildState::default(), "druid").map_err(debug)?;
+    let vocation = if matches!(case, Case::OffensiveRune(3182, _)) {
+        "paladin"
+    } else {
+        "druid"
+    };
+    let build =
+        convert_vocation(formula, &DurableBuildState::default(), vocation).map_err(debug)?;
     assert!(matches!(
         harness
             .root
@@ -719,7 +1127,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
                     occurrence: BuildOccurrence::from_bytes(id(90)).map_err(debug)?,
                     cause: BuildCause::VocationChoice,
                     before: DurableBuildState::default(),
-                    after: druid.clone(),
+                    after: build.clone(),
                     pruned_stance: None,
                 },
                 formula
@@ -728,9 +1136,9 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
             .map_err(debug)?,
         BuildCommitOutcome::Committed(_)
     ));
-    let druid = if trained_caster {
+    let build = if trained_caster {
         let trained =
-            DurableBuildState::new(druid.vocation(), (18, 0), druid.skills()).map_err(debug)?;
+            DurableBuildState::new(build.vocation(), (18, 0), build.skills()).map_err(debug)?;
         harness
             .root
             .commit_character_build(
@@ -740,7 +1148,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
                 BuildChangeRequest {
                     occurrence: BuildOccurrence::from_bytes(id(91)).map_err(debug)?,
                     cause: BuildCause::Training,
-                    before: druid,
+                    before: build,
                     after: trained.clone(),
                     pruned_stance: None,
                 },
@@ -750,7 +1158,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
             .map_err(debug)?;
         trained
     } else {
-        druid
+        build
     };
     {
         let runtime = dependencies.runtime.lock().await;
@@ -762,6 +1170,8 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
                     actor,
                     session,
                     CharacterCastFacts {
+                        vocation: crate::spell::Vocation::from_key(build.vocation())
+                            .ok_or("caster vocation")?,
                         level: if trained_caster { 54 } else { 50 },
                         magic_level: if trained_caster { 18 } else { 0 },
                         max_mana: if trained_caster { 2000 } else { 90 },
@@ -772,11 +1182,11 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
                 )
                 .is_some()
         );
-        assert!(states.load_owned_build(&runtime, actor, session, &druid));
+        assert!(states.load_owned_build(&runtime, actor, session, &build));
         states
             .get_mut(&runtime, actor, session)
             .ok_or("present caster")?
-            .enable_owned_training(&druid, formula)
+            .enable_owned_training(&build, formula)
             .map_err(debug)?;
     }
     assert!(owner.offered_capabilities().iter().all(|c| c.id != 22));
@@ -793,6 +1203,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
     // are read by the real current owners, with all normal runtime fences.
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
         .bind(id(41).as_slice()).execute(&harness.pool).await?;
+    let offensive_key;
     let source_key = if case == Case::UnqualifiedSource {
         "oteryn:item.tibia.i3607"
     } else if case == Case::IntenseHealingOwnSummon {
@@ -801,12 +1212,15 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         "oteryn:item.tibia.i17512"
     } else if matches!(case, Case::ParalyzeMonster | Case::ParalyzePlayer) {
         "oteryn:item.tibia.i3165"
+    } else if let Case::OffensiveRune(item, _) = case {
+        offensive_key = format!("oteryn:item.tibia.i{item}");
+        &offensive_key
     } else {
         "oteryn:item.tibia.i3174"
     };
     if case == Case::ClosedSuddenDeath {
         seed_main_backpack(
-            &harness,
+            harness,
             &[
                 ("oteryn:item.tibia.i3155", 3),
                 ("oteryn:item.tibia.i2854", 1),
@@ -814,7 +1228,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         )
         .await?;
     } else {
-        seed_main_backpack(&harness, &[(source_key, 3)]).await?;
+        seed_main_backpack(harness, &[(source_key, 3)]).await?;
     }
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
@@ -822,9 +1236,12 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
     if case == Case::ClosedSuddenDeath {
         super::qengine_rewards_fixtures::into_bag(&owner, &admitted, id(71), id(72), 8000).await?;
     }
-    if matches!(case, Case::Replay | Case::ClosedSuddenDeath) {
+    if matches!(
+        case,
+        Case::Replay | Case::ClosedSuddenDeath | Case::ParalyzeMonster | Case::ParalyzePlayer
+    ) {
         // This direct fixture has no Channel maintenance loop. Finish the real
-        // map owner setup before its vitals timer competes with rune commands.
+        // map owner setup before either the vitals timer or the first rune USE.
         assert!(
             AdmissionRetryBudget::for_root(&session, &harness.root)
                 .retry_until(async || owner.ensure_source_map_initialized().await)
@@ -836,22 +1253,59 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         super::engenc_ordinary_hits_fixtures::prepare_rune(&mut owner, session).await?;
         tokio::time::timeout(
             std::time::Duration::from_secs(30),
-            serve_cast(&owner, &harness, admitted, victim, case, None),
+            serve_cast(&owner, harness, admitted, victim, case, None),
         )
         .await??;
         super::engenc_ordinary_hits_fixtures::assert_rune(&harness.pool).await?;
-        drop(owner);
-        drop(authority);
-        drop(seal);
-        return harness.cleanup().await;
+        return Ok(());
     }
-    if matches!(case, Case::ParalyzeMonster | Case::ParalyzePlayer) {
-        super::paralyze_rune_fixtures::prepare_target(&owner, &harness, victim, case).await?;
-        tokio::time::timeout(
+    if matches!(
+        case,
+        Case::ParalyzeMonster | Case::ParalyzePlayer | Case::OffensiveRune(..)
+    ) {
+        // Reuse the already admitted opponent and Open PvP policy of the paralysis case.
+        let fixture = if matches!(case, Case::OffensiveRune(..)) {
+            Case::ParalyzePlayer
+        } else {
+            case
+        };
+        super::paralyze_rune_fixtures::prepare_target_state(&owner, harness, victim, fixture)
+            .await?;
+        // These scenarios cast at the end of the committed login protection window.
+        let _login_window = if case.player_target() {
+            let decided_at =
+                super::paralyze_rune_fixtures::login_protection_decided_at(harness, session)
+                    .await?;
+            let expires_at = decided_at
+                .checked_add(10)
+                .ok_or("login protection expiry")?;
+            Some(crate::durability::pvp_live::login_protection_clock::at(
+                expires_at,
+            ))
+        } else {
+            None
+        };
+        if matches!(case, Case::OffensiveRune(_, OffensiveTarget::HiddenStack)) {
+            super::paralyze_rune_fixtures::hide_player(&owner, victim).await?;
+        }
+        if let Some(now) = hidden_at {
+            assert_eq!(
+                owner.owner_now(),
+                now,
+                "native invisibility uses frozen owner time"
+            );
+        }
+        let cast = tokio::time::timeout(
             std::time::Duration::from_secs(30),
-            serve_cast(&owner, &harness, admitted, victim, case, None),
-        )
-        .await??;
+            serve_cast(&owner, harness, admitted, victim, case, None),
+        );
+        if hold_reward_checkout {
+            owner
+                .with_cast_reward_holder_busy_for_test(cast)
+                .await???;
+        } else {
+            cast.await??;
+        }
         let quantity: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
             .bind(id(71).as_slice()).fetch_one(&harness.pool).await?;
         assert_eq!(quantity, 2, "the real rune owner consumes one charge");
@@ -860,10 +1314,30 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
                 .bind(id(50).as_slice()).fetch_one(&harness.pool).await?;
             assert_eq!(harm, 1, "paralysis records condition-only PvP aggression");
         }
-        drop(owner);
-        drop(authority);
-        drop(seal);
-        return harness.cleanup().await;
+        if matches!(case, Case::OffensiveRune(..)) {
+            let harm: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm WHERE game_session_id=encode($1,'hex')::uuid AND damage>0")
+                .bind(id(50).as_slice()).fetch_one(&harness.pool).await?;
+            let hit_rat = matches!(case, Case::OffensiveRune(_, OffensiveTarget::HiddenStack));
+            assert_eq!(
+                harm,
+                i64::from(!hit_rat),
+                "only the bottom visible actor takes damage"
+            );
+            if let Some((rat, initial)) = stacked_rat {
+                let remaining = owner
+                    .runtime
+                    .lock()
+                    .await
+                    .live_creature_health(rat)
+                    .unwrap_or(0);
+                assert_eq!(
+                    remaining < initial,
+                    hit_rat,
+                    "damage to the stacked rat follows tile visibility and order"
+                );
+            }
+        }
+        return Ok(());
     }
     let victim_actor = owner.runtime.lock().await.visible_entities().creatures[0].actor;
     let initial_health = owner
@@ -874,7 +1348,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         .ok_or("live target")?;
     let (resumed, original) = tokio::time::timeout(
         std::time::Duration::from_secs(30),
-        serve_cast(&owner, &harness, admitted, victim, case, None),
+        serve_cast(&owner, harness, admitted, victim, case, None),
     )
     .await??;
     if case == Case::ClosedSuddenDeath {
@@ -893,10 +1367,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
                 .unwrap_or(0)
                 < initial_health
         );
-        drop(owner);
-        drop(authority);
-        drop(seal);
-        return harness.cleanup().await;
+        return Ok(());
     }
     if case == Case::StaleSession {
         assert_eq!(
@@ -986,7 +1457,8 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         if case == Case::BeforeCommit {
             owner.root.request_ready();
             assert!(owner.root.maintain_ready_once().await.map_err(debug)?);
-            let holder = owner.root.try_acquire_ready().map_err(debug)?;
+            let holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())
+                .map_err(debug)?;
             holder.close().await?;
             owner.root.request_ready();
             assert!(!owner.root.is_ready());
@@ -995,7 +1467,7 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
             std::time::Duration::from_secs(30),
             serve_cast(
                 &owner,
-                &harness,
+                harness,
                 resumed,
                 victim,
                 case,
@@ -1082,8 +1554,5 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
     } else {
         assert_eq!(health, initial_health);
     }
-    drop(owner);
-    drop(authority);
-    drop(seal);
-    harness.cleanup().await
+    Ok(())
 }

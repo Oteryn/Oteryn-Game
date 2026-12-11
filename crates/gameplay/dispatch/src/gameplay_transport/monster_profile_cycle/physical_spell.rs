@@ -1,5 +1,6 @@
 //! Native scheduled player-targeted attacks from every admitted creature's source closure.
 //! Timing, chance, damage, replay and lethal consequences stay in their existing owners.
+mod ghulosh_beam;
 mod smelly_reader;
 use super::*;
 use crate::creature_auto_attack::{AttackFacts, CurrentConditionPolicy, ProfileAbilityProposal};
@@ -274,6 +275,36 @@ pub(crate) async fn read_reference_parties(
     parties
 }
 
+pub(super) fn is_detached_ghulosh_beam(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    native: &NativeGameplayState,
+    pending: &retained::PendingProfilePass,
+) -> Result<bool, ()> {
+    if !pending.consumers_ready()? {
+        return Ok(false);
+    }
+    let (cursor, entry) = pending.current()?;
+    let Some(entry) = entry else {
+        return Ok(false);
+    };
+    let proposal = entry.proposal;
+    if !matches!(
+        cursor,
+        retained::Cursor::Proposal(_, retained::Consumer::Physical)
+    ) || proposal.ability.key != crate::content::bosses::activity_template::library::DEATH_BEAM
+    {
+        return Ok(false);
+    }
+    let Some(mut source) = source_for(runtime, native, &proposal) else {
+        return Ok(false);
+    };
+    Ok(proposal.ability == source.ability
+        && states
+            .native_callbacks
+            .qualify_ghulosh_beam(proposal.issuer, &mut source)?)
+}
+
 // Runtime, Item transaction and player states stay locked from these independent reads
 // through execution. Each pulse uses facts for its own source, target and current owner stamp.
 #[allow(clippy::too_many_arguments)]
@@ -294,7 +325,7 @@ pub(super) async fn execute_proposals(
         if proposal.list != crate::ai_think::profile_schedule::ScheduleList::Attack {
             continue;
         }
-        let Some(parent_source) = source_for(runtime, native, proposal) else {
+        let Some(mut parent_source) = source_for(runtime, native, proposal) else {
             if let Some(source) = composed::source_for(runtime, native, proposal) {
                 composed::execute(
                     runtime,
@@ -314,6 +345,17 @@ pub(super) async fn execute_proposals(
             }
             continue;
         };
+        if states
+            .native_callbacks
+            .qualify_ghulosh_beam(proposal.issuer, &mut parent_source)?
+        {
+            if proposal.ability != parent_source.ability {
+                continue;
+            }
+            // The retained pass hands this beam to its detached reader before
+            // ordinary physical execution. Refuse if it reaches this path.
+            return Err(());
+        }
         let source = match parent_source.selected_variant(proposal) {
             Ok(Some((_, child))) => child,
             Ok(None) => &parent_source,
@@ -389,63 +431,182 @@ pub(super) async fn execute_proposals(
                 );
             }
         } else {
-            let mut spells = std::mem::take(&mut states.monster_spells);
-            let execute = if phosphorus_curse {
-                crate::creature_damage_spell::DamageSpellOwner::execute_current_target_condition
-            } else {
-                crate::creature_damage_spell::DamageSpellOwner::execute_current
-            };
-            let result = execute(
-                &mut spells,
+            apply_damage_spell(
                 runtime,
-                stamp,
-                &mut super::super::attack::charm_combat::source_vitals::CharmSourceVitals {
-                    states,
-                    attack,
-                    catalogue: charms,
-                    root: GameplayDecisionRoot::from_bytes(native.source_digest()),
-                },
-                &parent_source,
+                states,
+                attack,
+                room,
+                native,
                 proposal,
+                &parent_source,
                 &mut reader,
-                crate::foundation::owner_timer::SemanticTimeMicros::from_micros(now),
-            );
-            let activity_time =
-                spells.retained_activity_time(proposal.issuer, proposal.list, proposal.entry_index);
-            states.monster_spells = spells;
-            if let Ok(outcome) = result {
-                if let Some(activity_time) = activity_time
-                    && let Ok(snapshot) = runtime.companion_snapshot(proposal.issuer)
-                {
-                    for (target, hit) in &outcome.targets {
-                        if let Ok(hit) = hit
-                            && let Some((_, session)) =
-                                reader.players.iter().find(|(actor, _)| actor == target)
-                        {
-                            states.prey_activity(runtime, *target, *session, super::super::prey::PreyActivity {
-                                creature: &snapshot.state.policy.definition_key,
-                                kind: if hit.damage.is_some_and(|damage| damage.applied > 0) {
-                                    oteryn_gameplay_progression::prey::difficulty::PreyActivityKind::ReceivedDamage
-                                } else {
-                                    oteryn_gameplay_progression::prey::difficulty::PreyActivityKind::Attacked
-                                },
-                                now: activity_time.get(),
-                            });
-                        }
-                    }
-                }
-                record_hits(
-                    runtime,
-                    attack,
-                    Some(proposal.issuer),
-                    &reader.players,
-                    outcome,
-                    now,
-                );
-            }
+                now,
+                charms,
+                phosphorus_curse,
+                false,
+            )?;
         }
     }
     Ok(())
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the physical spell publishes into the current combat owners"
+)]
+fn apply_damage_spell(
+    runtime: &mut ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    attack: &mut ChannelAttackStates,
+    room: &QualifiedNativeEntryRoom,
+    native: &NativeGameplayState,
+    proposal: &ProfileAbilityProposal,
+    parent_source: &SpellSource,
+    reader: &mut CurrentTarget<'_>,
+    now: u64,
+    charms: &crate::content::charm_source::CanonicalCharmCatalogue,
+    phosphorus_curse: bool,
+    ghulosh_beam: bool,
+) -> Result<(), ()> {
+    let mut spells = std::mem::take(&mut states.monster_spells);
+    let hunter_arrow = parent_source.ability.key == "oteryn:ability.creature.hunter.attack-2";
+    let previous_cast = if hunter_arrow {
+        spells.retained_activity_time(proposal.issuer, proposal.list, proposal.entry_index)
+    } else {
+        None
+    };
+    // Reflection can retire the caster during the successful damage commit.
+    let arrow = if hunter_arrow {
+        capture_hunter_arrow(runtime, room, proposal, reader.stamp)
+    } else {
+        None
+    };
+    let execute = if phosphorus_curse {
+        crate::creature_damage_spell::DamageSpellOwner::execute_current_target_condition
+    } else {
+        crate::creature_damage_spell::DamageSpellOwner::execute_current
+    };
+    let result = execute(
+        &mut spells,
+        runtime,
+        reader.stamp,
+        &mut super::super::attack::charm_combat::source_vitals::CharmSourceVitals {
+            states,
+            attack,
+            catalogue: charms,
+            root: GameplayDecisionRoot::from_bytes(native.source_digest()),
+        },
+        parent_source,
+        proposal,
+        reader,
+        crate::foundation::owner_timer::SemanticTimeMicros::from_micros(now),
+    );
+    let activity_time =
+        spells.retained_activity_time(proposal.issuer, proposal.list, proposal.entry_index);
+    states.monster_spells = spells;
+    if let Ok(outcome) = result {
+        if let Some((facts, cue)) = arrow
+            && activity_time.is_some()
+            && activity_time != previous_cast
+            && outcome
+                .targets
+                .iter()
+                .any(|(target, hit)| *target == proposal.target && hit.is_ok())
+        {
+            facts.emit_creature_visual(runtime, cue);
+        }
+        if ghulosh_beam {
+            states.native_callbacks.commit_ghulosh_beam(
+                runtime,
+                room,
+                proposal.issuer,
+                proposal.occurrence.id().as_str(),
+                &reader.source_visual_positions(),
+                outcome.requested,
+                now,
+                |runtime, actor, lethal| {
+                    let activity = attack.shared_experience_cells();
+                    super::super::kill_reward::record_creature_kill(
+                        runtime,
+                        super::super::kill_reward::KillSink {
+                            prey: Some(states),
+                            queue: attack.kills(),
+                            rewards: native.reward_table(),
+                            activity: &activity,
+                            charms: Some(charms),
+                        },
+                        actor,
+                        lethal,
+                        now / 1_000,
+                        Some(oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now)),
+                    );
+                },
+            )?;
+        }
+        if let Some(activity_time) = activity_time
+            && let Ok(snapshot) = runtime.companion_snapshot(proposal.issuer)
+        {
+            for (target, hit) in &outcome.targets {
+                if let Ok(hit) = hit
+                    && let Some((_, session)) =
+                        reader.players.iter().find(|(actor, _)| actor == target)
+                {
+                    states.prey_activity(runtime, *target, *session, super::super::prey::PreyActivity {
+                    creature: &snapshot.state.policy.definition_key,
+                    kind: if hit.damage.is_some_and(|damage| damage.applied > 0) {
+                        oteryn_gameplay_progression::prey::difficulty::PreyActivityKind::ReceivedDamage
+                    } else {
+                        oteryn_gameplay_progression::prey::difficulty::PreyActivityKind::Attacked
+                    },
+                    now: activity_time.get(),
+                });
+                }
+            }
+        }
+        record_hits(
+            runtime,
+            attack,
+            Some(proposal.issuer),
+            &reader.players,
+            outcome,
+            now,
+        );
+    }
+    Ok(())
+}
+
+fn capture_hunter_arrow<'a>(
+    runtime: &ChannelRuntimeV1,
+    room: &'a QualifiedNativeEntryRoom,
+    proposal: &ProfileAbilityProposal,
+    stamp: RuntimeWorkStamp,
+) -> Option<(
+    &'a crate::map::facts::BundleFacts,
+    crate::map::facts::CreatureVisualCue,
+)> {
+    use super::super::soul_war_scene::wire_position;
+    use crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle;
+    use crate::map::{boot::BundleCollisionIndexExt, facts::CreatureVisualCue};
+
+    let Bundle(index) = room.movement_cells().index() else {
+        return None;
+    };
+    // Canary hunter.lua:103 uses the arrow projectile. CONST_ANI_ARROW is 3
+    // in content/presentations/bindings/client-ids.json.
+    let from = wire_position(
+        runtime
+            .read_actor_position(proposal.issuer)
+            .ok()?
+            .position(),
+    )?;
+    let to = wire_position(
+        runtime
+            .read_actor_position(proposal.target)
+            .ok()?
+            .position(),
+    )?;
+    let cue = CreatureVisualCue::missile(runtime, stamp, proposal.issuer, from, to, 3)?;
+    Some((&index.map().facts, cue))
 }
 
 pub(in crate::gameplay_transport) fn record_native_player_hit(
@@ -605,9 +766,13 @@ impl SourceShape<'_> {
             Self::Composed(source) => source.details().area.is_some(),
         }
     }
+    fn is_ghulosh_beam(&self) -> bool {
+        matches!(self, Self::Spell(source) if source.area.is_some()
+            && source.ability.key == crate::content::bosses::activity_template::library::DEATH_BEAM)
+    }
     fn allows_empty_players(&self) -> bool {
         match self {
-            Self::Spell(source) => source.appearance_cast,
+            Self::Spell(source) => source.appearance_cast || self.is_ghulosh_beam(),
             Self::Composed(_) => true,
         }
     }
@@ -748,6 +913,45 @@ async fn prepare_source_reader<'native>(
     .ok()
 }
 
+fn source_facing(
+    states: &ChannelSpellStates,
+    issuer: ExactActorRef,
+    physical_facing: Option<crate::foundation::MovementFacing>,
+    retained: bool,
+) -> Result<Facing, PreparationError> {
+    let scheduled_facing =
+        || {
+            states.monster_melee.creature_ai.state(issuer).map(|state| {
+                match state.attack_facing() {
+                    crate::movement::CardinalStep::North => Facing::North,
+                    crate::movement::CardinalStep::East
+                    | crate::movement::CardinalStep::NorthEast
+                    | crate::movement::CardinalStep::SouthEast => Facing::East,
+                    crate::movement::CardinalStep::South => Facing::South,
+                    crate::movement::CardinalStep::West
+                    | crate::movement::CardinalStep::NorthWest
+                    | crate::movement::CardinalStep::SouthWest => Facing::West,
+                }
+            })
+        };
+    let canonical_facing = physical_facing.map(|facing| match facing {
+        crate::foundation::MovementFacing::North => Facing::North,
+        crate::foundation::MovementFacing::East => Facing::East,
+        crate::foundation::MovementFacing::South => Facing::South,
+        crate::foundation::MovementFacing::West => Facing::West,
+    });
+    if retained {
+        // The actual AI scheduler may have forgotten the dead actor. Its
+        // registered canonical pose remains authoritative; create no new think.
+        canonical_facing
+            .or_else(scheduled_facing)
+            .ok_or(PreparationError::Refused)
+    } else {
+        let scheduled = scheduled_facing().ok_or(PreparationError::Refused)?;
+        Ok(canonical_facing.unwrap_or(scheduled))
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn prepare_source_reader_checked<'native>(
     runtime: &ChannelRuntimeV1,
@@ -774,12 +978,6 @@ async fn prepare_source_reader_checked<'native>(
     {
         return Err(PreparationError::Refused);
     }
-    let record = native
-        .creature_profiles()
-        .records
-        .iter()
-        .find(|record| record.profile.target.key == source.creature_key())
-        .ok_or(PreparationError::Refused)?;
     let Ok(census) = runtime.positioned_melee_census() else {
         return Err(PreparationError::Refused);
     };
@@ -798,38 +996,7 @@ async fn prepare_source_reader_checked<'native>(
     let physical_facing = from.facing();
     let from = anchor.unwrap_or(from.position());
     let to = anchor.unwrap_or(to.position());
-    let scheduled_facing = || {
-        states
-            .monster_melee
-            .creature_ai
-            .state(proposal.issuer)
-            .map(|state| match state.attack_facing() {
-                crate::movement::CardinalStep::North => Facing::North,
-                crate::movement::CardinalStep::East
-                | crate::movement::CardinalStep::NorthEast
-                | crate::movement::CardinalStep::SouthEast => Facing::East,
-                crate::movement::CardinalStep::South => Facing::South,
-                crate::movement::CardinalStep::West
-                | crate::movement::CardinalStep::NorthWest
-                | crate::movement::CardinalStep::SouthWest => Facing::West,
-            })
-    };
-    let canonical_facing = physical_facing.map(|facing| match facing {
-        crate::foundation::MovementFacing::North => Facing::North,
-        crate::foundation::MovementFacing::East => Facing::East,
-        crate::foundation::MovementFacing::South => Facing::South,
-        crate::foundation::MovementFacing::West => Facing::West,
-    });
-    let facing = if retained {
-        // The actual AI scheduler may have forgotten the dead actor. Its
-        // registered canonical pose remains authoritative; create no new think.
-        canonical_facing
-            .or_else(scheduled_facing)
-            .ok_or(PreparationError::Refused)?
-    } else {
-        let scheduled = scheduled_facing().ok_or(PreparationError::Refused)?;
-        canonical_facing.unwrap_or(scheduled)
-    };
+    let facing = source_facing(states, proposal.issuer, physical_facing, retained)?;
     let (Ok(center), Ok(mut cast_tiles)) = (
         source.cast_center(from, to, Some(facing)),
         source.target_tiles(from, to, Some(facing)),
@@ -901,12 +1068,15 @@ async fn prepare_source_reader_checked<'native>(
                         z: i32::from(at.floor),
                     },
                 )
-                .is_ok_and(|tile| {
-                    tile.flags().block_projectile
-                        || tile.flags().block_solid
-                        || tile.flags().protection_zone
-                        || tile.flags().floor_change
-                })
+                .map_or_else(
+                    |_| false,
+                    |tile| {
+                        tile.flags().block_projectile
+                            || tile.flags().block_solid
+                            || tile.flags().protection_zone
+                            || tile.flags().floor_change
+                    },
+                )
         {
             tiles.insert((x, y, at.floor), Some(false));
             continue;
@@ -947,6 +1117,59 @@ async fn prepare_source_reader_checked<'native>(
     if !map.validate_transaction(runtime).await {
         return Err(PreparationError::Unavailable);
     }
+    finish_source_reader(
+        runtime,
+        states,
+        attack,
+        room,
+        native,
+        source,
+        proposal,
+        parties,
+        now,
+        stamp,
+        chain_candidates,
+        callback,
+        from,
+        facing,
+        census,
+        tiles,
+    )
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "bind the current actors to already qualified cast geometry"
+)]
+fn finish_source_reader<'native>(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    attack: &mut ChannelAttackStates,
+    room: &QualifiedNativeEntryRoom,
+    native: &'native NativeGameplayState,
+    source: SourceShape<'_>,
+    proposal: &ProfileAbilityProposal,
+    parties: &ReferenceParties,
+    now: u64,
+    stamp: RuntimeWorkStamp,
+    chain_candidates: bool,
+    callback: Option<&oteryn_gameplay_encounters::bosses::source_callbacks::source_callback_cast::CallbackStagePlan>,
+    from: MovementLocalPosition,
+    facing: Facing,
+    census: Vec<(
+        ExactActorRef,
+        crate::foundation::MovementPositionSnapshot,
+        Option<GameSessionId>,
+    )>,
+    tiles: BTreeMap<(i32, i32, i16), Option<bool>>,
+) -> Result<CurrentTarget<'native>, PreparationError> {
+    let area = source.has_area();
+    let record = native
+        .creature_profiles()
+        .records
+        .iter()
+        .find(|record| record.profile.target.key == source.creature_key())
+        .ok_or(PreparationError::Refused)?;
     let mut players = Vec::new();
     let mut facts = Vec::new();
     let mut source_damage = Vec::new();
@@ -1447,7 +1670,7 @@ pub(in crate::gameplay_transport) async fn drain_due_through(
     .await
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

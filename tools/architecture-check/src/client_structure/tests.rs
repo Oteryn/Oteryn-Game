@@ -170,6 +170,47 @@ fn core_extension_requires_exact_contract_command_binding_and_test() -> Result<(
 }
 
 #[test]
+fn negotiated_extension_requires_an_explicit_command_owned_by_a_prerequisite() -> Result<(), String>
+{
+    let f = Fixture::structure()?;
+    let feature = "crates/client-ui/src/features/0592-party-revoke";
+    f.json(
+        "crates/protocol-oteryn/capabilities/0592-party-revoke-v1.json",
+        &json!({"id":592,"name":"PARTY_REVOKE_V1","requires":[42],"commands":[]}),
+    )?;
+    f.json(
+        "docs/contracts/protocol-oteryn/v1/registry/capabilities/0592-party-revoke-v1.json",
+        &json!({"id":592,"extends_capability_commands":[45]}),
+    )?;
+    f.write(&format!("{feature}/protocol.rs"), "fn request() {}")?;
+    f.write(&format!("{feature}/tests.rs"), "fn proves_revoke() {}")?;
+    let entry = json!({"mechanic":"0592-party-revoke","kind":"handlers","id":"revoke-handler",
+        "status":"supported","commands":[],"capability":592,"direction":"client_to_server",
+        "shared_commands":[45],"entry":"protocol.rs::request","test":"tests.rs::proves_revoke",
+        "not_applicable":{"state":"shared party state","view":"shared party view","input":"shared party input","settings":"no settings"}});
+    f.json(&format!("{feature}/registrations/handlers.json"), &entry)?;
+    f.json(
+        &format!("{feature}/fixtures/registrations.json"),
+        &json!([entry]),
+    )?;
+    let descriptor =
+        "docs/contracts/protocol-oteryn/v1/registry/command_types/0045-party-intent.json";
+    f.json(descriptor, &json!({"id":45,"capability":42}))?;
+    client_fragments::scan(&f.0)?;
+    for owner in [json!(null), json!(13), json!(592)] {
+        f.json(descriptor, &json!({"id":45,"capability":owner}))?;
+        let error = client_fragments::scan(&f.0)
+            .err()
+            .ok_or("extension accepted an undeclared owner")?;
+        assert!(
+            error.contains("extension target is not owned by a required capability"),
+            "{error}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn pushed_handler_requires_reducer_window_and_test() -> Result<(), String> {
     for missing in ["reducer", "window", "test"] {
         let f = Fixture::structure()?;
@@ -278,5 +319,83 @@ fn session_transport_handler_requires_actual_async_session_symbol_and_preserves_
         client_fragments::scan(&f.0).is_err(),
         "transport entry cannot remove command coverage"
     );
+    Ok(())
+}
+
+#[test]
+fn retired_handler_requires_an_unoffered_capability_and_a_supported_successor() -> Result<(), String>
+{
+    let f = Fixture::structure()?;
+    let fact = "crates/protocol-oteryn/capabilities/0057-cyclopedia-map-v1.json";
+    let mut legacy = client_fragments::read(&f.0.join(fact))?;
+    legacy["offers"] = json!({"production":false});
+    f.json(fact, &legacy)?;
+    f.json(
+        "tools/architecture-check/client-unsupported-baseline.json",
+        &json!([]),
+    )?;
+    f.write(
+        "apps/client/src/play.rs",
+        "impl PlayView { fn render(&self) {} } fn reduce() {}",
+    )?;
+    f.write("apps/client/src/play_tests.rs", "#[test] fn renders() {}")?;
+    let mut retired = f.current()?.remove(0);
+    retired["status"] = json!("retired");
+    retired["entry_owner"] = json!("native");
+    retired["entry"] = json!("play.rs::PlayView::render");
+    retired["test"] = json!("play_tests.rs::renders");
+    retired["replacement"] = json!(1000);
+    f.entries(std::slice::from_ref(&retired))?;
+    let rejected = |expected: &str| -> Result<(), String> {
+        let error = client_fragments::scan(&f.0)
+            .err()
+            .ok_or("bad fixture passed")?;
+        assert!(error.contains(expected), "{error}");
+        Ok(())
+    };
+    rejected("missing supported replacement")?;
+    f.json(
+        "crates/protocol-oteryn/capabilities/1000-synthetic-v1.json",
+        &json!({"id":1000,"name":"SYNTHETIC_V1","commands":[]}),
+    )?;
+    let projection = json!({
+        "mechanic":"1000-synthetic","kind":"handlers","id":"native-view",
+        "status":"supported","commands":[],"capability":1000,"direction":"server_to_client",
+        "entry_owner":"native","entry":"play.rs::PlayView::render","reducer":"play.rs::reduce",
+        "test":"play_tests.rs::renders","push_messages":["Projection"],
+        "not_applicable":retired["not_applicable"]
+    });
+    let feature = "crates/client-ui/src/features/1000-synthetic";
+    f.json(
+        &format!("{feature}/registrations/handlers.json"),
+        &projection,
+    )?;
+    f.json(
+        &format!("{feature}/fixtures/registrations.json"),
+        &json!([projection]),
+    )?;
+    let (_, coverage) = client_fragments::scan(&f.0)?;
+    assert_eq!(
+        coverage,
+        json!([
+            {"mechanic":"0057-cyclopedia-map","status":"retired"},
+            {"mechanic":"1000-synthetic","status":"supported"}
+        ])
+        .as_array()
+        .ok_or("coverage")?
+        .to_vec()
+    );
+
+    f.write("apps/client/src/play_tests.rs", "fn renders() {}")?;
+    rejected("missing native Rust symbol play_tests.rs::renders")?;
+    f.write("apps/client/src/play_tests.rs", "#[test] fn renders() {}")?;
+    retired["entry"] = json!("../play.rs::PlayView::render");
+    f.entries(std::slice::from_ref(&retired))?;
+    rejected("non-relative registration path")?;
+    retired["entry"] = json!("play.rs::PlayView::render");
+    f.entries(&[retired])?;
+    legacy["offers"]["production"] = json!(true);
+    f.json(fact, &legacy)?;
+    rejected("retired handler capability must be unoffered")?;
     Ok(())
 }

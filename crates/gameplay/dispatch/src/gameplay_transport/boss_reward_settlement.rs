@@ -7,7 +7,7 @@ use crate::durability::boss_encounter::reward_chest::{
     BOSS_REWARD_CONTRIBUTORS_MAX, BOSS_REWARD_ITEMS_MAX, BOSS_REWARD_PARTICIPANTS_MAX,
     BossRewardChestPlan, BossRewardContributor, BossRewardDeath, BossRewardItem,
 };
-use crate::durability::item_mint::TypedDefinitionRef;
+use crate::durability::{DurabilityError, item_mint::TypedDefinitionRef};
 use oteryn_gameplay_encounter_rules::boss::pity::{
     boosted_probability_ppm, is_pity_item, pity_boss_key,
 };
@@ -21,7 +21,7 @@ use oteryn_gameplay_items::loot_plan::{
     LootPlan, LootPlanEntry, LootPlanError, LootTableDefinition, plan_boss_loot_with_bonus,
 };
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used, reason = "bounded owner settlement test fixtures")]
 #[path = "boss_reward_settlement_tests.rs"]
 mod tests;
@@ -355,7 +355,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn prepare_boss_rewards(
         &self,
         entry: &PendingKillSettlement,
-    ) -> bool {
+    ) -> Result<(), DurabilityError> {
         let admission = self;
         // W03 entitlement creation is independent of the top-damage principal's
         // current presence and must precede the proficiency-only early return.
@@ -383,10 +383,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         entry.facts.died_at_unix_ms,
                         entry.facts.boosted_boss,
                     )
-                    .await;
-                let Ok(bonuses) = bonuses else {
-                    return false;
-                };
+                    .await?;
                 let _ = entry.boss_slot_bonuses.set(bonuses);
             } else {
                 let _ = entry.boss_slot_bonuses.set(Vec::new());
@@ -398,12 +395,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// The room's primary native death starts its authored after-kill return
     /// even when that creature creates no personal reward group. W03 keeps its
     /// existing atomic room decision and chest settlement in the transaction below.
-    pub(super) async fn settle_activity_boss_defeat(&self, entry: &PendingKillSettlement) -> bool {
+    pub(super) async fn settle_activity_boss_defeat(
+        &self,
+        entry: &PendingKillSettlement,
+    ) -> Result<(), DurabilityError> {
         let Some(captured) = &entry.activity_death else {
-            return true;
+            return Ok(());
         };
         if entry.boss_reward.is_some() {
-            return true;
+            return Ok(());
         }
         let admission = self;
         let Some(native) = admission
@@ -411,7 +411,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .and_then(|generation| generation.native_gameplay())
         else {
             operator_event("activity_defeat_deferred reason=content_unavailable");
-            return false;
+            return Err(DurabilityError::Unavailable);
         };
         let digest = native.source_digest();
         let revision = format!(
@@ -432,7 +432,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if !current_pin {
             operator_event("activity_defeat_deferred reason=scope_or_content_fenced");
-            return false;
+            return Err(DurabilityError::Unavailable);
         }
         let owner =
             crate::durability::activity_handoff::ActivityHandoffOwner::new(admission.root.clone());
@@ -450,14 +450,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
         {
-            Ok(true) => true,
-            result => {
+            Ok(true) => Ok(()),
+            Ok(false) => {
                 operator_event(&format!(
-                    "activity_defeat_deferred creature={} result={result:?}",
+                    "activity_defeat_deferred creature={}",
                     captured.creature
                 ));
-                false
+                Err(DurabilityError::CommitRejected)
             }
+            Err(error) => Err(error),
         }
     }
 
@@ -467,7 +468,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn prepare_personal_boss_rewards(
         &self,
         entry: &PendingKillSettlement,
-    ) -> bool {
+    ) -> Result<(), DurabilityError> {
         let Some(frozen) = &entry.boss_reward else {
             if oteryn_gameplay_quests::quest::source_deaths::overlord(&entry.creature).is_some()
                 || crate::gameplay_transport::quest_kill_objectives::has_grave_boss_credit(entry)
@@ -480,7 +481,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let _ = entry.boss_reward_plan.set(plan);
             }
-            return true;
+            return Ok(());
         };
         let admission = self;
         let Some(native) = admission
@@ -488,7 +489,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .and_then(|generation| generation.native_gameplay())
         else {
             operator_event("boss_reward_settlement_deferred reason=content_unavailable");
-            return false;
+            return Err(DurabilityError::Unavailable);
         };
         let digest = native.source_digest();
         let revision = format!(
@@ -509,10 +510,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if !current_pin {
             operator_event("boss_reward_settlement_deferred reason=scope_or_content_fenced");
-            return false;
+            return Err(DurabilityError::Unavailable);
         }
         if entry.boss_reward_plan.get().is_some() {
-            return true;
+            return Ok(());
         }
         // Use the authored boss identity when present, otherwise the qualified creature key.
         // reward_boss is the native classification; Bosstiary membership is not required.
@@ -548,7 +549,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             "boss_reward_settlement_deferred creature={} reason=pity {error:?}",
                             entry.creature
                         ));
-                        return false;
+                        return Err(error);
                     }
                 },
             };
@@ -574,10 +575,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     "boss_reward_settlement_deferred creature={} reason={error}",
                     entry.creature
                 ));
-                return false;
+                return Err(DurabilityError::Unavailable);
             }
         };
         let _ = entry.boss_reward_plan.set(plan.into());
-        true
+        Ok(())
     }
 }

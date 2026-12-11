@@ -39,7 +39,7 @@ fn mainred_resume_projections_wait_for_real_holder_postgres() -> TestResult {
         for house in [false, true] {
             h.root.request_ready();
             assert!(h.root.maintain_ready_once().await?);
-            let mut holder = h.root.try_acquire_ready().map_err(debug)?;
+            let mut holder = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(debug)?;
             assert!(!h.root.is_ready());
             let mut reading = Box::pin(async {
                 if house {
@@ -68,8 +68,8 @@ fn mainred_resume_projections_wait_for_real_holder_postgres() -> TestResult {
             assert!(h.root.is_ready());
             for _ in 0..16 {
                 assert!(matches!(
-                    h.root.try_issue_background_semantic_pass(),
-                    Err(crate::durability::DurabilityError::RootUnavailable)
+                    crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass()),
+                    Err(crate::durability::DurabilityError::RootNotReady)
                 ));
             }
             let projection = reading.await;
@@ -78,8 +78,7 @@ fn mainred_resume_projections_wait_for_real_holder_postgres() -> TestResult {
                 Ok(true),
                 "house={house}: a busy holder is not missing scope truth"
             );
-            h.root
-                .try_issue_background_semantic_pass()?
+            crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass())?
                 .run(|_, _| Box::pin(async { Ok(()) }))
                 .await?;
         }
@@ -115,7 +114,7 @@ fn mainred_progression_reopens_retired_holder_postgres() -> TestResult {
             .map_err(debug)?;
         h.root.request_ready();
         assert!(h.root.maintain_ready_once().await?);
-        let holder = h.root.try_acquire_ready().map_err(debug)?;
+        let holder = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(debug)?;
         holder.close().await?;
         assert!(!h.root.is_ready());
         let binding = Box::pin(bind_character_progression(
@@ -160,7 +159,7 @@ fn mainred_admission_retry_replenishes_retired_holder_postgres() -> TestResult {
         let session =
             crate::foundation::GameSessionId::decode(&super::fixture::id(50)).map_err(debug)?;
         h.root.await_ready().await?;
-        let holder = h.root.try_acquire_ready().map_err(debug)?;
+        let holder = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(debug)?;
         holder.close().await?;
         assert!(!h.root.is_ready());
         let store =
@@ -214,7 +213,7 @@ fn mainred_fresh_house_probe_replenishes_retired_holder_postgres() -> TestResult
             supported_capabilities: &[],
         };
         h.root.await_ready().await?;
-        let holder = h.root.try_acquire_ready().map_err(debug)?;
+        let holder = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(debug)?;
         holder.close().await?;
         assert!(!h.root.is_ready());
         let restored = owner

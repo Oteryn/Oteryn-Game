@@ -3,6 +3,7 @@
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
 use crate::durability::activity_handoff::ActivityHandoffOwner;
 use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
 use crate::foundation::{GameSessionState, RuntimeScopeRefV1};
 use oteryn_protocol_oteryn::activity_scope::{
     ActivityScope, ActivityScopeSnapshot, encode_activity_scope,
@@ -12,9 +13,7 @@ pub(super) fn projection_refusal(
     error: crate::durability::DurabilityError,
 ) -> super::connection::AdmissionRefusal {
     match error {
-        crate::durability::DurabilityError::RootUnavailable => {
-            super::connection::AdmissionRefusal::Unavailable
-        }
+        error if error.is_holder_unavailable() => super::connection::AdmissionRefusal::Unavailable,
         _ => super::connection::AdmissionRefusal::Rejected,
     }
 }
@@ -32,13 +31,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(());
         }
         let (Some(fence), Some(controller)) = (admitted.item_fence, admitted.controller) else {
-            return Err(crate::durability::DurabilityError::Unavailable);
+            return Err(crate::durability::DurabilityError::SessionUseAuthorization(
+                GameSessionUseAuthorizationErrorV1::StaleAuthority,
+            ));
         };
         // Re-prove the same transport/fences on every idempotent attempt, retaining
         // the distinction between a transient holder failure and a lost fence.
         let budget = super::AdmissionRetryBudget::for_foreground_command(self.root)?;
         budget
-            .retry_command_guard(async || {
+            .retry_input_guard(async || {
                 ActivityHandoffOwner::new(self.root.clone())
                     .note_transfer_input(self.holder, fence, controller.transport)
                     .await

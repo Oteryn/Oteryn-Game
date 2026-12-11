@@ -349,6 +349,8 @@ fn depot_search_find_item_sends_the_search_and_shows_where_it_is_stored()
                     depot,
                     stash: 0,
                     inbox: 0,
+                    locations: Vec::new(),
+                    locations_truncated: false,
                     tiers: vec![TierCount {
                         tier: 0,
                         count: depot,
@@ -397,8 +399,48 @@ fn depot_search_find_item_sends_the_search_and_shows_where_it_is_stored()
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|text| text.0.contains("depot 7")),
+            .any(|text| text.0.contains("depot 7") && text.0.contains("Result: Item found")),
         "the located stacks are shown"
     );
+    for (i, (status, message)) in [
+        (
+            CommandStatus::Rejected,
+            "The server refused the depot search.",
+        ),
+        (
+            CommandStatus::DuplicateOutcomeExpired,
+            "The depot search result expired. Try the search again.",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let find = app
+            .world_mut()
+            .query::<(&Text, &ChildOf)>()
+            .iter(app.world())
+            .find_map(|(text, parent)| (text.0 == "Find item 321").then_some(parent.parent()))
+            .ok_or("find item control")?;
+        app.world_mut().trigger(Activate { entity: find });
+        assert!(matches!(
+            requests.try_recv()?,
+            crate::combat_input::PlayCommand::ServerMechanic(command) if command.command_type == 182
+        ));
+        let command_id = i as u64 + 2;
+        outbox.bevy_depot_search_result(&ServerMechanicResponse {
+            command_id,
+            server_sequence: command_id,
+            status,
+            payload: Vec::new(),
+        });
+        app.update();
+        assert!(
+            app.world_mut()
+                .query::<&Text>()
+                .iter(app.world())
+                .any(|text| text.0.contains(message)),
+            "{status:?}: {message}"
+        );
+    }
     Ok(())
 }

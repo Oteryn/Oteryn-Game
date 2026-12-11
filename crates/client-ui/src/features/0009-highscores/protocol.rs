@@ -1,6 +1,6 @@
 use super::{Action, HighscoresPanel};
 use oteryn_client_runtime::highscores::{
-    command,
+    catalogue, command,
     wire::{HighscoresQuery, decode_highscores_result},
 };
 use oteryn_client_runtime::server_mechanic::{
@@ -10,6 +10,7 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
     if !p.selected || p.pending {
         return None;
     }
+    p.refresh_expired_snapshot = false;
     if matches!(action, Action::Catalogue)
         || (matches!(action, Action::Refresh) && p.catalogue_selected && !p.catalogue_loaded)
     {
@@ -21,9 +22,17 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
         p.query = None;
         p.reply = None;
         p.feedback = None;
+        let (capability, command_type) = if p.battleye_selected {
+            (
+                catalogue::CAPABILITY_BATTLEYE,
+                catalogue::COMMAND_BATTLEYE_CATALOGUE,
+            )
+        } else {
+            (catalogue::CAPABILITY, catalogue::COMMAND_CATALOGUE)
+        };
         return Some(ServerMechanicCommand {
-            capability: 507,
-            command_type: 6244,
+            capability,
+            command_type,
             payload: Vec::new(),
         });
     }
@@ -60,6 +69,15 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
         }
         Action::Refresh => {}
         Action::World(world) => {
+            if p.catalogue_selected
+                && let Some(kind) = world_type
+                && !p.catalogue.iter().any(|entry| {
+                    Some(entry.world) == world.or(p.admitted_world) && entry.world_type == kind
+                })
+            {
+                p.feedback = Some("Choose a World matching the selected World type".into());
+                return None;
+            }
             query.world = world;
         }
         Action::ShowMe => {
@@ -80,7 +98,7 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
                 );
                 return None;
             }
-            let Some(page) = reply.own_page else {
+            let Some(page) = p.own_page() else {
                 p.feedback = Some("Your character is not in this World's selected list".into());
                 return None;
             };
@@ -99,7 +117,7 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
         Action::Next | Action::Previous => {
             let reply = p.reply.as_ref()?;
             if matches!(action, Action::Next) {
-                if !reply.has_more {
+                if !p.can_advance() {
                     return None;
                 }
                 query.page = reply.page + 1;
@@ -112,6 +130,14 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
             query.snapshot_id = reply.snapshot_id;
         }
     }
+    submit_query(p, query, world_type)
+}
+
+fn submit_query(
+    p: &mut HighscoresPanel,
+    query: HighscoresQuery,
+    world_type: Option<oteryn_client_runtime::highscores::catalogue::WorldType>,
+) -> Option<ServerMechanicCommand> {
     let command = if p.catalogue_selected {
         ServerMechanicCommand {
             capability: 507,
@@ -137,16 +163,46 @@ pub fn request(p: &mut HighscoresPanel, action: Action) -> Option<ServerMechanic
     Some(command)
 }
 pub fn apply_result(p: &mut HighscoresPanel, r: &ServerMechanicResponse) {
+    use oteryn_client_runtime::cui3::refusal_detail::{
+        MAX_REFUSAL_DETAIL_BYTES, split_command_refusal_detail,
+    };
+    let refusal = match r.status {
+        CommandStatus::Rejected | CommandStatus::DuplicateReplay
+            if r.payload.len() == MAX_REFUSAL_DETAIL_BYTES =>
+        {
+            split_command_refusal_detail(&r.payload)
+                .ok()
+                .and_then(|(base, detail)| if base.is_empty() { detail } else { None })
+                .map(|detail| crate::localization::tr(detail.reference_message()))
+        }
+        _ => None,
+    };
     if p.catalogue_pending {
         p.catalogue_pending = false;
         p.pending = false;
-        if matches!(
+        if let Some(message) = refusal {
+            p.feedback = Some(message.into());
+            return;
+        }
+        if !matches!(
             r.status,
             CommandStatus::Accepted | CommandStatus::DuplicateReplay
-        ) && let Ok(catalogue) =
-            oteryn_client_runtime::highscores::catalogue::decode_catalogue(&r.payload)
-        {
+        ) {
+            p.feedback = Some("The server refused the World catalogue request".into());
+            return;
+        }
+        let decoded = if p.battleye_selected {
+            catalogue::decode_battleye_catalogue(&r.payload).map(|rows| {
+                rows.into_iter()
+                    .map(|row| (row.entry, (row.entry.world, row.battleye)))
+                    .unzip()
+            })
+        } else {
+            catalogue::decode_catalogue(&r.payload).map(|entries| (entries, Default::default()))
+        };
+        if let Ok((catalogue, battleye)) = decoded {
             p.catalogue = catalogue;
+            p.battleye = battleye;
             p.catalogue_loaded = true;
             p.feedback = None;
         } else {
@@ -158,14 +214,22 @@ pub fn apply_result(p: &mut HighscoresPanel, r: &ServerMechanicResponse) {
         return;
     };
     p.pending = false;
+    if let Some(message) = refusal {
+        refuse_query(p, message);
+        return;
+    }
     if !matches!(
         r.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
-        p.feedback = Some(lfmt!(
-            "Server refused highscores: {:?}. Refresh to retry with the current snapshot.",
-            r.status
-        ));
+        refuse_query(
+            p,
+            if r.status == CommandStatus::DuplicateOutcomeExpired {
+                tr!("The previous highscores result expired. Refresh to request another page.")
+            } else {
+                tr!("The server refused the highscores query.")
+            },
+        );
         return;
     }
     match decode_highscores_result(&r.payload) {
@@ -175,15 +239,34 @@ pub fn apply_result(p: &mut HighscoresPanel, r: &ServerMechanicResponse) {
                 && reply.page == query.page
                 && (query.snapshot_id == 0 || query.snapshot_id == reply.snapshot_id) =>
         {
+            if query.world.is_none() {
+                p.admitted_world = reply.world;
+            }
             p.reply = Some(reply);
-            p.feedback = None;
         }
         _ => p.feedback = Some(tr!("The server returned invalid highscores").into()),
     }
 }
 
-/// Continue a successful catalogue refresh in the shared session, once per pending query.
+pub fn refuse_query(panel: &mut HighscoresPanel, message: &str) {
+    panel.pending = false;
+    panel.query = None;
+    panel.feedback = Some(message.into());
+}
+
+/// Continue a World catalogue refresh or replace an expired Loyalty snapshot.
 pub fn catalogue_continuation(p: &mut HighscoresPanel) -> Option<ServerMechanicCommand> {
+    if std::mem::take(&mut p.refresh_expired_snapshot) {
+        let query = p.query.take()?;
+        if !std::mem::take(&mut p.pending) {
+            return None;
+        }
+        let world_type = p.world_type;
+        let feedback = p.feedback.take();
+        let command = submit_query(p, query, world_type);
+        p.feedback = feedback;
+        return command;
+    }
     if !p.catalogue_selected || !p.catalogue_loaded || p.reply.is_some() || p.feedback.is_some() {
         return None;
     }

@@ -72,7 +72,7 @@ async fn save_with_busy_readback(
             "readback must not acknowledge a different occurrence or either changed value",
         );
     }
-    let held = owner.root.try_issue_semantic_pass()?;
+    let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
     pause.1.notify_one();
     let polled = std::future::poll_fn(|cx| {
         std::task::Poll::Ready(std::future::Future::poll(saving.as_mut(), cx))
@@ -99,6 +99,7 @@ pub(super) async fn qualify(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,
     players: &[(ExactActorRef, GameSessionId)],
+    client: bool,
 ) -> TestResult {
     let (actor, session) = players[0];
     let current =
@@ -333,7 +334,7 @@ pub(super) async fn qualify(
     assert_eq!(xp.0, i32::from(live), "the first kill after a long gap spends two before XP modifiers");
     assert_eq!(owner.states.spell_states.lock().await.live_stamina(actor, session), Some(live));
     // Replaying the durable kill must not consume a second time.
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let replayed = owner.settle_party_experience(&permit, &replay).await.map_err(debug)?;
     drop(replayed);
     drop(permit);
@@ -376,6 +377,37 @@ pub(super) async fn qualify(
         owner.save_hunting_stamina(actor, session).await,
         TrainingSave::NotApplicable
     );
+    if client {
+        use crate::gameplay_transport::{
+            capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities},
+            connection::{AdmittedSession, ControllerBinding, FirstEntryOutcome, SessionContinuity},
+        };
+        let account: Vec<u8> = sqlx::query_scalar(
+            "SELECT uuid_send(account_id) FROM game_character_roots WHERE uuid_send(character_id)=$1",
+        )
+        .bind(item.character_id.as_bytes().as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        let admitted = AdmittedSession {
+            game_session_id: session,
+            world_id: owner.world_id,
+            channel_id: owner.channel_id,
+            runtime_actor: Some(actor),
+            first_entry: FirstEntryOutcome::Positioned,
+            controller: Some(ControllerBinding {
+                transport: current.current_transport().ok_or("Cyclopedia controller")?,
+                account_id: account.try_into().map_err(|_| "Cyclopedia account ID")?,
+            }),
+            item_fence: Some(item),
+            continuity: SessionContinuity {
+                selected_capabilities: SelectedCapabilities::select(
+                    BUNDLE_WORLD_OFFERED_CAPABILITIES, &[199],
+                ).ok_or("Cyclopedia capability")?,
+                ..SessionContinuity::FRESH
+            },
+        };
+        super::client_e2e_runtime::stamina_page(owner, admitted, live).await?;
+    }
     let receipt: (Vec<u8>,i32,i32) = sqlx::query_as("SELECT uuid_send(build_occurrence_id),stamina_minutes_before,stamina_minutes_after FROM game_character_build_receipts WHERE character_id=encode($1,'hex')::uuid AND stamina_minutes_before<>stamina_minutes_after ORDER BY committed_character_revision DESC LIMIT 1")
         .bind(item.character_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
     assert_eq!((receipt.1, receipt.2), (840, 838));

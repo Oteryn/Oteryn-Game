@@ -290,6 +290,7 @@ pub(super) fn scenario(source: Option<(u16, u16, i8, u16, u16)>) -> TestResult {
         .await?
         .0;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("fence")?;
+        deps.bind_lease(fence).await?;
         if !level_gate {
             sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         }
@@ -339,21 +340,6 @@ pub(super) fn scenario(source: Option<(u16, u16, i8, u16, u16)>) -> TestResult {
                     fresh.operation(),
                 )
                 .await
-                .map_err(debug)?;
-            owner
-                .runtime
-                .lock()
-                .await
-                .bind_attacker_lease(
-                    deps.actor,
-                    admitted.game_session_id,
-                    crate::foundation::CharacterLease::new(
-                        crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
-                            .map_err(debug)?,
-                        fence.character_lease_generation,
-                    )
-                    .map_err(debug)?,
-                )
                 .map_err(debug)?;
             owner.admit_progression_session(&mut admitted).await;
             for (level, expected) in [
@@ -470,8 +456,15 @@ pub(super) fn scenario(source: Option<(u16, u16, i8, u16, u16)>) -> TestResult {
         assert_eq!(result, UseDisposition::KeyMismatch);
         assert_eq!(map.facts().doors().revision(placement_key), 0);
         owner.clock_origin -= crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN;
-        let (next, result, replay) =
-            super::item_craft_fixtures::exchange(&owner, next, 2, &payload, reference(key_item)).await?;
+        sqlx::query("ALTER TABLE game_mount_taming_attempts RENAME TO test_hidden_taming_attempts")
+            .execute(&harness.pool)
+            .await?;
+        let result =
+            super::item_craft_fixtures::exchange(&owner, next, 2, &payload, reference(key_item)).await;
+        sqlx::query("ALTER TABLE test_hidden_taming_attempts RENAME TO game_mount_taming_attempts")
+            .execute(&harness.pool)
+            .await?;
+        let (next, result, replay) = result?;
         assert_eq!(result, UseDisposition::Committed);
         assert_eq!(map.facts().doors().revision(placement_key), 1);
         assert!(map.enterable(station_pos));

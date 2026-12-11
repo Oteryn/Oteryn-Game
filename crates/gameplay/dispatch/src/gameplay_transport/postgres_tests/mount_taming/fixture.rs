@@ -5,10 +5,24 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
     let tag = match cases {
         Cases::Construction => "mount_taming_construction",
         Cases::Outcomes => "mount_taming_wire",
+        Cases::CreatureRecovery | Cases::CreatureGrace | Cases::CreatureReadFailed => "mount_taming_recovery",
         Cases::Items => "mount_taming_items",
         Cases::MusicBox => "mount_taming_music",
     };
-    let harness = Harness::create(admin, tag, true).await?;
+    let recovery_case = matches!(cases, Cases::CreatureRecovery | Cases::CreatureGrace | Cases::CreatureReadFailed);
+    let owned_session = recovery_case || matches!(cases, Cases::Construction);
+    let harness = Harness::create_with_admission_seed(admin, tag, true, !owned_session).await?;
+    let recovery = if owned_session {
+        use super::super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_on};
+        let recovery = RecoverySource::start_on(&harness.root, &harness.node, None).await?;
+        prepare_owned_session_on(&harness.root, &harness.node, &harness.pool).await?;
+        Some(recovery)
+    } else {
+        None
+    };
+    if recovery_case {
+        eprintln!("mount taming recovery fixture database created");
+    }
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
         .root
@@ -29,7 +43,12 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(native.source_digest().as_slice())
         .bind(active.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
-    let room = pin.qualified_room().clone();
+    let mut room = pin.qualified_room().clone();
+    if owned_session {
+        let map = construction::machine_map(world, channel, index)?;
+        let cells = map.movement_cells(room.movement_cells())?;
+        room = super::super::rust_lottery_fixtures::bundle_action_room(&room, &map, world, &cells)?;
+    }
     let food_key = "oteryn:item.tibia.i5907";
     let potion_key = "oteryn:item.tibia.i12306";
     let bag_key = "oteryn:item.tibia.i2854";
@@ -76,9 +95,13 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
         pin.activation_sequence(),
         pin.identity().server_artifact_digest(),
         pin.identity().client_artifact_digest(),
-        pin.frame_binding().digest(),
+        room.frame_binding().digest(),
         room.map_revision_digest(),
-        (0, 0, 0),
+        if owned_session {
+            (6, 0, 7)
+        } else {
+            (0, 0, 0)
+        },
     );
     let mut runtime = ChannelRuntimeV1::from_committed_assignment(
         world,
@@ -118,6 +141,7 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
         rustls::pki_types::PrivateKeyDer::try_from(include_bytes!("../../../../../../../apps/game-server/tests/support/spell-save-tls-fixture/client-key.der").to_vec())?,
     ).map_err(debug)?;
     let evidence = crate::gameplay_transport::fresh_evidence::FreshEvidenceSource::new(descriptor);
+    let evidence = recovery.as_ref().map_or(&evidence, |source| &source.evidence);
     let spells = crate::spell::cast::v1_spell_book().map_err(debug)?;
     let achievements =
         crate::achievement_catalogue::AchievementCatalogue::embedded().map_err(debug)?;
@@ -129,7 +153,7 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
         root: &harness.root,
         character: &authority,
         holder: &harness.node,
-        evidence: &evidence,
+        evidence,
         world_id: world,
         channel_id: channel,
         // Gameplay-only fixture: it never admits through this owner, so the ADMIT0 binding
@@ -151,6 +175,9 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
     }
     .build();
     owner.active_generation = Some(active);
+    if owned_session {
+        owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
+    }
     // Carried-item refining uses active content and inventory, so the shared owner's
     // default empty rooms suffice without opening any source-World or combat gate.
     // In the past, so the owner clock already stands well after the swing clock's origin.
@@ -180,6 +207,7 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
     match cases {
         Cases::Construction => construction::run(&owner, &harness, actor, session, index).await?,
         Cases::Outcomes => outcomes::run(&owner, &harness, actor, session, index).await?,
+        Cases::CreatureRecovery | Cases::CreatureGrace | Cases::CreatureReadFailed => outcomes::recover_taming(&owner, &harness, actor, session, index, cases).await?,
         Cases::Items => pairs::run(&owner, &harness, actor, session, index, false).await?,
         Cases::MusicBox => pairs::run(&owner, &harness, actor, session, index, true).await?,
     }

@@ -3,8 +3,8 @@ use oteryn_client_runtime::{
     CommandStatus,
     raw_feature::{FeatureCommand, GatedCommandResult},
     weapon_proficiency::{
-        ModificationOperation, ModificationReply, ModificationRequest, SelectPerkReply,
-        SelectPerkRequest,
+        ModificationOperation, ModificationReply, ModificationRequest, ModificationResult,
+        SelectPerkReply, SelectPerkRequest,
     },
 };
 use std::num::NonZeroU32;
@@ -305,8 +305,16 @@ pub fn apply_result(p: &mut WeaponProficiencyPanel, result: &GatedCommandResult)
             lfmt!("Selection: {:?}; levels: {:?}", v.result, v.selections)
         })
     } else {
-        ModificationReply::decode(&result.payload)
-            .map(|v| lfmt!("Modification: {:?}; slot: {:?}", v.result, v.slot))
+        ModificationReply::decode(&result.payload).map(|v| {
+            if v.result == ModificationResult::NoOffer {
+                p.shaping_choice = 0;
+            }
+            if v.result == ModificationResult::RevisionChanged {
+                tr!("The shaping revision changed.").into()
+            } else {
+                lfmt!("Modification: {:?}; slot: {:?}", v.result, v.slot)
+            }
+        })
     };
     match text {
         Some(v) => {

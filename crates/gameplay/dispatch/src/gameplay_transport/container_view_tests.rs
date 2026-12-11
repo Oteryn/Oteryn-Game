@@ -10,9 +10,13 @@ use oteryn_protocol_oteryn::item_view::{ItemHandle, MAX_LIVE_ITEM_HANDLES};
 use std::num::NonZeroU32;
 
 fn instance(n: u16) -> ItemKey {
+    ItemKey::Instance(instance_bytes(n))
+}
+
+fn instance_bytes(n: u16) -> [u8; 16] {
     let mut id = [0x5A; 16];
     id[..2].copy_from_slice(&n.to_be_bytes());
-    ItemKey::Instance(id)
+    id
 }
 
 fn item(key: ItemKey) -> ViewItem {
@@ -87,6 +91,126 @@ fn shown(delta: &ItemViewDelta) -> ContainerViews {
             .all(|item| item.appearance_id == 0)
     );
     views
+}
+
+#[test]
+fn contiguous_rack_seeks_keep_scanned_handles_through_moves() {
+    let mut views = ContainerViewState::default().with_house_container_capacity();
+    let mut session = session(1).with_house_container_capacity();
+    let rack = instance(1);
+    let observe = |first| ContainerObservation::Container {
+        parent: None,
+        capacity: 25,
+        entries: (first..=125).map(|n| item(instance(n))).collect(),
+    };
+    let handle = handle_of(&session, rack);
+    let (opened, _) = run(&mut views, &mut session, open(handle), Some(observe(101)));
+    assert_eq!(opened, ContainerViewOutcome::Opened);
+    let seek = |offset, page_size| ContainerSeek {
+        view_id: 0,
+        offset,
+        page_size,
+    };
+    let (_, prefix) = views
+        .apply_page(&mut session, seek(0, 20), observe(101))
+        .expect("page result")
+        .expect("first rack page");
+    let first = handle_of(&session, instance(101));
+    let (_, tail) = views
+        .apply_page(&mut session, seek(20, 20), observe(101))
+        .expect("page result")
+        .expect("second rack page");
+    let last = handle_of(&session, instance(121));
+    let decode = |delta: &ItemViewDelta| {
+        oteryn_protocol_oteryn::container_tree::decode_container_views_with_house_capacity(
+            &delta.payload,
+            false,
+            true,
+        )
+        .expect("rack projection")
+    };
+    assert_eq!(decode(&prefix).views[0].entries.len(), 20);
+    assert_eq!(decode(&tail).views[0].entries.len(), 5);
+    assert_eq!(session.resolve(first), Some(instance(101)));
+
+    // A committed move removes the first stack. The first stack of the old tail
+    // slides off the visible page and still needs to be movable by its own handle.
+    views
+        .refresh(&mut session, &[(rack, Some(observe(102)))])
+        .expect("rack refresh")
+        .expect("moved stack delta");
+    assert_eq!(session.resolve(first), None);
+    assert_eq!(session.resolve(last), Some(instance(121)));
+    views
+        .apply_page(&mut session, seek(0, 12), observe(102))
+        .expect("page result")
+        .expect("ordinary seek");
+    assert_eq!(session.resolve(last), None);
+}
+
+#[test]
+fn dr710_inbox_page_at_40_rewinds_after_shrink_and_closes_out_of_reach() -> Result<(), String> {
+    let mut view = session(0);
+    let mut state = ContainerViewState::default();
+    let debug = |error: ItemViewError| format!("{error:?}");
+    let width = MAX_CONTAINER_VIEW_ENTRIES as u8;
+    let observe = |total| ContainerObservation::Container {
+        parent: None,
+        capacity: width,
+        entries: (1..=total)
+            .map(|id| item(ItemKey::InboxEntry(instance_bytes(id))))
+            .collect(),
+    };
+    let (outcome, delta) = state
+        .apply(
+            &mut view,
+            PendingOpen::new_view(ItemKey::Inbox),
+            Some(observe(41)),
+        )
+        .map_err(debug)?;
+    assert_eq!(outcome, ContainerViewOutcome::Opened);
+    let view_id = shown(&delta.ok_or("open delta")?).views[0].view_id;
+    let seek = ContainerSeek {
+        view_id,
+        offset: 40,
+        page_size: width,
+    };
+    let (before, delta) = state
+        .apply_page(&mut view, seek, observe(41))
+        .map_err(debug)?
+        .ok_or("page 40")?;
+    assert_eq!((before.offset, before.total), (40, 41));
+    let old = shown(&delta).views[0].entries[0].handle;
+
+    let shrunk = state
+        .refresh(&mut view, &[(ItemKey::Inbox, Some(observe(21)))])
+        .map_err(debug)?
+        .ok_or("shrunk page delta")?;
+    assert_eq!(
+        state.views.get(&view_id).and_then(|view| view.page),
+        Some((20, width))
+    );
+    let projection = shown(&shrunk);
+    let [last] = projection.views[0].entries.as_slice() else {
+        return Err("last page must contain exactly the surviving row".into());
+    };
+    let ContainerObservation::Container { entries, .. } = observe(21) else {
+        return Err("locker observation".into());
+    };
+    assert_eq!(
+        view.resolve(last.handle),
+        entries.last().map(|item| item.key)
+    );
+    assert!(view.resolve(old).is_none());
+    assert!(
+        state
+            .apply_page(&mut view, seek, observe(21))
+            .map_err(debug)?
+            .is_none()
+    );
+
+    connection::inbox_step_and_stale_seek(view, state, seek, last.handle)
+        .map_err(|error| error.to_string())
 }
 
 #[test]
@@ -526,7 +650,7 @@ mod connection {
         encode_use_item_intent, encode_use_result,
     };
     use oteryn_protocol_oteryn::{ClientCommandValue, encode_client_command};
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::collections::VecDeque;
     use std::error::Error;
     use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
@@ -593,6 +717,11 @@ mod connection {
         containers: RefCell<VecDeque<Option<ContainerObservation>>>,
         container_reads: RefCell<Vec<ItemKey>>,
         house_capacity_flags: RefCell<Vec<bool>>,
+        inbox_position: Cell<Option<ActorPosition>>,
+        locker: Option<(
+            crate::map::overlay::ChannelOverlay,
+            crate::map::facts::BundleFacts,
+        )>,
     }
 
     impl TreeAuthority {
@@ -601,6 +730,8 @@ mod connection {
                 containers: RefCell::new(containers.into()),
                 container_reads: RefCell::new(Vec::new()),
                 house_capacity_flags: RefCell::new(Vec::new()),
+                inbox_position: Cell::new(None),
+                locker: None,
             }
         }
     }
@@ -621,11 +752,23 @@ mod connection {
         }
 
         async fn observe(&self, _actor: ExactActorRef) -> Option<WorldSpatialObservation> {
-            Some(observation())
+            Some(WorldSpatialObservation {
+                actor_position: self.inbox_position.get().unwrap_or(HERE),
+                ..observation()
+            })
         }
 
-        async fn step(&self, _actor: ExactActorRef, _direction: StepDirection) -> StepOutcome {
-            StepOutcome::rejected()
+        async fn step(&self, actor: ExactActorRef, direction: StepDirection) -> StepOutcome {
+            let Some(mut position) = self.inbox_position.get() else {
+                return StepOutcome::rejected();
+            };
+            assert_eq!(direction, StepDirection::East);
+            position.x += 1;
+            self.inbox_position.set(Some(position));
+            StepOutcome {
+                disposition: super::super::super::world_spatial::StepDisposition::Moved,
+                moved_to: self.observe(actor).await,
+            }
         }
 
         async fn use_object(
@@ -661,6 +804,20 @@ mod connection {
             target: ItemKey,
         ) -> Option<ContainerObservation> {
             self.container_reads.borrow_mut().push(target);
+            if let (Some((overlay, facts)), Some(position)) =
+                (&self.locker, self.inbox_position.get())
+            {
+                use crate::gameplay_transport::depot::{LOCKER_REACH, locker_in};
+                assert_eq!(target, ItemKey::Inbox);
+                // Match bundle_map_position's conversion from native floor to bundle floor.
+                let bundle_position = ActorPosition {
+                    floor: -position.floor,
+                    ..position
+                };
+                if locker_in(overlay, facts, bundle_position, LOCKER_REACH).is_none() {
+                    return Some(ContainerObservation::TooFar);
+                }
+            }
             self.containers.borrow_mut().pop_front().flatten()
         }
 
@@ -676,6 +833,114 @@ mod connection {
                 .push(house_capacity_v2);
             self.observe_container(actor, fence, target).await
         }
+    }
+
+    pub(super) fn inbox_step_and_stale_seek(
+        mut items: SessionItemView,
+        mut views: ContainerViewState,
+        seek: ContainerSeek,
+        last_handle: ItemHandle,
+    ) -> TestResult {
+        use crate::gameplay_transport::connection::{
+            test_container_seek_frame, test_move_with_container_views,
+        };
+        use crate::gameplay_transport::depot::{LOCKER_REACH, locker_in};
+        use crate::map::boot::tests::{bundle, items as item_facts};
+        use crate::map::facts::BundleFacts;
+        use crate::map::overlay::ChannelOverlay;
+        use oteryn_protocol_oteryn::container_tree::COMMAND_TYPE_CONTAINER_VIEW_SEEK;
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || {
+                run(async {
+                    let mut admitted = session(&[4, 6, 12, 14, 606])?;
+                    let (bytes, mut pins) = bundle();
+                    let mut bundle = oteryn_world_bundle::bundle::read(&bytes)?;
+                    let tile = bundle
+                        .sectors
+                        .iter_mut()
+                        .flat_map(|sector| &mut sector.tiles)
+                        .find(|tile| tile.x == 6)
+                        .ok_or("locker tile")?;
+                    tile.items.get_mut(1).ok_or("locker item")?.attrs.depot = Some(0);
+                    let sector = bundle.sectors.first_mut().ok_or("locker sector")?;
+                    let mut landing = sector
+                        .tiles
+                        .iter()
+                        .find(|tile| tile.x == 7)
+                        .ok_or("start tile")?
+                        .clone();
+                    landing.x = 8;
+                    landing.items.truncate(1);
+                    sector.tiles.push(landing);
+                    let bytes = oteryn_world_bundle::writer::write(
+                        &bundle.manifest,
+                        &bundle.sectors,
+                        &bundle.spawns,
+                    )?;
+                    pins.digest = oteryn_world_bundle::bundle::read(&bytes)?.digest;
+                    let base = crate::map::load(&bytes, &pins).map_err(|e| format!("{e:?}"))?;
+                    let overlay = ChannelOverlay::new(
+                        std::sync::Arc::new(base),
+                        admitted.world_id,
+                        admitted.channel_id,
+                    );
+                    let mut facts = BundleFacts::palette(&bundle.manifest, item_facts)
+                        .map_err(|e| format!("{e:?}"))?;
+                    for sector in &bundle.sectors {
+                        facts.push(&bundle.manifest, sector, &mut Default::default());
+                    }
+                    facts.finish();
+                    let start = ActorPosition {
+                        x: 7,
+                        y: 0,
+                        floor: 7,
+                    };
+                    let bundle_start = ActorPosition {
+                        floor: -start.floor,
+                        ..start
+                    };
+                    assert_eq!(
+                        locker_in(&overlay, &facts, bundle_start, LOCKER_REACH),
+                        Some(0)
+                    );
+                    let mut authority = TreeAuthority::new(Vec::new());
+                    authority.inbox_position.set(Some(start));
+                    authority.locker = Some((overlay, facts));
+                    test_move_with_container_views(
+                        &authority,
+                        &mut admitted,
+                        &mut items,
+                        &mut views,
+                        StepDirection::East,
+                    )
+                    .await
+                    .ok_or("movement refresh")?;
+                    assert_eq!(
+                        authority.inbox_position.get().map(|position| position.x),
+                        Some(8)
+                    );
+                    assert_eq!(views.open_views(), 0);
+                    assert!(items.resolve(last_handle).is_none());
+                    assert!(views.ordinary_page_container(seek.view_id).is_none());
+                    let frame = command(
+                        2,
+                        COMMAND_TYPE_CONTAINER_VIEW_SEEK,
+                        &seek.encode().ok_or("seek")?,
+                    )?;
+                    assert_eq!(
+                        test_container_seek_frame(&authority, &mut admitted, &frame, items, views)
+                            .await,
+                        Some(CommandStatus::Rejected)
+                    );
+                    assert_eq!(*authority.container_reads.borrow(), [ItemKey::Inbox]);
+                    Ok(())
+                })
+                .map_err(|error| error.to_string())
+            })?
+            .join()
+            .map_err(|_| "Inbox movement scenario panicked")?
+            .map_err(Into::into)
     }
 
     fn session(supported: &[u32]) -> Result<AdmittedSession, Box<dyn Error>> {

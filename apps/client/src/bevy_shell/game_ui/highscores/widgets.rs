@@ -76,7 +76,7 @@ pub(super) fn body(
         },
     ));
     if panel.catalogue_selected {
-        use oteryn_client_runtime::highscores::catalogue::WorldType;
+        use oteryn_client_runtime::highscores::catalogue::{BattlEyeStatus, WorldType};
         for kind in std::iter::once(None).chain(
             WorldType::ALL
                 .into_iter()
@@ -100,18 +100,30 @@ pub(super) fn body(
             );
         }
         for entry in oteryn_client_ui::highscores_catalogue::world_choices(panel) {
+            let mut caption = format!(
+                "{} ({})",
+                model::world_label(Some(entry.world), worlds),
+                entry.world_type.label()
+            );
+            let width = if let Some(status) = panel.battleye.get(&entry.world) {
+                caption.push_str(match status {
+                    BattlEyeStatus::Unknown => " · BattlEye status unpublished",
+                    BattlEyeStatus::Unprotected => " · BattlEye unprotected",
+                    BattlEyeStatus::Protected => " · BattlEye protected",
+                    BattlEyeStatus::ProtectedSinceLaunch => " · BattlEye protected since launch",
+                });
+                500.
+            } else {
+                240.
+            };
             button(
                 commands,
                 skin,
                 choices,
                 action,
                 Kind::World(Some(entry.world)),
-                &format!(
-                    "{} ({})",
-                    model::world_label(Some(entry.world), worlds),
-                    entry.world_type.label()
-                ),
-                240.,
+                &caption,
+                width,
                 !panel.pending,
             );
         }
@@ -191,11 +203,13 @@ pub(super) fn body(
         panel.selected && !panel.pending,
     );
     let filters = row(commands, root);
-    let category = oteryn_client_ui::highscores_loyalty::categories(panel.loyalty_selected)
-        .into_iter()
-        .find(|(id, _)| *id == panel.category)
-        .map(|(_, label)| label)
-        .unwrap_or("Unavailable");
+    let categories = oteryn_client_ui::highscores_loyalty::categories(panel.loyalty_selected);
+    let category_label = |category| {
+        categories
+            .iter()
+            .find_map(|&(id, label)| (id == category).then_some(label))
+    };
+    let category = category_label(panel.category).unwrap_or("Unavailable");
     button(
         commands,
         skin,
@@ -263,22 +277,18 @@ pub(super) fn body(
             label(commands, skin, root, "No rankings on this page");
         }
         if let Some(own) = &reply.own_row {
+            let value_label = category_label(reply.category).unwrap_or("Value");
             label(
                 commands,
                 skin,
                 root,
                 &format!(
-                    "Your rank: {} — {} | {} | level {} | {} points",
+                    "Your rank: {} — {} | {} | level {} | {value_label}: {}",
                     own.rank, own.name, own.vocation, own.level, own.value
                 ),
             );
-        } else {
-            label(
-                commands,
-                skin,
-                root,
-                "Your character is not ranked in this list",
-            );
+        } else if let Some(message) = oteryn_client_ui::highscores::missing_own_rank_text(panel) {
+            label(commands, skin, root, message);
         }
     }
     let updated = label(commands, skin, root, &updated_text(panel, now));

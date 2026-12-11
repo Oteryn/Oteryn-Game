@@ -1,0 +1,7 @@
+[
+ {
+  "id": "L08-016",
+  "result": "blocked",
+  "note": "no production-entry test: injected reducer results bypass session sequence and command-id admission"
+ }
+]

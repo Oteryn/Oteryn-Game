@@ -19,7 +19,8 @@ impl PlayerTradeCommand {
 pub struct PlayerTradeResponse {
     pub status: CommandStatus,
     pub result: player_trade::ResultCode,
-    pub state: player_trade::State,
+    /// Confirmed projection, if the receipt or session provides one.
+    pub state: Option<player_trade::State>,
 }
 
 pub async fn send<S: SessionStream>(
@@ -38,22 +39,32 @@ pub async fn send<S: SessionStream>(
             &request.payload,
         )
         .await?;
+    if result.status == CommandStatus::Rejected && result.payload.is_empty() {
+        return Ok(PlayerTradeResponse {
+            status: result.status,
+            result: player_trade::ResultCode::Rejected,
+            state: None,
+        });
+    }
     let code =
         player_trade::decode_result(&result.payload).map_err(|_| SessionError::SessionUnusable)?;
-    let current = session.player_trade_state().unwrap_or_default();
+    let current = session.player_trade_state();
     let changed = match code {
         player_trade::ResultCode::Offered | player_trade::ResultCode::Completed => true,
         // Repeating an already recorded accept produces a receipt without a new revision.
-        player_trade::ResultCode::Accepted => !current.accepted[0],
-        player_trade::ResultCode::Cancelled => matches!(current.phase, 1..=3),
+        player_trade::ResultCode::Accepted => {
+            current.as_ref().is_none_or(|state| !state.accepted[0])
+        }
+        player_trade::ResultCode::Cancelled => current
+            .as_ref()
+            .is_some_and(|state| matches!(state.phase, 1..=3)),
         _ => false,
     };
     let state = if changed {
         let delta = session
             .read_gated_delta(player_trade::STATE_DOMAIN_PLAYER_TRADE, 1)
             .await?;
-        player_trade::decode_state_for(&delta.payload, session.is_selected(501))
-            .map_err(|_| SessionError::SessionUnusable)?
+        Some(session.decode_player_trade_state(&delta.payload)?)
     } else {
         current
     };

@@ -3,6 +3,7 @@
 
 #[path = "cyclopedia_augments.rs"]
 mod augments;
+use super::momentum::{amplification_ppm, momentum_ppm};
 use super::*;
 use crate::durability::cyclopedia_character::combat::{CombatSnapshot, CombatSnapshotReceipt};
 use crate::gameplay_transport::equipment_move::equipment_effects_owner as equipment_owner;
@@ -22,7 +23,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         expected_fence: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
     ) -> Result<CombatSnapshotReceipt, ()> {
-        let _permit = self.spell_lane_permit().await.ok_or(())?;
+        if self.root.holder_contended() {
+            return Err(());
+        }
         let content = self
             .active_generation
             .and_then(|g| g.native_gameplay())
@@ -37,7 +40,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if expected_fence.is_some_and(|expected| expected != fence) {
             return Err(());
         }
-        let Some((effects, armor, defence, _, offence, equipment)) =
+        let Some((effects, armor, defence, _, offence, equipment, _)) =
             self.read_admission_effects(session).await?
         else {
             return Err(());
@@ -63,7 +66,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             Vec::new()
         };
-        let ranged = ranged::loadout(content, &equipment, &quiver).ok_or(())?;
         let weapon = swing_weapon(content, &equipment.items).ok_or(())?;
         let equipment_only = equipment_owner::equipped_offence(&equipment, content).ok_or(())?;
         let mantra = equipment_owner::equipped_mantra(&equipment, content).ok_or(())?;
@@ -95,6 +97,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| ())?,
             equipment,
         };
+        let _permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let augments;
         {
             // Stats are best-effort. Never await another lock while holding the runtime lock.
@@ -121,6 +124,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let mode = FightMode::Offensive;
             let facts = state.character_facts();
+            let ranged =
+                ranged::loadout(content, &snapshot.equipment, &quiver, facts.level).ok_or(())?;
             let wheel = self.wheel_stat_bonuses(
                 session,
                 vocation_key(facts.vocation),
@@ -519,11 +524,13 @@ impl Observation<'_> {
     }
 
     fn misc(&self, out: &mut CombatStats) -> Result<(), TabWireError> {
-        if let Some(wheel) = self.wheel {
-            // Crystal 201189f wheel_gems.cpp:325 adds supreme-gem momentum globally.
-            let momentum = wheel.gem_value_milli("momentum_chance", "").max(0) * 10;
-            out.set(Stat::Momentum, momentum)?;
-            out.set(Stat::MomentumWheel, momentum)?;
+        let (total, wheel) =
+            momentum_ppm(self.offence, self.state.wheel_effects_at(self.now_micros));
+        if total > 0 || self.wheel.is_some() {
+            out.set(Stat::Momentum, total)?;
+        }
+        if self.wheel.is_some() {
+            out.set(Stat::MomentumWheel, wheel)?;
         }
         Ok(())
     }
@@ -564,14 +571,6 @@ fn attack_skill(weapon_attack: u32, skill: u32) -> i64 {
     (attack * (f64::from(skill.saturating_add(4)) / 28.0) - attack) as i64
 }
 
-fn amplification_ppm(boots_tier: u8) -> i64 {
-    if boots_tier == 0 {
-        return 0;
-    }
-    let tier = i64::from(boots_tier.min(10));
-    (40 * tier * tier + 170 * tier + 40) * 100
-}
-
 /// Crystal `utils_definitions.hpp:36-50` (Cipbia element ids).
 fn element_id(element: crate::content::ProjectV2RangedElement) -> i64 {
     use crate::content::ProjectV2RangedElement as Element;
@@ -602,6 +601,6 @@ fn vocation_key(vocation: crate::spell::Vocation) -> &'static str {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "cyclopedia_tests.rs"]
 mod tests;

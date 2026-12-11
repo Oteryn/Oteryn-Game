@@ -40,6 +40,29 @@ pub(super) fn run_world_mount(case: positive::Case) -> TestResult {
     run_configuration(false, false, Some(case), true, None)
 }
 
+pub(super) fn run_targeted_cosmetic_lost_ack() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .name("targeted-cosmetic-lost-ack".into())
+        .stack_size(64 << 20)
+        .spawn(|| {
+            scenario(
+                false,
+                false,
+                Some(positive::Case::GloothomotiveLostAck),
+                true,
+                None,
+                None,
+            )
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "targeted cosmetic lost-ack scenario panicked")?
+        .map_err(Into::into)
+}
+
 pub(super) fn run_stock_glider(ground: bool, missing: bool) -> TestResult {
     run_configuration(
         ground,
@@ -82,7 +105,9 @@ pub(super) fn scenario(
 ) -> TestResult {
     let key = match case {
         Some(positive::Case::AlphaBox) => "oteryn:item.tibia.i50063",
-        Some(positive::Case::Gloothomotive) => "oteryn:item.tibia.i37397",
+        Some(positive::Case::Gloothomotive | positive::Case::GloothomotiveLostAck) => {
+            "oteryn:item.tibia.i37397"
+        }
         Some(positive::Case::Glider { .. }) => "oteryn:item.tibia.i21897",
         Some(
             positive::Case::Parts
@@ -93,7 +118,7 @@ pub(super) fn scenario(
         Some(positive::Case::Outfit | positive::Case::ProductionOutfit) => {
             "oteryn:item.tibia.i16252"
         }
-        Some(positive::Case::ProductionMount) => "oteryn:item.tibia.i23538",
+        Some(positive::Case::ProductionMount | positive::Case::ClientMount(_)) => "oteryn:item.tibia.i23538",
         Some(positive::Case::Pegasus) => "oteryn:item.tibia.i48424",
         _ if afflicted => "oteryn:item.tibia.i12551",
         _ => "oteryn:item.tibia.i6579",
@@ -123,6 +148,7 @@ pub(super) fn scenario(
                     | positive::Case::ProductionParts
                     | positive::Case::ProductionOtOnly
                     | positive::Case::ProductionMount
+                    | positive::Case::ClientMount(_)
                     | positive::Case::Pegasus
             )
         );
@@ -317,7 +343,15 @@ pub(super) fn scenario(
             Some(activation),
             Some(harness.root.clone()),
         );
+        let recovery = if matches!(case, Some(positive::Case::GloothomotiveLostAck)) {
+            Some(super::house_transfer_fixtures::RecoverySource::start(&harness).await?)
+        } else {
+            None
+        };
         let mut owner = deps.owner(&harness, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         if case.is_some_and(|case| {
             !matches!(
                 case,
@@ -386,7 +420,7 @@ pub(super) fn scenario(
             ],
             Some(positive::Case::Pegasus) => vec![(key, 1); 2],
             Some(positive::Case::AlphaBox) => vec![(key, 2)],
-            Some(positive::Case::Gloothomotive) => {
+            Some(positive::Case::Gloothomotive | positive::Case::GloothomotiveLostAck) => {
                 vec![
                     (key, 1),
                     ("oteryn:item.tibia.i37398", 1),

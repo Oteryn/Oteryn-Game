@@ -7,13 +7,20 @@ use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarn
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::character_name::CharacterName;
 use crate::native_admission_source::character_commands::{
-    Decision, Input, source_authority_valid, uuid_v7,
+    Decision, Input, character_service_command_enabled, source_authority_valid, uuid_v7,
 };
 use crate::native_admission_source::character_services_v2::{
     CharacterCommandIntentV2, PublishCharacterCommandReceiptV2,
 };
 use serde_json::{Value, json};
 use sqlx::Row;
+
+pub mod staff_rename;
+mod paid_world_transfer_receipt;
+mod placement;
+pub use placement::{PreparedPlacement, placement_lock_busy};
+mod world_transfer;
+
 type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
 /// Game policy, independent of the intent's technical TTL.
 pub const DELETION_GRACE_SECONDS: i64 = 60 * 24 * 60 * 60;
@@ -27,10 +34,10 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         proof: &NodeIncarnationProof,
         source: &str,
-        entry: (&str, &str),
+        entry: (&str, &str, u64),
         input: Input<'_>,
     ) -> Decision {
-        let (command, operation) = entry;
+        let (command, operation, listed_source_revision) = entry;
         if !source_authority_valid(source) || !uuid_v7(operation) {
             return Decision::Transient;
         }
@@ -39,13 +46,14 @@ impl DurabilityRoot {
         };
         let raw = match input {
             Input::Intent(raw) if raw.len() <= 4096 => raw.to_vec(),
-            Input::Intent(_) | Input::Oversized => super::character_command::oversized_binding(command),
+            Input::Intent(_) | Input::Oversized => return Decision::Conflict,
             _ => return Decision::Transient,
         };
         let source = source.to_owned();
         let command = command.to_owned();
         let operation = operation.to_owned();
         let proof = proof.clone();
+        let durability = self.clone();
         let Ok(pass) = self.try_issue_semantic_pass() else {
             return Decision::Transient;
         };
@@ -57,12 +65,17 @@ impl DurabilityRoot {
                     if !prove_current_incarnation(&mut tx, &proof).await? {
                         return Err(DurabilityError::Unavailable);
                     }
+                    let listed = ListedCommand {
+                        source: &source,
+                        command: &command,
+                        operation: &operation,
+                        source_revision: listed_source_revision,
+                        raw: &raw,
+                    };
                     let result = decide(
+                        &durability,
                         &mut tx,
-                        &source,
-                        &command,
-                        &operation,
-                        &raw,
+                        &listed,
                         recovery.recovery_generation,
                     )
                     .await?;
@@ -82,22 +95,31 @@ impl DurabilityRoot {
     /// Immutable outcome lookup before any fresh eligibility dependency. No new decision.
     pub async fn replay_character_service(
         &self,authority:&ReconciledCharacterAuthority<'_, '_>,proof:&NodeIncarnationProof,
-        command:&str,operation:&str,input:Input<'_>,
+        command:&str,operation:&str,listed_source_revision:u64,input:Input<'_>,
     )->Result<Option<Decision>,DurabilityError> {
         if !uuid_v7(operation) {return Err(DurabilityError::Unavailable);}
         let raw=match input {
             Input::Intent(raw) if raw.len()<=4096=>raw.to_vec(),
-            Input::Intent(_) | Input::Oversized=>super::character_command::oversized_binding(command),
+            Input::Intent(_) | Input::Oversized=>return Ok(Some(Decision::Conflict)),
             Input::ReadConflict=>return Ok(Some(Decision::Conflict)),
             Input::Unsupported=>return Ok(None),
         };
+        let Ok(binding) = CharacterCommandIntentV2::binding(&raw) else {
+            return Ok(Some(Decision::Conflict));
+        };
+        if binding.command != command
+            || binding.operation_id != operation
+            || binding.source_revision != listed_source_revision.to_string()
+        {
+            return Ok(Some(Decision::Conflict));
+        }
         let recovery=authority.record_for(self).map_err(|_|DurabilityError::Unavailable)?;
         let proof=proof.clone();let command=command.to_owned();let operation=operation.to_owned();
         self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             if !prove_current_incarnation(&mut tx,&proof).await? {return Err(DurabilityError::Unavailable);}
-            replay_receipt(&mut tx,&command,&operation,&raw,recovery.recovery_generation).await
+            replay_receipt(&mut tx,&command,&operation,listed_source_revision,&raw,recovery.recovery_generation).await
         })).await
     }
 
@@ -126,6 +148,7 @@ impl DurabilityRoot {
     }
 
     /// One bounded finalization pass. It competes with cancel under the same portfolio/root locks.
+    /// The G56 hold pauses finalization after restore until Platform-backed cancel reconciliation lands (G56 redesign, PR #3898).
     pub async fn finalize_character_service_deletion(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -139,9 +162,25 @@ impl DurabilityRoot {
         pass.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
+            if recovery.recovery_generation > 1 {
+                return Ok(false);
+            }
             if !prove_current_incarnation(&mut tx, &proof).await? { return Err(DurabilityError::Unavailable); }
-            let candidate = sqlx::query("SELECT character_id::text,account_id::text FROM game_character_service_deletions d WHERE finalized_at IS NULL AND effective_at<=game_character_service_now() AND NOT game_account_closure_closed(d.account_id) AND NOT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions s WHERE s.character_id=d.character_id AND s.session_state IN(1,2)) AND NOT EXISTS(SELECT 1 FROM game_durability_admission_character_guards g WHERE g.character_id=d.character_id AND g.holder_game_session_id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM game_durability_admission_account_guards g WHERE g.account_id=d.account_id AND g.presence_character_id=d.character_id) ORDER BY effective_at,character_id LIMIT 1")
-                .fetch_optional(&mut *tx).await?;
+            let obligations = deletion_obligations();
+            // Skip blocked rows before taking ownership locks so the oldest
+            // unresolved character cannot starve later eligible schedules.
+            let candidate = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "SELECT character_id::text,account_id::text
+                 FROM game_character_service_deletions subject
+                 WHERE finalized_at IS NULL AND effective_at<=game_character_service_now()
+                   AND NOT game_account_closure_closed(subject.account_id)
+                   AND NOT ({obligations})
+                   AND NOT EXISTS (SELECT 1 FROM game_house_ownership h WHERE h.owner_character_id=subject.character_id)
+                   AND NOT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions s WHERE s.character_id=subject.character_id AND s.session_state IN(1,2))
+                   AND NOT EXISTS (SELECT 1 FROM game_durability_admission_character_guards g WHERE g.character_id=subject.character_id AND g.holder_game_session_id IS NOT NULL)
+                   AND NOT EXISTS (SELECT 1 FROM game_durability_admission_account_guards g WHERE g.account_id=subject.account_id AND g.presence_character_id=subject.character_id)
+                 ORDER BY effective_at,character_id LIMIT 1",
+            ))).fetch_optional(&mut *tx).await?;
             let Some(candidate) = candidate else { return Ok(false); };
             let character: String = candidate.try_get("character_id")?; let account: String = candidate.try_get("account_id")?;
             portfolio(&mut tx, &account).await?;
@@ -152,22 +191,27 @@ impl DurabilityRoot {
                 .bind(&character).fetch_optional(&mut *tx).await?;
             if root.try_get::<i16,_>("lifecycle")? != 3 || deadline_row.is_none_or(|d| d.get::<i64,_>("effective_at") > now) { return Ok(false); }
             let closing:bool=sqlx::query_scalar("SELECT game_account_closure_closed($1::uuid)").bind(&account).fetch_one(&mut *tx).await?;
-            if closing || in_session(&mut tx, &character, &account).await? { return Ok(false); }
+            if closing || in_session(&mut tx, &character, &account).await?
+                || deletion_blocked(&mut tx, &character).await?
+            {
+                return Ok(false);
+            }
             sqlx::query("UPDATE game_character_service_deletions SET finalized_at=$2 WHERE character_id=$1::uuid")
                 .bind(&character).bind(now).execute(&mut *tx).await?;
-            change(&mut tx, Change { character: &character, operation: None, purpose: "FINALIZE", revision: &root.try_get::<String,_>("character_revision")?, old_name: &root.try_get::<String,_>("name")?, new_name: &root.try_get::<String,_>("name")?, old_lifecycle: 3, new_lifecycle: 4, now }).await?;
+            change(&mut tx, Change { character: &character, operation: None, purpose: "FINALIZE", store_purchase: None, sex_change: None, revision: &root.try_get::<String,_>("character_revision")?, old_name: &root.try_get::<String,_>("name")?, new_name: &root.try_get::<String,_>("name")?, old_lifecycle: 3, new_lifecycle: 4, worlds: None, now }).await?;
             commit_semantic_transaction(tx, deadline).await?;
             Ok(true)
         })).await
     }
 }
 
-async fn trusted_now(tx: &mut Tx<'_>, account: Option<&str>) -> Result<i64, DurabilityError> {
+pub(super) async fn trusted_now(tx: &mut Tx<'_>, account: Option<&str>) -> Result<i64, DurabilityError> {
     let now: Option<i64> = sqlx::query_scalar("SELECT game_character_service_now()")
         .fetch_one(&mut **tx)
         .await?;
     let now = now.filter(|n| *n > 0).ok_or(DurabilityError::Unavailable)?;
     if let Some(account) = account {
+        // The service projection writer and decision clock both use Unix seconds.
         let future: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_service_revisions WHERE account_id=$1::uuid AND revised_at>$2)")
             .bind(account).bind(now).fetch_one(&mut **tx).await?;
         if future {
@@ -188,88 +232,159 @@ async fn in_session(
         .bind(character).bind(account).fetch_one(&mut **tx).await?)
 }
 
+fn deletion_obligations() -> String {
+    use world_transfer::{HOUSING_OBLIGATIONS, UNFINISHED_PREY_OR_CHARM};
+
+    format!(
+        "{HOUSING_OBLIGATIONS} OR {UNFINISHED_PREY_OR_CHARM}
+         OR EXISTS (SELECT 1 FROM game_hireling_store_reservations
+                    WHERE character_id=subject.character_id AND state=1)
+         OR EXISTS (SELECT 1 FROM game_store_item_reservations
+                    WHERE character_id=subject.character_id)
+         OR EXISTS (SELECT 1 FROM game_store_character_service_reservations
+                    WHERE character_id=subject.character_id AND state=1)"
+    )
+}
+
+async fn deletion_blocked(tx: &mut Tx<'_>, character: &str) -> Result<bool, DurabilityError> {
+    let obligations = deletion_obligations();
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT game_character_service_has_house(subject.character_id) OR {obligations}
+         FROM (VALUES($1::uuid)) AS subject(character_id)",
+    )))
+    .bind(character)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 fn text<'a>(intent: &'a CharacterCommandIntentV2, key: &str) -> Result<&'a str, DurabilityError> {
     intent
         .field(key)
         .and_then(Value::as_str)
         .ok_or(DurabilityError::Unavailable)
 }
-async fn replay_receipt(tx:&mut Tx<'_>,command:&str,operation:&str,raw:&[u8],recovery:u64)->Result<Option<Decision>,DurabilityError> {
+async fn lock_service_operation(tx: &mut Tx<'_>, operation: &str) -> Result<(), DurabilityError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-operation:'||replace($1,'-',''),0))")
         .bind(operation).execute(&mut **tx).await?;
-    if let Some(stored) = sqlx::query("SELECT command,intent,receipt,result_code FROM game_character_service_receipts WHERE operation_id=$1::uuid")
+    Ok(())
+}
+
+async fn replay_receipt(
+    tx: &mut Tx<'_>,
+    command: &str,
+    operation: &str,
+    listed_source_revision: u64,
+    raw: &[u8],
+    recovery: u64,
+) -> Result<Option<Decision>, DurabilityError> {
+    lock_service_operation(tx, operation).await?;
+    if let Some(stored) = sqlx::query("SELECT command,source_revision::text,intent,receipt,result_code FROM game_character_service_receipts WHERE operation_id=$1::uuid")
         .bind(operation).fetch_optional(&mut **tx).await? {
         let stopped:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_service_receipt_stops WHERE operation_id=$1::uuid AND recovery_generation>=$2::numeric)").bind(operation).bind(recovery.to_string()).fetch_one(&mut **tx).await?;
         if stopped {return Ok(Some(Decision::Conflict));}
-        return Ok(Some(if stored.try_get::<String,_>("command")? == command && stored.try_get::<Vec<u8>,_>("intent")? == raw {
+        return Ok(Some(if stored.try_get::<String,_>("command")? == command && stored.try_get::<Option<String>,_>("source_revision")?.as_deref() == Some(&listed_source_revision.to_string()) && stored.try_get::<Vec<u8>,_>("intent")? == raw {
             Decision::Publish { receipt: stored.try_get("receipt")?, result_code: stored.try_get("result_code")? }
         } else { Decision::Conflict }));
     }
     Ok(None)
 }
 
-async fn decide(
+async fn operation_decided_by_another_profile(
     tx: &mut Tx<'_>,
-    source: &str,
-    command: &str,
     operation: &str,
-    raw: &[u8],
+) -> Result<bool, DurabilityError> {
+    let occupied: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_command_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_character_operation_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_character_placement_commits WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_bazaar_decisions WHERE issuer='OTERYN_PLATFORM_CHARACTER_AUTHORITY' AND operation_id=$1::uuid)")
+        .bind(operation).fetch_one(&mut **tx).await?;
+    Ok(occupied
+        || super::character_command::account_deletion::operation_exists(tx, &uuid_text(operation)?)
+            .await?)
+}
+
+struct ListedCommand<'a> {
+    source: &'a str,
+    command: &'a str,
+    operation: &'a str,
+    source_revision: u64,
+    raw: &'a [u8],
+}
+
+async fn decide(
+    durability: &DurabilityRoot,
+    tx: &mut Tx<'_>,
+    listed: &ListedCommand<'_>,
     recovery: u64,
 ) -> Result<Decision, DurabilityError> {
-    if let Some(stored)=replay_receipt(tx,command,operation,raw,recovery).await? {return Ok(stored);}
-    let occupied: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_command_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_character_operation_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_bazaar_decisions WHERE issuer='OTERYN_PLATFORM_CHARACTER_AUTHORITY' AND operation_id=$1::uuid)")
-        .bind(operation).fetch_one(&mut **tx).await?;
-    if occupied
-        || super::character_command::account_deletion::operation_exists(tx, &uuid_text(operation)?)
-            .await?
+    let ListedCommand {
+        source,
+        command,
+        operation,
+        source_revision: listed_source_revision,
+        raw,
+    } = *listed;
+    let Ok(binding) = CharacterCommandIntentV2::binding(raw) else {
+        return Ok(Decision::Conflict);
+    };
+    let listed_source_revision_text = listed_source_revision.to_string();
+    if binding.operation_id != operation
+        || binding.command != command
+        || binding.source_revision != listed_source_revision_text
     {
         return Ok(Decision::Conflict);
     }
-    // A readable contradictory key is never a terminal no-commit refund, even
-    // when another malformed member prevents a full canonical decode.
-    if let Ok(head) = serde_json::from_slice::<Value>(raw)
-        && (head
-            .get("command")
-            .and_then(Value::as_str)
-            .is_some_and(|value| value != command)
-            || head
-                .get("operation_id")
-                .and_then(Value::as_str)
-                .is_some_and(|value| value != operation))
-    {
+    if let Some(stored)=replay_receipt(tx,command,operation,listed_source_revision,raw,recovery).await? {return Ok(stored);}
+    if operation_decided_by_another_profile(tx, operation).await? {
         return Ok(Decision::Conflict);
     }
+    // Recovery can erase a previous outcome. The v2 intent cannot prove it was
+    // issued in the current generation, so only surviving receipts can replay.
+    if recovery > 1 {
+        return Ok(Decision::Transient);
+    }
+    let enabled = character_service_command_enabled(command);
     let intent = CharacterCommandIntentV2::decode(raw).ok();
-    let mut code = "CHAR_CMD_INTENT_INVALID";
+    let mut code = if intent.is_some() {
+        "CHAR_CMD_UNSUPPORTED"
+    } else {
+        "CHAR_CMD_INTENT_INVALID"
+    };
     let mut facts = Vec::new();
-    let mut variant = None;
-    let mut source_revision = None;
-    let mut now = trusted_now(tx, None).await?;
-    if let Some(intent) = intent.as_ref() {
-        if text(intent, "operation_id")? != operation || text(intent, "command")? != command {
-            return Ok(Decision::Conflict);
-        }
-        variant = Some(text(intent, "variant")?);
-        source_revision = Some(text(intent, "source_revision")?);
+    let variant = binding.variant.as_str();
+    let source_revision = binding.source_revision.as_str();
+    let (account, root, now) = if let Some(intent) = intent.as_ref() {
         let account = text(intent, "account_id")?;
-        let character = text(intent, "character_id")?;
-        portfolio(tx, account).await?;
-        let root = sqlx::query("SELECT account_id::text,name,name_key,lifecycle,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid FOR UPDATE")
-            .bind(character).fetch_optional(&mut **tx).await?;
-        now = trusted_now(tx, Some(account)).await?;
+        let root = if enabled {
+            let character = text(intent, "character_id")?;
+            portfolio(tx, account).await?;
+            sqlx::query("SELECT account_id::text,world_id::text,name,name_key,lifecycle,sex,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid FOR UPDATE")
+                .bind(character).fetch_optional(&mut **tx).await?
+        } else {
+            None
+        };
+        let now = trusted_now(tx, Some(account)).await?;
+        (Some(account), root, now)
+    } else {
+        (
+            binding.account_id.as_deref(),
+            None,
+            trusted_now(tx, binding.account_id.as_deref()).await?,
+        )
+    };
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-service-revision:'||$1||':'||$2,0))")
+        .bind(variant).bind(source_revision).execute(&mut **tx).await?;
+    let duplicate: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_service_receipts WHERE variant=$1 AND source_revision=$2::numeric AND result_code<>'CHAR_CMD_OPERATION_CONFLICT')")
+        .bind(variant).bind(source_revision).fetch_one(&mut **tx).await?;
+    if duplicate {
+        return Ok(Decision::Conflict);
+    }
+    if enabled && let Some(intent) = intent.as_ref() {
+        let account = account.ok_or(DurabilityError::Unavailable)?;
         let issued = text(intent, "issued_at_source")?
             .parse::<u64>()
             .map_err(|_| DurabilityError::Unavailable)?;
         let expires = text(intent, "expires_at_source")?
             .parse::<u64>()
             .map_err(|_| DurabilityError::Unavailable)?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-service-revision:'||$1||':'||$2,0))")
-            .bind(variant).bind(source_revision).execute(&mut **tx).await?;
-        let duplicate: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_service_receipts WHERE variant=$1 AND source_revision=$2::numeric AND result_code<>'CHAR_CMD_OPERATION_CONFLICT')")
-            .bind(variant).bind(source_revision).fetch_one(&mut **tx).await?;
-        code = if duplicate {
-            "CHAR_CMD_OPERATION_CONFLICT"
-        } else if issued > (now as u64).saturating_add(5) {
+        code = if issued > (now as u64).saturating_add(5) {
             "CHAR_CMD_INTENT_INVALID"
         } else if expires <= now as u64 {
             "CHAR_CMD_INTENT_EXPIRED"
@@ -288,7 +403,7 @@ async fn decide(
                         if root.try_get::<String, _>("account_id")? != account {
                             "CHAR_CMD_OWNER_MISMATCH"
                         } else {
-                            execute(tx, intent, root, now, &mut facts).await?
+                            execute(durability, tx, intent, root, now, &mut facts).await?
                         }
                     } else {
                         "CHAR_CMD_CHARACTER_NOT_FOUND"
@@ -332,7 +447,21 @@ async fn decide(
     })
 }
 
+async fn store_character_service_pending(
+    tx: &mut Tx<'_>,
+    character: &str,
+) -> Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM game_store_character_service_reservations
+                       WHERE character_id=$1::uuid AND state=1)",
+    )
+    .bind(character)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 async fn execute(
+    durability: &DurabilityRoot,
     tx: &mut Tx<'_>,
     intent: &CharacterCommandIntentV2,
     root: &sqlx::postgres::PgRow,
@@ -360,47 +489,49 @@ async fn execute(
     if in_session(tx, character, account).await? {
         return Ok("CHAR_CMD_CHARACTER_IN_SESSION");
     }
-    if matches!(command, "ChangeCharacterSex" | "TransferCharacterWorld") {
-        return Ok("CHAR_CMD_UNSUPPORTED");
+    if store_character_service_pending(tx, character).await? {
+        return Ok("CHAR_CMD_LIFECYCLE_CONFLICT");
     }
     let mut new_name = name.clone();
+    let mut sex_change = None;
     let mut extra = Vec::new();
+    let from_world: String = root.try_get("world_id")?;
+    let mut worlds = None;
     let (purpose, new_lifecycle) = match command {
         "RenameCharacter" => {
-            let Ok(parsed) = CharacterName::parse(text(intent, "requested_name")?) else {
-                return Ok("CHAR_CMD_NAME_INVALID");
-            };
-            let key = parsed.comparison_key();
-            if key == root.try_get::<String, _>("name_key")? {
-                return Ok("CHAR_CMD_NAME_UNAVAILABLE");
+            let requested = text(intent, "requested_name")?;
+            if let Err(code) = check_rename(tx, root, requested, None).await? {
+                return Ok(code);
             }
-            sqlx::query(
-                "SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-name:'||$1,0))",
-            )
-            .bind(&key)
-            .execute(&mut **tx)
-            .await?;
-            sqlx::query("SELECT game_character_service_release_name($1)")
-                .bind(&key)
-                .execute(&mut **tx)
-                .await?;
-            let taken: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM game_character_name_reservations WHERE name_key=$1)",
-            )
-            .bind(&key)
-            .fetch_one(&mut **tx)
-            .await?;
-            if taken {
-                return Ok("CHAR_CMD_NAME_UNAVAILABLE");
-            }
-            new_name = text(intent, "requested_name")?.to_owned();
+            new_name = requested.to_owned();
             extra.extend([
                 ("previous_name".into(), json!(name)),
                 ("name".into(), json!(new_name)),
             ]);
             ("RENAME", 1)
         }
+        "ChangeCharacterSex" => {
+            let requested = match intent.field("requested_sex").and_then(Value::as_u64) {
+                Some(1) => 1,
+                Some(2) => 2,
+                _ => return Err(DurabilityError::Unavailable),
+            };
+            let Some((previous, requested)) = sex_transition(root, Some(requested))? else {
+                return Ok("CHAR_CMD_SEX_CHANGE_NOT_ALLOWED");
+            };
+            // The persisted outfit and grants use shared keys. Appearance resolves
+            // the sex-specific look from the same key when the character returns.
+            sex_change = Some((previous, requested));
+            extra.extend([
+                ("previous_sex".into(), json!(previous)),
+                ("sex".into(), json!(requested)),
+            ]);
+            ("SEX_CHANGE", 1)
+        }
         "ScheduleCharacterDeletion" => {
+            if deletion_blocked(tx, character).await? {
+                return Ok("CHAR_CMD_LIFECYCLE_CONFLICT");
+            }
             let effective = now
                 .checked_add(DELETION_GRACE_SECONDS)
                 .ok_or(DurabilityError::Unavailable)?;
@@ -438,6 +569,23 @@ async fn execute(
             ]);
             ("CANCEL", 1)
         }
+        "TransferCharacterWorld" => {
+            let target = text(intent, "target_world_id")?;
+            if from_world != text(intent, "expected_from_world_id")? {
+                return Ok("CHAR_CMD_STALE_PRECONDITION");
+            }
+            if let Some(code) =
+                world_transfer::refusal(durability, tx, character, &from_world, target, now).await?
+            {
+                return Ok(code);
+            }
+            worlds = Some((from_world.as_str(), target));
+            extra.extend([
+                ("from_world_id".into(), json!(from_world)),
+                ("world_id".into(), json!(target)),
+            ]);
+            ("WORLD_TRANSFER", 1)
+        }
         _ => return Ok("CHAR_CMD_UNSUPPORTED"),
     };
     change(
@@ -446,15 +594,24 @@ async fn execute(
             character,
             operation: Some(operation),
             purpose,
+            store_purchase: None,
+            sex_change,
             revision: &revision,
             old_name: &name,
             new_name: &new_name,
             old_lifecycle: lifecycle,
             new_lifecycle,
+            worlds,
             now,
         },
     )
     .await?;
+    if let Some(worlds) = worlds {
+        super::fresh_admission_composition::rebind_offline_world(
+            tx, durability, account, character, worlds, now,
+        )
+        .await?;
+    }
     let projection = sqlx::query("SELECT revision::text,(SELECT projection_epoch::text FROM game_character_account_projection_epoch WHERE epoch_scope=1) AS epoch FROM game_character_service_revisions WHERE account_id=$1::uuid")
         .bind(account).fetch_one(&mut **tx).await?;
     let new_revision = revision
@@ -478,22 +635,77 @@ async fn execute(
     facts.extend(extra);
     Ok("CHAR_CMD_OK")
 }
-struct Change<'a> {
-    character: &'a str,
-    operation: Option<&'a str>,
-    purpose: &'a str,
-    revision: &'a str,
-    old_name: &'a str,
-    new_name: &'a str,
-    old_lifecycle: i16,
-    new_lifecycle: i16,
-    now: i64,
+pub(super) async fn check_rename(
+    tx: &mut Tx<'_>,
+    root: &sqlx::postgres::PgRow,
+    requested: &str,
+    store_purchase: Option<sqlx::types::Uuid>,
+) -> Result<Result<String, &'static str>, DurabilityError> {
+    let Ok(parsed) = CharacterName::parse(requested) else {
+        return Ok(Err("CHAR_CMD_NAME_INVALID"));
+    };
+    let key = parsed.comparison_key();
+    if key == root.try_get::<String, _>("name_key")? {
+        return Ok(Err("CHAR_CMD_NAME_UNAVAILABLE"));
+    }
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-name:'||$1,0))")
+        .bind(&key).execute(&mut **tx).await?;
+    sqlx::query("SELECT game_character_service_release_name($1)")
+        .bind(&key).execute(&mut **tx).await?;
+    let taken: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_character_name_reservations WHERE name_key=$1
+                       UNION ALL
+                       SELECT 1 FROM game_store_character_service_reservations
+                       WHERE name_key=$1 AND state=1 AND purchase_request_id IS DISTINCT FROM $2)",
+    ).bind(&key).bind(store_purchase).fetch_one(&mut **tx).await?;
+    if taken {
+        Ok(Err("CHAR_CMD_NAME_UNAVAILABLE"))
+    } else {
+        Ok(Ok(key))
+    }
 }
-async fn change(tx: &mut Tx<'_>, c: Change<'_>) -> Result<(), DurabilityError> {
-    sqlx::query("INSERT INTO game_character_service_changes(character_id,operation_id,purpose,old_revision,new_revision,old_name,new_name,old_lifecycle,new_lifecycle,occurred_at) VALUES($1::uuid,$2::uuid,$3,$4::numeric,$4::numeric+1,$5,$6,$7,$8,$9)")
-        .bind(c.character).bind(c.operation).bind(c.purpose).bind(c.revision).bind(c.old_name).bind(c.new_name).bind(c.old_lifecycle).bind(c.new_lifecycle).bind(c.now).execute(&mut **tx).await?;
-    sqlx::query("UPDATE game_character_roots SET name=$2,lifecycle=$3,character_revision=character_revision+1 WHERE character_id=$1::uuid AND character_revision=$4::numeric")
-        .bind(c.character).bind(c.new_name).bind(c.new_lifecycle).bind(c.revision).execute(&mut **tx).await?;
+
+pub(super) fn sex_transition(
+    root: &sqlx::postgres::PgRow,
+    requested: Option<i16>,
+) -> Result<Option<(i16, i16)>, DurabilityError> {
+    Ok(root.try_get::<Option<i16>, _>("sex")?.and_then(|previous| {
+        let requested = requested.unwrap_or(3 - previous);
+        (requested != previous).then_some((previous, requested))
+    }))
+}
+
+pub(super) struct Change<'a> {
+    pub(super) character: &'a str,
+    pub(super) operation: Option<&'a str>,
+    pub(super) store_purchase: Option<sqlx::types::Uuid>,
+    pub(super) purpose: &'a str,
+    pub(super) sex_change: Option<(i16, i16)>,
+    pub(super) revision: &'a str,
+    pub(super) old_name: &'a str,
+    pub(super) new_name: &'a str,
+    pub(super) old_lifecycle: i16,
+    pub(super) new_lifecycle: i16,
+    pub(super) worlds: Option<(&'a str, &'a str)>,
+    pub(super) now: i64,
+}
+pub(super) async fn change(tx: &mut Tx<'_>, c: Change<'_>) -> Result<(), DurabilityError> {
+    if let Some(worlds) = c.worlds {
+        return world_transfer::commit(tx, &c, worlds, false).await;
+    }
+    let (old_sex, new_sex) = c.sex_change.unzip();
+    sqlx::query("INSERT INTO game_character_service_changes(character_id,operation_id,purpose,old_revision,new_revision,old_name,new_name,old_lifecycle,new_lifecycle,occurred_at,old_sex,new_sex,store_purchase_request_id) VALUES($1::uuid,$2::uuid,$3,$4::numeric,$4::numeric+1,$5,$6,$7,$8,$9,$10,$11,$12)")
+        .bind(c.character).bind(c.operation).bind(c.purpose).bind(c.revision).bind(c.old_name).bind(c.new_name).bind(c.old_lifecycle).bind(c.new_lifecycle).bind(c.now).bind(old_sex).bind(new_sex).bind(c.store_purchase).execute(&mut **tx).await?;
+    let result = if let Some(sex) = new_sex {
+        sqlx::query("UPDATE game_character_roots SET sex=$2,character_revision=character_revision+1 WHERE character_id=$1::uuid AND character_revision=$3::numeric")
+            .bind(c.character).bind(sex).bind(c.revision).execute(&mut **tx).await?
+    } else {
+        sqlx::query("UPDATE game_character_roots SET name=$2,lifecycle=$3,character_revision=character_revision+1 WHERE character_id=$1::uuid AND character_revision=$4::numeric")
+            .bind(c.character).bind(c.new_name).bind(c.new_lifecycle).bind(c.revision).execute(&mut **tx).await?
+    };
+    if result.rows_affected() != 1 {
+        return Err(DurabilityError::InvalidStoredState);
+    }
     Ok(())
 }
 

@@ -117,7 +117,18 @@ pub(super) fn run(tag: &'static str, case: impl AsyncFnOnce(&Harness) -> TestRes
             .await?;
             // The native test Root has one physical connection. Apply the real
             // runtime role before preparation, budget charge and every value write.
-            let mut connection = h.root.try_acquire_ready().map_err(debug)?;
+            let mut connection = (match h.root.checkout_ready().checkout_outcome() {
+                oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => {
+                    Ok(value)
+                }
+                oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
+                    Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
+                }
+                oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => {
+                    Err(error)
+                }
+            })
+            .map_err(debug)?;
             sqlx::query("SET ROLE oteryn_game_runtime")
                 .execute(&mut *connection)
                 .await?;
@@ -639,7 +650,14 @@ fn native_inbox_runtime_grants_immutability_and_legacy_command_exclusion() -> Te
             )
             .await
             .map_err(debug)?;
-        let mut connection = h.root.try_acquire_ready().map_err(debug)?;
+        let mut connection = (match h.root.checkout_ready().checkout_outcome() {
+            oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
+            oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
+                Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
+            }
+            oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
+        })
+        .map_err(debug)?;
         for sql in [
             "SELECT * FROM game_reward_claim_inbox_mint_reservations",
             "SELECT * FROM game_reward_claim_inbox_mint_receipts",
@@ -833,7 +851,18 @@ fn native_inbox_real_mint_without_receipt_or_without_audit_cannot_commit() -> Te
             .map_err(debug)?;
         let (binding, intent, _) = reservation(h).await?;
         for omit_receipt in [true, false] {
-            let mut connection = h.root.try_acquire_ready().map_err(debug)?;
+            let mut connection = (match h.root.checkout_ready().checkout_outcome() {
+                oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => {
+                    Ok(value)
+                }
+                oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
+                    Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
+                }
+                oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => {
+                    Err(error)
+                }
+            })
+            .map_err(debug)?;
             sqlx::query("SELECT work_units_used FROM game_reward_claim_inbox_mint_charge(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,$4)")
                 .bind(source.command.game_session_id().as_bytes().as_slice()).bind(source.command.command_id().get().to_string())
                 .bind(source.transaction_id.as_slice()).bind(&binding).fetch_one(&mut *connection).await?;

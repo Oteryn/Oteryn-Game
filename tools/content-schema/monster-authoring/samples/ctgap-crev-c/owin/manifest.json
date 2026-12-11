@@ -1,0 +1,2203 @@
+{
+  "sources": [
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Owin (Creature)",
+      "page_id": 75771,
+      "revision_id": 1179332,
+      "content_sha256": "f888c1ce8e029a8667998e3c6f329ea6f2396693a618a0de3a4114a51cada9b2"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Grimvale Mini World Change",
+      "page_id": 76238,
+      "revision_id": 847053,
+      "content_sha256": "2227258cad7f8203f77c7ee9c22e0bb246a38faae867fbe69537760aa4b8aaeb"
+    },
+    {
+      "repository": "https://github.com/Oteryn/Oteryn-Game",
+      "revision": "c48d322a189206c18c027335df843a7b16763c5d"
+    },
+    {
+      "repository": "https://github.com/Oteryn/Oteryn-Game",
+      "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Template:Bosstiary Table",
+      "page_id": 98562,
+      "revision_id": 1048520,
+      "content_sha256": "6cad2b4d84a54801538e4d3813cf6bc34cae2bb41a96abeb8bed6ebf30e4e6aa"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Template:Melee",
+      "page_id": 65065,
+      "revision_id": 930251,
+      "content_sha256": "86c8a318c79cb7aa3c0528d05522aeb78c972bc7226898e0e60db6cf2fb6a661"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Gold Coin",
+      "page_id": 2119,
+      "revision_id": 1175624,
+      "content_sha256": "e6991816b95fe9eb461a0ab384e40242eafe0aea3e83dd3659ab06f25325051e"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Loot Statistics:Owin (Creature)",
+      "page_id": 75773,
+      "revision_id": 1190243,
+      "content_sha256": "6946992cc9dd521432d6aa95d9db0acc717a2930f0b5952dddada3d154917c13"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Platinum Coin",
+      "page_id": 2828,
+      "revision_id": 1113898,
+      "content_sha256": "7dd36688e6b7130e609935e3bf84228673b6c73da350d0cee7590af940abb279"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Ultimate Health Potion",
+      "page_id": 23924,
+      "revision_id": 1183257,
+      "content_sha256": "85db8bc156da14e016b48e4aae9ae45c729dad5203faef685da068bc6b32bdb2"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Strong Health Potion",
+      "page_id": 20056,
+      "revision_id": 1183253,
+      "content_sha256": "069e7497f2ac9c7024c84594c3b47fff25dbabb977cc6ce5234e407f73e136a2"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Brown Mushroom",
+      "page_id": 2877,
+      "revision_id": 1113905,
+      "content_sha256": "ee81b8b9dbe36712f05f0f8b735b276a13470e6137f6b4d26a8d544dd06bbf8a"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Wereboar Hooves",
+      "page_id": 75080,
+      "revision_id": 1054490,
+      "content_sha256": "aaf5024a274a556968b9ba9abba3bab8db7fa98d37c4e3ec1d8c1c5c2eeb00d4"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Wereboar Tusks",
+      "page_id": 75078,
+      "revision_id": 1203196,
+      "content_sha256": "0445c1137bd3d2df1050c9fa6f7da1c8756e67c45f4ac5d79a7deaa00aff6468"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Moonlight Crystals",
+      "page_id": 75578,
+      "revision_id": 1123314,
+      "content_sha256": "46951b787653be12850d3b9ed720da80e498d4aa0e96b6a6963309719012f0ee"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Fur Armor",
+      "page_id": 75095,
+      "revision_id": 1202729,
+      "content_sha256": "90ccead18ac277c9d95831cdfcd2d0016c7c6540b43f0e64bbe7bc51c2da320d"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Furry Club",
+      "page_id": 16529,
+      "revision_id": 1147499,
+      "content_sha256": "c9748b4d7bf8c3e2f4cec93b6672ac0a337472d15d0a75f30b0794b97de2b8e9"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Stone Skin Amulet",
+      "page_id": 2463,
+      "revision_id": 1194185,
+      "content_sha256": "382b78db78d5390b3f9fe779cd897fd3ce166f6a0fed086f7807446c51e3681a"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Werewolf Amulet",
+      "page_id": 75090,
+      "revision_id": 1194250,
+      "content_sha256": "c1083c7087986875bed338bb62c641f463cdadaceb7c7988d3aae3726e00d63a"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Wereboar Trophy",
+      "page_id": 75058,
+      "revision_id": 1017561,
+      "content_sha256": "8a02828b1e1cba09ef3a607331065bf5ae655afc26ba8ee3b462fcac11f51477"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Wereboar Loincloth",
+      "page_id": 75098,
+      "revision_id": 1202758,
+      "content_sha256": "3148e513fc66b036fb444aff0259408d5803324ef58b01d6b7dd423886ba4d07"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Berserk Potion",
+      "page_id": 16479,
+      "revision_id": 1210309,
+      "content_sha256": "303b1794d2192911e0e548b925bec4bccee19d2d3c61496f3eb5c3036928f4af"
+    }
+  ],
+  "entries": [
+    {
+      "source_index": 1,
+      "source_file": "Grimvale Mini World Change",
+      "source_line": 11,
+      "source_field": "Event or encounter timing",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Grimvale Mini World Change · Full Moon. Owin’s page says the 12th–14th of each month. The event page gives the broader 12th–15th window."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 52,
+      "source_field": "Infobox Creature.location",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states [[Grimvale]], during [[Grimvale Mini World Change|Full Moon]] (12<sup>th</sup>-14<sup>th</sup> of each month), {{Mapper Coords|130.88|123.127|9|2|text=here}}.."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 2,
+      "source_field": "Infobox Creature.name",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Owin (Creature)."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 3,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Owin."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 46,
+      "source_field": "Infobox Creature.implemented",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states 10.80."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 14,
+      "source_field": "Infobox Creature.isboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states yes."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 70,
+      "source_field": "Infobox Creature.status",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states event."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 10,
+      "source_field": "Infobox Creature.creatureclass",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Humans."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 11,
+      "source_field": "Infobox Creature.primarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Lycanthropes."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 12,
+      "source_field": "Infobox Creature.secondarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Ungulates."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 13,
+      "source_field": "Infobox Creature.spawntype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Regular, Event."
+    },
+    {
+      "source_index": 2,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "bosses[source_id=1156].name",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact December 1 Global client display name.",
+      "destination": "/monster/creature/display_name"
+    },
+    {
+      "source_index": 2,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "bosses[source_id=1156].source_id",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Global race ID 1156."
+    },
+    {
+      "source_index": 3,
+      "source_file": "imports/cipsoft-staticdata/bosses/bosses-00000-00249.json",
+      "source_line": 1,
+      "source_field": "bosses[source_id=1156]",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "15.30 client name, source_id and look sub-message agree with the December 1 capture."
+    },
+    {
+      "source_index": 2,
+      "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "source_line": 1,
+      "source_field": "bosses[source_id=1156].look",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Client outfit look type 721, head/body/legs/feet palette [0, 0, 0, 0], addon mask 0. Raw look sub-message 08d105120808001000180020001800.",
+      "destination": "/monster/presentation/appearance"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 47,
+      "source_field": "Infobox Creature.race_id",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states 1156."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 4,
+      "source_field": "Infobox Creature.hp",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 9600.",
+      "destination": "/monster/creature/stats/max_health"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 5,
+      "source_field": "Infobox Creature.exp",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 5000.",
+      "destination": "/monster/creature/stats/experience"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 50,
+      "source_field": "Infobox Creature.speed",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed speed."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 6,
+      "source_field": "Infobox Creature.armor",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed armor."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 1,
+      "source_field": "Infobox Creature.mitigation",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No confirmed mitigation percentage."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 9,
+      "source_field": "Infobox Creature.illusionable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states no.",
+      "destination": "/monster/creature/flags/illusionable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 34,
+      "source_field": "Infobox Creature.senseinvis",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states yes.",
+      "destination": "/monster/behavior/targeting/sense_invisible"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 29,
+      "source_field": "Infobox Creature.pushable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states no.",
+      "destination": "/monster/behavior/movement/pushable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 30,
+      "source_field": "Infobox Creature.pushobjects",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states yes.",
+      "destination": "/monster/behavior/movement/push_items"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 1,
+      "source_field": "Infobox Creature.runsat",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No confirmed flee health."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 31,
+      "source_field": "Infobox Creature.walksaround",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Fire, Energy."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 32,
+      "source_field": "Infobox Creature.walksthrough",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Poison."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 31,
+      "source_field": "Infobox Creature.walksaround",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki lists this field under walksaround.",
+      "destination": "/monster/behavior/movement/field_permissions/energy"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 31,
+      "source_field": "Infobox Creature.walksaround",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki lists this field under walksaround.",
+      "destination": "/monster/behavior/movement/field_permissions/fire"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 32,
+      "source_field": "Infobox Creature.walksthrough",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki lists this field under walksthrough.",
+      "destination": "/monster/behavior/movement/field_permissions/poison"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 7,
+      "source_field": "Infobox Creature.summon",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states --.",
+      "destination": "/monster/creature/summoning/summonable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 8,
+      "source_field": "Infobox Creature.convince",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states --.",
+      "destination": "/monster/creature/summoning/convinceable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 44,
+      "source_field": "Infobox Creature.healMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states 100%?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 35,
+      "source_field": "Infobox Creature.physicalDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 36,
+      "source_field": "Infobox Creature.earthDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "80 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 37,
+      "source_field": "Infobox Creature.fireDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "100 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/1"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 38,
+      "source_field": "Infobox Creature.deathDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '50%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 39,
+      "source_field": "Infobox Creature.energyDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "80 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/2"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 40,
+      "source_field": "Infobox Creature.holyDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 41,
+      "source_field": "Infobox Creature.iceDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "90 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/3"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 42,
+      "source_field": "Infobox Creature.hpDrainDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 43,
+      "source_field": "Infobox Creature.drownDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 34,
+      "source_field": "Infobox Creature.senseinvis",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The repository converter links vision of invisible targets to invisible condition immunity.",
+      "destination": "/monster/creature/immunities/conditions/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 33,
+      "source_field": "Infobox Creature.paraimmune",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed paralysis immunity."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 28,
+      "source_field": "Infobox Creature.maxdmg",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states ?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 15,
+      "source_field": "Infobox Creature.bosstiaryclass",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states Archfoe.",
+      "destination": "/monster/creature/bosstiary/category"
+    },
+    {
+      "source_index": 4,
+      "source_file": "Template:Bosstiary Table",
+      "source_line": 22,
+      "source_field": "archfoe.prowess_kills",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Published threshold or point award for this boss category.",
+      "destination": "/monster/creature/bosstiary/prowess_kills"
+    },
+    {
+      "source_index": 4,
+      "source_file": "Template:Bosstiary Table",
+      "source_line": 23,
+      "source_field": "archfoe.expertise_kills",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Published threshold or point award for this boss category.",
+      "destination": "/monster/creature/bosstiary/expertise_kills"
+    },
+    {
+      "source_index": 4,
+      "source_file": "Template:Bosstiary Table",
+      "source_line": 24,
+      "source_field": "archfoe.mastery_kills",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Published threshold or point award for this boss category.",
+      "destination": "/monster/creature/bosstiary/mastery_kills"
+    },
+    {
+      "source_index": 4,
+      "source_file": "Template:Bosstiary Table",
+      "source_line": 25,
+      "source_field": "archfoe.prowess_points",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Published threshold or point award for this boss category.",
+      "destination": "/monster/creature/bosstiary/prowess_points"
+    },
+    {
+      "source_index": 4,
+      "source_file": "Template:Bosstiary Table",
+      "source_line": 25,
+      "source_field": "archfoe.expertise_points",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Published threshold or point award for this boss category.",
+      "destination": "/monster/creature/bosstiary/expertise_points"
+    },
+    {
+      "source_index": 4,
+      "source_file": "Template:Bosstiary Table",
+      "source_line": 25,
+      "source_field": "archfoe.mastery_points",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Published threshold or point award for this boss category.",
+      "destination": "/monster/creature/bosstiary/mastery_points"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Cast timings, probabilities or exact mechanics are missing. Source list: {{Ability List\n |{{Melee|0-300}}\n |{{Ability|Bleeding Beam||element=bleeding\n  |scene={{Scene|spell=3sqmbeam|effect=Explosion Effect|caster=Owin (Creature)|caster_name=Owin|look_direction=east}}}}\n |{{Debuff|[[Sudden Death]]|shielding=yes}}\n |{{Ability|Puff Up|unknown maybe buff|element=?\n  |scene={{Scene|spell=buffspell|effect=Steam Effect|caster=Owin (Creature)|caster_name=Owin|look_direction=south|effect_on_caster=yes}}}}\n |{{Debuff|Red Sparkles Bomb|melee=yes|distance=yes\n  |scene={{Scene|spell=2sqmballtarget|effect=Red Sparkles Effect|caster=Owin (Creature)|caster_name=Owin}}}}\n |{{Haste\n  |scene={{Scene|spell=buffspell|effect=Green Sparkles Effect|caster=Wereboar|caster_name=Owin|look_direction=south|effect_on_caster=yes}}}}\n}}"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Melee 0-300. Timing is supplied by repository defaults.",
+      "destination": "/monster/behavior/attacks/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Melee 0-300. Uses its stated geometry where available and the converter fallback otherwise.",
+      "destination": "/dependencies/abilities/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Melee 0-300. Effect and element are stated or follow the named Wiki ability template.",
+      "destination": "/dependencies/effects/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Melee 0-300. Source gives a hit or healing range.",
+      "destination": "/dependencies/formulas/0"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 842,
+      "source_field": "interval_ms",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository schedule fallback.",
+      "destination": "/monster/behavior/attacks/0/interval_ms"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 838,
+      "source_field": "chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository schedule fallback.",
+      "destination": "/monster/behavior/attacks/0/chance_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2662,
+      "source_field": "geometry",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository melee uses adjacent tile targeting with no direction.",
+      "destination": "/dependencies/abilities/0"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2658,
+      "source_field": "mitigated_by",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository physical damage mitigation mapping.",
+      "destination": "/dependencies/effects/0/mitigated_by"
+    },
+    {
+      "source_index": 5,
+      "source_file": "Template:Melee",
+      "source_line": 7,
+      "source_field": "Melee default element",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Melee defaults to physical damage in the Wiki template.",
+      "destination": "/dependencies/effects/0/damage_type"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Bleeding Beam is observed. Its effect has insufficient data for a Monster effect definition."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Sudden Death is observed. Its effect has insufficient data for a Monster effect definition."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Puff Up unknown maybe buff is observed. Its effect has insufficient data for a Monster effect definition."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Red Sparkles Bomb is observed. Its effect has insufficient data for a Monster effect definition."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Haste. Timing is supplied by repository defaults.",
+      "destination": "/monster/behavior/defenses/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Haste. Uses its stated geometry where available and the converter fallback otherwise.",
+      "destination": "/dependencies/abilities/1"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Haste. Effect and element are stated or follow the named Wiki ability template.",
+      "destination": "/dependencies/effects/1"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 842,
+      "source_field": "interval_ms",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository schedule fallback.",
+      "destination": "/monster/behavior/defenses/0/interval_ms"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 838,
+      "source_field": "chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository schedule fallback.",
+      "destination": "/monster/behavior/defenses/0/chance_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2694,
+      "source_field": "range_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Uses the stated setting when the Wiki provides it. Omitted source settings follow the converter.",
+      "destination": "/dependencies/abilities/1/range_tiles"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2274,
+      "source_field": "needs_target",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Uses the stated setting when the Wiki provides it. Omitted source settings follow the converter.",
+      "destination": "/dependencies/abilities/1/needs_target"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2274,
+      "source_field": "needs_direction",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Unstated directional geometry defaults to false.",
+      "destination": "/dependencies/abilities/1/needs_direction"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2705,
+      "source_field": "duration_ms",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for an unstated fixed condition duration.",
+      "destination": "/dependencies/effects/1/duration_ms"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 53,
+      "source_field": "Infobox Creature.loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed standard drops. The Global loot roll algorithm and exact probabilities are unknown.",
+      "destination": "/monster/creature/loot"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1174,
+      "source_field": "algorithm",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses the independent Bernoulli schema for base loot.",
+      "destination": "/monster/loot/algorithm"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 53,
+      "source_field": "Infobox Creature.loot",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "The page supplies drop names and sometimes quantities or rarity classes. The roll algorithm, exact probabilities and duplicate-suppression behavior remain unknown."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 54,
+      "source_field": "Loot Item.Gold Coin",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|1-117+|Gold Coin}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/0"
+    },
+    {
+      "source_index": 6,
+      "source_file": "Gold Coin",
+      "source_line": 5,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3031.",
+      "destination": "/monster/loot/entries/0/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-17500-17999.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3031].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/0/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 54,
+      "source_field": "Loot Item.Gold Coin.quantity",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Qualifier in '1-117+' leaves the exact upper bound unknown. The observation is retained on the source row."
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 7,
+      "source_field": "Loot2.Gold Coin",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 10.8 sample: 219 observed drops in 219 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/0/probability_percent"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 7,
+      "source_field": "Loot2.Gold Coin.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1-117 fills the unstated bound.",
+      "destination": "/monster/loot/entries/0/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/0/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 55,
+      "source_field": "Loot Item.Platinum Coin",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|1-7|Platinum Coin}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/1"
+    },
+    {
+      "source_index": 8,
+      "source_file": "Platinum Coin",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3035.",
+      "destination": "/monster/loot/entries/1/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-17500-17999.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3035].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/1/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 9,
+      "source_field": "Loot2.Platinum Coin",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 10.8 sample: 219 observed drops in 219 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/1/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/1/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 56,
+      "source_field": "Loot Item.Ultimate Health Potion",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|1-2|Ultimate Health Potion}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/2"
+    },
+    {
+      "source_index": 9,
+      "source_file": "Ultimate Health Potion",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 7643.",
+      "destination": "/monster/loot/entries/2/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-31500-31999.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i7643].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/2/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 15,
+      "source_field": "Loot2.Ultimate Health Potion",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 10.8 sample: 53 observed drops in 219 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/2/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/2/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 57,
+      "source_field": "Loot Item.Strong Health Potion",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|1-5|Strong Health Potion}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/3"
+    },
+    {
+      "source_index": 10,
+      "source_file": "Strong Health Potion",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 236.",
+      "destination": "/monster/loot/entries/3/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-12500-12999.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i236].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/3/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 13,
+      "source_field": "Loot2.Strong Health Potion",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 10.8 sample: 165 observed drops in 219 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/3/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/3/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 58,
+      "source_field": "Loot Item.Brown Mushroom",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|1-2|Brown Mushroom}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/4"
+    },
+    {
+      "source_index": 11,
+      "source_file": "Brown Mushroom",
+      "source_line": 5,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3725.",
+      "destination": "/monster/loot/entries/4/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-22000-22499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3725].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/4/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 12,
+      "source_field": "Loot2.Brown Mushroom",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 10.8 sample: 168 observed drops in 219 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/4/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/4/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 59,
+      "source_field": "Loot Item.Wereboar Hooves",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Wereboar Hooves}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/5"
+    },
+    {
+      "source_index": 12,
+      "source_file": "Wereboar Hooves",
+      "source_line": 4,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 22053.",
+      "destination": "/monster/loot/entries/5/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-11000-11499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i22053].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: false.",
+      "destination": "/monster/loot/entries/5/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 10,
+      "source_field": "Loot2.Wereboar Hooves",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Archived 10.8 sample: 219 observed drops in 219 kills. Sample is below the adoption threshold or has inconsistent totals."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 889,
+      "source_field": "min_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/5/min_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/5/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/5/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/5/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 60,
+      "source_field": "Loot Item.Wereboar Tusks",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Wereboar Tusks}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/6"
+    },
+    {
+      "source_index": 13,
+      "source_file": "Wereboar Tusks",
+      "source_line": 4,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 22054.",
+      "destination": "/monster/loot/entries/6/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-11000-11499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i22054].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: false.",
+      "destination": "/monster/loot/entries/6/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 11,
+      "source_field": "Loot2.Wereboar Tusks",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Archived 10.8 sample: 219 observed drops in 219 kills. Sample is below the adoption threshold or has inconsistent totals."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 889,
+      "source_field": "min_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/6/min_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/6/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/6/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/6/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 61,
+      "source_field": "Loot Item.Moonlight Crystals",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Moonlight Crystals}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/7"
+    },
+    {
+      "source_index": 14,
+      "source_file": "Moonlight Crystals",
+      "source_line": 5,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 22083.",
+      "destination": "/monster/loot/entries/7/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-11000-11499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i22083].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: false.",
+      "destination": "/monster/loot/entries/7/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 8,
+      "source_field": "Loot2.Moonlight Crystals",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Archived 10.8 sample: 219 observed drops in 219 kills. Sample is below the adoption threshold or has inconsistent totals."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 889,
+      "source_field": "min_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/7/min_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/7/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/7/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/7/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 62,
+      "source_field": "Loot Item.Fur Armor",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Fur Armor}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/8"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Fur Armor",
+      "source_line": 5,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 22085.",
+      "destination": "/monster/loot/entries/8/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-11000-11499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i22085].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: false.",
+      "destination": "/monster/loot/entries/8/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 19,
+      "source_field": "Loot2.Fur Armor",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Archived 10.8 sample: 9 observed drops in 219 kills. Sample is below the adoption threshold or has inconsistent totals."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 889,
+      "source_field": "min_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/8/min_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/8/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/8/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/8/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 63,
+      "source_field": "Loot Item.Furry Club",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Furry Club}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/9"
+    },
+    {
+      "source_index": 16,
+      "source_file": "Furry Club",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 7432.",
+      "destination": "/monster/loot/entries/9/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-31000-31499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i7432].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: false.",
+      "destination": "/monster/loot/entries/9/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 14,
+      "source_field": "Loot2.Furry Club",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 10.8 sample: 88 observed drops in 219 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/9/probability_percent"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 14,
+      "source_field": "Loot2.Furry Club.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/9/min_count"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 14,
+      "source_field": "Loot2.Furry Club.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/9/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/9/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 64,
+      "source_field": "Loot Item.Stone Skin Amulet",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Stone Skin Amulet}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/10"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Stone Skin Amulet",
+      "source_line": 5,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3081.",
+      "destination": "/monster/loot/entries/10/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-18000-18499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3081].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/10/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 17,
+      "source_field": "Loot2.Stone Skin Amulet",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 10.8 sample: 38 observed drops in 219 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/10/probability_percent"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 17,
+      "source_field": "Loot2.Stone Skin Amulet.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/10/min_count"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 17,
+      "source_field": "Loot2.Stone Skin Amulet.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/10/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/10/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 65,
+      "source_field": "Loot Item.Werewolf Amulet",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Werewolf Amulet}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/11"
+    },
+    {
+      "source_index": 18,
+      "source_file": "Werewolf Amulet",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 22060.",
+      "destination": "/monster/loot/entries/11/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-11000-11499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i22060].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: false.",
+      "destination": "/monster/loot/entries/11/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 20,
+      "source_field": "Loot2.Werewolf Amulet",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Archived 10.8 sample: 5 observed drops in 219 kills. Sample is below the adoption threshold or has inconsistent totals."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 889,
+      "source_field": "min_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/11/min_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/11/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/11/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/11/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 66,
+      "source_field": "Loot Item.Wereboar Trophy",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Wereboar Trophy}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/12"
+    },
+    {
+      "source_index": 19,
+      "source_file": "Wereboar Trophy",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 22102.",
+      "destination": "/monster/loot/entries/12/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-11000-11499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i22102].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: false.",
+      "destination": "/monster/loot/entries/12/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 21,
+      "source_field": "Loot2.Wereboar Trophy",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Archived 10.8 sample: 4 observed drops in 219 kills. Sample is below the adoption threshold or has inconsistent totals."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 889,
+      "source_field": "min_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/12/min_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/12/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/12/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/12/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 67,
+      "source_field": "Loot Item.Wereboar Loincloth",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Wereboar Loincloth}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/13"
+    },
+    {
+      "source_index": 20,
+      "source_file": "Wereboar Loincloth",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 22087.",
+      "destination": "/monster/loot/entries/13/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-11000-11499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i22087].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: false.",
+      "destination": "/monster/loot/entries/13/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 16,
+      "source_field": "Loot2.Wereboar Loincloth",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 10.8 sample: 45 observed drops in 219 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/13/probability_percent"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 16,
+      "source_field": "Loot2.Wereboar Loincloth.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/13/min_count"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 16,
+      "source_field": "Loot2.Wereboar Loincloth.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/13/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/13/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 68,
+      "source_field": "Loot Item.Berserk Potion",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Berserk Potion}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/14"
+    },
+    {
+      "source_index": 21,
+      "source_file": "Berserk Potion",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 7439.",
+      "destination": "/monster/loot/entries/14/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-31000-31499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i7439].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/14/item"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 18,
+      "source_field": "Loot2.Berserk Potion",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived 10.8 sample: 11 observed drops in 219 kills. Repository D23 estimate, rounded half-even to 0.0001 percent.",
+      "destination": "/monster/loot/entries/14/probability_percent"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 18,
+      "source_field": "Loot2.Berserk Potion.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/14/min_count"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Loot Statistics:Owin (Creature)",
+      "source_line": 18,
+      "source_field": "Loot2.Berserk Potion.amount",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed quantity 1 fills the unstated bound.",
+      "destination": "/monster/loot/entries/14/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/14/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Owin (Creature)",
+      "source_line": 3,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Inspection is derived from the selected name and the Wiki article, following the Dark Merudri authoring rule.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 38,
+      "source_field": "description",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki authoring convention concatenates article and actual name.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 921,
+      "source_field": "speed",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated speed.",
+      "destination": "/monster/creature/stats/speed"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "armor",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated armor.",
+      "destination": "/monster/creature/stats/armor"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "defense",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated defense.",
+      "destination": "/monster/creature/stats/defense"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 923,
+      "source_field": "critical_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated critical_chance_percent.",
+      "destination": "/monster/creature/stats/critical_chance_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 50,
+      "source_field": "initial_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The wiki-authored creature starts at the adopted maximum HP. Initial HP is a derivation.",
+      "destination": "/monster/creature/stats/initial_health"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 925,
+      "source_field": "attackable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated attackable.",
+      "destination": "/monster/creature/flags/attackable"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 926,
+      "source_field": "health_hidden",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated health_hidden.",
+      "destination": "/monster/creature/flags/health_hidden"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 928,
+      "source_field": "is_familiar",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated is_familiar.",
+      "destination": "/monster/creature/summoning/is_familiar"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "can_walk",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated can_walk.",
+      "destination": "/monster/behavior/movement/can_walk"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "pass_through",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated pass_through.",
+      "destination": "/monster/behavior/movement/pass_through"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_creatures",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated push_creatures.",
+      "destination": "/monster/behavior/movement/push_creatures"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "hostile",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated hostile.",
+      "destination": "/monster/behavior/targeting/hostile"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "can_target",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated can_target.",
+      "destination": "/monster/behavior/targeting/can_target"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1053,
+      "source_field": "target_distance_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated target_distance_tiles.",
+      "destination": "/monster/behavior/targeting/target_distance_tiles"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1054,
+      "source_field": "static_attack_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated static_attack_chance_percent.",
+      "destination": "/monster/behavior/targeting/static_attack_chance_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1055,
+      "source_field": "flee_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated flee_health.",
+      "destination": "/monster/behavior/targeting/flee_health"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "damage_reflection",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved modifiers of this kind.",
+      "destination": "/monster/creature/damage_reflection"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "healing_from_damage",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved modifiers of this kind.",
+      "destination": "/monster/creature/healing_from_damage"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "damage_types",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No confirmed immunities in this group.",
+      "destination": "/monster/creature/immunities/damage_types"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No additional source-qualified entries. Encounter bindings are outside this authoring scope.",
+      "destination": "/monster/behavior/event_bindings"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "visual_effect_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved appearance components.",
+      "destination": "/monster/presentation/appearance/visual_effect_bindings"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "level",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository fallback for no confirmed light level.",
+      "destination": "/monster/presentation/light/level"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository fallback for no confirmed audio bindings.",
+      "destination": "/monster/presentation/audio/event_bindings"
+    }
+  ]
+}

@@ -42,6 +42,11 @@ fn catalogue() -> wire::Reply {
 }
 type Fixture = (App, CommandsReceiver, Outbox, Entity);
 fn app() -> Result<Fixture, Box<dyn std::error::Error>> {
+    app_with_catalogue(&catalogue())
+}
+fn app_with_catalogue(
+    initial_catalogue: &wire::Reply,
+) -> Result<Fixture, Box<dyn std::error::Error>> {
     let (link, mut commands, outbox) = play_channel();
     outbox.bevy_market_initialize(true);
     link.market_set_open(true);
@@ -50,7 +55,7 @@ fn app() -> Result<Fixture, Box<dyn std::error::Error>> {
         page: 0
     }));
     let command = feature(&mut commands)?;
-    outbox.bevy_market_reply(&command, &result(&catalogue())?);
+    outbox.bevy_market_reply(&command, &result(initial_catalogue)?);
     let mut host = HostOwner::new(None)?;
     host.play = Some(crate::bevy_shell::owner::ActivePlay {
         view: PlayView::new(TileCoord::new(100, 100), 7, &[])?,
@@ -95,6 +100,35 @@ fn sync(app: &mut App) -> TestResult {
         .link
         .market_panel();
     app.world_mut().resource_mut::<State>().seen = Some(panel);
+    Ok(())
+}
+#[test]
+fn closing_native_market_returns_to_open_stash() -> TestResult {
+    let (mut app, mut commands, outbox, root) = app()?;
+    outbox.bevy_stash_initialize(true);
+    {
+        let mut host = app.world_mut().non_send_mut::<HostOwner>();
+        let play = host.play.as_ref().ok_or("play")?;
+        play.link.market_set_open(false);
+        play.link.open_stash();
+        assert!(play.link.stash_panel().open);
+        open(&mut host);
+        let play = host.play.as_ref().ok_or("play")?;
+        assert!(play.link.market_panel().open);
+        assert!(!play.link.stash_panel().open);
+    }
+    assert!(outbox.stash_fixture_request(commands.try_recv()?).is_some());
+    sync(&mut app)?;
+    let close = button(&mut app, root, Kind::Close)?;
+    app.world_mut().trigger(Activate { entity: close });
+    let play = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?;
+    assert!(!play.link.market_panel().open);
+    assert!(play.link.stash_panel().open);
     Ok(())
 }
 #[test]
@@ -350,6 +384,8 @@ mod lifecycle;
 mod offers;
 mod purchase;
 
+mod r59_navigation;
+mod r59_refusals;
 mod statistics;
 
 #[test]

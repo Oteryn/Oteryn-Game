@@ -43,6 +43,10 @@ pub fn overview_cards(p: &CyclopediaCharacterPanel) -> Vec<(&'static str, String
     {
         cards.push(("Vocation", title.into()));
     }
+    if let Some(speed) = p.movement_speed {
+        cards.push((tr!("Speed"), speed.current.to_string()));
+        cards.push((tr!("Base speed"), speed.base.to_string()));
+    }
     cards
 }
 fn general_cards(

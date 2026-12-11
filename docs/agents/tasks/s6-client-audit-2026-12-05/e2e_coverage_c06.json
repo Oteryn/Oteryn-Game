@@ -1,0 +1,73 @@
+[
+ {
+  "id": "L13-307",
+  "result": "blocked",
+  "note": "no production-entry test: injected reducer results bypass session sequence and command-id admission"
+ },
+ {
+  "id": "L13-308",
+  "test": "oteryn_client::bevy_shell::game_ui::bosstiary::tests::audit_cases::bosstiary_entry_changed_keeps_second_progress_and_tracker_counts_it_once_observed_defect_l13_308",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. A delayed older catalogue command result replaces the newer progress."
+ },
+ {
+  "id": "L13-309",
+  "test": "oteryn_client::bevy_shell::audio::tests::single_sound_preserves_source_and_identity_and_is_consumed_once",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Encoded single-sound batches retain cue/source and drain once across presentation ticks."
+ },
+ {
+  "id": "L13-310",
+  "test": "oteryn_client::bevy_shell::audio::tests::double_sound_remains_paired_and_plays_neither_half_twice",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. One encoded paired sound reduces to both ordered cues and drains once."
+ },
+ {
+  "id": "L13-311",
+  "test": "oteryn_client::bevy_shell::audio::tests::ambient_updates_recover_latest_area_then_silence_without_retaining_old_area",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The retained ambient reducer replaces older area cues with the latest explicit silence."
+ },
+ {
+  "id": "L13-312",
+  "test": "oteryn_client::bevy_shell::audio::tests::music_replacement_and_stop_do_not_accept_a_delayed_stale_frame_observed_defect_l13_312",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. There is no music frame or ordering fence; a delayed old loop accepted after stop restarts it."
+ },
+ {
+  "id": "L13-313",
+  "test": null,
+  "result": "blocked",
+  "note": "hollow test checked login music on a fresh fixture with no recovery input"
+ },
+ {
+  "id": "L13-314",
+  "test": "oteryn_client::bevy_shell::game_ui::feature_dialogs::banner_queue::tests::typed_banners_retain_subtype_and_queue_in_accepted_arrival_order_once_observed_defect_l13_314",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The queue preserves accepted arrival order once, but receives generic strings rather than typed promotion/death/weekly frames."
+ },
+ {
+  "id": "L13-315",
+  "test": "oteryn_client::bevy_shell::game_ui::feature_dialogs::banner_queue::tests::cosmetic_unlocks_converge_with_owned_gallery_after_dropped_banner_observed_defect_l13_315",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Owned-gallery refresh converges, but consuming/loss of its transient unlock string is not recovered."
+ },
+ {
+  "id": "L13-316",
+  "test": "oteryn_client::play::tests::feature_local_reference_preferences::screenshots::level_progress_and_typed_level_up_capture_recover_once_after_reconnect_observed_defect_l13_316",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Final level progress captures once in-session; reconnect has no durable typed level-up event to recover."
+ },
+ {
+  "id": "L13-317",
+  "test": "oteryn_client::play::tests::feature_local_reference_preferences::screenshots::reordered_skill_progress_and_skill_up_banner_capture_final_skill_once_observed_defect_l13_317",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The final skill state is reduced, but no typed skill-up banner frame exists to correlate across reordering."
+ },
+ {
+  "id": "L13-318",
+  "test": null,
+  "result": "blocked",
+  "note": "hollow test asserted race completion after zero race-completion inputs"
+ }
+]

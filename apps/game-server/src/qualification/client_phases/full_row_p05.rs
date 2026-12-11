@@ -93,7 +93,11 @@ async fn command(
         None
     } else {
         Some(
-            full::decode_reply(&response.payload).map_err(|error| StepFailure {
+            oteryn_dev_client::client_runtime::task_board::decode_full_reply(
+                &response.payload,
+                client.selected_capabilities(),
+            )
+            .map_err(|error| StepFailure {
                 step: 1,
                 observed: format!(
                     "action-{action}-status-{:?}-decode-{error:?}",
@@ -353,7 +357,7 @@ pub(super) fn canonical_races()
         std::sync::LazyLock::new(|| {
             let mut races: Vec<_> =
                 crate::content::canonical_bestiary_rows(crate::content::ProjectEvidenceLimits {
-                    max_documents: 5,
+                    max_documents: 6,
                     max_document_bytes: 2_500_000,
                     max_total_bytes: 8_000_000,
                     max_json_depth: 10,

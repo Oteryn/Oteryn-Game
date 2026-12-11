@@ -10,19 +10,25 @@ use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
 };
 
+#[path = "client_e2e/w19b.rs"]
+mod client_e2e;
+
 #[derive(Clone, Copy)]
 enum Case {
+    Client,
     GroundPlant,
     GroundPreserve,
     NestedCarriedPlant,
     CarriedPreserve,
+    GroundRollback,
+    CarriedRollback,
 }
 impl Case {
     fn preserve(self) -> bool {
         matches!(self, Self::GroundPreserve | Self::CarriedPreserve)
     }
     fn carried(self) -> bool {
-        matches!(self, Self::NestedCarriedPlant | Self::CarriedPreserve)
+        matches!(self, Self::Client | Self::NestedCarriedPlant | Self::CarriedPreserve | Self::CarriedRollback)
     }
     fn nested(self) -> bool {
         matches!(self, Self::NestedCarriedPlant)
@@ -253,7 +259,7 @@ fn scenario(case: Case) -> TestResult {
             .freeze_map_item_mint(owner.character, owner.holder, fence, request)
             .await
             .map_err(debug)?;
-        let permit = owner.spell_lane_permit().await.ok_or("pot lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("pot lane")?;
         let minted = owner
             .root
             .commit_map_item_mint(
@@ -347,6 +353,19 @@ fn scenario(case: Case) -> TestResult {
             )
             .map_err(debug)?;
         }
+        if matches!(case, Case::Client) {
+            let definitions = [
+                reference(&seed_key).ok_or("planting seed")?,
+                reference(water).ok_or("empty pot")?,
+                reference("oteryn:item.tibia.i14031").ok_or("planted pot")?,
+            ];
+            let result = client_e2e::exercise(&harness, &owner, admitted, definitions).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            harness.cleanup().await?;
+            return result;
+        }
         let intent = UseIntent {
             target: UseTarget::Item(std::num::NonZeroU64::new(1).ok_or("seed handle")?),
             use_with: None,
@@ -357,6 +376,10 @@ fn scenario(case: Case) -> TestResult {
         };
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
         let command = if case.nested() { 2 } else { 1 };
+        if matches!(case, Case::GroundRollback | Case::CarriedRollback) {
+            sqlx::raw_sql("CREATE FUNCTION receipt_rollback() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'definitive COMMIT rollback' USING ERRCODE='25P04'; END $$;
+CREATE CONSTRAINT TRIGGER receipt_rollback AFTER INSERT ON game_item_consume_transform_records DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION receipt_rollback();").execute(&harness.pool).await?;
+        }
         let (end, result, actual) = super::rust_lottery_fixtures::exchange(
             &owner,
             admitted,
@@ -366,6 +389,12 @@ fn scenario(case: Case) -> TestResult {
             reference(water),
         )
         .await?;
+        if matches!(case, Case::GroundRollback | Case::CarriedRollback) {
+            assert_eq!(result, UseDisposition::Rejected);
+            let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_consume_transform_records").fetch_one(&harness.pool).await?;
+            assert_eq!(receipts, 0, "a rolled-back planting has no receipt");
+            return Ok(());
+        }
         assert_eq!(result, UseDisposition::Committed);
         let retired:(i64,i16)=sqlx::query_as("SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
             .bind(minted.item_instance_id.as_slice()).fetch_one(&harness.pool).await?;
@@ -484,4 +513,15 @@ fn scenario(case: Case) -> TestResult {
         );
         harness.cleanup().await
     })
+}
+
+#[test]
+fn receipt_all_ground_planting_commit_25p04_is_definitive_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() { return Ok(()); }
+    run_case(Case::GroundRollback)
+}
+#[test]
+fn receipt_all_carried_planting_commit_25p04_is_definitive_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() { return Ok(()); }
+    run_case(Case::CarriedRollback)
 }

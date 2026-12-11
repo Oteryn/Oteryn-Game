@@ -1,4 +1,8 @@
 //! Native dispatch boundary for Gem Atelier/Fragment Workshop commands.
+use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, command_refusal_detail_selected};
+
+use crate::durability::character_atelier::{AtelierRefusalReply, EncodeAtelierRefusal};
+use crate::durability::character_wheel::EncodeVesselRefusal;
 
 #[path = "atelier/resources.rs"]
 mod resources;
@@ -35,8 +39,20 @@ pub enum GemBuildOutcome {
 #[derive(Debug)]
 pub enum AtelierWireReply {
     Rejected,
+    RejectedWithDetail(RefusalDetail),
     Payload(Vec<u8>),
+    RecordedRefusal(AtelierRefusalReply),
+    RefusedPayload(Vec<u8>, RefusalDetail),
     Unavailable,
+}
+
+impl AtelierWireReply {
+    fn payload(bytes: Vec<u8>, refusal: Option<RefusalDetail>) -> Self {
+        match refusal {
+            Some(reason) => Self::RefusedPayload(bytes, reason),
+            None => Self::Payload(bytes),
+        }
+    }
 }
 
 impl super::ComposedFreshAdmission<'_, '_, '_> {
@@ -49,10 +65,25 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         use oteryn_protocol_oteryn::atelier::v2 as wire;
         if (wire::COMMAND_TYPE_ATELIER_V2_QUERY..=wire::COMMAND_TYPE_ATELIER_V2_RESHAPE)
             .contains(&kind)
+            || kind == wire::COMMAND_TYPE_RESOLVE_RESHAPE
         {
-            self.atelier_v2_wire(admitted, kind, payload).await
+            match self.atelier_v2_wire(admitted, kind, payload).await {
+                AtelierWireReply::RejectedWithDetail(_)
+                    if !command_refusal_detail_selected(
+                        admitted.continuity.selected_capabilities.as_slice(),
+                    ) =>
+                {
+                    AtelierWireReply::Rejected
+                }
+                reply => reply,
+            }
         } else {
-            self.atelier_v1_wire(admitted, kind, payload).await
+            match self.atelier_v1_wire(admitted, kind, payload).await {
+                AtelierWireReply::RejectedWithDetail(_) => AtelierWireReply::Rejected,
+                AtelierWireReply::RefusedPayload(bytes, _) => AtelierWireReply::Payload(bytes),
+                AtelierWireReply::RecordedRefusal(reply) => AtelierWireReply::Payload(reply.legacy),
+                reply => reply,
+            }
         }
     }
 
@@ -71,12 +102,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             return AtelierWireReply::Rejected;
         }
         let Some(expected) = admitted.item_fence else {
-            return AtelierWireReply::Rejected;
+            return AtelierWireReply::RejectedWithDetail(RefusalDetail::AuthorityChanged);
         };
         if expected.game_session_id != admitted.game_session_id
             || expected.connection_generation.get() != admitted.continuity.connection_generation
         {
-            return AtelierWireReply::Rejected;
+            return AtelierWireReply::RejectedWithDetail(RefusalDetail::AuthorityChanged);
         }
         if kind == wire::resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY {
             return self
@@ -85,7 +116,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         }
         // Switch Domain is retired with the gem domain (Winter Update 2026): a capability 148
         // client still decodes it and receives a refusal without any write.
-        let mut refused = false;
+        let mut refusal = None;
         let request = match kind {
             wire::COMMAND_TYPE_ATELIER_QUERY => {
                 if wire::decode_query(payload).is_err() {
@@ -112,7 +143,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     return AtelierWireReply::Rejected;
                 };
                 if matches!(request.mutation, wire::Mutation::SwitchDomain { .. }) {
-                    refused = true;
+                    refusal = Some(RefusalDetail::InvalidRequest);
                     None
                 } else {
                     let Some(mutation) = paid_wire_mutation(request.mutation) else {
@@ -128,7 +159,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             }
             _ => return AtelierWireReply::Rejected,
         };
-        self.atelier_v1_apply(admitted, expected, kind, request, refused)
+        self.atelier_v1_apply(admitted, expected, kind, request, refusal)
             .await
     }
 
@@ -150,12 +181,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         };
         super::npc_command::hireling_services::stash_access(self, actor, command)
             .await
-            .is_some()
+            .is_ok_and(|access| access.is_some())
     }
 
     /// Commits one decoded request through the one Atelier writer and builds the capability
     /// 148 reply. Mod Reshaping (capability 483) enters here with its own decoded request.
-    /// A request that arrives already `refused` is a replay probe: it reaches the writer
+    /// A request that arrives with a refusal is a replay probe: it reaches the writer
     /// without resources, so a committed occurrence replays its receipt and a fresh one is
     /// refused with nothing written.
     pub(super) async fn atelier_v1_apply(
@@ -164,11 +195,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         expected: crate::durability::item_transfer::CurrentCharacterItemFence,
         kind: u32,
         request: Option<crate::durability::character_atelier::AtelierRequest<'static>>,
-        mut refused: bool,
+        mut refusal: Option<RefusalDetail>,
     ) -> AtelierWireReply {
+        use crate::durability::character_progression::CharacterProgressionError as Error;
         use oteryn_protocol_oteryn::atelier as wire;
         let mut recorded = None;
-        let replay_only = refused;
+        let replay_only = refusal.is_some();
         if let Some(request) = request {
             // Rebuilt so the resources may borrow this call's pinned content.
             let mut request = crate::durability::character_atelier::AtelierRequest {
@@ -177,16 +209,19 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 mutation: request.mutation,
                 resources: None,
             };
-            let Some(permit) = self.spell_lane_permit().await else {
+            let Some(permit) = self.optional_spell_lane_permit().await else {
                 return AtelierWireReply::Unavailable;
             };
             {
                 let states = self.states.spell_states.lock().await;
-                if admitted.runtime_actor.is_none_or(|actor| {
-                    states.is_dead(actor)
-                        || states.has_pending_spell_commit(actor, admitted.game_session_id)
-                }) {
-                    return AtelierWireReply::Rejected;
+                let Some(actor) = admitted
+                    .runtime_actor
+                    .filter(|actor| !states.is_dead(*actor))
+                else {
+                    return AtelierWireReply::RejectedWithDetail(RefusalDetail::AuthorityChanged);
+                };
+                if states.has_pending_spell_commit(actor, admitted.game_session_id) {
+                    return AtelierWireReply::RejectedWithDetail(RefusalDetail::Busy);
                 }
             }
             // A Steward hireling serving an open stash grants the same stash access as a
@@ -194,6 +229,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             let reshape = matches!(
                 request.mutation,
                 crate::durability::character_atelier::AtelierMutation::Reshape { .. }
+                    | crate::durability::character_atelier::AtelierMutation::OfferReshape { .. }
             );
             let hireling_stash = reshape
                 && !replay_only
@@ -204,20 +240,23 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                         Some(expected),
                     )
                     .await;
-            let backpack = match self
-                .root
-                .read_character_backpack(self.character, expected.character_id)
-                .await
-            {
-                Ok(backpack) => backpack,
-                Err(_) => return AtelierWireReply::Unavailable,
+            let backpack = if kind == wire::v2::COMMAND_TYPE_RESOLVE_RESHAPE {
+                None
+            } else {
+                match self
+                    .root
+                    .read_character_backpack(self.character, expected.character_id)
+                    .await
+                {
+                    Ok(backpack) => backpack,
+                    Err(_) => return AtelierWireReply::Unavailable,
+                }
             };
             let content = self
                 .active_generation
                 .and_then(crate::content::ActiveGeneration::native_gameplay)
                 .map(|native| {
-                    super::item_ref_admission::NativeItemWeights(native)
-                        .with_wheel(self.premium_coordinator)
+                    super::item_ref_admission::NativeItemWeights(native).for_admission(self)
                 });
             {
                 let mut runtime = self.runtime.lock().await;
@@ -238,10 +277,15 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                                         == expected.character_id.as_bytes()
                                         && lease.generation() == expected.character_lease_generation
                                 })
-                            && runtime.assert_actor_spell_unreserved(actor).is_ok()
                     })
                 {
-                    return AtelierWireReply::Rejected;
+                    return AtelierWireReply::RejectedWithDetail(RefusalDetail::AuthorityChanged);
+                }
+                if admitted
+                    .runtime_actor
+                    .is_some_and(|actor| runtime.assert_actor_spell_unreserved(actor).is_err())
+                {
+                    return AtelierWireReply::RejectedWithDetail(RefusalDetail::Busy);
                 }
                 // Pinned native definitions and the ordinary backpack/coin owner supply all
                 // economic facts. Missing resources do not hide an already committed receipt.
@@ -272,32 +316,60 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     );
                 }
             }
+            let at_temple = if request.mutation.is_paid() {
+                let Some(actor) = admitted.runtime_actor else {
+                    return AtelierWireReply::Rejected;
+                };
+                super::wheel_allocation::removal_permitted(self, actor, admitted.game_session_id)
+                    .await
+            } else {
+                false
+            };
             let result = self
                 .commit_wheel_client(
                     admitted.game_session_id,
                     GemBuildCommand::Atelier(request),
-                    false,
+                    at_temple,
                     Some(expected),
+                    refusal,
                 )
                 .await;
             match result {
                 Ok(GemBuildOutcome::Atelier(
-                    crate::durability::character_atelier::AtelierOutcome::Refused,
-                )) => refused = true,
-                Ok(GemBuildOutcome::Atelier(
-                    crate::durability::character_atelier::AtelierOutcome::Committed { state, .. }
-                    | crate::durability::character_atelier::AtelierOutcome::AlreadyCommitted { state, .. },
+                    crate::durability::character_atelier::AtelierOutcome::Refused(reason),
                 )) => {
-                    refused = false;
+                    refusal.get_or_insert_with(|| v2::atelier_refusal(reason));
+                }
+                Ok(GemBuildOutcome::Atelier(
+                    crate::durability::character_atelier::AtelierOutcome::RecordedRefusal(reply),
+                )) => {
+                    return reply.map_or(
+                        AtelierWireReply::Rejected,
+                        AtelierWireReply::RecordedRefusal,
+                    );
+                }
+                Ok(GemBuildOutcome::Atelier(
+                    crate::durability::character_atelier::AtelierOutcome::Committed {
+                        state, ..
+                    }
+                    | crate::durability::character_atelier::AtelierOutcome::AlreadyCommitted {
+                        state,
+                        ..
+                    },
+                )) => {
+                    refusal = None;
                     recorded = Some(state);
                 }
-                Err(crate::durability::character_progression::CharacterProgressionError::InvalidInput
-                    | crate::durability::character_progression::CharacterProgressionError::AuthorityRejected
-                    | crate::durability::character_progression::CharacterProgressionError::ConflictingOccurrence) => return AtelierWireReply::Rejected,
+                Err(Error::AuthorityRejected) => {
+                    return AtelierWireReply::RejectedWithDetail(RefusalDetail::AuthorityChanged);
+                }
+                Err(Error::InvalidInput | Error::ConflictingOccurrence) => {
+                    return AtelierWireReply::RejectedWithDetail(RefusalDetail::InvalidRequest);
+                }
                 _ => return AtelierWireReply::Unavailable,
             }
             if kind == wire::COMMAND_TYPE_ATELIER_MUTATE
-                && !refused
+                && refusal.is_none()
                 && let Some(actor) = admitted.runtime_actor
             {
                 // Carried payment may consume an equipped leaf. Keep the spell lane
@@ -332,6 +404,9 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     .await;
             }
         }
+        if kind == wire::v2::COMMAND_TYPE_RESOLVE_RESHAPE {
+            return AtelierWireReply::payload(vec![u8::from(refusal.is_some())], refusal);
+        }
         let state = recorded.or_else(|| {
             self.states
                 .atelier_sessions
@@ -340,98 +415,31 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 .and_then(|states| states.get(&admitted.game_session_id).cloned().flatten())
         });
         let state = match state {
-            Some(state) => state,
+            Some(state) => Some(state),
             None => match self
                 .root
                 .read_character_atelier(self.character, expected.character_id)
                 .await
             {
-                Ok(Some(state)) => state,
-                // Admission intentionally creates no Atelier row below eligibility. A
-                // selected client may still query the panel; this is a rule refusal,
-                // not a failed storage read or an indeterminate committed mutation.
-                Ok(None) => {
-                    return wire::encode_reply(&wire::AtelierReply {
-                        refused: true,
-                        revision: 0,
-                        gems: Vec::new(),
-                        grades: Vec::new(),
-                        quality_quotes: Vec::new(),
-                        grade_quotes: Vec::new(),
-                    })
-                    .map_or(AtelierWireReply::Unavailable, AtelierWireReply::Payload);
-                }
+                Ok(state) => state,
                 Err(_) => return AtelierWireReply::Unavailable,
             },
         };
-        let (quality_quotes, grade_quotes) = if kind == wire::COMMAND_TYPE_ATELIER_QUERY {
-            let Some(quotes) = atelier_price_quotes() else {
-                return AtelierWireReply::Unavailable;
-            };
-            quotes
-        } else {
-            // Mutation replies are immutable receipt projections. Current prices and
-            // derived vessel flags come from a subsequent live query.
-            (Vec::new(), Vec::new())
+        let Some(reply) = project_atelier_board(
+            state.as_ref(),
+            refusal.is_some(),
+            kind == wire::COMMAND_TYPE_ATELIER_QUERY,
+        ) else {
+            return AtelierWireReply::Unavailable;
         };
-        let grades = if kind == wire::COMMAND_TYPE_ATELIER_QUERY {
-            let Some(grades) = workshop::grades_for_query(&state) else {
-                return AtelierWireReply::Unavailable;
-            };
-            grades
-        } else {
-            state
-                .grades
-                .iter()
-                .map(|(&(kind, mod_id), &grade)| wire::GradeView {
-                    kind: match kind {
-                        oteryn_gameplay_progression::atelier::FragmentKind::Basic => 0,
-                        oteryn_gameplay_progression::atelier::FragmentKind::Supreme => 1,
-                    },
-                    mod_id,
-                    grade,
-                })
-                .collect()
-        };
-        let legacy = oteryn_gameplay_progression::atelier::vessels::legacy_cells(
-            &oteryn_gameplay_progression::atelier::vessels::from_state(&state),
-        );
-        let gems = state
-            .gems
-            .values()
-            .map(|gem| {
-                // Gems have no domain. Capability 148 clients index their four vessel
-                // cells by this field, so a gem in a legacy cell reports that cell. A gem
-                // socketed beyond the four cells stays socketed but is shown unsocketed,
-                // since the client refuses two socketed gems in one cell.
-                let cell = legacy
-                    .iter()
-                    .position(|cell| *cell == Some(gem.id.to_be_bytes()))
-                    .and_then(|cell| u8::try_from(cell).ok());
-                wire::GemView {
-                    id: gem.id.to_be_bytes(),
-                    quality: match gem.quality {
-                        oteryn_gameplay_progression::atelier::GemQuality::Lesser => 0,
-                        oteryn_gameplay_progression::atelier::GemQuality::Regular => 1,
-                        oteryn_gameplay_progression::atelier::GemQuality::Greater => 2,
-                    },
-                    domain: cell.unwrap_or(0),
-                    locked: gem.locked,
-                    vessel: cell.is_some(),
-                    modifiers: gem.mods.clone(),
-                }
-            })
-            .collect();
-        wire::encode_reply(&wire::AtelierReply {
-            refused,
-            revision: state.revision,
-            gems,
-            grades,
-            quality_quotes,
-            grade_quotes,
+        if state.is_none() {
+            refusal.get_or_insert(RefusalDetail::AtelierIneligible);
+        }
+        wire::encode_reply(&reply).map_or(AtelierWireReply::Unavailable, |bytes| {
+            AtelierWireReply::payload(bytes, refusal)
         })
-        .map_or(AtelierWireReply::Unavailable, AtelierWireReply::Payload)
     }
+
     /// Runtime Gem Atelier entry point.
     ///
     /// All player-facing Atelier and vessel commands must enter here rather than calling a
@@ -452,7 +460,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         command: GemBuildCommand<'_>,
     ) -> Result<GemBuildOutcome, crate::durability::character_progression::CharacterProgressionError>
     {
-        self.commit_wheel_client(session, command, false, None)
+        self.commit_wheel_client(session, command, false, None, None)
             .await
     }
 
@@ -462,6 +470,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         command: GemBuildCommand<'_>,
         at_temple: bool,
         expected: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
+        refusal: Option<RefusalDetail>,
     ) -> Result<GemBuildOutcome, crate::durability::character_progression::CharacterProgressionError>
     {
         use crate::durability::character_progression::CharacterProgressionError as Error;
@@ -508,9 +517,18 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 })
             })
         };
+        let encode_atelier = |read, reason| {
+            v2::encode_atelier_refusal(
+                read,
+                ruleset,
+                at_temple,
+                refusal.unwrap_or_else(|| v2::atelier_refusal(reason)),
+            )
+        };
+        let encode_vessel = |read| v2::encode_vessel_refusal(read, ruleset, at_temple);
         let outcome = match command {
-            GemBuildCommand::Atelier(request) => GemBuildOutcome::Atelier(
-                slot.atelier_with_admission(
+            GemBuildCommand::Atelier(request) => slot
+                .atelier_with_admission(
                     self.root,
                     self.character,
                     self.holder,
@@ -519,11 +537,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     std::sync::Arc::clone(ruleset),
                     gate,
                     &admit,
+                    expected.map(|_| &encode_atelier as &EncodeAtelierRefusal<'_>),
                 )
-                .await?,
-            ),
-            GemBuildCommand::Wheel(request) => GemBuildOutcome::Wheel(Box::new(
-                slot.commit_wheel_with_admission(
+                .await
+                .map(GemBuildOutcome::Atelier),
+            GemBuildCommand::Wheel(request) => slot
+                .commit_wheel_with_admission(
                     self.root,
                     self.character,
                     self.holder,
@@ -533,35 +552,112 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                     crate::durability::character_wheel::WheelChangeFacts { at_temple },
                     gate,
                     &admit,
+                    expected.map(|_| &encode_vessel as &EncodeVesselRefusal<'_>),
                 )
-                .await?,
-            )),
+                .await
+                .map(|outcome| GemBuildOutcome::Wheel(Box::new(outcome))),
         };
-        // Reload current committed rows, including on receipt replay after a lost acknowledgement.
-        let allocation = self
+        // Reload current committed rows even when the writer rejected a conflicting
+        // occurrence. If a reload fails, the invalidated projections stay unavailable.
+        let (allocation, atelier) = self
             .root
-            .read_character_wheel(
+            .read_character_gem_build(
                 self.character,
                 fence.character_id,
                 std::sync::Arc::clone(ruleset),
             )
-            .await?;
-        let atelier = self
-            .root
-            .read_character_atelier(self.character, fence.character_id)
-            .await?;
+            .await
+            .map_err(|_| Error::Unavailable(crate::durability::DurabilityError::Unavailable))?;
         self.states
             .atelier_sessions
             .lock()
-            .map_err(|_| Error::InvalidInput)?
+            .map_err(|_| Error::Unavailable(crate::durability::DurabilityError::Unavailable))?
             .insert(session, atelier);
         self.states
             .wheel_sessions
             .lock()
-            .map_err(|_| Error::InvalidInput)?
+            .map_err(|_| Error::Unavailable(crate::durability::DurabilityError::Unavailable))?
             .insert(session, Some(allocation));
-        Ok(outcome)
+        outcome
     }
+}
+
+fn project_atelier_board(
+    state: Option<&AtelierState>,
+    refused: bool,
+    query: bool,
+) -> Option<oteryn_protocol_oteryn::atelier::AtelierReply> {
+    use oteryn_protocol_oteryn::atelier as wire;
+    let Some(state) = state else {
+        return Some(wire::AtelierReply {
+            refused: true,
+            revision: 0,
+            gems: Vec::new(),
+            grades: Vec::new(),
+            quality_quotes: Vec::new(),
+            grade_quotes: Vec::new(),
+        });
+    };
+    let (quality_quotes, grade_quotes) = if query {
+        atelier_price_quotes()?
+    } else {
+        // Mutation replies are immutable receipt projections. Current prices and
+        // derived vessel flags come from a subsequent live query.
+        (Vec::new(), Vec::new())
+    };
+    let grades = if query {
+        workshop::grades_for_query(state)?
+    } else {
+        state
+            .grades
+            .iter()
+            .map(|(&(kind, mod_id), &grade)| wire::GradeView {
+                kind: match kind {
+                    oteryn_gameplay_progression::atelier::FragmentKind::Basic => 0,
+                    oteryn_gameplay_progression::atelier::FragmentKind::Supreme => 1,
+                },
+                mod_id,
+                grade,
+            })
+            .collect()
+    };
+    let legacy = oteryn_gameplay_progression::atelier::vessels::legacy_cells(
+        &oteryn_gameplay_progression::atelier::vessels::from_state(state),
+    );
+    let gems = state
+        .gems
+        .values()
+        .map(|gem| {
+            // Gems have no domain. Capability 148 clients index their four vessel
+            // cells by this field, so a gem in a legacy cell reports that cell. A gem
+            // socketed beyond the four cells stays socketed but is shown unsocketed,
+            // since the client refuses two socketed gems in one cell.
+            let cell = legacy
+                .iter()
+                .position(|cell| *cell == Some(gem.id.to_be_bytes()))
+                .and_then(|cell| u8::try_from(cell).ok());
+            wire::GemView {
+                id: gem.id.to_be_bytes(),
+                quality: match gem.quality {
+                    oteryn_gameplay_progression::atelier::GemQuality::Lesser => 0,
+                    oteryn_gameplay_progression::atelier::GemQuality::Regular => 1,
+                    oteryn_gameplay_progression::atelier::GemQuality::Greater => 2,
+                },
+                domain: cell.unwrap_or(0),
+                locked: gem.locked,
+                vessel: cell.is_some(),
+                modifiers: gem.mods.clone(),
+            }
+        })
+        .collect();
+    Some(wire::AtelierReply {
+        refused,
+        revision: state.revision,
+        gems,
+        grades,
+        quality_quotes,
+        grade_quotes,
+    })
 }
 
 fn atelier_price_quotes() -> Option<(
@@ -669,14 +765,17 @@ fn atelier_wire_resources<'a>(
     use oteryn_gameplay_progression::atelier::{FragmentKind, GemQuality};
     if matches!(
         request.mutation,
-        AtelierMutation::SetLock { .. } | AtelierMutation::Initialize
+        AtelierMutation::SetLock { .. }
+            | AtelierMutation::Initialize
+            | AtelierMutation::ResolveReshape { .. }
     ) {
         return None;
     }
     let supreme = match request.mutation {
         AtelierMutation::GradeUp { kind, .. } => kind == FragmentKind::Supreme,
         // Mod Reshaping pays greater fragments only for the third position.
-        AtelierMutation::Reshape { position, .. } => position == 3,
+        AtelierMutation::Reshape { position, .. }
+        | AtelierMutation::OfferReshape { position, .. } => position == 3,
         AtelierMutation::Dismantle { gem } => admission
             .states
             .atelier_sessions
@@ -741,7 +840,7 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::unwrap_used, reason = "test fixtures")]
 mod tests {
     use super::*;

@@ -12,6 +12,8 @@ use oteryn_gameplay_entities::carrier::encounter_access::{
 use oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY;
 use std::sync::Arc;
 
+const CRADLE_BATTLE_LEVER: &str = "oteryn:quest-callback/cradle-of-monsters-battle-lever";
+
 pub(super) struct PreparedPhase {
     phase: Option<super::super::encounter_phases::ActivePhase>,
     actors: Vec<ExactActorRef>,
@@ -88,17 +90,20 @@ tokio::task_local! {
     pub(super) static STEP_ORIGIN: Option<MovementLocalPosition>;
 }
 
+type EncounterScope = (
+    crate::foundation::RuntimeScopeRefV1,
+    crate::foundation::ScopeOwnershipGeneration,
+);
+
 struct RoomReturn {
     exit: MovementLocalPosition,
     entrant: (ExactActorRef, GameSessionId),
     lease_generation: u64,
-    scope: (
-        crate::foundation::RuntimeScopeRefV1,
-        crate::foundation::ScopeOwnershipGeneration,
-    ),
+    scope: EncounterScope,
 }
 
 struct EncounterVisit {
+    abandonment_scope: Option<EncounterScope>,
     room: oteryn_gameplay_quests::quest::world_callbacks::Encounter,
     participants: Vec<(ExactActorRef, GameSessionId)>,
     creatures: Vec<ExactActorRef>,
@@ -159,6 +164,40 @@ impl EncounterVisit {
     fn same_room(&self, encounter: &world_callbacks::Encounter) -> bool {
         self.room.room_min == encounter.room_min && self.room.room_max == encounter.room_max
     }
+
+    fn remove_live_defenders(&mut self, runtime: &mut ChannelRuntimeV1) {
+        self.creatures.retain(|actor| {
+            runtime.contains_live_creature(*actor)
+                && runtime.remove_encounter_actor(*actor).is_err()
+        });
+    }
+
+    fn retain_after_departure(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+    ) -> bool {
+        let Some(scope) = self.abandonment_scope else {
+            return true;
+        };
+        let current_scope = runtime.encounter_owner_scope();
+        if scope.0 != current_scope.0 {
+            return true;
+        }
+        // A living, positioned actor keeps the current visit during reconnect grace.
+        if scope == current_scope
+            && self.participants.iter().any(|(actor, _)| {
+                !states.is_dead(*actor)
+                    && runtime
+                        .read_actor_position(*actor)
+                        .is_ok_and(|at| room_contains(&self.room, at.position()))
+            })
+        {
+            return true;
+        }
+        self.remove_live_defenders(runtime);
+        !self.creatures.is_empty()
+    }
 }
 
 impl ReturningVisit {
@@ -167,10 +206,7 @@ impl ReturningVisit {
         runtime: &mut ChannelRuntimeV1,
         eject: &mut impl FnMut(&mut ChannelRuntimeV1, EncounterPlayer, MovementLocalPosition) -> bool,
     ) -> bool {
-        self.visit.creatures.retain(|actor| {
-            runtime.contains_live_creature(*actor)
-                && runtime.remove_encounter_actor(*actor).is_err()
-        });
+        self.visit.remove_live_defenders(runtime);
         let Ok(census) = runtime.positioned_melee_census() else {
             return true;
         };
@@ -713,9 +749,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let Ok(census) = runtime.positioned_melee_census() else {
+        let cradle = callback.key == CRADLE_BATTLE_LEVER;
+        if preflight && cradle {
+            let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
+                return UseDisposition::Rejected;
+            };
+            // The next entrant can arrive before the periodic encounter sweep.
+            visits
+                .live
+                .retain_mut(|visit| visit.retain_after_departure(runtime, states));
+        }
+        let Ok(mut census) = runtime.positioned_melee_census() else {
             return UseDisposition::Rejected;
         };
+        if cradle {
+            census.retain(|(actor, at, session)| {
+                session.is_none()
+                    || !room_contains(encounter, at.position())
+                    || !states.is_dead(*actor)
+            });
+        }
         if self.states.quest_callbacks.boss_room_occupied(
             runtime,
             encounter,
@@ -802,8 +855,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return UseDisposition::NotPossible;
             }
-            // Source phase parties can share an arrival tile while still
-            // qualifying voluntary movement and protection-zone access.
+            // Source phase parties can share an arrival tile. Cradle's census
+            // already rejected living occupants, so its arrival can share a corpse's tile.
             let Ok(proof) = crate::map::floor::prepare_quest_encounter_member(
                 runtime,
                 &self.movement_cells,
@@ -813,7 +866,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 local(member.to),
                 blocked,
                 &closed,
-                encounter.phase.is_some(),
+                encounter.phase.is_some() || cradle,
             ) else {
                 return UseDisposition::NotPossible;
             };
@@ -1124,6 +1177,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         drop(phases);
         if let Some(visits) = &mut visits {
             let visit = EncounterVisit {
+                abandonment_scope: cradle.then(|| runtime.encounter_owner_scope()),
                 room: encounter.clone(),
                 participants: party,
                 creatures: actors.clone(),
@@ -1168,6 +1222,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         };
         let now = self.owner_now().get();
+        visits
+            .live
+            .retain_mut(|visit| visit.retain_after_departure(runtime, states));
         let doors = crate::map::floor::BundleDoors(&map.facts);
         visits.expire_returns(runtime, now, |runtime, player, exit| {
             let (actor, session, before) = player;
@@ -1247,10 +1304,56 @@ fn pending_encounter_matches(
         && pending.cause == cause
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "encounter_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "elemental_tests.rs"]
 mod elemental_tests;
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod departure_tests {
+    use super::*;
+
+    #[test]
+    fn cradle_departure_retires_defender_after_ownership_generation_change() -> Result<(), String> {
+        let (previous, _, _) =
+            crate::gameplay_transport::actor_spell::tests::runtime_with_player(71);
+        let binding = previous.binding();
+        let mut runtime = ChannelRuntimeV1::from_committed_scope_assignment(
+            binding.runtime_scope(),
+            binding.node_id(),
+            binding.node_registration_revision(),
+            2,
+            2,
+            "runtime-scope-assignment:2",
+            2,
+            previous.content_pin().clone(),
+        )
+        .map_err(|e| format!("{e:?}"))?;
+        let room = world_callbacks::embedded_callbacks()?
+            .iter()
+            .find(|callback| callback.key == CRADLE_BATTLE_LEVER)
+            .and_then(|callback| callback.effects.encounter.clone())
+            .ok_or("Cradle battle encounter")?;
+        let boss = room.monsters.first().ok_or("Cradle defender")?;
+        // Model a visit retaining a live defender at successor reconciliation.
+        let defender = runtime
+            .admit_encounter_actor(&boss.creature, 20, local(boss.position))
+            .map_err(|e| format!("{e:?}"))?;
+        let mut visit = EncounterVisit {
+            abandonment_scope: Some(previous.encounter_owner_scope()),
+            room,
+            participants: Vec::new(),
+            creatures: vec![defender],
+            native_claim: None,
+        };
+
+        assert!(runtime.contains_live_creature(defender));
+        assert!(!visit.retain_after_departure(&mut runtime, &ChannelSpellStates::default()));
+        assert!(!runtime.contains_live_creature(defender));
+        assert!(visit.creatures.is_empty());
+        Ok(())
+    }
+}

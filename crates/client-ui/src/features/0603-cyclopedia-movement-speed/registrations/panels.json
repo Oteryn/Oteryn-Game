@@ -1,0 +1,7 @@
+{
+  "mechanic": "0603-cyclopedia-movement-speed",
+  "kind": "panels",
+  "id": "0603-cyclopedia-movement-speed-view",
+  "status": "supported",
+  "entry": "protocol.rs::decode_suffix"
+}

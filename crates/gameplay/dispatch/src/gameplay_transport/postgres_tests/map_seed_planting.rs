@@ -233,6 +233,18 @@ fn scenario(case: Case) -> TestResult {
         .current_session_at(deps.admitted.game_session_id)
         .await?
         .0;
+        // Production first entry binds the admitted lease to the player slot
+        // (composed_admission/first_entry.rs); the item-move recheck requires it.
+        owner
+            .runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                deps.admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("fence")?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&harness.pool).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
@@ -358,7 +370,7 @@ fn scenario(case: Case) -> TestResult {
         // Exercise that load-dependent state deterministically in every seed case.
         owner.root.request_ready();
         assert!(owner.root.maintain_ready_once().await.map_err(debug)?);
-        let holder = owner.root.try_acquire_ready().map_err(debug)?;
+        let holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()).map_err(debug)?;
         holder.close().await?;
         owner.root.request_ready();
         assert!(!owner.root.is_ready());
@@ -505,7 +517,7 @@ fn scenario(case: Case) -> TestResult {
                 .freeze_map_item_mint(owner.character, owner.holder, fence, request)
                 .await
                 .map_err(debug)?;
-            let permit = owner.spell_lane_permit().await.ok_or("pot lane")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("pot lane")?;
             maintain_ready(&owner).await?;
             let minted = owner
                 .root
@@ -710,17 +722,71 @@ fn scenario(case: Case) -> TestResult {
                     .any(|entry| entry.facts.appearance_id == mature)
             );
             // The second immutable deadline restores the real empty pot after restart.
-            maintain_ready(&restored).await?;
-            restored.refresh_terrain_tools().await;
-            assert_eq!(restored_map.facts().pinned().object_revision(key), 3);
-            assert!(
-                view::compose_tile(restored_map.overlay(), &restored_map.facts().pinned(), pos)
-                    .map_err(debug)?
-                    .ok_or("empty pot")?
-                    .entries
-                    .iter()
-                    .any(|entry| entry.facts.appearance_id == 306)
-            );
+            let restore_empty_pot = async {
+                maintain_ready(&restored).await?;
+                restored.refresh_terrain_tools().await;
+                assert_eq!(restored_map.facts().pinned().object_revision(key), 3);
+                assert!(
+                    view::compose_tile(restored_map.overlay(), &restored_map.facts().pinned(), pos)
+                        .map_err(debug)?
+                        .ok_or("empty pot")?
+                        .entries
+                        .iter()
+                        .any(|entry| entry.facts.appearance_id == 306)
+                );
+                TestResult::Ok(())
+            };
+            if matches!(case, Case::OrdinaryDrop) {
+                use crate::gameplay_transport::{
+                    connection::UseCommand,
+                    item_move::{LoopMove, LoopMoveResult, LoopTarget},
+                    item_view::ItemKey,
+                    loop_move::GROUND_MOVE_READ,
+                };
+                let barrier = std::sync::Arc::new((
+                    tokio::sync::Notify::new(),
+                    tokio::sync::Notify::new(),
+                ));
+                let moving = GROUND_MOVE_READ.scope(
+                    (barrier.clone(), Default::default()),
+                    restored.move_loop_item(
+                        deps.actor,
+                        UseCommand {
+                            game_session_id: fence.game_session_id,
+                            command_id: 2,
+                            item_fence: Some(fence),
+                        },
+                        LoopMove {
+                            item: ItemKey::Instance(id(71)),
+                            count: Some(1),
+                            slot: None,
+                            target: LoopTarget::Ground(WorldTilePosition {
+                                x: i32::from(pos.x),
+                                y: i32::from(pos.y),
+                                floor: i16::from(pos.floor),
+                            }),
+                        },
+                    ),
+                );
+                tokio::pin!(moving);
+                tokio::select! {
+                    result = &mut moving => return Err(format!("seed drop ended before pot restoration: {result:?}").into()),
+                    () = barrier.0.notified() => {}
+                }
+                restore_empty_pot.await?;
+                barrier.1.notify_one();
+                assert_eq!(moving.await, LoopMoveResult::Committed);
+                assert_eq!(restored_map.facts().pinned().object_revision(key), 4);
+                assert_eq!(
+                    sqlx::query_scalar::<_, i64>(count_receipts)
+                        .fetch_one(&harness.pool)
+                        .await?,
+                    2,
+                    "the same command must plant in the restored pot",
+                );
+            } else {
+                restore_empty_pot.await?;
+            }
         }
         drop(restored);
         drop(authority);

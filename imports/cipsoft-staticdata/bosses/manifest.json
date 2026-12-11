@@ -1,6 +1,6 @@
 {
   "authority": "SOURCE_OBSERVATIONS_ONLY; no Oteryn ProductionKeys or gameplay promotion",
-  "client_version": "15.30",
+  "client_version": "Global client 2026-12-01",
   "family": "Boss",
   "files": [
     {
@@ -9,19 +9,19 @@
       "sha256": "4bd71cf4b80740c184183366afdea9208c8d3176229bab2f1d09ac76587cb484"
     },
     {
-      "path": "bosses-00250-00446.json",
-      "records": 197,
-      "sha256": "ec3806370dc2fbda86b71ff8c8106e7743ffd195276ee56496ebdf3d33892268"
+      "path": "bosses-00250-00452.json",
+      "records": 203,
+      "sha256": "0047b2cb6685b4a29a3f7e4c8db75972f7713006f29344cfb30c4b07f372599f"
     }
   ],
   "identity_namespace": "cipsoft/staticdata/boss_id",
   "inputs": {
     "staticdata": {
-      "file": "content/assets/files/staticdata-62d3f5f761a4c8cab02c89bd1a351770aca3504a74f1b34f457f0a0451dcd128.dat",
-      "sha256": "62d3f5f761a4c8cab02c89bd1a351770aca3504a74f1b34f457f0a0451dcd128"
+      "file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "sha256": "174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8"
     }
   },
-  "record_count": 447,
+  "record_count": 453,
   "schema": "OTERYN_CIPSOFT_STATICDATA_BOSS_SOURCE_MANIFEST/v1",
   "source": "CIPSOFT_CLIENT_STATICDATA"
 }

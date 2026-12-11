@@ -1,0 +1,138 @@
+{
+  "schema": 1,
+  "program_key": "oteryn:quest-npc-program.isle-of-evil-travel",
+  "quest": "oteryn:quest.the_isle_of_evil_quest",
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/rapanaio-travel",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:73-84"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission06",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:65-136"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 16,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:65-136"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio-departure",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_boat",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "msg_contains",
+      "topics": [
+        8
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission06",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "So be it!"
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission06",
+          "value": 2
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "value": 13
+        },
+        {
+          "kind": "teleport",
+          "position": {
+            "x": 32668,
+            "y": 31457,
+            "floor": -6
+          }
+        },
+        {
+          "kind": "magic_effect",
+          "effect": "CONST_ME_TELEPORT"
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:65-136"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/isle-of-evil/rapanaio-repeat-departure",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.rapanaio_boat",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "msg_contains",
+      "topics": [
+        9
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/rapanaio-travel",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "teleport",
+          "position": {
+            "x": 32668,
+            "y": 31457,
+            "floor": -6
+          }
+        },
+        {
+          "kind": "magic_effect",
+          "effect": "CONST_ME_TELEPORT"
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:73-84",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_boat.lua:137-140"
+      ]
+    }
+  ]
+}

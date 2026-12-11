@@ -130,11 +130,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         plan: &PreparedSourceNames,
     ) -> Result<ReadSourceNames, ()> {
+        self.read_source_names_durable(permit, plan)
+            .await
+            .map_err(|_| ())
+    }
+
+    pub(super) async fn read_source_names_durable(
+        &self,
+        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+        plan: &PreparedSourceNames,
+    ) -> Result<ReadSourceNames, crate::durability::DurabilityError> {
         let players = self
             .root
             .read_prepared_source_player_names(permit, self.character, self.holder, &plan.players)
-            .await
-            .map_err(|_| ())?;
+            .await?;
         Ok(ReadSourceNames {
             plan: plan.clone(),
             players,
@@ -413,14 +422,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn read_native_health_names(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
-    ) -> Result<ReadNativeHealthNames, ()> {
+    ) -> Result<ReadNativeHealthNames, super::source_death::KillDrainError> {
         let prepared = {
             let runtime = self.runtime.lock().await;
             self.capture_native_health_names(&runtime)?
         };
-        Ok(self
-            .read_prepared_native_health_names(permit, prepared)
-            .await)
+        let read = match prepared.plan {
+            Some(plan) => match self.read_source_names_durable(permit, &plan).await {
+                Ok(read) => Some(read),
+                Err(error) if error.is_holder_unavailable() => return Err(error.into()),
+                Err(_) => None,
+            },
+            None => None,
+        };
+        Ok(ReadNativeHealthNames {
+            frame: prepared.frame,
+            read,
+        })
     }
     pub(super) fn seal_native_health_names(
         &self,
@@ -513,7 +531,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod native_health_unknown_tests {
     use super::*;
 

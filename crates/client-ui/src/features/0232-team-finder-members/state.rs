@@ -6,6 +6,8 @@ pub struct Panel {
     pub open: bool,
     pub pending: Option<u32>,
     pub applicants: bool,
+    /// The current Applicants query started without a continuation cursor.
+    pub first_applicants_page: bool,
     pub result: Option<TeamFinderResult>,
     pub selected_row: usize,
     pub feedback: String,
@@ -29,6 +31,24 @@ impl Panel {
                 members.get(self.selected_row).map(|v| v.handle)
             }
         }
+    }
+
+    pub fn decision_handle(&self) -> Option<u64> {
+        if !self.applicants {
+            return None;
+        }
+        let TeamFinderResult::Applicants { members, .. } = self.result.as_ref()? else {
+            return None;
+        };
+        let member = members.get(self.selected_row)?;
+        // The server prepends the leader as Accepted on the first page.
+        if self.first_applicants_page
+            && self.selected_row == 0
+            && member.status == MemberStatus::Accepted
+        {
+            return None;
+        }
+        Some(member.handle)
     }
 }
 
@@ -81,21 +101,47 @@ impl Panel {
                 .filter_map(|index| listings.get(index))
                 .map(|row| {
                     lfmt!(
-                        "{} — {}–{}; {} free; {:?}; {:?}",
+                        "{} — {}–{}; {} free; {}; {}",
                         row.name,
                         row.listing.min_level,
                         row.listing.max_level,
                         row.listing.slots.saturating_sub(row.occupied_slots),
-                        row.listing.target,
-                        row.status
+                        target_label(row.listing.target),
+                        membership_label(row.status)
                     )
                 })
                 .collect(),
             Some(TeamFinderResult::Applicants { members, .. }) => members
                 .iter()
-                .map(|row| lfmt!("{} — level {}; {:?}", row.name, row.level, row.status))
+                .map(|row| {
+                    lfmt!(
+                        "{} — level {}; {}",
+                        row.name,
+                        row.level,
+                        membership_label(row.status)
+                    )
+                })
                 .collect(),
             None => Vec::new(),
         }
+    }
+}
+
+pub(super) fn target_label(target: crate::team_finder_leader::TeamTarget) -> String {
+    use crate::team_finder_leader::TeamTarget;
+    match target {
+        TeamTarget::Boss(id) => lfmt!("Boss #{}", id),
+        TeamTarget::Hunt { kind, area } => lfmt!("Hunt #{} in area #{}", kind, area),
+        TeamTarget::Quest(id) => lfmt!("Quest #{}", id),
+    }
+}
+
+pub(super) fn membership_label(status: MemberStatus) -> &'static str {
+    match status {
+        MemberStatus::None => tr!("No application"),
+        MemberStatus::Pending => tr!("Application pending"),
+        MemberStatus::Invited => tr!("Invited to join"),
+        MemberStatus::Accepted => tr!("Accepted into the team"),
+        MemberStatus::Denied => tr!("Application declined"),
     }
 }

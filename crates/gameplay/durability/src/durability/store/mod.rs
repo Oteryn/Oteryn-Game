@@ -2,6 +2,7 @@
 //!
 //! These journals are not a purchase or coin ledger. Platform owns both.
 mod blessing_delivery;
+mod character_services;
 mod charm_expansion;
 mod codec;
 mod cosmetic_tokens;
@@ -17,7 +18,8 @@ mod prey_purchase;
 mod purchase;
 mod purchase_history;
 mod storage;
-pub use blessing_delivery::StoreBlessingDelivery;
+pub use blessing_delivery::{StoreBlessingDelivery, TwistOfFateCheckout};
+pub use character_services::{CHARACTER_SEX_CHANGE_OFFER, StoreCharacterService, StoreCharacterServiceDelivery};
 pub use codec::{
     DeliveryIdentity, DeliveryPlan, DeliveryReceipt, PurchaseRequest, StoreValidationError,
 };
@@ -26,7 +28,9 @@ pub use hireling_model::{
     HirelingServiceDeliveryPlan, HirelingStoreAction, HirelingStorePurchase,
     canonical_hireling_name,
 };
-pub(crate) use prey_expansion::write_prey_expansion_receipt;
+pub use hireling_reservation::HirelingStoreTargets;
+pub(crate) use prey_expansion::write_prey_store_receipt;
+pub use prey_purchase::PreyStoreProduct;
 pub use purchase_history::{StorePurchaseHistoryEntry, StorePurchaseHistoryRow};
 pub use storage::{PurchaseRequestState, StoreDurabilityError};
 mod popularity;

@@ -2,7 +2,7 @@ use super::*;
 use bevy::{
     input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ScrollArea,
 };
-use oteryn_client_ui::item_forge::{self, resource_dialog::Content};
+use oteryn_client_ui::item_forge::{self, reply::Reply, resource_dialog::Content};
 use oteryn_client_ui_bevy as source;
 use std::cmp::Reverse;
 
@@ -87,6 +87,9 @@ pub(super) fn render(
             &label,
             panel.selected && !panel.pending,
         );
+    }
+    if let Some(Reply::CurrentDust { dust, limit }) = panel.decoded {
+        text(commands, skins, content, format!("Dust: {dust} / {limit}"));
     }
     let body = commands
         .spawn((
@@ -217,6 +220,15 @@ pub(super) fn render(
         skins,
         footer,
         key,
+        Kind::CurrentDust,
+        "Check dust",
+        panel.selected && !panel.pending && !panel.resource_dialog.confirming(),
+    );
+    button(
+        commands,
+        skins,
+        footer,
+        key,
         Kind::Refresh,
         "Refresh items",
         panel.editing() && panel.preview.selected,
@@ -236,9 +248,47 @@ pub(super) fn render(
                 .as_ref()
                 .is_some_and(|page| page.next.is_some()),
     );
+    if panel.retry.is_some() {
+        button(
+            commands,
+            skins,
+            footer,
+            key,
+            Kind::Retry,
+            "Retry",
+            forge_retry_enabled(panel),
+        );
+    }
     button(commands, skins, footer, key, Kind::Close, "Close", true);
 }
 fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel: &Panel) {
+    let resources = panel
+        .preview
+        .quote
+        .as_ref()
+        .map(|quote| &quote.resources)
+        .or_else(|| panel.preview.page.as_ref().map(|page| &page.resources));
+    if let Some(resources) = resources {
+        let bank_availability = if resources.bank_spendable {
+            ""
+        } else {
+            " (unavailable)"
+        };
+        text(
+            commands,
+            skins,
+            parent,
+            format!(
+                "Available: {} carried gold; {} bank gold{bank_availability}; {} / {} dust; {} cores; {} slivers",
+                resources.carried_gold,
+                resources.bank_gold,
+                resources.dust,
+                resources.dust_limit,
+                resources.cores,
+                resources.slivers,
+            ),
+        );
+    }
     let convergence = matches!(
         panel.operation,
         Operation::ConvergenceFusion | Operation::ConvergenceTransfer
@@ -264,12 +314,22 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
         .collect();
     // OTClient handleFusionItems: tier descending, item id ascending. Handles break ties only.
     items.sort_by_key(|item| (Reverse(item.tier), item.definition_ref, item.handle));
-    text(
-        commands,
-        skins,
-        parent,
-        "Receiver / source (tier donor for Transfer)",
-    );
+    let (instructions, source_role, select_source, source_selected) = if key.tab == Tab::Transfer {
+        (
+            "Choose the receiving item and the tier donor.",
+            "Tier donor",
+            "Select tier donor",
+            "Tier donor selected",
+        )
+    } else {
+        (
+            "Choose the receiving item and the source item.",
+            "Source",
+            "Select source",
+            "Source selected",
+        )
+    };
+    text(commands, skins, parent, instructions);
     for item in items {
         let entry = column(commands, parent);
         text(
@@ -303,9 +363,9 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
             key,
             Kind::Second(id),
             if panel.second_item == id {
-                "Source selected"
+                source_selected
             } else {
-                "Select source"
+                select_source
             },
             panel.editing(),
         );
@@ -366,7 +426,7 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
         skins,
         parent,
         format!(
-            "Receiver: {}\nSource: {}",
+            "Receiver: {}\n{source_role}: {}",
             name(panel.first_item),
             name(panel.second_item)
         ),
@@ -377,20 +437,10 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
             skins,
             parent,
             format!(
-                "Cost: {} gold, {} dust, {} cores\nAvailable: {} carried gold; {} bank gold{}; {} / {} dust; {} cores\nTarget tier: {}; success: {}%; protection: {}%",
+                "Cost: {} gold, {} dust, {} cores\nTarget tier: {}; success: {}%; protection: {}%",
                 quote.cost.gold,
                 quote.cost.dust,
                 quote.cost.cores,
-                quote.resources.carried_gold,
-                quote.resources.bank_gold,
-                if quote.resources.bank_spendable {
-                    ""
-                } else {
-                    " (unavailable)"
-                },
-                quote.resources.dust,
-                quote.resources.dust_limit,
-                quote.resources.cores,
                 quote.target_tier,
                 quote.success_percent,
                 quote.protection_percent,
@@ -424,10 +474,55 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
         "Forge selected pair",
         forge_action_enabled(panel),
     );
+    if panel.preview.selected && panel.preview.item(panel.first_item).is_some() {
+        let button = commands
+            .spawn((
+                source::button(skins.buttons.clone(), 150.),
+                EffectsControl(key),
+            ))
+            .observe(activate_effects)
+            .id();
+        if !panel.editing() || panel.preview.pending.is_some() {
+            commands.entity(button).insert(InteractionDisabled);
+        }
+        let caption = commands
+            .spawn(source::button_caption(
+                tr!("Tier effects"),
+                skins.font.clone(),
+            ))
+            .id();
+        commands.entity(button).add_child(caption);
+        commands.entity(actions).add_child(button);
+    }
     dialog(commands, skins, parent, key, panel);
 }
+#[derive(Component)]
+struct EffectsControl(Key);
+
+fn activate_effects(
+    event: On<Activate>,
+    controls: Query<(&EffectsControl, Has<InteractionDisabled>)>,
+    guard: ModalGuard,
+    owner: NonSend<HostOwner>,
+    state: Res<State>,
+) {
+    if let Ok((control, false)) = controls.get(event.entity)
+        && let Some((key, panel)) = &state.snapshot
+        && *key == control.0
+        && key.generation == owner.generation()
+        && !owner.modal_active()
+        && guard.allows(event.entity)
+        && let Some(play) = &owner.play
+        && !play.view.gameplay_input_blocked(&play.link)
+    {
+        play.link.forge_dispatch_bound(panel, Intent::Effects);
+    }
+}
+
 fn dialog(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel: &Panel) {
-    if let Some(content) = &panel.resource_dialog.content {
+    if let Some(content) = &panel.resource_dialog.content
+        && !matches!(content, Content::Result(Reply::CurrentDust { .. }))
+    {
         text(
             commands,
             skins,

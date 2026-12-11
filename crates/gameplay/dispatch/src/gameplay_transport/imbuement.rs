@@ -23,7 +23,7 @@ use crate::durability::item_imbuement::{
     ImbuementWrite, ImbuementWriteError,
 };
 use crate::durability::item_mint::TypedDefinitionRef;
-use crate::foundation::{CommandId, ExactActorRef};
+use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::map::view;
 use oteryn_gameplay_items::imbuement::{
     BLANK_IMBUEMENT_SCROLL_ITEM_ID, IMBUEMENT_CATALOGUE_REVISION, IMBUEMENT_CLEAR_GOLD,
@@ -35,6 +35,13 @@ use oteryn_protocol_oteryn::world_map::MapDefinition;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, encode_item_use_intent};
 use sha2::{Digest, Sha256};
 use wire::{ImbuementAction, ImbuementResult};
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static IMBUEMENT_WRITE_CHECKOUT_BARRIER: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+    pub(super) static IMBUEMENT_LOST_ACK: ();
+    pub(super) static IMBUEMENT_ITEM_LOST_ACK: ();
+}
 #[path = "imbuement_unlocks.rs"]
 mod unlocks;
 
@@ -362,10 +369,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
         {
-            Ok(Some(ImbuementResult::Ok)) => return Some(outcome(UseDisposition::Committed)),
-            Ok(Some(_)) => return Some(outcome(UseDisposition::StaleState)),
+            Ok(Some(ImbuementResult::Ok)) => {
+                self.complete_consumable(command, UseDisposition::Committed);
+                return Some(outcome(UseDisposition::Committed));
+            }
+            Ok(Some(_)) => {
+                self.complete_consumable(command, UseDisposition::StaleState);
+                return Some(outcome(UseDisposition::StaleState));
+            }
             Ok(None) => {}
-            Err(_) => return Some(outcome(UseDisposition::Rejected)),
+            Err(error) => {
+                if let ImbuementWriteError::Unavailable(error) = error {
+                    super::command_write::record_prewrite_read_error(&error);
+                }
+                return Some(outcome(UseDisposition::Rejected));
+            }
         }
         let (Some(ItemKey::Instance(source)), Some(ItemKey::Instance(target))) = (source, target)
         else {
@@ -374,8 +392,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let source_facts = self
             .root
             .read_imbuement_target(self.character, fence.character_id, source)
-            .await
-            .ok()??;
+            .await;
+        let source_facts = match source_facts {
+            Ok(Some(value)) => value,
+            Ok(None) => return None,
+            Err(error) => {
+                super::command_write::record_prewrite_read_error(&error);
+                return Some(outcome(UseDisposition::Rejected));
+            }
+        };
         let source_id = source_facts
             .definition
             .production_key
@@ -390,7 +415,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(Some(value)) => value,
-            _ => return Some(outcome(UseDisposition::StaleState)),
+            Ok(None) => return Some(outcome(UseDisposition::StaleState)),
+            Err(error) => {
+                super::command_write::record_prewrite_read_error(&error);
+                return Some(outcome(UseDisposition::Rejected));
+            }
         };
         let native = match self.active_generation.and_then(|g| g.native_gameplay()) {
             Some(native) => native,
@@ -408,12 +437,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .then(|| allowance(&record.semantics.imbuement))
                     .flatten()
             });
-        let write =
-            match imbuement_item_write(source_id, allowance.as_ref(), &target_facts.applied) {
-                Ok(None) => return None,
-                Ok(Some(write)) => write,
-                Err(disposition) => return Some(outcome(disposition)),
-            };
+        let write = match imbuement_item_write(source_id, allowance.as_ref(), &target_facts.applied)
+        {
+            Ok(None) => return None,
+            Ok(Some(write)) => write,
+            Err(disposition) => return Some(outcome(disposition)),
+        };
         {
             let runtime = self.runtime.lock().await;
             if !runtime
@@ -423,8 +452,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(outcome(UseDisposition::Rejected));
             }
         }
-        let Ok(Some(current)) = self.current_quest_fence(command.game_session_id).await else {
-            return Some(outcome(UseDisposition::Rejected));
+        let current = match self.current_quest_fence(command.game_session_id).await {
+            Ok(Some(current)) => current,
+            Ok(None) => return Some(outcome(UseDisposition::Rejected)),
+            Err(_) => {
+                super::command_write::record_read_failed();
+                return Some(outcome(UseDisposition::Rejected));
+            }
         };
         if current.item_fence() != fence {
             return Some(outcome(UseDisposition::Rejected));
@@ -444,18 +478,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             write,
             occurred_at_unix_ms: super::npc_trade_command::unix_ms_now(),
         };
-        Some(outcome(
-            match self
-                .root
-                .commit_imbuement_item_command(self.character, self.holder, current, durable)
-                .await
-            {
-                Ok(ImbuementResult::Ok) => UseDisposition::Committed,
-                Ok(ImbuementResult::SlotOccupied) => UseDisposition::Occupied,
-                Ok(_) => UseDisposition::StaleState,
-                Err(_) => UseDisposition::Rejected,
-            },
-        ))
+        if !self.bind_use_receipt_owner(
+            command,
+            Some(super::session_ingress::UseReceipt::ImbuementItem { binding }),
+        ) {
+            return Some(outcome(UseDisposition::Rejected));
+        }
+        let disposition = match self
+            .root
+            .commit_imbuement_item_command(self.character, self.holder, current, durable)
+            .await
+        {
+            Ok(ImbuementResult::Ok) => UseDisposition::Committed,
+            Ok(ImbuementResult::SlotOccupied) => UseDisposition::Occupied,
+            Ok(_) => UseDisposition::StaleState,
+            Err(ImbuementWriteError::Unavailable(crate::durability::DurabilityError::HolderBusy(busy))) => {
+                super::park_command(busy);
+                UseDisposition::Rejected
+            }
+            Err(ImbuementWriteError::Unavailable(error)) => {
+                let unknown = super::command_write::record_use_error(&error);
+                if unknown {
+                    return Some(outcome(UseDisposition::Rejected));
+                }
+                UseDisposition::Rejected
+            }
+            Err(_) => UseDisposition::Rejected,
+        };
+        #[cfg(test)]
+        if IMBUEMENT_ITEM_LOST_ACK.try_with(|()| ()).is_ok() {
+            super::command_write::record_unresolved();
+            return Some(outcome(UseDisposition::Rejected));
+        }
+        self.complete_consumable(command, disposition);
+        Some(outcome(disposition))
     }
 
     pub(super) async fn imbuement_wire(
@@ -469,7 +525,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(request) = wire::decode_imbuement_request(payload) else {
             return ImbuementReply::Rejected;
         };
-        let (Some(fence), Ok(_), Some(views)) = (admitted.item_fence, CommandId::new(id), views)
+        let (Some(fence), Ok(ordinal), Some(views)) = (admitted.item_fence, CommandId::new(id), views)
         else {
             return ImbuementReply::Rejected;
         };
@@ -510,7 +566,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 Ok(Some(result)) => return encode(&reply(result)),
                 Ok(None) => (),
-                Err(ImbuementWriteError::Unavailable(_)) => return ImbuementReply::Unavailable,
+                Err(ImbuementWriteError::Unavailable(error)) => {
+                    super::command_write::record_prewrite_read_error(&error);
+                    return ImbuementReply::Unavailable;
+                }
                 Err(_) => return ImbuementReply::Rejected,
             }
         }
@@ -532,7 +591,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                 {
                     Ok(target) => target,
-                    Err(_) => return ImbuementReply::Unavailable,
+                    Err(error) => {
+                        super::command_write::record_prewrite_read_error(&error);
+                        return ImbuementReply::Unavailable;
+                    }
                 };
                 let runtime = self.runtime.lock().await;
                 if runtime.content_pin().activation_sequence() != pin {
@@ -757,12 +819,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             occurred_at_unix_ms: super::npc_trade_command::unix_ms_now(),
         };
-        match self
-            .root
-            .commit_imbuement_command(self.character, self.holder, current, command)
-            .await
-        {
-            Ok(result) => encode(&reply(result)),
+        let use_command = UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: id,
+            item_fence: Some(fence),
+        };
+        if !self.bind_use_receipt_owner(
+            use_command,
+            Some(super::session_ingress::UseReceipt::Imbuement { binding }),
+        ) {
+            return ImbuementReply::Rejected;
+        }
+        #[cfg(test)]
+        if let Ok(barrier) = IMBUEMENT_WRITE_CHECKOUT_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+        let write = self.root.commit_imbuement_command(self.character, self.holder, current, command);
+        #[cfg(test)]
+        let write = super::command_write::test_use_writer(write);
+        match write.await {
+            Ok(result) => {
+                #[cfg(test)]
+                if IMBUEMENT_LOST_ACK.try_with(|()| ()).is_ok() {
+                    return ImbuementReply::Unavailable;
+                }
+                encode(&reply(result))
+            }
+            Err(ImbuementWriteError::Unavailable(
+                crate::durability::DurabilityError::CommitRejected
+                | crate::durability::DurabilityError::CommitTransactionTimeout,
+            )) => ImbuementReply::Rejected,
+            Err(ImbuementWriteError::Unavailable(error)) if super::checkout_outcome(&error).is_some() => {
+                // The holder refused checkout before the writer could start.
+                // Redispatch must not inherit this unissued receipt binding.
+                if !super::current_write().has_issued_write() {
+                    self.states.command_ingress.clear_unissued_imbuement(
+                        CommandRef::new(admitted.game_session_id, ordinal),
+                        binding,
+                    );
+                }
+                super::command_write::record_prewrite_read_error(&error);
+                ImbuementReply::Rejected
+            }
             Err(ImbuementWriteError::Unavailable(_)) => ImbuementReply::Unavailable,
             Err(_) => ImbuementReply::Rejected,
         }
@@ -858,11 +957,11 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "imbuement_tests.rs"]
 mod tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod knowledge_gate_tests {
     use super::*;
     use crate::domain::{CharacterId, CharacterRevision};

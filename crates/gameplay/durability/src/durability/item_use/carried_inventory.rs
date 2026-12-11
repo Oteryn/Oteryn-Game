@@ -153,11 +153,43 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
     ) -> Result<ItemUseInventory> {
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| ItemUseError::AuthorityRejected)?;
+        use super::super::CheckoutOutcome;
+        match self
+            .checkout_item_use_inventory(authority, node, fence)
+            .await
+            .checkout_outcome()
+        {
+            CheckoutOutcome::Acquired(inventory) => Ok(inventory),
+            CheckoutOutcome::Busy(busy) => {
+                Err(ItemUseError::Unavailable(DurabilityError::HolderBusy(busy)))
+            }
+            CheckoutOutcome::Failed(error) => Err(error),
+        }
+    }
+
+    pub async fn checkout_item_use_inventory(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+    ) -> super::super::CheckoutResult<ItemUseInventory, ItemUseError> {
+        use super::super::{CheckoutOutcome, CheckoutResult};
+        let Ok(recovery) = authority.record_for(self) else {
+            return CheckoutResult::from_outcome(CheckoutOutcome::Failed(
+                ItemUseError::AuthorityRejected,
+            ));
+        };
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        let pass = match self.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Busy(busy));
+            }
+            CheckoutOutcome::Failed(error) => {
+                return CheckoutResult::from_outcome(CheckoutOutcome::Failed(error.into()));
+            }
+        };
+        let result = pass
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -186,7 +218,13 @@ impl DurabilityRoot {
                     }
                 })
             })
-            .await?
+            .await;
+        CheckoutResult::from_outcome(match CheckoutResult::classify(result).checkout_outcome() {
+            CheckoutOutcome::Acquired(Ok(inventory)) => CheckoutOutcome::Acquired(inventory),
+            CheckoutOutcome::Acquired(Err(error)) => CheckoutOutcome::Failed(error),
+            CheckoutOutcome::Busy(busy) => CheckoutOutcome::Busy(busy),
+            CheckoutOutcome::Failed(error) => CheckoutOutcome::Failed(error.into()),
+        })
     }
 
     /// The stored text of one item in the carried tree or equipment, read in the same fenced

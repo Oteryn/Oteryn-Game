@@ -187,21 +187,155 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     }
     entries.retain(|entry| entry.key != super::super::monk_shrines::QUEST);
     entries.push(super::super::monk_shrines::journal());
+    if let Some(journal) = drift_watch_journal(lowered) {
+        entries.push(journal);
+    }
     entries.retain(|entry| entry.key != super::super::kill_objectives::QUEST);
     entries.push(super::super::kill_objectives::journal());
     if let Some(journal) = blind_the_enemy_journal(lowered) {
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
+    entries.extend(courtyard_sightline_journal(lowered));
     if let Some(journal) = make_believe_journal(lowered) {
         entries.push(journal);
     }
+    if let Some(journal) = lantern_standard_journal(lowered) {
+        entries.push(journal);
+    }
+    if let Some(journal) = quarry_survey_journal(lowered) {
+        entries.push(journal);
+    }
+    entries.extend(windward_survey_journal(lowered));
     super::super::world_change_journals::append_journals(&mut entries)?;
     let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
         .map_err(|e| format!("journal catalogue: {e:?}"))?;
     Ok(LoadedQuestLog {
         content: QuestLogContent::new(catalogue, Vec::new()),
         exclusions,
+    })
+}
+
+fn lantern_standard_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    let track = lowered
+        .catalogue()
+        .track("oteryn:quest-progress/lantern-standard/stage")?;
+    Some(QuestLogQuest {
+        key: track.quest.clone(),
+        title: "The Lantern Standard".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.key.clone(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Clear the signal yard".into(),
+            track: track.key.clone(),
+            start_value: 1,
+            end_value: 3,
+            journal: QuestJournal::PerStage(
+                [
+                    (
+                        1,
+                        "Inspect the yard four paces west and one south of Zella.",
+                    ),
+                    (2, "The yard is clear. Return to Zella and say report."),
+                    (3, "Zella signed the signal book for the next watch."),
+                ]
+                .into_iter()
+                .map(|(value, text)| (value, super::JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }],
+    })
+}
+
+fn quarry_survey_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    let track = lowered
+        .catalogue()
+        .track("oteryn:quest-progress/quarry-survey/stage")?;
+    Some(QuestLogQuest {
+        key: track.quest.clone(),
+        title: "Quarry Survey".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.key.clone(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Inspect the quarry floor".into(),
+            track: track.key.clone(),
+            start_value: 1,
+            end_value: 3,
+            journal: QuestJournal::PerStage(
+                [
+                    (
+                        1,
+                        "Enter the quarry below the Warrens and inspect the floor.",
+                    ),
+                    (
+                        2,
+                        "Report the fresh spoil to Neris Vale. Say quarry report.",
+                    ),
+                    (3, "Neris logged the fresh spoil in the survey ledger."),
+                ]
+                .into_iter()
+                .map(|(value, text)| (value, super::JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }],
+    })
+}
+
+fn windward_survey_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    let track = lowered
+        .catalogue()
+        .track("oteryn:quest-progress/windward-survey/stage")?;
+    Some(QuestLogQuest {
+        key: track.quest.clone(),
+        title: "Windward Survey".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.key.clone(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Check the survey room floor".into(),
+            track: track.key.clone(),
+            start_value: 1,
+            end_value: 3,
+            journal: QuestJournal::PerStage(
+                [
+                    (1, "Enter the Windward Survey Room and check the floor one pace north of the entrance."),
+                    (2, "Use the north wall to return and say windward report to Onfroi during the day."),
+                    (3, "Onfroi logged the floor check in the survey ledger."),
+                ]
+                .into_iter()
+                .map(|(value, text)| (value, super::JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }],
+    })
+}
+
+fn courtyard_sightline_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    let track = lowered
+        .catalogue()
+        .track("oteryn:quest-progress/courtyard-sightline/stage")?;
+    Some(QuestLogQuest {
+        key: track.quest.clone(),
+        title: "A Line in the Paving".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.key.clone(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Read the mason's marks".into(),
+            track: track.key.clone(),
+            start_value: 1,
+            end_value: 2,
+            journal: QuestJournal::PerStage([
+                (1, super::JournalText::Text("Follow the mark three paces south and inspect the northeast corner of the sundial.".into())),
+                (2, super::JournalText::Text("I found the second notch on the rim. The paving preserves the line the masons used to set the dial.".into())),
+            ].into()),
+        }],
     })
 }
 
@@ -239,6 +373,36 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
                 ]
                 .into_iter()
                 .map(|(value, text)| (value, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }],
+    })
+}
+
+fn drift_watch_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    let track = lowered
+        .catalogue()
+        .track("oteryn:quest-progress/drift-watch/phase")?;
+    Some(QuestLogQuest {
+        key: track.quest.clone(),
+        title: "Drift Watch".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.key.clone(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Watch the rat trail".into(),
+            track: track.key.clone(),
+            start_value: 1,
+            end_value: 3,
+            journal: QuestJournal::PerStage(
+                [
+                    (1, "Use Neris Vale's wooden whistle on a live rat south of her post."),
+                    (2, "The rat turned toward the bank. Return to Neris Vale and say survey report."),
+                    (3, "Neris Vale recorded your observation and paid you 12 gold."),
+                ]
+                .into_iter()
+                .map(|(value, text)| (value, super::JournalText::Text(text.into())))
                 .collect(),
             ),
         }],

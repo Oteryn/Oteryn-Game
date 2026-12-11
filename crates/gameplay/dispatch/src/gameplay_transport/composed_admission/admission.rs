@@ -1,3 +1,4 @@
+use super::super::capabilities::SelectedCapabilities;
 use super::*;
 use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use oteryn_protocol_oteryn::channel_switch::{SwitchLock, SwitchStatus};
@@ -81,7 +82,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // composition and commit, leaving it stale. Such a round is retried from fresh
         // evidence, bounded; the grant replay key still admits at most one GameSession.
         let mut premium_entry = None;
-        let (request, reservation) = loop {
+        let mut name = None;
+        let (request, reservation, mut source) = loop {
             // D4: the five-second source-age bound requires evidence fetched for
             // this attempt; S2 custody retains it and the composition decides.
             if self
@@ -205,7 +207,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .require()
                     .is_err()
             {
-                return Err(AdmissionRefusal::PremiumRequired);
+                return Err(AdmissionRefusal::PremiumRequired(
+                    oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind::PremiumOnlyChannel,
+                ));
             }
             if budget
                 .retry_unavailable(async || {
@@ -225,6 +229,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     cooldown_left_ms: 0,
                 }));
             }
+            // The named spatial codec requires the observer's own name. Capture
+            // this presentation fact after authenticating the grant, before
+            // another pass can block publication of an already committed join.
+            if name.is_none()
+                && attempt.supported_capabilities.contains(
+                    &oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2,
+                )
+            {
+                name = self
+                    .root
+                    .read_character_chat_name(self.character, character_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .and_then(|name| {
+                        oteryn_protocol_oteryn::entity_names::EntityDisplayName::new(name.as_str())
+                            .ok()
+                    });
+            }
             // Capacity is reserved only after every semantic/authentication check,
             // but before the durable GameSession mutation. M+1 therefore rejects
             // without creating a playable/committed session.
@@ -233,6 +256,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .reserve_runtime_player(
                     attempt.game_session_id,
                     <sha2::Sha256 as sha2::Digest>::digest(attempt.admission_material).into(),
+                    *record.account_id.as_bytes(),
+                    budget.deadline,
                 )
                 .await
             {
@@ -244,39 +269,116 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Err(refusal);
                 }
             };
-            let outcome = self
-                .root
-                .commit_composed_fresh_admission(
-                    self.character,
-                    self.holder,
-                    &composition,
-                    &request,
-                    self.channel_entry_check(
-                        *record.account_id.as_bytes(),
-                        capabilities.current_check(),
-                    ),
-                )
-                .await;
-            if matches!(
-                outcome,
-                Ok(FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority)
-            ) && self.premium_only
-                && self
-                    .premium_gate(*record.account_id.as_bytes())
-                    .await
-                    .require()
-                    .is_err()
-            {
-                self.rollback_runtime_player(reservation).await?;
-                return Err(AdmissionRefusal::PremiumRequired);
+            let source_fence = request
+                .operation()
+                .authorization
+                .initial_commit()
+                .ok()
+                .and_then(|commit| {
+                    Some(CurrentCharacterItemFence {
+                        character_id,
+                        game_session_id: commit.game_session_id(),
+                        connection_generation: commit.connection_generation(),
+                        character_lease_generation: commit.character_lease_generation(),
+                        runtime_scope: RuntimeScopeRefV1::channel(
+                            commit.world_id(),
+                            commit.channel_id(),
+                        ),
+                        scope_ownership_generation: ScopeOwnershipGeneration::new(
+                            commit.scope_ownership_generation(),
+                        )
+                        .ok()?,
+                    })
+                });
+            let selected_capabilities =
+                connection::join_recovery::fresh_selection().unwrap_or(SelectedCapabilities::NONE);
+            let source = AdmittedSession {
+                game_session_id: attempt.game_session_id,
+                world_id: self.world_id,
+                channel_id: self.channel_id,
+                runtime_actor: None,
+                first_entry: FirstEntryOutcome::RefusedUnavailable,
+                controller: Some(ControllerBinding {
+                    transport: attempt.transport,
+                    account_id: *record.account_id.as_bytes(),
+                }),
+                continuity: SessionContinuity {
+                    selected_capabilities,
+                    achievement_notice_revision: selected_capabilities.contains(
+                        oteryn_protocol_oteryn::achievement_notices::CAPABILITY_ACHIEVEMENT_NOTICES_V1,
+                    ).then_some(0),
+                    ..SessionContinuity::FRESH
+                },
+                item_fence: source_fence,
+            };
+            connection::join_recovery::retain_join(
+                source,
+                connection::join_recovery::JoinAction::Fresh {
+                    request: Box::new(request.clone()),
+                    reservation,
+                    channel_entry_started: false,
+                },
+            );
+            #[cfg(test)]
+            if let Ok(barrier) = FRESH_COMMIT_START_BARRIER.try_with(std::sync::Arc::clone) {
+                let first = barrier
+                    .prepared
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .replace((composition.clone(), request.clone()))
+                    .is_none();
+                if first {
+                    barrier.ready.notify_one();
+                    barrier.proceed.notified().await;
+                }
             }
+            let account = *record.account_id.as_bytes();
+            let check = self.channel_entry_check(account, capabilities.current_check());
+            let commit = self.root.commit_composed_fresh_admission_checked(
+                self.character,
+                self.holder,
+                &composition,
+                &request,
+                check.clone(),
+            );
+            #[cfg(test)]
+            let commit = async {
+                if FRESH_COMMIT_START_BARRIER
+                    .try_with(|barrier| {
+                        barrier
+                            .unavailable_once
+                            .swap(false, std::sync::atomic::Ordering::Relaxed)
+                    })
+                    .unwrap_or(false)
+                {
+                    return Err(crate::durability::DurabilityError::RootNotReady);
+                }
+                commit.await
+            };
+            let outcome = commit.await;
+            #[cfg(test)]
+            let outcome = if matches!(outcome, Ok(FreshAdmissionDurableOutcomeV1::Committed(_)))
+                && let Ok(barrier) = FRESH_COMMIT_ACK_BARRIER.try_with(std::sync::Arc::clone)
+            {
+                barrier.0.notify_one();
+                barrier.1.notified().await;
+                Ok(FreshAdmissionDurableOutcomeV1::AmbiguousOrUnavailable)
+            } else {
+                outcome
+            };
             match outcome {
                 Ok(
                     FreshAdmissionDurableOutcomeV1::Committed(_)
                     | FreshAdmissionDurableOutcomeV1::ExistingCommitted(_),
                 ) => {}
+                Ok(FreshAdmissionDurableOutcomeV1::RejectedPremiumRequired(trigger)) => {
+                    self.rollback_runtime_player(reservation).await?;
+                    connection::join_recovery::clear_join();
+                    return Err(AdmissionRefusal::PremiumRequired(trigger));
+                }
                 Ok(FreshAdmissionDurableOutcomeV1::RejectedChannelSwitch(status)) => {
                     self.rollback_runtime_player(reservation).await?;
+                    connection::join_recovery::clear_join();
                     return Err(AdmissionRefusal::ChannelSwitch(status));
                 }
                 // The owner evidence moved after composition: proven noncommit.
@@ -284,8 +386,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if budget.stale_rounds < FRESH_ADMISSION_ROUNDS =>
                 {
                     self.rollback_runtime_player(reservation).await?;
-                    budget.retries_stale().await;
-                    continue;
+                    connection::join_recovery::clear_join();
+                    if budget.retries_stale().await {
+                        continue;
+                    }
+                    return Err(AdmissionRefusal::Unavailable);
                 }
                 // N8: proven noncommits FND-04A names a row for.
                 Ok(
@@ -294,6 +399,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     | FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority),
                 ) => {
                     self.rollback_runtime_player(reservation).await?;
+                    connection::join_recovery::clear_join();
                     return Err(Classified(match outcome {
                         FreshAdmissionDurableOutcomeV1::RejectedReplayConflict => {
                             N8::AdmissionGrantReplayed
@@ -308,12 +414,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // the exact operation and reconcile it until the outcome is proven.
                 Ok(FreshAdmissionDurableOutcomeV1::AmbiguousOrUnavailable) | Err(_) => {
                     match self
-                        .reconcile(&request, attempt.game_session_id, attempt.transport)
+                        .reconcile_fresh(attempt.game_session_id, attempt.transport, async || {
+                            self.root
+                                .reconcile_composed_fresh_admission(
+                                    self.character,
+                                    self.holder,
+                                    &composition,
+                                    &request,
+                                    check.clone(),
+                                )
+                                .await
+                        })
                         .await
                     {
                         ReconciliationDisposition::Committed => {}
                         ReconciliationDisposition::DefinitelyNotCurrent(refusal) => {
                             self.rollback_runtime_player(reservation).await?;
+                            connection::join_recovery::clear_join();
                             // No receipt under the admission locks proves noncommit (for
                             // example a commit refused on a busy holder): retry the round;
                             // the grant replay key still admits at most one GameSession.
@@ -337,46 +454,91 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Ok(_) => {
                     self.rollback_runtime_player(reservation).await?;
+                    connection::join_recovery::clear_join();
                     return Err(Rejected);
                 }
             }
-            break (request, reservation);
+            connection::join_recovery::retain_committed_session(source);
+            break (request, reservation, source);
         };
         let actor = self.commit_runtime_player(reservation).await?;
-        // Q16: a recorded House is restored through a genuine native admission
-        // handoff before any Channel first-entry participant can replace its cell.
-        // Unknown completion stays fail-closed and recovers through that receipt.
-        let restored_house = match self
-            .restore_fresh_house(attempt, actor, *record.account_id.as_bytes(), &request)
-            .await
-        {
-            Ok(restored) => restored,
-            Err(refusal) => {
-                // A known rolled-back handoff still owns its genuine fresh
-                // source slot. Keep that admitted identity on the existing
-                // refused-first-entry / disconnect-release path. A terminal
-                // source or unknown read belongs to destination recovery instead.
-                Some(
-                    self.refused_fresh_house_source(attempt, actor, *record.account_id.as_bytes())
+        source.runtime_actor = Some(actor);
+        connection::join_recovery::retain_committed_session(source);
+        if let Some(name) = name {
+            connection::join_recovery::retain_join_name(actor, name);
+        }
+        let finish = async {
+            // Q16: preserve the source and any exact destination transaction even
+            // when neither the restore nor its fallback can read the holder.
+            let restore = async {
+                match self
+                    .restore_fresh_house(attempt, actor, *record.account_id.as_bytes(), &request)
+                    .await
+                {
+                    Ok(restored) => Ok(restored),
+                    Err(refusal) => self
+                        .refused_fresh_house_source(attempt, actor, *record.account_id.as_bytes())
                         .await
-                        .ok_or(refusal)?,
-                )
+                        .map(Some)
+                        .ok_or(refusal),
+                }
+            };
+            let restored_house = match restore.await {
+                Ok(restored) => restored,
+                Err(_) if crate::durability::holder_deadline().is_some() => {
+                    connection::join_recovery::require_join_recovery();
+                    return Ok(source);
+                }
+                Err(refusal) => return Err(refusal),
+            };
+            if let Some(admitted) = restored_house {
+                self.admit_premium(*record.account_id.as_bytes(), admitted.game_session_id);
+                if admitted.game_session_id != attempt.game_session_id {
+                    self.release_premium(*record.account_id.as_bytes(), attempt.game_session_id);
+                }
+                if let Some(entry) = premium_entry {
+                    entry.retain();
+                }
+                if admitted.game_session_id == attempt.game_session_id {
+                    self.admit_promotion(admitted.game_session_id).await?;
+                    self.refresh_login_titles(character_id, admitted.item_fence)
+                        .await;
+                }
+                return Ok(admitted);
             }
-        };
-        if let Some(admitted) = restored_house {
-            self.admit_premium(*record.account_id.as_bytes(), admitted.game_session_id);
-            if admitted.game_session_id != attempt.game_session_id {
-                self.release_premium(*record.account_id.as_bytes(), attempt.game_session_id);
-            }
+            self.admit_premium(*record.account_id.as_bytes(), attempt.game_session_id);
             if let Some(entry) = premium_entry {
                 entry.retain();
             }
-            if admitted.game_session_id == attempt.game_session_id {
-                self.admit_promotion(admitted.game_session_id).await;
-                self.refresh_session_titles(admitted.game_session_id).await;
-            }
-            return Ok(admitted);
-        }
+            connection::join_recovery::retain_channel_entry_started();
+            let admitted = self.finish_channel_entry(source, &request).await?;
+            connection::join_recovery::retain_committed_session(admitted);
+            self.admit_promotion(admitted.game_session_id).await?;
+            tokio::join!(
+                self.refresh_login_titles(character_id, admitted.item_fence),
+                connection::join_optional_stage(async {
+                    if let Ok(target) =
+                        oteryn_protocol_oteryn::CharacterId::decode(character_id.as_bytes())
+                    {
+                        self.vip_presence_publish_target(target, true).await;
+                    }
+                })
+            );
+            Ok(admitted)
+        };
+        finish.await
+    }
+
+    pub(in crate::gameplay_transport) async fn finish_channel_entry(
+        &self,
+        source: AdmittedSession,
+        request: &FreshAdmissionCommitRequestV1,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        use AdmissionRefusal::Unavailable;
+        let actor = source.runtime_actor.ok_or(Unavailable)?;
+        let controller = source.controller.ok_or(Unavailable)?;
+        let character_id = source.item_fence.ok_or(Unavailable)?.character_id;
+        Box::pin(super::super::store::recover_at_login(self, source)).await;
         // #935: only after both COMMITs, revalidate current authority and let
         // the Channel owner write the first-entry position. A failure here
         // writes nothing and fabricates no rollback: the committed actor stays
@@ -387,13 +549,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // repeated from fresh reads, bounded, before the actor is left unpositioned.
         // NODEBOOT-1: the committed actor's entry steps share a window of their own, from the
         // commit, and a busy holder is retried under it; stale authority keeps its round bound.
-        budget = AdmissionRetryBudget::for_root(&attempt.game_session_id, self.root);
+        let mut budget = AdmissionRetryBudget::for_root(&source.game_session_id, self.root);
         let (first_entry, item_fence, decided) = self
             .enter_committed_actor(
                 &budget,
-                &request,
-                attempt.game_session_id,
-                attempt.transport,
+                request,
+                source.game_session_id,
+                controller.transport,
                 actor,
             )
             .await;
@@ -401,29 +563,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if std::env::var_os("OTERYN_SEAM_SPELL_MANIFEST").is_some() {
             eprintln!("SEAM_EVIDENCE spell_first_entry outcome={first_entry:?}");
         }
-        // PREM-1b: pull Premium before any Premium read; admission does not wait on it.
-        self.admit_premium(*record.account_id.as_bytes(), attempt.game_session_id);
-        if let Some(entry) = premium_entry {
-            entry.retain();
-        }
-        self.admit_promotion(attempt.game_session_id).await;
-        // PAR-P12a: login is Crystal's title check point (`iologindata_load_player.cpp:1045`).
-        self.refresh_session_titles(attempt.game_session_id).await;
         let mut admitted = AdmittedSession {
-            game_session_id: attempt.game_session_id,
-            world_id: self.world_id,
-            channel_id: self.channel_id,
-            runtime_actor: Some(actor),
             first_entry,
-            controller: Some(ControllerBinding {
-                transport: attempt.transport,
-                account_id: *record.account_id.as_bytes(),
-            }),
             continuity: SessionContinuity {
                 house_input_pending: Some(false),
-                ..SessionContinuity::FRESH
+                ..source.continuity
             },
             item_fence,
+            ..source
         };
         self.states.command_ingress.admit(admitted.game_session_id);
         // A retained position also identifies progression exhaustion after placement.
@@ -502,16 +649,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 state,
             );
         }
-        // A committed fresh admission is a presence transition; reconnect and Channel transfer
-        // use their existing continuity paths and do not emit a login hint.
-        if let Ok(target) = oteryn_protocol_oteryn::CharacterId::decode(character_id.as_bytes()) {
-            self.vip_presence_publish_target(target, true).await;
-        }
         // Login is the repair path for characters created before automatic acquisition and for
         // an earlier level-up whose durable projection could not be written.
         // Both are reads or an idempotent fenced write through the shared holder, so a busy
         // holder is retried within the attempt's window rather than refusing it (DEFLAKE-3).
         if writes_after_progression(positioned, admitted.first_entry) {
+            if matches!(
+                admitted.first_entry,
+                FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
+            ) {
+                connection::join_recovery::retain_committed_session(AdmittedSession {
+                    first_entry: FirstEntryOutcome::AwaitingSpellRepair,
+                    ..admitted
+                });
+            }
             #[cfg(test)]
             if let Ok(barrier) = FRESH_SPELL_ADMISSION_BARRIER.try_with(std::sync::Arc::clone) {
                 barrier.0.notify_one();
@@ -586,16 +737,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(admitted)
     }
 
-    /// Record authoritative unexpected control loss, fresh-origin or after a resume. The owning
-    /// source is composed at decision time from the Channel owner (actor present, placement,
-    /// assignment revision), the current durable GameSession and the admitted account; the
-    /// durable commit revalidates session, claims and runtime guard under its relation locks.
-    pub(in crate::gameplay_transport) async fn reserve_runtime_player(
+    /// Reserve against the active runtime's capacity queue after grant authentication.
+    async fn reserve_runtime_player(
         &self,
         game_session_id: GameSessionId,
         queue_key: [u8; 32],
+        account: [u8; 16],
+        deadline: tokio::time::Instant,
     ) -> Result<PlayerActorReservation, AdmissionRefusal> {
         self.reserve_precondition().await?;
+        let premium = if !self.premium_only && self.premium_coordinator.is_some() {
+            {
+                let mut runtime = self.runtime.lock().await;
+                if let Some(reservation) = self
+                    .states
+                    .admission_queue
+                    .lock()
+                    .map_err(|_| AdmissionRefusal::Unavailable)?
+                    .try_reserve_unqueued(
+                        &mut runtime,
+                        game_session_id,
+                        std::time::Instant::now(),
+                    )?
+                {
+                    return Ok(reservation);
+                }
+            }
+            let premium = self
+                .queue_premium_current(account, game_session_id, deadline)
+                .await;
+            if tokio::time::Instant::now() >= deadline {
+                return Err(AdmissionRefusal::Unavailable);
+            }
+            self.reserve_precondition().await?;
+            premium
+        } else {
+            // A Premium-only channel has already checked entitlement for this attempt.
+            self.premium_only
+        };
+
         let mut runtime = self.runtime.lock().await;
         self.states
             .admission_queue
@@ -605,6 +785,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &mut runtime,
                 game_session_id,
                 queue_key,
+                premium,
                 std::time::Instant::now(),
             )
     }
@@ -668,20 +849,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Committed proves the exact current session belongs to this socket.
-    /// Only absent/conflict prove noncommit and allow reservation rollback. A
+    /// Absent, conflict and rejected owner checks prove noncommit. A
     /// committed receipt whose session this socket no longer owns is durable,
     /// so its reservation is kept. Repeated read failures remain unknown.
-    pub(in crate::gameplay_transport) async fn reconcile(
+    pub(in crate::gameplay_transport) async fn reconcile_fresh(
         &self,
-        request: &FreshAdmissionCommitRequestV1,
         game_session_id: GameSessionId,
         transport: AuthenticatedTransportRefV1,
+        read: impl AsyncFn() -> Result<FreshReconciliation, crate::durability::DurabilityError>,
     ) -> ReconciliationDisposition {
-        let store = FreshAdmissionStore::from_root(self.root.clone());
         let budget = AdmissionRetryBudget::for_root(&game_session_id, self.root);
         let mut storage_failures = 0;
         loop {
-            match store.reconcile(request.operation()).await {
+            match read().await {
                 Ok(FreshReconciliation::Committed(snapshot)) => {
                     return if owns_fresh_session(
                         snapshot.current_session,
@@ -700,14 +880,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Ok(FreshReconciliation::Conflict) => {
                     return ReconciliationDisposition::DefinitelyNotCurrent(
-                        AdmissionRefusal::Rejected,
+                        AdmissionRefusal::Classified(
+                            FoundationProtocolError::AdmissionGrantReplayed,
+                        ),
+                    );
+                }
+                Ok(FreshReconciliation::RejectedStaleAuthority) => {
+                    return ReconciliationDisposition::DefinitelyNotCurrent(
+                        AdmissionRefusal::Unavailable,
+                    );
+                }
+                Ok(FreshReconciliation::RejectedPremiumRequired(trigger)) => {
+                    return ReconciliationDisposition::DefinitelyNotCurrent(
+                        AdmissionRefusal::PremiumRequired(trigger),
                     );
                 }
                 // A busy holder has not read the receipt. In particular, a pass that
                 // outlasts the old five-read/800 ms window cannot turn a committed
                 // winner into Unknown (and a silent admission refusal). Wait for the
                 // holder within the same bounded recovery window as fresh entry.
-                Err(crate::durability::DurabilityError::RootUnavailable) => {
+                Err(error) if error.is_holder_unavailable() => {
                     if !budget
                         .retries_unavailable(AdmissionRefusal::Unavailable)
                         .await
@@ -720,7 +912,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if storage_failures >= RECONCILE_ATTEMPTS {
                         return ReconciliationDisposition::Unknown;
                     }
-                    tokio::time::sleep(RECONCILE_BACKOFF).await;
+                    if connection::join_leaf_wait(
+                        std::time::Duration::ZERO,
+                        tokio::time::sleep(RECONCILE_BACKOFF),
+                    )
+                    .await
+                    .is_none()
+                        || crate::durability::holder_deadline()
+                            .is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
+                    {
+                        return ReconciliationDisposition::Unknown;
+                    }
                 }
             }
         }

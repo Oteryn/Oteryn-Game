@@ -4,10 +4,10 @@ use super::super::{
     AdmittedSession, FreshAdmissionAuthority, HighscoresReply, decode_highscores_query,
 };
 use super::Dispatch;
-use oteryn_protocol_oteryn::ClientCommandView;
 use oteryn_protocol_oteryn::highscores_loyalty::{
-    CAPABILITY_HIGHSCORES_LOYALTY_V1, LOYALTY_CATEGORY,
+    CAPABILITY_HIGHSCORES_LOYALTY_V1, CAPABILITY_HIGHSCORES_LOYALTY_V2, LOYALTY_CATEGORY,
 };
+use oteryn_protocol_oteryn::{ClientCommandView, refusal_detail::RefusalDetail};
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -22,7 +22,11 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             .continuity
             .selected_capabilities
             .contains(catalogue::CAPABILITY)
-            || (battleye && !admitted.continuity.selected_capabilities.contains(catalogue::CAPABILITY_BATTLEYE))
+            || (battleye
+                && !admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(catalogue::CAPABILITY_BATTLEYE))
         {
             return Dispatch::Highscores(HighscoresReply::Rejected);
         }
@@ -30,11 +34,16 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             return if command.payload.is_empty() {
                 Dispatch::Highscores(
                     authority
-                        .highscores_catalogue(admitted.world_id, admitted.game_session_id, None, battleye)
+                        .highscores_catalogue(
+                            admitted.world_id,
+                            admitted.game_session_id,
+                            None,
+                            battleye,
+                        )
                         .await,
                 )
             } else {
-                Dispatch::Highscores(HighscoresReply::Rejected)
+                Dispatch::Highscores(HighscoresReply::Refused(RefusalDetail::InvalidRequest))
             };
         }
     }
@@ -45,7 +54,24 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     };
     // HIGHSCORES0 §6: the World and the asking Character are the admitted session's.
     match query {
-        // highscores-loyalty-v1.md: Loyalty stays NOT_SUPPORTED unless capability 498 is selected.
+        Ok((query, kind))
+            if query.category == LOYALTY_CATEGORY
+                && admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(CAPABILITY_HIGHSCORES_LOYALTY_V2) =>
+        {
+            Dispatch::Highscores(
+                authority
+                    .loyalty_highscores_v2(
+                        admitted.world_id,
+                        admitted.game_session_id,
+                        query,
+                        kind.flatten(),
+                    )
+                    .await,
+            )
+        }
         Ok((query, _))
             if query.category == LOYALTY_CATEGORY
                 && !admitted
@@ -71,11 +97,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 .highscores(admitted.world_id, admitted.game_session_id, query)
                 .await
         }),
+        Err(_) if typed => {
+            Dispatch::Highscores(HighscoresReply::Refused(RefusalDetail::InvalidRequest))
+        }
         Err(_) => Dispatch::Highscores(HighscoresReply::Rejected),
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use crate::foundation::{ChannelId, FoundationProtocolError, GameSessionId, WorldId};

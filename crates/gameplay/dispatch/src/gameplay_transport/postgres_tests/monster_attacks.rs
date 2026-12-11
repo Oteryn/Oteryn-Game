@@ -1,4 +1,8 @@
 //! W01c: source melee, ranged arrows and targeted areas reach real players and fenced saves.
+#[path = "client_e2e/w01a.rs"]
+mod client_e2e_ai;
+#[path = "client_e2e/w01c.rs"]
+mod client_e2e_attack;
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::channel_content_pin::ChannelContentPin;
@@ -15,6 +19,11 @@ mod removal;
 #[test]
 fn rat_source_melee_dispatch_damages_player_once_and_checkpoints_vitals_postgres() -> TestResult {
     run_case("monster_attacks_rat", AttackCase::Rat)
+}
+
+#[test]
+fn rat_armor_block_is_attributed_to_the_exact_committed_player_postgres() -> TestResult {
+    run_case("monster_attacks_armor_block", AttackCase::RatArmorBlock)
 }
 
 #[test]
@@ -64,6 +73,9 @@ fn the_monster_source_removal_dispatch_retires_owned_wall_once_postgres() -> Tes
 enum AttackCase {
     Rat,
     RatAfterHandoff,
+    RatArmorBlock,
+    ClientRat,
+    ClientHunter,
     Hunter,
     FireDevil,
     FireDevilInvisibleBystander,
@@ -76,8 +88,8 @@ enum AttackCase {
 impl AttackCase {
     fn creature_key(self) -> &'static str {
         match self {
-            Self::Rat | Self::RatAfterHandoff => "oteryn:creature.rat",
-            Self::Hunter => "oteryn:creature.hunter",
+            Self::Rat | Self::RatAfterHandoff | Self::RatArmorBlock | Self::ClientRat => "oteryn:creature.rat",
+            Self::Hunter | Self::ClientHunter => "oteryn:creature.hunter",
             Self::FireDevil | Self::FireDevilInvisibleBystander | Self::FireDevilGhostBystander => "oteryn:creature.fire_devil",
             Self::FireElemental => "oteryn:creature.fire_elemental",
             Self::Firestarter => "oteryn:creature.firestarter",
@@ -108,6 +120,8 @@ fn run_case(tag: &'static str, case: AttackCase) -> TestResult {
                     removal::scenario(&harness).await
                 } else if case == AttackCase::RatAfterHandoff {
                     rat_after_handoff(&harness).await
+                } else if case == AttackCase::RatArmorBlock {
+                    rat_armor_block(&harness).await
                 } else if matches!(case, AttackCase::FireElemental | AttackCase::Firestarter) {
                     field_scenario(&harness, case).await
                 } else {
@@ -124,6 +138,60 @@ fn run_case(tag: &'static str, case: AttackCase) -> TestResult {
         .join()
         .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
         .map_err(Into::into)
+}
+
+async fn rat_armor_block(harness: &Harness) -> TestResult {
+    use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
+    use oteryn_simulation_determinism::SemanticTimeMicros;
+
+    prepare_current_session(harness).await?;
+    let seal = harness.recovery.seal_current().map_err(debug)?;
+    let authority = harness.root.open_character_authority(&seal).await.map_err(debug)?;
+    let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+    let (controller, pin) =
+        crate::content::native_gameplay::test_support::activated_loop_monster(world, false);
+    let active = controller.active().ok_or("active native generation")?;
+    let (deps, rat) = dependencies(active, &pin, AttackCase::Rat)?;
+    let mut owner = deps.owner(harness, &authority);
+    owner.active_generation = Some(active);
+    owner.movement_cells = deps.room.movement_cells().into();
+    let session = deps.admitted.game_session_id;
+    let initial_health = crate::gameplay_transport::actor_spell::tests::FACTS.max_health;
+    initialize_player(&owner, deps.actor, session, initial_health).await?;
+    {
+        let runtime = deps.runtime.lock().await;
+        owner
+            .states
+            .spell_states
+            .try_lock()
+            .map_err(debug)?
+            .get_mut(&runtime, deps.actor, session)
+            .ok_or("committed player")?
+            .install_equipped_armor(2 * maximum_source_damage(active, AttackCase::Rat)?);
+    }
+    assert!(owner.states.server_messages.join(session, 1));
+    let unrelated = GameSessionId::decode(&id(51)).map_err(debug)?;
+    assert!(owner.states.server_messages.join(unrelated, 1));
+    let expected = ServerMessage::StatusText(format!(
+        "Armor block {:032x}/{} {:032x}/{}",
+        u128::from_be_bytes(rat.placement_identity()), rat.actor_local_generation(),
+        u128::from_be_bytes(deps.actor.placement_identity()), deps.actor.actor_local_generation(),
+    ));
+    let mut observed = None;
+    for tick in 10..42 {
+        owner.drain_monster_melee_at(SemanticTimeMicros::from_micros(tick * 1_000_000)).await;
+        assert_eq!(player_health(&owner, deps.actor, session).await?, initial_health);
+        assert_eq!(owner.states.server_messages.take(unrelated, 1), None);
+        if let Some(message) = owner.states.server_messages.take(session, 1) {
+            observed = Some(message);
+            // Reusing this clock instant must not publish the block again.
+            owner.drain_monster_melee_at(SemanticTimeMicros::from_micros(tick * 1_000_000)).await;
+            assert_eq!(owner.states.server_messages.take(session, 1), None);
+            break;
+        }
+    }
+    assert_eq!(observed, Some(expected));
+    Ok(())
 }
 
 async fn rat_after_handoff(harness: &Harness) -> TestResult {
@@ -394,6 +462,14 @@ async fn scenario(harness: &Harness, case: AttackCase) -> TestResult {
     owner.active_generation = Some(active);
     owner.movement_cells = (deps.room.movement_cells()).into();
     let maximum = maximum_source_damage(active, case)?;
+    if case == AttackCase::ClientHunter {
+        owner.movement_cells = deps
+            .combat_room
+            .as_ref()
+            .ok_or("Hunter combat room")?
+            .movement_cells()
+            .into();
+    }
     let area_case = matches!(case, AttackCase::FireDevil | AttackCase::FireDevilInvisibleBystander | AttackCase::FireDevilGhostBystander);
     let ghost_bystander = case == AttackCase::FireDevilGhostBystander;
     let invisible_bystander = case == AttackCase::FireDevilInvisibleBystander;
@@ -437,6 +513,31 @@ async fn scenario(harness: &Harness, case: AttackCase) -> TestResult {
     assert!(owner.track_restored(session, deps.actor, &AdmissionPosition::FirstLogin, fence));
     let before = health(&owner, &deps).await?;
     assert!(before > maximum, "one source hit is nonlethal in this fixture");
+
+    if matches!(case, AttackCase::ClientRat | AttackCase::ClientHunter) {
+        deps.bind_lease(fence.item_fence()).await?;
+        let mut admitted = deps.admitted;
+        admitted.runtime_actor = Some(deps.actor);
+        admitted.first_entry = super::FirstEntryOutcome::Positioned;
+        admitted.item_fence = Some(fence.item_fence());
+        let offered = crate::gameplay_transport::native_cue_offer::offered(
+            crate::gameplay_transport::capabilities::PRODUCTION_OFFERED_CAPABILITIES, true,
+        );
+        let selected = if case == AttackCase::ClientRat {
+            &[6][..]
+        } else {
+            &[6, oteryn_protocol_oteryn::presentation::CAPABILITY_PRESENTATION_V1][..]
+        };
+        admitted.continuity.selected_capabilities =
+            crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered, selected)
+                .ok_or("monster client capabilities")?;
+        assert_eq!(admitted.continuity.selected_capabilities.as_slice(), selected);
+        return if case == AttackCase::ClientRat {
+            client_e2e_ai::exercise(harness, &owner, admitted, monster).await
+        } else {
+            client_e2e_attack::exercise(harness, &owner, admitted, monster).await
+        };
+    }
 
     // Production scheduling owns the attack. A zero source roll is a valid swing, so allow
     // bounded source intervals until a deterministic positive roll has been observed.
@@ -612,7 +713,7 @@ async fn assert_distant(
 }
 
 fn maximum_source_damage(active: &crate::content::ActiveGeneration, case: AttackCase) -> TestResult<u32> {
-    if case == AttackCase::Rat {
+    if matches!(case, AttackCase::Rat | AttackCase::ClientRat) {
         return Ok(8);
     }
     let native = active.native_gameplay().ok_or("native gameplay")?;
@@ -623,7 +724,7 @@ fn maximum_source_damage(active: &crate::content::ActiveGeneration, case: Attack
     let source = crate::creature_damage_spell::SpellSource::from_native(
         &record.profile.target, 1, &definitions.records, &definitions.profiles, native.source_digest(),
     ).map_err(debug)?;
-    if case == AttackCase::Hunter {
+    if matches!(case, AttackCase::Hunter | AttackCase::ClientHunter) {
         assert_eq!((source.minimum, source.maximum, source.range), (0, 100, 7));
         assert!(source.area.is_none());
         return Ok(source.maximum);
@@ -666,16 +767,47 @@ fn dependencies(
 ) -> TestResult<(Dependencies, ExactActorRef)> {
     let mut deps = Dependencies::new()?;
     deps.room = pin.qualified_room().clone();
-    deps.combat_room = Some(deps.room.clone());
+    let hunter_client = case == AttackCase::ClientHunter;
+    let start = if hunter_client {
+        // Use the same arena as the Hunter replay fixture. Creature missiles are bundle visuals.
+        MovementLocalPosition {
+            x: 100,
+            y: 100,
+            floor: 7,
+        }
+    } else {
+        MovementLocalPosition {
+            x: 2,
+            y: 11,
+            floor: -7,
+        }
+    };
+    let room = if hunter_client {
+        let map = crate::map::spell_tiles::tests::movement_arena::world();
+        deps.room
+            .bundle_view(
+                map.movement_cells(deps.room.movement_cells()).map_err(debug)?,
+                map.frame_binding_digest(deps.admitted.world_id),
+                map.map_revision_digest(),
+                crate::content::NativeEntryStart {
+                    x: start.x,
+                    y: start.y,
+                    floor: start.floor,
+                },
+            )
+            .ok_or("Hunter bundle combat room")?
+    } else {
+        deps.room.clone()
+    };
     let native = active.native_gameplay().ok_or("native gameplay")?;
     let channel_pin = ChannelContentPin::from_activation(
         deps.admitted.world_id,
         pin.activation_sequence(),
         active.identity().server_artifact_digest(),
         active.identity().client_artifact_digest(),
-        pin.frame_binding().digest(),
-        deps.room.map_revision_digest(),
-        (2, 11, -7),
+        room.frame_binding().digest(),
+        room.map_revision_digest(),
+        (start.x, start.y, start.floor),
     );
     let mut runtime = ChannelRuntimeV1::from_committed_assignment(
         deps.admitted.world_id,
@@ -694,6 +826,25 @@ fn dependencies(
         .reserve_fresh_session(deps.admitted.game_session_id)
         .map_err(debug)?;
     deps.actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+    if hunter_client {
+        runtime
+            .initialize_first_entry_position(deps.actor)
+            .map_err(debug)?;
+        let content = runtime.content_pin().clone();
+        let spawn = MovementLocalPosition {
+            x: start.x - 4,
+            ..start
+        };
+        let monster = runtime
+            .realize_native_qualification_spawn(content, case.creature_key(), spawn)
+            .map_err(debug)?
+            .actor;
+        runtime.companion_snapshot(monster).map_err(debug)?;
+        deps.runtime = tokio::sync::Mutex::new(runtime);
+        deps.combat_room = Some(room);
+        return Ok((deps, monster));
+    }
+    deps.combat_room = Some(room);
     runtime
         .initialize_source_pinned_lab_player_position(
             deps.actor,
@@ -706,7 +857,7 @@ fn dependencies(
     )?;
     runtime
         .begin_activation_spawn_sources(vec![(
-            vec![((if matches!(case, AttackCase::Rat | AttackCase::TheMonster) { 2 } else { -1 }, 12, -7), 60_000, case.creature_key().to_owned(), maximum_health, false)],
+            vec![((if matches!(case, AttackCase::Rat | AttackCase::TheMonster) { 2 } else if case == AttackCase::ClientRat { 0 } else { -1 }, 12, -7), 60_000, case.creature_key().to_owned(), maximum_health, false)],
             5_000,
         )])
         .map_err(debug)?;

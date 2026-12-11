@@ -29,6 +29,17 @@ pub fn apply_result(
     );
     match command.origin {
         PlayerTypingOrigin::Composer => {
+            panel.composer_feedback = Some(match response.status {
+                CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+                    if command.typing {
+                        tr!("Typing started")
+                    } else {
+                        tr!("Typing stopped")
+                    }
+                }
+                CommandStatus::Rejected => tr!("The server refused the typing state"),
+                CommandStatus::DuplicateOutcomeExpired => tr!("The typing update outcome expired"),
+            });
             if accepted {
                 panel.own_typing = command.typing;
             }

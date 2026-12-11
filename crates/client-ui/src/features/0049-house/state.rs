@@ -6,12 +6,23 @@ use oteryn_client_runtime::{
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Panel {
     pub selected: bool,
+    pub guild_acl_selected: bool,
+    pub guild_acl_snapshot_selected: bool,
+    pub auction_order_selected: bool,
+    /// The ordering of the currently displayed page and its continuation cursor.
+    pub auction_order: bool,
     pub open: bool,
     pub pending: Option<FeatureCommand>,
     pub pending_acl: bool,
     pub pending_acl_read: bool,
     pub acl_snapshot: Option<house::HouseAclSnapshot>,
+    /// The read that supplied the current ACL snapshot, including its exact list and house.
+    pub acl_snapshot_request: Option<FeatureCommand>,
     pub pending_index: usize,
+    /// An accepted mutation to reconcile through the existing catalogue.
+    pub committed_intent: Option<FeatureCommand>,
+    pub bid_refresh: Option<(String, FeatureCommand)>,
+    pub bid_refresh_next: Option<(String, String)>,
     pub world: [u8; 16],
     pub town: String,
     pub page: Page,
@@ -28,44 +39,104 @@ impl Panel {
             return;
         }
         self.pending = None;
+        let bid_refresh = self
+            .bid_refresh
+            .take()
+            .filter(|(_, pending)| pending == command);
         let after = self.pending_after.take();
+        let acl_write = std::mem::take(&mut self.pending_acl);
         let acl_read = std::mem::take(&mut self.pending_acl_read);
         if !matches!(
             reply.status,
             CommandStatus::Accepted | CommandStatus::DuplicateReplay
-        ) {
+        ) || (acl_read
+            && reply.status == CommandStatus::DuplicateReplay
+            && reply.payload.is_empty())
+        {
             self.collecting = false;
             self.feedback = tr!("The server refused the request").into();
             return;
         }
+        let mut success_feedback = tr!("House updated");
         let result = if acl_read {
-            house::decode_house_acl_snapshot(&reply.payload)
-                .map_err(|_| "Invalid house ACL reply")
-                .map(|snapshot| {
+            house::decode_house_acl_reply(&reply.payload, self.guild_acl_snapshot_selected)
+                .map_err(|_| match house::result_with_refusal(&reply.payload) {
+                    Ok((_, _, Some(reason))) => crate::localization::tr(reason.reference_message()),
+                    Ok((disposition, _, None)) if disposition != 1 => {
+                        tr!("The server refused the action")
+                    }
+                    _ => "Invalid house ACL reply",
+                })
+                .and_then(|snapshot| {
+                    let Some(snapshot) = snapshot else {
+                        return Err(match house::result_with_refusal(&reply.payload) {
+                            Ok((_, _, Some(reason))) => {
+                                crate::localization::tr(reason.reference_message())
+                            }
+                            _ => tr!("The server refused the request"),
+                        });
+                    };
                     if let Some(row) = self.page.rows.get_mut(self.pending_index) {
                         row.acl_revision = snapshot.revision;
                     }
                     self.acl_snapshot = Some(snapshot);
+                    self.acl_snapshot_request = Some(command.clone());
+                    Ok(())
                 })
-        } else if command.kind == 57 {
-            house::page(&reply.payload).and_then(|mut page| {
+        } else if matches!(
+            command.kind,
+            house::COMMAND_TYPE_HOUSE_QUERY | house::COMMAND_TYPE_HOUSE_AUCTION_LIST
+        ) {
+            let auction_order = command.kind == house::COMMAND_TYPE_HOUSE_AUCTION_LIST;
+            let decoded = if auction_order {
+                house::auction_page(&reply.payload)
+            } else {
+                house::page(&reply.payload)
+            };
+            decoded.and_then(|mut page| {
+                if let Some((target, _)) = &bid_refresh {
+                    if let Some(updated) = page.rows.into_iter().find(|row| row.house == *target) {
+                        if let Some(row) =
+                            self.page.rows.iter_mut().find(|row| row.house == *target)
+                        {
+                            *row = updated;
+                        }
+                    } else if let Some(cursor) = page.cursor
+                        && &cursor < target
+                        && after.as_ref().is_none_or(|after| after < &cursor)
+                    {
+                        self.bid_refresh_next = Some((target.clone(), cursor));
+                    }
+                    return Ok(());
+                }
                 if self.collecting
                     && let Some(cursor) = after.as_ref()
                 {
-                    if self.page.cursor.as_ref() != Some(cursor)
-                        || page
-                            .rows
+                    let invalid_next = if auction_order {
+                        page.cursor.as_ref() == Some(cursor)
+                    } else {
+                        page.rows
                             .first()
                             .is_some_and(|first| first.house <= *cursor)
+                    };
+                    if self.auction_order != auction_order
+                        || self.page.cursor.as_ref() != Some(cursor)
+                        || invalid_next
                     {
                         return Err("Invalid house catalogue continuation");
                     }
                     if self.page.rows.len().saturating_add(page.rows.len()) > 16_384 {
                         return Err("House catalogue exceeds the browse limit");
                     }
+                    if auction_order {
+                        // Auctions may close mid-browse and move behind the cursor.
+                        page.rows
+                            .retain(|row| !self.page.rows.iter().any(|old| old.house == row.house));
+                    }
                     self.page.rows.append(&mut page.rows);
                     self.page.cursor = page.cursor;
                 } else {
+                    self.auction_order = auction_order;
                     self.page_after = after;
                     self.page = page;
                     self.index = 0;
@@ -74,17 +145,30 @@ impl Panel {
                 Ok(())
             })
         } else {
-            house::result(&reply.payload).and_then(|(d, revision)| {
-                if d != 1 && d != 11 {
+            house::result_with_refusal(&reply.payload).and_then(|(d, revision, reason)| {
+                if let Some(reason) = reason {
+                    return Err(crate::localization::tr(reason.reference_message()));
+                }
+                if d == 11 {
+                    success_feedback = "No changes were made to your guildhall bid";
+                } else if d != 1 {
                     return Err(match d {
                         3 => tr!("The server refused the action: catalogue changed; refresh before retrying"),
+                        4 => "The bid was refused: only the guild leader can bid",
+                        5 => "The bid was refused: your guild is inactive",
+                        6 => "The bid was refused: your guild already owns a guildhall",
+                        7 => "The bid was refused: your guild is already bidding on a guildhall",
                         8 => tr!("The server refused the action: insufficient funds"),
                         9 => tr!("The server refused the action: balance limit reached"),
+                        10 => "The bid was refused: guild leadership changed; refresh before retrying",
                         _ => tr!("The server refused the action"),
                     });
                 }
+                if d == 1 && command.kind == 56 && !acl_write {
+                    self.committed_intent = Some(command.clone());
+                }
                 if let Some(row) = self.page.rows.get_mut(self.pending_index)
-                    && self.pending_acl
+                    && acl_write
                     && revision != 0
                 {
                     row.acl_revision = revision;
@@ -94,12 +178,14 @@ impl Panel {
         };
         if result.is_err() {
             self.collecting = false;
+        } else if bid_refresh.is_some() {
+            return;
         }
         self.feedback = result.map_or_else(str::to_owned, |()| {
             if acl_read {
                 "Access list loaded; edit members and confirm the matching action".into()
             } else {
-                tr!("House updated").into()
+                success_feedback.into()
             }
         });
     }
@@ -107,8 +193,23 @@ impl Panel {
         self.ended();
         self.world = world;
         self.selected = capabilities.contains(&49);
+        self.guild_acl_selected =
+            self.selected && capabilities.contains(&house::CAPABILITY_HOUSE_GUILD_ACL_V1);
+        self.guild_acl_snapshot_selected = self.guild_acl_selected
+            && capabilities.contains(&house::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1);
+        self.auction_order_selected =
+            self.selected && capabilities.contains(&house::CAPABILITY_HOUSE_AUCTION_ORDER_V1);
     }
+    pub fn clear_acl_snapshot(&mut self) {
+        self.acl_snapshot = None;
+        self.acl_snapshot_request = None;
+    }
+
     pub fn ended(&mut self) {
         *self = Self::default();
     }
 }
+
+#[cfg(test)]
+#[path = "state/catalogue_tests.rs"]
+mod catalogue_tests;

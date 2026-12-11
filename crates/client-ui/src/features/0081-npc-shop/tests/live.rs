@@ -33,7 +33,10 @@ fn quote_identity_survives_display_order_but_not_revision() -> Result<(), String
     );
     assert!(shop.trade(key, 1).is_none());
     shop.result(NpcIntentDisposition::Stale);
-    assert!(shop.text().contains("Stale"));
+    assert!(
+        shop.text()
+            .contains("The shop quote changed. Check the new price before trading")
+    );
     shop.apply_window(npc_service::NpcTradeWindow {
         details: Vec::new(),
         open: Some((npc, 10)),
@@ -248,10 +251,12 @@ fn npc_shop_identical_offers_keep_the_later_server_index() -> Result<(), String>
         details: vec![
             npc_service::NpcQuoteDetails {
                 name: "beer".into(),
+                packed: None,
                 maximum_quantity: 1,
             },
             npc_service::NpcQuoteDetails {
                 name: "wine".into(),
+                packed: None,
                 maximum_quantity: 2,
             },
         ],
@@ -330,4 +335,15 @@ fn npc_shop_full_backpack_can_pay_with_its_last_coin_stack()
     assert!(shop.can_trade(quote, 1));
     assert!(shop.trade(quote, 1).is_some());
     Ok(())
+}
+
+#[test]
+fn successful_trade_reports_completion_without_assuming_inventory_refresh() {
+    let mut shop = LiveShop {
+        pending: true,
+        ..Default::default()
+    };
+    shop.result(NpcIntentDisposition::Ok);
+    assert!(!shop.pending);
+    assert_eq!(shop.text().lines().nth(1), Some("Completed"));
 }

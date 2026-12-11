@@ -26,6 +26,7 @@ fn replays_soul_consumption_regeneration_and_saved_rest() -> Result<(), BoxError
                 soul: 10,
                 harmony: 0,
                 serene: false,
+                death_occurrence_id: None,
             };
             let debit = ActorVitals { soul: 7, ..saved };
             let regenerated = ActorVitals { soul: 8, ..debit };

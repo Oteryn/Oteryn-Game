@@ -1,0 +1,242 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.tinder_box_quest_chyllfroest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction": "canary:interaction/tinder_box_quest_chyllfroest/actions_reward",
+            "operands": [
+              {
+                "target": "canary:interaction/tinder_box_quest_chyllfroest/actions_reward#rule:0:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "outside_server_calendar_range",
+                  "first": {
+                    "month": 4,
+                    "day": 1
+                  },
+                  "last": {
+                    "month": 5,
+                    "day": 1
+                  },
+                  "inclusive": true
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_reward.lua",
+                  "line": 7
+                }
+              },
+              {
+                "target": "canary:interaction/tinder_box_quest_chyllfroest/actions_reward#rule:1:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "storage_gte_server_unix_time",
+                  "progress": "Storage.Quest.U10_37.TinderBoxQuestChyllfroest.Reward"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_reward.lua",
+                  "line": 11
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/tinder_box_quest_chyllfroest/actions_ursagrodon",
+            "operands": [
+              {
+                "target": "canary:interaction/tinder_box_quest_chyllfroest/actions_ursagrodon#rule:0:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "outside_server_calendar_range",
+                  "first": {
+                    "month": 4,
+                    "day": 1
+                  },
+                  "last": {
+                    "month": 5,
+                    "day": 1
+                  },
+                  "inclusive": true
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_ursagrodon.lua",
+                  "line": 26
+                }
+              },
+              {
+                "target": "canary:interaction/tinder_box_quest_chyllfroest/actions_ursagrodon#rule:6:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "random_integer_lte",
+                  "first": 1,
+                  "last": 100,
+                  "threshold": 90
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_ursagrodon.lua",
+                  "line": 36
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/tinder_box_quest_chyllfroest/movements_prohibit_entry",
+            "operands": [
+              {
+                "target": "canary:interaction/tinder_box_quest_chyllfroest/movements_prohibit_entry#rule:1:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "outside_server_calendar_range",
+                  "first": {
+                    "month": 4,
+                    "day": 1
+                  },
+                  "last": {
+                    "month": 5,
+                    "day": 1
+                  },
+                  "inclusive": true
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/tinder_box_quest_chyllfroest/movements_prohibit_entry.lua",
+                  "line": 11
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_reward.lua",
+        "line": 7
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "operands": [
+          {
+            "target": "canary:interaction/tinder_box_quest_chyllfroest/actions_reward#rule:0:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "outside_server_calendar_range",
+              "first": {
+                "month": 4,
+                "day": 1
+              },
+              "last": {
+                "month": 5,
+                "day": 1
+              },
+              "inclusive": true
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_reward.lua",
+              "line": 7
+            }
+          },
+          {
+            "target": "canary:interaction/tinder_box_quest_chyllfroest/actions_reward#rule:1:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "storage_gte_server_unix_time",
+              "progress": "Storage.Quest.U10_37.TinderBoxQuestChyllfroest.Reward"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_reward.lua",
+              "line": 11
+            }
+          },
+          {
+            "target": "canary:interaction/tinder_box_quest_chyllfroest/actions_ursagrodon#rule:0:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "outside_server_calendar_range",
+              "first": {
+                "month": 4,
+                "day": 1
+              },
+              "last": {
+                "month": 5,
+                "day": 1
+              },
+              "inclusive": true
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_ursagrodon.lua",
+              "line": 26
+            }
+          },
+          {
+            "target": "canary:interaction/tinder_box_quest_chyllfroest/actions_ursagrodon#rule:6:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "random_integer_lte",
+              "first": 1,
+              "last": 100,
+              "threshold": 90
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_ursagrodon.lua",
+              "line": 36
+            }
+          },
+          {
+            "target": "canary:interaction/tinder_box_quest_chyllfroest/movements_prohibit_entry#rule:1:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "outside_server_calendar_range",
+              "first": {
+                "month": 4,
+                "day": 1
+              },
+              "last": {
+                "month": 5,
+                "day": 1
+              },
+              "inclusive": true
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/tinder_box_quest_chyllfroest/movements_prohibit_entry.lua",
+              "line": 11
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/tinder_box_quest_chyllfroest/actions_reward.lua",
+        "line": 7
+      }
+    }
+  ],
+  "unresolved": []
+}

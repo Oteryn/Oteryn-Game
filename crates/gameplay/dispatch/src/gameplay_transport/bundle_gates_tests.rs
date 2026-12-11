@@ -64,7 +64,7 @@ const INVENTORY: &[Entry] = &[
             // SRX-3 source/current-owner reads; gate semantics remain unchanged.
             ("gameplay_transport/native_cue_offer.rs", 2),
             ("gameplay_transport/native_activity.rs", 1),
-            ("gameplay_transport/soulpit/scene.rs", 2),
+            ("gameplay_transport/soulpit/scene.rs", 3),
             (
                 "gameplay_transport/postgres_tests/boss_activity/primal.rs",
                 1,
@@ -88,6 +88,8 @@ const INVENTORY: &[Entry] = &[
         calls: &[
             ("gameplay_transport/composed_admission/combat.rs", 1),
             ("gameplay_transport/player_trade/observation.rs", 1),
+            ("gameplay_transport/player_trade/ports.rs", 1),
+            ("gameplay_transport/postgres_tests/f_s01_membership.rs", 1),
         ],
     },
     Entry {
@@ -138,6 +140,8 @@ const INVENTORY: &[Entry] = &[
             ),
             // XMECH-E2E-1: the hunt, death and disconnect scenarios attack through the real gate.
             ("gameplay_transport/postgres_tests/scenarios/mod.rs", 3),
+            // The prey fixture settles a real kill before checking the upgrade bonus.
+            ("gameplay_transport/postgres_tests/f_p05_upgrade.rs", 1),
         ],
     },
     Entry {
@@ -155,6 +159,11 @@ const INVENTORY: &[Entry] = &[
             ("gameplay_transport/serving.rs", 1),
             // SRX-3 source/current-owner reads; gate semantics remain unchanged.
             ("gameplay_transport/soulpit/owner_runtime.rs", 1),
+            // The equipped cast fixture binds an ally as its current combat target.
+            (
+                "gameplay_transport/postgres_tests/f_c12_equipped_cast.rs",
+                1,
+            ),
         ],
     },
     Entry {
@@ -204,6 +213,11 @@ const INVENTORY: &[Entry] = &[
             ),
             ("gameplay_transport/postgres_tests/m26_spite_chain.rs", 2),
             ("gameplay_transport/postgres_tests/nrwicked_doomforge.rs", 1),
+            // W43: the Library boss lever PG fixture steps its monsters through the same gate.
+            (
+                "gameplay_transport/postgres_tests/library_boss_levers.rs",
+                1,
+            ),
             // Primal cadence uses the actual activated Source combat seam.
             (
                 "gameplay_transport/postgres_tests/primal_menace_native.rs",
@@ -237,6 +251,10 @@ const INVENTORY: &[Entry] = &[
             (
                 "gameplay_transport/postgres_tests/srx3_megalomania_step.rs",
                 2,
+            ),
+            (
+                "gameplay_transport/postgres_tests/srx3_megalomania_step/flood.rs",
+                1,
             ),
             // The Outburst diagnostic requalifies its current source context before reading it.
             (
@@ -279,7 +297,10 @@ const INVENTORY: &[Entry] = &[
             pr: 2086,
         },
         calls: &[
-            ("gameplay_transport/player_field.rs", 1),
+            // Initial field damage now captures the qualified damage room
+            // before it returns the Channel guards for SQL staging.
+            ("gameplay_transport/field_step_ingress.rs", 1),
+            ("gameplay_transport/player_field.rs", 2),
             ("gameplay_transport/spell_periodic.rs", 1),
         ],
     },
@@ -346,7 +367,9 @@ const INVENTORY: &[Entry] = &[
         },
         calls: &[
             ("gameplay_transport/field_removal.rs", 1),
-            ("gameplay_transport/field_step_ingress.rs", 2),
+            // One qualified room is captured before the detached STEP read
+            // and reused for its generation-fenced publication.
+            ("gameplay_transport/field_step_ingress.rs", 1),
             // Paced movement admits the native blood listener only through this field gate.
             ("gameplay_transport/paced_movement.rs", 1),
             ("gameplay_transport/postgres_tests/field_runes.rs", 2),
@@ -1085,6 +1108,7 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ),
     ("gameplay_transport/postgres_tests/cyclopedia.rs", 3),
     ("gameplay_transport/postgres_tests/dawnport_trial.rs", 1),
+    ("gameplay_transport/postgres_tests/depot_dice.rs", 1),
     // Q6's condition-potion fixture supplies only combat; its qualified room stays None.
     ("gameplay_transport/postgres_tests/condition_potions.rs", 1),
     // W05d's native Cake tile fixtures supply combat only, never qualification.
@@ -1164,6 +1188,8 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/qcx_threatened_dreams.rs",
         1,
     ),
+    // Radiant Expedition supplies its Bundle combat view and withholds qualification.
+    ("gameplay_transport/postgres_tests/radiant_expedition.rs", 1),
     ("gameplay_transport/postgres_tests/ranged_attack.rs", 1),
     // QUESTPC4 source callback and reset fixtures bind their explicit source room.
     (
@@ -1232,8 +1258,24 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/support/creature_push_fixtures.rs",
         1,
     ),
+    // The equipment restart fixture binds only its bundle room (`SeamRooms::new(None, ..)`).
+    (
+        "gameplay_transport/postgres_tests/support/e2e_eqp_restart.rs",
+        2,
+    ),
+    // The trade confirm e2e fixture binds the PostgreSQL test room as both rooms of its
+    // owner and of its restarted owner; it never builds a bundle World.
+    (
+        "gameplay_transport/postgres_tests/support/e2e_trade_confirm_fixtures.rs",
+        4,
+    ),
     (
         "gameplay_transport/postgres_tests/support/hireling_lifecycle_fixtures.rs",
+        1,
+    ),
+    // The mount taming fixture binds only its bundle room (`SeamRooms::new(None, ..)`).
+    (
+        "gameplay_transport/postgres_tests/mount_taming/fixture.rs",
         1,
     ),
     (
@@ -1266,6 +1308,9 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         1,
     ),
     ("gameplay_transport/postgres_tests/srx3_spite_global.rs", 1),
+    ("gameplay_transport/postgres_tests/f_p03_combat.rs", 1),
+    ("gameplay_transport/postgres_tests/f_p08_refusals.rs", 1),
+    ("gameplay_transport/postgres_tests/f_s01_membership.rs", 1),
 ];
 
 #[test]

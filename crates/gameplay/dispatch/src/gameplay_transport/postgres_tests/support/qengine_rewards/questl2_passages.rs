@@ -71,6 +71,29 @@ pub(in super::super) async fn white_raven(
     passage(owner,admitted,dalbrect,false).await?;
     assert_eq!(travel_count(h).await?,0,"entitlement does not waive the ten-gold fee");
     provision(owner,admitted,3031,20,19001,dalbrect_contact).await?;
+    // Simulate saved progress where the quest log is open but Passage is incomplete.
+    let set_passage = async |value: i64| -> TestResult {
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        let updated = sqlx::query(
+            "UPDATE game_character_quest_tracks SET value=$1
+             WHERE track_key='oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/passage'",
+        )
+        .bind(value)
+        .execute(&mut *tx)
+        .await?;
+        assert_eq!(updated.rows_affected(), 1);
+        tx.commit().await?;
+        Ok(())
+    };
+    set_passage(1).await?;
+    passage(owner, admitted, dalbrect, false).await?;
+    assert_eq!(travel_count(h).await?, 0, "the quest log alone grants no passage");
+    assert_eq!(quantity(h, 3031).await?, 20);
+    assert_eq!(at(owner, admitted).await?, dalbrect_contact);
+    set_passage(2).await?;
     passage(owner,admitted,dalbrect,true).await?;
     assert_eq!(travel_count(h).await?,1);
     assert_eq!(quantity(h,3031).await?,10,"ten gold is charged exactly once");

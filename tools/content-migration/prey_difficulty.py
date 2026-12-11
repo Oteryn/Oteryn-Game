@@ -456,24 +456,31 @@ def fresh_profiles(root, *, refresh_loot=False):
     return json.loads(generated[PROFILES])
 
 
-def run_simulation(root, profiles, model):
+def run_simulation(root, profiles, model, *, build_root=None):
     with tempfile.TemporaryDirectory(prefix="oteryn-prey-model-") as directory:
         input_path = Path(directory) / "input.json"
         creature_path = Path(directory) / "creature-profiles.json"
         input_path.write_bytes(encoded(model))
         creature_path.write_bytes(encoded(profiles))
-        subprocess.run(["cargo", "run", "--locked", "-p", "oteryn-gameplay-dispatch", "--example", "prey_time_sim", "--",
-                        "--input", str(input_path), "--output", str(root / RESULTS),
-                        "--creature-profiles", str(creature_path)], cwd=root, check=True)
+        command = ["cargo", "run", "--locked", "-p", "oteryn-gameplay-dispatch", "--example", "prey_time_sim", "--",
+                   "--input", str(input_path), "--output", str(root / RESULTS),
+                   "--creature-profiles", str(creature_path)]
+        if build_root is not None:
+            command.extend(("--loot-tables", str(root / LOOT)))
+        subprocess.run(command, cwd=build_root or root, check=True)
 
 
-def regenerate(root):
+def regenerate(root, *, generated=None):
     """World-tree registration calls this after rebuilding its source shards."""
-    profiles = fresh_profiles(root, refresh_loot=True)
+    if generated is None:
+        profiles = fresh_profiles(root, refresh_loot=True)
+    else:
+        (root / LOOT).write_bytes(generated[LOOT])
+        profiles = json.loads(generated[PROFILES])
     model = model_input(root, profiles)
     result = root / RESULTS
     if not result.is_file() or read(root, RESULTS).get("input_sha256") != model["input_sha256"]:
-        run_simulation(root, profiles, model)
+        run_simulation(root, profiles, model, build_root=ROOT if generated is not None else None)
     files, _ = outputs(root, profiles)
     write_files(root, files)
 

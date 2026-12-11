@@ -91,6 +91,7 @@ fn support_intake_postgres_real_dispatch_consent_replay_and_fences() -> TestResu
         admitted.first_entry = FirstEntryOutcome::Positioned;
         let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone()).current_session_at(admitted.game_session_id).await?.0;
         admitted.item_fence = item_fence_of(current);
+        deps.bind_lease(admitted.item_fence.ok_or("support session fence")?).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
         let owner = deps.owner(&h, &authority);
@@ -120,8 +121,17 @@ fn support_intake_postgres_real_dispatch_consent_replay_and_fences() -> TestResu
         let stale_payload = encode_submission("Reference: 3", true).map_err(debug)?;
         assert!(matches!(owner.support_intake_command(stale, 7, SURVEY, &stale_payload).await,
             crate::gameplay_transport::support_intake::SupportIntakeOutcome::Rejected));
-        // Transport also fails closed: its result writer refuses a stale lease.
-        assert!(exchange(&owner, &mut stale, 7, SURVEY, &stale_payload).await.is_err());
+        assert_eq!(
+            exchange(&owner, &mut stale, 7, SURVEY, &stale_payload).await?,
+            (CommandStatus::Rejected, Vec::new()),
+        );
+        // A controller with an inconsistent transport generation closes the stream.
+        let stale_fence = stale.item_fence.as_mut().ok_or("stale support fence")?;
+        stale_fence.connection_generation =
+            crate::foundation::ConnectionGeneration::new(stale.continuity.connection_generation + 1)
+                .map_err(debug)?;
+        let next = stale.continuity.next_command_id;
+        assert!(exchange(&owner, &mut stale, next, SURVEY, &stale_payload).await.is_err());
         let rows: Vec<(i32,String)> = sqlx::query_as("SELECT kind, preview FROM game_support_intake ORDER BY kind").fetch_all(&h.pool).await?;
         assert_eq!(rows, vec![(CRASH as i32, "Reference: 1\nBuild: test\nSource: client.rs:42".into()),(SURVEY as i32,"Reference: 2\nAnswer: Easy".into())]);
         let columns: Vec<String> = sqlx::query_scalar("SELECT column_name::text FROM information_schema.columns WHERE table_name='game_support_intake' ORDER BY column_name").fetch_all(&h.pool).await?;

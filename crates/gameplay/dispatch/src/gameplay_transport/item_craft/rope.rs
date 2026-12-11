@@ -7,13 +7,38 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 
 #[path = "rope_pull.rs"]
 mod pull;
+pub(in crate::gameplay_transport) use pull::is_hole;
+
+#[cfg(test)]
+tokio::task_local! {
+    /// Parks one USE as it reaches the rope handler, after the earlier USE handlers.
+    pub(in crate::gameplay_transport) static ROPE_TOOL_ENTERED:
+        std::cell::RefCell<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>;
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    /// Makes the instance-target probe exhaust its private retry window once. The
+    /// command-level holder FIFO must then re-run the real route.
+    pub(in crate::gameplay_transport) static ROPE_INSTANCE_PROBE_BUSY: std::cell::Cell<bool>;
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    /// Drops the reply after a rope pull's durable item relocation commits.
+    pub(in crate::gameplay_transport) static ROPE_PULL_LOST_ACK: ();
+}
 
 pub(in crate::gameplay_transport) enum RopeUseError {
     Preflight,
+    /// The holder stayed busy for the whole command window; nothing was committed.
+    HolderBusy(crate::gameplay_transport::HolderBusy),
     OutcomeUnknown,
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// One retry point: a lane-held attempt that met a busy holder committed nothing,
+    /// releases the lane and queues the whole command through the holder FIFO.
     pub(in crate::gameplay_transport) async fn use_rope_tool(
         &self,
         actor: ExactActorRef,
@@ -22,6 +47,62 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
         target: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, RopeUseError> {
+        #[cfg(test)]
+        if let Ok(Some(barrier)) = ROPE_TOOL_ENTERED.try_with(std::cell::RefCell::take) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+        let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
+        loop {
+            let mut pulled = None;
+            match self
+                .use_rope_tool_once(actor, command, intent, source, target, &mut pulled)
+                .await
+            {
+                Err(RopeUseError::HolderBusy(busy)) => {
+                    if !budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        #[cfg(test)]
+                        let _ = ROPE_INSTANCE_PROBE_BUSY.try_with(|busy| busy.set(false));
+                        return Err(RopeUseError::HolderBusy(busy));
+                    }
+                }
+                Ok(Some(outcome)) if outcome.disposition == UseDisposition::Committed => {
+                    // A departed-door close deferred by a busy holder settles here, the
+                    // pulled player's included: each gets its own holder FIFO ticket.
+                    let _ = self
+                        .settle_step_publications(actor, command.game_session_id)
+                        .await;
+                    if let Some((pulled, session)) = pulled {
+                        let _ = self.settle_step_publications(pulled, session).await;
+                    }
+                    return Ok(Some(outcome));
+                }
+                result => return result,
+            }
+        }
+    }
+
+    async fn use_rope_tool_once(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: &UseIntent,
+        source: Option<ItemKey>,
+        target: Option<ItemKey>,
+        pulled: &mut Option<(ExactActorRef, crate::foundation::GameSessionId)>,
+    ) -> Result<Option<UseOutcome>, RopeUseError> {
+        #[cfg(test)]
+        if matches!(
+            ROPE_INSTANCE_PROBE_BUSY.try_with(std::cell::Cell::get),
+            Ok(true)
+        ) {
+            return Err(RopeUseError::HolderBusy(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            ));
+        }
         let Some(fence) = command.item_fence else {
             return Ok(None);
         };
@@ -44,17 +125,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(map) = self.bundle_map() else {
             return Ok(None);
         };
-        let Some(permit) = self.spell_lane_permit().await else {
-            return Err(RopeUseError::Preflight);
+        let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+            crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
+            crate::gameplay_transport::CheckoutOutcome::Busy(holder) => {
+                return Err(RopeUseError::HolderBusy(holder));
+            }
+            crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return Err(RopeUseError::Preflight);
+            }
         };
-        let inventory = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            self.root
-                .read_item_use_inventory(self.character, self.holder, fence),
-        )
-        .await
-        .map_err(|_| RopeUseError::Preflight)?
-        .map_err(|_| RopeUseError::Preflight)?;
+        let inventory = self
+            .root
+            .read_item_use_inventory(self.character, self.holder, fence)
+            .await
+            .map_err(|error| match error {
+                crate::durability::item_use::ItemUseError::Unavailable(error) => {
+                    super::super::checkout_outcome(&error)
+                        .map_or(RopeUseError::Preflight, RopeUseError::HolderBusy)
+                }
+                _ => RopeUseError::Preflight,
+            })?;
         let index = {
             let runtime = self.runtime.lock().await;
             pinned_index(&runtime, self.active_generation).ok_or(RopeUseError::Preflight)?
@@ -75,17 +166,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(UseOutcome::rejected()));
         }
-        let ground = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            crate::gameplay_transport::loop_move::loop_ground(
-                self,
-                map.overlay.base(),
-                Some(index),
-            ),
+        let ground = crate::gameplay_transport::loop_move::loop_ground_in_lane(
+            self,
+            &permit,
+            map.overlay.base(),
+            index,
         )
         .await
-        .map_err(|_| RopeUseError::Preflight)?
-        .ok_or(RopeUseError::Preflight)?;
+        .map_err(|error| match error {
+            crate::gameplay_transport::loop_move::LaneGroundError::HolderBusy(busy) => {
+                RopeUseError::HolderBusy(busy)
+            }
+            crate::gameplay_transport::loop_move::LaneGroundError::Unavailable => {
+                RopeUseError::Preflight
+            }
+        })?;
         if let Some(ItemKey::Instance(item)) = target {
             let facts = map.facts.pinned();
             if !ground
@@ -96,18 +191,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(None);
             }
         }
-        if !tokio::time::timeout(
+        let refreshed = tokio::time::timeout(
             std::time::Duration::from_secs(10),
-            self.refresh_pvp_locks(actor, command.game_session_id),
+            crate::gameplay_transport::without_holder_wait(async {
+                Ok(self
+                    .refresh_pvp_locks_result(actor, command.game_session_id, None)
+                    .await)
+            }),
         )
         .await
-        .map_err(|_| RopeUseError::Preflight)?
-        {
-            return Ok(Some(UseOutcome::rejected()));
+        .map_err(|_| RopeUseError::Preflight)?;
+        match refreshed {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                if let Some(busy) = super::super::checkout_outcome(&error) {
+                    return Err(RopeUseError::HolderBusy(busy));
+                }
+                return Ok(Some(UseOutcome::rejected()));
+            }
+            Err(_) => return Err(RopeUseError::OutcomeUnknown),
         }
         let optional_pvp = self
             .special_movement_policy(&permit, actor, command.game_session_id)
-            .await;
+            .await
+            .map_err(RopeUseError::HolderBusy)?;
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         let now = self.owner_now();
@@ -136,9 +243,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .commit_agent_jam(&permit, command, tool, encoded)
                     .await
                     .map(Some)
-                    .map_err(|_| RopeUseError::OutcomeUnknown);
+                    .map_err(|busy| {
+                        busy.map_or(RopeUseError::OutcomeUnknown, RopeUseError::HolderBusy)
+                    });
             }
-            RopeTurn::Hole(spot) => {
+            RopeTurn::Hole { spot, placement } => {
                 match pull::pull(
                     &mut runtime,
                     &mut states,
@@ -160,9 +269,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         revision,
                     }) => {
                         self.states.chat.close_out_of_range(&runtime, session);
+                        let committed = runtime
+                            .read_actor_position(actor)
+                            .ok()
+                            .filter(|at| at.revision() == revision);
+                        let doorway = self.departed_doorway(origin);
                         drop((states, runtime));
-                        self.close_departed_door(&permit, actor, session, origin, revision)
-                            .await;
+                        if !matches!(
+                            self.close_departed_door(&permit, actor, session, doorway, revision)
+                                .await,
+                            Ok(super::super::paced_movement::special_movement::DoorClose::Done)
+                        ) && let Some(committed) = committed
+                        {
+                            // Settled after the lane, under the pulled player's own key.
+                            self.defer_departed_door(actor, session, doorway, committed)
+                                .await;
+                        }
+                        *pulled = Some((actor, session));
                         UseDisposition::Committed
                     }
                     Ok(pull::Pull::Item {
@@ -178,6 +301,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         drop((states, runtime));
                         let _ground_change =
                             loop_move::GroundChange(Some(&self.states.loop_ground));
+                        let reference = crate::foundation::CommandRef::new(
+                            command.game_session_id,
+                            crate::foundation::CommandId::new(command.command_id)
+                                .map_err(|_| RopeUseError::Preflight)?,
+                        );
+                        self.mark_item_mutation(
+                            reference,
+                            super::super::session_ingress::ItemMutationReceipt::RopePull,
+                        );
                         for to in landings {
                             match loop_move::relocate_source_item(
                                 self,
@@ -185,19 +317,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 actor,
                                 command,
                                 item,
-                                SourceItemOrigin::Rope(from),
+                                SourceItemOrigin::Rope {
+                                    tile: from,
+                                    hole: placement,
+                                },
                                 to,
                             )
                             .await
                             {
-                                LoopMoveResult::Committed => {
+                                Ok(LoopMoveResult::Committed) => {
+                                    #[cfg(test)]
+                                    if ROPE_PULL_LOST_ACK.try_with(|()| ()).is_ok() {
+                                        return Err(RopeUseError::OutcomeUnknown);
+                                    }
                                     break 'relocate UseDisposition::Committed;
                                 }
-                                LoopMoveResult::Unknown => {
+                                Ok(LoopMoveResult::Unknown) => {
                                     return Err(RopeUseError::OutcomeUnknown);
                                 }
-                                LoopMoveResult::Refused(LoopMoveRefusal::NoRoom) => continue,
-                                LoopMoveResult::TooFar | LoopMoveResult::Refused(_) => break,
+                                Ok(LoopMoveResult::Refused(LoopMoveRefusal::NoRoom)) => continue,
+                                // Nothing moved; the pull read is retried whole.
+                                Ok(LoopMoveResult::HolderBusy(holder)) => {
+                                    return Err(RopeUseError::HolderBusy(holder));
+                                }
+                                Ok(LoopMoveResult::Busy) => {
+                                    return Err(RopeUseError::OutcomeUnknown);
+                                }
+                                Ok(
+                                    LoopMoveResult::Retry
+                                    | LoopMoveResult::TooFar
+                                    | LoopMoveResult::Refused(_),
+                                )
+                                | Err(loop_move::SourceRelocationControlLost) => {
+                                    self.mark_use_receipt(command, None);
+                                    break;
+                                }
                             }
                         }
                         UseDisposition::NotPossible
@@ -208,9 +362,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.states
                     .chat
                     .close_out_of_range(&runtime, command.game_session_id);
+                let committed = runtime
+                    .read_actor_position(actor)
+                    .ok()
+                    .filter(|at| at.revision() == revision);
+                let doorway = self.departed_doorway(origin);
                 drop((states, runtime));
-                self.close_departed_door(&permit, actor, command.game_session_id, origin, revision)
-                    .await;
+                if !matches!(
+                    self.close_departed_door(
+                        &permit,
+                        actor,
+                        command.game_session_id,
+                        doorway,
+                        revision
+                    )
+                    .await,
+                    Ok(super::super::paced_movement::special_movement::DoorClose::Done)
+                ) && let Some(committed) = committed
+                {
+                    // Keyed by the committed climb; settled after the lane is released.
+                    self.defer_departed_door(actor, command.game_session_id, doorway, committed)
+                        .await;
+                }
                 UseDisposition::Committed
             }
         };
@@ -331,7 +504,10 @@ fn is_rope_spot(
 enum RopeTurn {
     Refused(UseDisposition),
     Jam,
-    Hole(crate::map::overlay::TilePos),
+    Hole {
+        spot: crate::map::overlay::TilePos,
+        placement: u64,
+    },
     Moved {
         origin: MovementLocalPosition,
         revision: u64,
@@ -395,11 +571,11 @@ fn rope_in_channel(
         if jam() {
             return RopeTurn::Jam;
         }
-    } else if placement.is_some_and(|placement| pull::is_hole(&map, placement)) {
+    } else if let Some(placement) = placement.filter(|&placement| pull::is_hole(&map, placement)) {
         return if jam() {
             RopeTurn::Jam
         } else {
-            RopeTurn::Hole(spot)
+            RopeTurn::Hole { spot, placement }
         };
     }
     let spot = LogicalCell {
@@ -459,6 +635,6 @@ fn rope_in_channel(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "rope_tests.rs"]
 mod tests;

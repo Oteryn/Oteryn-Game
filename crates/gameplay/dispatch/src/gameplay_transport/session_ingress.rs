@@ -5,6 +5,7 @@
 use super::capabilities::SelectedCapabilities;
 use super::connection::AdmittedSession;
 use super::item_look::LookWindow;
+use crate::durability::command_replay::{CommittedCommandKey, CommittedCommandProof};
 use crate::foundation::{
     CommandId, CommandIngress, CommandSemanticIdentity, DuplicateDisposition, ExactActorRef,
     FoundationProtocolError, GameSessionId, IngressDecision, NormalizedSemanticIntentIdentity,
@@ -20,32 +21,59 @@ use std::{
 
 #[path = "session_ingress/buffered_step.rs"]
 mod buffered_step;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "session_ingress/buffered_step_tests.rs"]
 mod buffered_step_tests;
 #[path = "session_ingress/native.rs"]
 mod native;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "session_ingress/native_tests.rs"]
 mod native_tests;
+#[path = "session_ingress/replay_visibility.rs"]
+mod replay_visibility;
+pub(super) use replay_visibility::RetainedCommand;
 #[path = "session_ingress/pending_use.rs"]
 mod pending_use;
-pub(super) use pending_use::{TerrainQuestController, UseReceipt};
+pub(super) use pending_use::{
+    ItemMutationReceipt, MapPickupReply, RotationReply, TerrainQuestController, TimedReply,
+    UseReceipt,
+};
 
 #[derive(Default)]
 struct SessionIngress {
     ingress: CommandIngress,
     market_statistics: Option<LookWindow>,
     retained: Option<Vec<u8>>,
+    retained_command: Option<RetainedReply>,
     result_sequence_floor: u64,
     active: bool,
     activity_recovery: bool,
     pending_delivery: Option<PendingDelivery>,
+    pending_owner_receipt: Option<PendingOwnerReceipt>,
     pending_use: Option<pending_use::PendingUseReceipt>,
     // The terminal USE can precede restoration of the controller needed by its quest.
     recovered_terrain_quests: BTreeSet<CommandId>,
     terrain_quest_controller: Option<pending_use::TerrainQuestController>,
     reconciled_sequence: Option<u64>,
+    reconciled_receipt: Option<Arc<CommittedCommandProof>>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct PendingOwnerReceipt {
+    pub(super) command: CommandId,
+    pub(super) command_type: u32,
+    pub(super) payload: Vec<u8>,
+    pub(super) fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+}
+
+/// Once a writer may have committed, only that owner's receipt can settle an
+/// interrupted delivery. A failed guard on a later turn is no such proof.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub(super) enum WriteState {
+    #[default]
+    NotIssued,
+    IssuedUnknown,
+    Committed,
 }
 
 #[derive(Clone, Copy)]
@@ -55,8 +83,18 @@ struct PendingDelivery {
     command: u64,
     selected: SelectedCapabilities,
     proven_native: Option<ProvenNativeReply>,
+    committed_receipt: Option<CommittedCommandKey>,
     buffered_step: bool,
+    buffered_guard: Option<BufferedGuard>,
     chat: bool,
+    binding: RetainedCommand,
+    write: WriteState,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct BufferedGuard {
+    command_type: u32,
+    stash_page: Option<u32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -65,12 +103,25 @@ enum ProvenNativeReply {
     HirelingSummon(bool),
     NpcDialogue(oteryn_protocol_oteryn::npc_service::NpcIntentDisposition),
     LocalGreeting(bool),
+    PlayerTrade(oteryn_protocol_oteryn::player_trade::ResultCode),
 }
 
 impl ProvenNativeReply {
     fn payload(self, selected: SelectedCapabilities) -> Option<(bool, Vec<u8>)> {
         match self {
             Self::ItemUse(disposition) => {
+                use oteryn_protocol_oteryn::world_object::{
+                    CAPABILITY_ITEM_USE_V1, CAPABILITY_RUNE_USE_V1, CAPABILITY_WORLD_INTERACTION_V1,
+                };
+                let (disposition, _) = super::connection::negotiated_use_disposition(
+                    super::connection::UseCapabilities {
+                        item_use: selected.contains(CAPABILITY_ITEM_USE_V1),
+                        world_interaction: selected.contains(CAPABILITY_WORLD_INTERACTION_V1),
+                        rune_use: selected.contains(CAPABILITY_RUNE_USE_V1),
+                    },
+                    disposition,
+                    None,
+                );
                 let mut payload =
                     oteryn_protocol_oteryn::world_object::encode_use_result(disposition).ok()?;
                 oteryn_protocol_oteryn::refusal_detail::append_refusal_detail(
@@ -106,6 +157,10 @@ impl ProvenNativeReply {
                 ))
             }
             Self::HirelingSummon(active) => Some((false, vec![u8::from(active)])),
+            Self::PlayerTrade(code) => Some((
+                code == oteryn_protocol_oteryn::player_trade::ResultCode::Rejected,
+                code.payload(),
+            )),
         }
     }
 }
@@ -163,6 +218,34 @@ impl SessionCommands {
     pub(super) fn forget(&self, session: GameSessionId) {
         if let Ok(mut commands) = self.0.lock() {
             commands.remove(&session);
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn retain_for_test(
+        &self,
+        session: GameSessionId,
+    ) -> Option<impl FnOnce() -> Option<()> + '_> {
+        let retained = Arc::clone(self.0.lock().ok()?.get(&session)?);
+        Some(move || {
+            let mut commands = self.0.lock().ok()?;
+            let std::collections::hash_map::Entry::Vacant(entry) = commands.entry(session) else {
+                return None;
+            };
+            entry.insert(retained);
+            Some(())
+        })
+    }
+
+    pub(super) fn record_write(&self, command: crate::foundation::CommandRef, write: WriteState) {
+        if let Ok(commands) = self.0.lock()
+            && let Some(entry) = commands.get(&command.game_session_id())
+            && let Ok(mut state) = entry.lock()
+            && state.active
+            && let Some(pending) = state.pending_delivery.as_mut()
+            && pending.command == command.command_id().get()
+        {
+            pending.write = pending.write.max(write);
         }
     }
 
@@ -300,16 +383,38 @@ impl SessionCommands {
     }
 
     /// Only the frozen trade's verified durable verdict can complete this reserved command.
+    /// An active stream terminalizes it at once. A disconnected stream keeps the verified
+    /// verdict on its pending original; `recover_trade_continuity` completes it at resume.
     pub(super) fn complete_trade(
         &self,
         command: crate::foundation::CommandRef,
         code: oteryn_protocol_oteryn::player_trade::ResultCode,
     ) -> Option<()> {
-        self.complete_reconciled(
-            command,
-            code == oteryn_protocol_oteryn::player_trade::ResultCode::Rejected,
-            &code.payload(),
-        )
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        if state.active {
+            return state.complete_reconciled(
+                command.command_id(),
+                code == oteryn_protocol_oteryn::player_trade::ResultCode::Rejected,
+                &code.payload(),
+            );
+        }
+        let result = ProvenNativeReply::PlayerTrade(code);
+        let pending = state.pending_delivery?;
+        if pending.command != command.command_id().get()
+            || state.ingress.outstanding() != 1
+            || !matches!(
+                state
+                    .ingress
+                    .classify_duplicate(command.command_id(), &semantic(command.command_id())?),
+                DuplicateDisposition::PendingOriginal
+            )
+            || pending.proven_native.is_some_and(|known| known != result)
+        {
+            return None;
+        }
+        state.pending_delivery.as_mut()?.proven_native = Some(result);
+        Some(())
     }
 
     /// The callback owner has reconciled this exact original USE against its durable receipt.
@@ -339,6 +444,163 @@ impl SessionCommands {
         self.retain_native_result(command, ProvenNativeReply::ItemUse(disposition))
     }
 
+    pub(super) fn complete_timed_item(
+        &self,
+        command: crate::foundation::CommandRef,
+        result: oteryn_protocol_oteryn::timed_item::TimedItemResult,
+    ) -> Option<()> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        let selected = state.pending_delivery?.selected;
+        let encoded =
+            oteryn_protocol_oteryn::timed_item::encode_timed_item_result_with_refusal_revision(
+                result,
+            )
+            .ok()?;
+        let (status, payload) = super::timed_item_wire::reply(
+            encoded,
+            selected.contains(
+                oteryn_protocol_oteryn::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
+            ),
+        )?;
+        state.complete_reconciled(
+            command.command_id(),
+            status == crate::foundation::CommandStatus::Rejected,
+            &payload,
+        )
+    }
+
+    pub(super) fn complete_imbuement(
+        &self,
+        command: crate::foundation::CommandRef,
+        result: Option<oteryn_protocol_oteryn::imbuement::ImbuementResult>,
+    ) -> Option<()> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        let Some(result) = result else {
+            return state.complete_reconciled(command.command_id(), true, &[]);
+        };
+        let selected = state.pending_delivery?.selected;
+        let reply = oteryn_protocol_oteryn::imbuement::ImbuementReply {
+            result,
+            window: None,
+        };
+        let payload = if selected
+            .contains(oteryn_protocol_oteryn::imbuement::CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1)
+        {
+            oteryn_protocol_oteryn::imbuement::encode_imbuement_reply_with_success(&reply, &[])
+                .ok()?
+        } else {
+            oteryn_protocol_oteryn::imbuement::encode_imbuement_reply(&reply).ok()?
+        };
+        state.complete_reconciled(command.command_id(), false, &payload)
+    }
+
+    pub(super) fn complete_quick_loot(
+        &self,
+        command: crate::foundation::CommandRef,
+        rejected: bool,
+        payload: &[u8],
+    ) -> Option<()> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        let pending = state.pending_use.as_ref()?;
+        if state.active
+            || pending.command != command
+            || !matches!(pending.receipt, Some(UseReceipt::QuickLoot { .. }))
+        {
+            return None;
+        }
+        state.complete_reconciled(command.command_id(), rejected, payload)
+    }
+
+    pub(super) fn complete_task_board(
+        &self,
+        command: crate::foundation::CommandRef,
+        rejected: bool,
+        payload: &[u8],
+    ) -> Option<()> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        let pending = state.pending_use.as_ref()?;
+        if state.active
+            || pending.command != command
+            || !matches!(pending.receipt, Some(UseReceipt::TaskBoard))
+        {
+            return None;
+        }
+        state.complete_reconciled(command.command_id(), rejected, payload)
+    }
+
+    pub(super) fn complete_rotation(
+        &self,
+        command: crate::foundation::CommandRef,
+        disposition: oteryn_protocol_oteryn::world_object::UseDisposition,
+        reply: RotationReply,
+    ) -> Option<()> {
+        use oteryn_protocol_oteryn::{house_rotation, world_object};
+        let (rejected, payload) = match reply {
+            RotationReply::WorldUse => return self.complete_item_use(command, disposition),
+            RotationReply::Generic => (
+                disposition == world_object::UseDisposition::Rejected,
+                world_object::encode_use_result(disposition).ok()?,
+            ),
+            RotationReply::House => (false, house_rotation::Reply::Applied(disposition).encode()?),
+        };
+        self.complete_reconciled(command, rejected, &payload)
+    }
+
+    pub(super) fn complete_house_transfer(
+        &self,
+        command: crate::foundation::CommandRef,
+        transfer: [u8; 16],
+        rejected: bool,
+        payload: &[u8],
+    ) -> Option<()> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        let pending = state.pending_use.as_ref()?;
+        if state.active
+            || pending.command != command
+            || !matches!(pending.receipt, Some(UseReceipt::HouseTransfer { transfer: retained, .. })
+                if retained == transfer)
+        {
+            return None;
+        }
+        state.complete_reconciled(command.command_id(), rejected, payload)
+    }
+
+    pub(super) fn complete_house_wrap(
+        &self,
+        command: crate::foundation::CommandRef,
+        reply: oteryn_protocol_oteryn::house_wrap::Reply,
+    ) -> Option<()> {
+        let rejected = matches!(reply, oteryn_protocol_oteryn::house_wrap::Reply::Refused(_));
+        self.complete_reconciled(command, rejected, &reply.encode())
+    }
+
+    pub(super) fn complete_item_move(
+        &self,
+        command: crate::foundation::CommandRef,
+        outcome: oteryn_protocol_oteryn::item_view::ItemMoveOutcome,
+    ) -> Option<()> {
+        use oteryn_protocol_oteryn::{item_view, refusal_detail};
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        let selected = state.pending_delivery?.selected;
+        let mut payload = item_view::encode_item_move_result_for(
+            outcome,
+            item_view::ItemMoveSelection::default(),
+        )
+        .ok()?;
+        refusal_detail::append_refusal_detail(
+            &mut payload,
+            selected.as_slice(),
+            refusal_detail::RefusalDetail::of_item_move(outcome),
+        );
+        state.complete_reconciled(command.command_id(), false, &payload)
+    }
+
     /// Legacy command 220 shares the lamp's native effect, but retains its own
     /// historical Accepted/boolean reply, including a known refused summon.
     pub(super) fn complete_hireling_summon(
@@ -347,6 +609,33 @@ impl SessionCommands {
         active: bool,
     ) -> Option<()> {
         self.retain_native_result(command, ProvenNativeReply::HirelingSummon(active))
+    }
+
+    pub(super) fn complete_packed_npc_trade(
+        &self,
+        command: crate::foundation::CommandRef,
+        disposition: oteryn_protocol_oteryn::npc_service::NpcIntentDisposition,
+    ) -> Option<()> {
+        use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, encode_npc_intent_result};
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        if state.active {
+            return None;
+        }
+        let Some(pending) = &state.pending_use else {
+            // Another authenticated recovery may have settled the same ordinal.
+            return (state.ingress.outstanding() == 0).then_some(());
+        };
+        if pending.command != command
+            || !matches!(pending.receipt, Some(UseReceipt::PackedNpcTrade))
+        {
+            return None;
+        }
+        state.complete_reconciled(
+            command.command_id(),
+            disposition != NpcIntentDisposition::Ok,
+            &encode_npc_intent_result(disposition),
+        )
     }
 
     pub(super) fn retain_quest_dialogue(
@@ -396,7 +685,7 @@ impl SessionCommands {
         state.complete_native_if_disconnected()
     }
 
-    fn complete_reconciled(
+    pub(super) fn complete_reconciled(
         &self,
         command: crate::foundation::CommandRef,
         rejected: bool,
@@ -406,6 +695,105 @@ impl SessionCommands {
         let state = commands.get(&command.game_session_id())?;
         let mut state = state.lock().ok()?;
         state.complete_reconciled(command.command_id(), rejected, payload)
+    }
+
+    pub(super) fn pending_owner_receipt(
+        &self,
+        session: GameSessionId,
+    ) -> Option<PendingOwnerReceipt> {
+        let commands = self.0.lock().ok()?;
+        let state = commands.get(&session)?.lock().ok()?;
+        state.pending_owner_receipt.clone()
+    }
+
+    pub(super) fn complete_owner_receipt(
+        &self,
+        pending: &PendingOwnerReceipt,
+        rejected: bool,
+        payload: &[u8],
+    ) -> Option<()> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&pending.fence.game_session_id)?.lock().ok()?;
+        if state.active || state.pending_owner_receipt.as_ref() != Some(pending) {
+            return None;
+        }
+        state.complete_reconciled(pending.command, rejected, payload)
+    }
+
+    pub(super) fn retain_committed_receipt(
+        &self,
+        admitted: &AdmittedSession,
+        key: CommittedCommandKey,
+    ) {
+        if let Ok(commands) = self.0.lock()
+            && let Some(entry) = commands.get(&admitted.game_session_id)
+            && let Ok(mut state) = entry.lock()
+            && state.active
+            && let Some(pending) = state.pending_delivery.as_mut()
+            && pending.command == key.command.command_id().get()
+            && pending.generation == key.fence.connection_generation.get()
+            && pending.selected == admitted.continuity.selected_capabilities
+            && pending
+                .committed_receipt
+                .is_none_or(|previous| previous == key)
+            && pending.binding.matches(admitted)
+            && admitted.item_fence == Some(key.fence)
+        {
+            pending.committed_receipt = Some(key);
+        }
+    }
+
+    pub(super) fn committed_receipt_for_resume(
+        &self,
+        lost: &AdmittedSession,
+    ) -> Option<Option<CommittedCommandKey>> {
+        let commands = self.0.lock().ok()?;
+        let state = commands.get(&lost.game_session_id)?.lock().ok()?;
+        if state.active {
+            return None;
+        }
+        if let Some(proof) = &state.reconciled_receipt {
+            return state
+                .retained_command
+                .as_ref()?
+                .command
+                .matches(lost)
+                .then_some(Some(proof.key));
+        }
+        let Some(pending) = state.pending_delivery else {
+            return Some(None);
+        };
+        let Some(key) = pending.committed_receipt else {
+            return Some(None);
+        };
+        (pending.selected == lost.continuity.selected_capabilities
+            && pending.binding.matches(lost)
+            && lost.item_fence == Some(key.fence))
+        .then_some(Some(key))
+    }
+
+    pub(super) fn complete_committed_receipt(
+        &self,
+        lost: &AdmittedSession,
+        proof: Arc<CommittedCommandProof>,
+        rejected: bool,
+        payload: &[u8],
+    ) -> Option<()> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&lost.game_session_id)?.lock().ok()?;
+        if state.active || lost.item_fence != Some(proof.key.fence) {
+            return None;
+        }
+        if let Some(previous) = &state.reconciled_receipt {
+            return (previous == &proof).then_some(());
+        }
+        let pending = state.pending_delivery?;
+        if pending.committed_receipt != Some(proof.key) || !pending.binding.matches(lost) {
+            return None;
+        }
+        state.complete_reconciled(proof.key.command.command_id(), rejected, payload)?;
+        state.reconciled_receipt = Some(proof);
+        Some(())
     }
 
     /// Carry the one now-known terminal result into the resumed snapshot barrier.
@@ -421,6 +809,23 @@ impl SessionCommands {
         admitted.continuity.next_command_id = next;
         admitted.continuity.server_sequence = sequence;
         Some(())
+    }
+
+    pub(super) fn rebind_retained_reply_after_resume(
+        &self,
+        session: GameSessionId,
+        predecessor: u64,
+        successor: crate::foundation::ConnectionGeneration,
+    ) {
+        if predecessor.checked_add(1) == Some(successor.get())
+            && let Ok(commands) = self.0.lock()
+            && let Some(entry) = commands.get(&session)
+            && let Ok(mut state) = entry.lock()
+            && let Some(binding) = state.retained_command.as_mut()
+        {
+            binding.command.rebind_after_resume(predecessor, successor);
+            state.reconciled_receipt = None;
+        }
     }
 
     pub(super) fn resumable(&self, admitted: &AdmittedSession) -> bool {
@@ -442,15 +847,27 @@ impl SessionCommands {
     }
 }
 
+#[derive(Clone)]
+pub(super) struct RetainedLook {
+    pub target: oteryn_protocol_oteryn::item_look::ItemLookTarget,
+    pub grants: super::item_look::LookGrants,
+}
+
+#[derive(Clone)]
+pub(super) struct RetainedReply {
+    pub command: RetainedCommand,
+    pub look: Option<RetainedLook>,
+}
+
 pub(super) enum CommandAction {
     Execute,
     Pending,
-    Replay(Vec<u8>),
+    Replay(Vec<u8>, Box<RetainedReply>),
 }
 
 /// The connection borrows its session's stream; cancellation releases the active claim
 /// while preserving reservations and terminal truth in the owning Channel.
-pub(super) struct SessionCommandStream {
+pub(crate) struct SessionCommandStream {
     state: Option<Arc<Mutex<SessionIngress>>>,
     next: u64,
     selected: SelectedCapabilities,
@@ -524,6 +941,49 @@ impl SessionCommandStream {
         self.next
     }
 
+    pub(super) fn has_proven_item_use(
+        &self,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+        disposition: oteryn_protocol_oteryn::world_object::UseDisposition,
+    ) -> bool {
+        self.state.as_ref().is_some_and(|state| {
+            state.lock().is_ok_and(|state| {
+                state.active
+                    && state.pending_delivery.is_some_and(|pending| {
+                        pending.command == command.command_id
+                            && pending.binding.command_type == command.command_type
+                            && pending.proven_native
+                                == Some(ProvenNativeReply::ItemUse(disposition))
+                    })
+                    && state.pending_use.as_ref().is_some_and(|pending| {
+                        pending.command.command_id().get() == command.command_id
+                            && pending.wire == command.payload
+                    })
+            })
+        })
+    }
+
+    pub(super) fn retain_owner_receipt(
+        &self,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> Option<()> {
+        let mut state = self.state.as_ref()?.lock().ok()?;
+        let pending = state.pending_delivery?;
+        if pending.command != command.command_id
+            || pending.generation != fence.connection_generation.get()
+        {
+            return None;
+        }
+        state.pending_owner_receipt = Some(PendingOwnerReceipt {
+            command: CommandId::new(command.command_id).ok()?,
+            command_type: command.command_type,
+            payload: command.payload.to_vec(),
+            fence,
+        });
+        Some(())
+    }
+
     /// Quest dialogue started by local speech must replay the original chat result format.
     pub(super) fn mark_chat(&self, command: u64) -> Option<()> {
         if let Some(entry) = &self.state {
@@ -537,12 +997,43 @@ impl SessionCommandStream {
         Some(())
     }
 
+    pub(super) fn begin_command(
+        &mut self,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+        admitted: &AdmittedSession,
+        sequence: u64,
+        buffered_original: bool,
+    ) -> Result<CommandAction, (FoundationProtocolError, u64)> {
+        self.reserve(
+            command.command_id,
+            admitted.continuity.connection_generation,
+            sequence,
+            buffered_original,
+            || RetainedCommand::new(command, admitted),
+        )
+    }
+
+    #[cfg(test)]
     pub(super) fn begin(
         &mut self,
         command: u64,
         generation: u64,
         sequence: u64,
         buffered_original: bool,
+    ) -> Result<CommandAction, (FoundationProtocolError, u64)> {
+        let selected = self.selected;
+        self.reserve(command, generation, sequence, buffered_original, || {
+            RetainedCommand::fixture(selected)
+        })
+    }
+
+    fn reserve(
+        &mut self,
+        command: u64,
+        generation: u64,
+        sequence: u64,
+        buffered_original: bool,
+        binding: impl FnOnce() -> RetainedCommand,
     ) -> Result<CommandAction, (FoundationProtocolError, u64)> {
         use FoundationProtocolError::{CommandOutcomeExpired, CommandSequenceGap};
         let unavailable = (CommandOutcomeExpired, 0);
@@ -564,8 +1055,8 @@ impl SessionCommandStream {
         match state.ingress.classify_duplicate(id, &identity) {
             DuplicateDisposition::PendingOriginal => {
                 return Ok(if buffered_original {
-                    // Taking the original out of its pacing buffer is not terminal proof.
-                    // Before any execution await, stop treating it as never dispatched.
+                    // Taking a paced STEP clears its movement proof. A command parked
+                    // in the guard retains its proof until actual dispatch begins.
                     let pending = state.pending_delivery.as_mut().ok_or(unavailable)?;
                     if pending.command != command {
                         return Err(unavailable);
@@ -584,12 +1075,21 @@ impl SessionCommandStream {
                 )
                 .map_err(|_| unavailable)?;
                 state.result_sequence_floor = sequence + 1;
-                return Ok(CommandAction::Replay(frame));
+                return Ok(CommandAction::Replay(
+                    frame,
+                    Box::new(state.retained_command.clone().ok_or(unavailable)?),
+                ));
             }
             DuplicateDisposition::ConflictChangedInput | DuplicateDisposition::OutcomeExpired => {
                 return Err(unavailable);
             }
             DuplicateDisposition::NotDuplicate => {}
+        }
+        if state.pending_delivery.is_some() {
+            return Err((
+                FoundationProtocolError::TooManyOutstandingCommands,
+                self.next,
+            ));
         }
         match state.ingress.reserve(id, identity) {
             IngressDecision::Reserved(_) => {
@@ -601,10 +1101,15 @@ impl SessionCommandStream {
                     command,
                     selected: self.selected,
                     proven_native: None,
+                    committed_receipt: None,
                     buffered_step: false,
+                    buffered_guard: None,
                     chat: false,
+                    binding: binding(),
+                    write: WriteState::NotIssued,
                 });
                 state.reconciled_sequence = None;
+                state.reconciled_receipt = None;
                 Ok(CommandAction::Execute)
             }
             IngressDecision::SequenceGap { expected } => Err((CommandSequenceGap, expected.get())),
@@ -616,6 +1121,97 @@ impl SessionCommandStream {
                 Err(unavailable)
             }
         }
+    }
+
+    pub(super) fn mark_dispatch_entered(&mut self, command_id: u64) {
+        if let Some(entry) = &self.state
+            && let Ok(mut state) = entry.lock()
+            && let Some(pending) = state.pending_delivery.as_mut()
+            && pending.command == command_id
+        {
+            pending.buffered_guard = None;
+        }
+    }
+
+    /// Record a parked original whose owner has issued no write.
+    pub(super) fn buffer_guard(
+        &mut self,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> bool {
+        let Some(entry) = &self.state else {
+            return false;
+        };
+        let Ok(mut state) = entry.lock() else {
+            return false;
+        };
+        // A parked Move with a bound recovery receipt must survive socket loss.
+        if state.pending_use.as_ref().is_some_and(|pending| {
+            pending.command.command_id().get() == command.command_id
+                && matches!(&pending.receipt, Some(UseReceipt::ItemMutation(receipt))
+                    if matches!(receipt.as_ref(), ItemMutationReceipt::UnissuedMove))
+        }) {
+            return false;
+        }
+        let Some(pending) = state.pending_delivery.as_mut() else {
+            return false;
+        };
+        if pending.command != command.command_id
+            || pending.write != WriteState::NotIssued
+            || pending.proven_native.is_some()
+        {
+            return false;
+        }
+        use oteryn_protocol_oteryn::stash::{COMMAND_TYPE_STASH_INTENT, decode_stash_query};
+        let stash_page = (command.command_type == COMMAND_TYPE_STASH_INTENT
+            && self.selected.command_selected(command.command_type))
+        .then(|| decode_stash_query(command.payload).map_or(0, |(intent, _)| intent.page));
+        pending.buffered_guard = Some(BufferedGuard {
+            command_type: command.command_type,
+            stash_page,
+        });
+        true
+    }
+
+    pub(super) fn has_buffered_guard(&self, command_id: u64, command_type: u32) -> bool {
+        self.buffered_guard(command_id, command_type).is_some()
+    }
+
+    fn buffered_guard(&self, command_id: u64, command_type: u32) -> Option<BufferedGuard> {
+        let state = self.state.as_ref()?.lock().ok()?;
+        let pending = state
+            .pending_delivery
+            .filter(|pending| pending.command == command_id)?;
+        pending
+            .buffered_guard
+            .filter(|guard| guard.command_type == command_type)
+    }
+
+    pub(super) fn cancel_buffered_guard(
+        &mut self,
+        frame: &[u8],
+        generation: u64,
+        sequence: u64,
+    ) -> Option<()> {
+        let command = oteryn_protocol_oteryn::decode_wire_envelope(frame)
+            .and_then(|envelope| envelope.client_command(generation))
+            .ok()?;
+        let pending = self.state.as_ref()?.lock().ok()?.pending_delivery?;
+        let guard = pending.buffered_guard?;
+        if pending.command != command.command_id || guard.command_type != command.command_type {
+            return None;
+        }
+        let (status, payload) = super::connection::discarded_guard_refusal(
+            self.selected,
+            guard.command_type,
+            guard.stash_page,
+        )?;
+        self.cancel_undispatched(
+            command.command_id,
+            generation,
+            sequence,
+            status == oteryn_protocol_oteryn::CommandStatus::Rejected,
+            &payload,
+        )
     }
 
     /// Teardown owns a STEP still in its transport buffer, so it proves that this
@@ -645,17 +1241,19 @@ impl SessionCommandStream {
             command.command_id,
             generation,
             server_sequence,
+            true,
             &encode_step_outcome(self.selected.as_slice(), StepDisposition::Rejected, 0),
         )
     }
 
     /// Retain a refusal without writing it. The caller must own the original
-    /// reservation and know that it did not enter command dispatch.
+    /// reservation and prove it can be refused without losing a committed effect.
     pub(super) fn cancel_undispatched(
         &mut self,
         command_id: u64,
         generation: u64,
         server_sequence: u64,
+        rejected: bool,
         payload: &[u8],
     ) -> Option<()> {
         let Some(entry) = &self.state else {
@@ -686,10 +1284,19 @@ impl SessionCommandStream {
         // Periodic pushes can advance the wire after the original reservation.
         // Retain the cancellation immediately after the last actual frame.
         state.pending_delivery.as_mut()?.sequence = result_sequence;
-        state.complete_reconciled(id, true, payload)
+        state.complete_reconciled(id, rejected, payload)
     }
 
-    #[cfg(test)]
+    pub(super) fn requires_receipt(&self, command: u64) -> bool {
+        self.state.as_ref().is_some_and(|entry| {
+            entry.lock().map_or(true, |state| {
+                state.pending_delivery.is_some_and(|pending| {
+                    pending.command == command && pending.write != WriteState::NotIssued
+                })
+            })
+        })
+    }
+
     pub(super) fn terminalize(&mut self, command: u64, result: &[u8]) -> Option<()> {
         self.terminalize_with(command, result, || {})
     }
@@ -697,6 +1304,16 @@ impl SessionCommandStream {
         &mut self,
         command: u64,
         result: &[u8],
+        effect: impl FnOnce(),
+    ) -> Option<()> {
+        self.terminalize_with_look(command, result, None, effect)
+    }
+
+    pub(super) fn terminalize_with_look(
+        &mut self,
+        command: u64,
+        result: &[u8],
+        look: Option<RetainedLook>,
         effect: impl FnOnce(),
     ) -> Option<()> {
         if let Some(state) = &self.state {
@@ -709,9 +1326,14 @@ impl SessionCommandStream {
                 TerminalSemanticOutcome::new("command-result", &digest, envelope.server_sequence())
                     .ok()?;
             let mut state = state.lock().ok()?;
+            let binding = state
+                .pending_delivery
+                .filter(|pending| pending.command == command)?
+                .binding;
             let SessionIngress {
                 ingress,
                 retained,
+                retained_command,
                 result_sequence_floor,
                 ..
             } = &mut *state;
@@ -719,10 +1341,15 @@ impl SessionCommandStream {
                 .terminalize(CommandId::new(command).ok()?, outcome, || {
                     effect();
                     *retained = Some(result.to_vec());
+                    *retained_command = Some(RetainedReply {
+                        command: binding,
+                        look,
+                    });
                     *result_sequence_floor = envelope.server_sequence();
                 })
                 .ok()?;
             state.pending_delivery = None;
+            state.pending_owner_receipt = None;
             state.pending_use = None;
             state.reconciled_sequence = None;
         } else {
@@ -743,7 +1370,7 @@ impl Drop for SessionCommandStream {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod player_trade_tests;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests;

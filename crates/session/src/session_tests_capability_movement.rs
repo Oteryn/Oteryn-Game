@@ -202,6 +202,10 @@ fn unselected_gated_commands_and_domains_are_refused() -> Result<(), BoxError> {
 
 #[test]
 fn a_resume_never_changes_the_selected_set() {
+    use oteryn_protocol_oteryn::house::{
+        CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1, CAPABILITY_HOUSE_GUILD_ACL_V1, CAPABILITY_HOUSE_V1,
+    };
+
     assert!(check_resume_selection(&[7, 13], &[13, 7]).is_ok());
     assert!(check_resume_selection(&[], &[]).is_ok());
     assert!(matches!(
@@ -210,6 +214,17 @@ fn a_resume_never_changes_the_selected_set() {
     ));
     assert!(matches!(
         check_resume_selection(&[7, 13], &[13]),
+        Err(SessionError::ResumeSelectionChanged)
+    ));
+    let legacy = [CAPABILITY_HOUSE_V1, CAPABILITY_HOUSE_GUILD_ACL_V1];
+    let extended = [
+        CAPABILITY_HOUSE_V1,
+        CAPABILITY_HOUSE_GUILD_ACL_V1,
+        CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1,
+    ];
+    assert!(check_resume_selection(&extended, &extended).is_ok());
+    assert!(matches!(
+        check_resume_selection(&legacy, &extended),
         Err(SessionError::ResumeSelectionChanged)
     ));
 }
@@ -357,4 +372,64 @@ fn committed_step_receipt_survives_the_session_exchange() -> Result<(), BoxError
         assert!(outcome.world_spatial_delta.is_some());
         Ok(())
     })?
+}
+
+#[test]
+fn gap_0605_unselected_status_queries_leave_legacy_step_bytes_unchanged() -> Result<(), BoxError> {
+    use crate::live_status::*;
+    const OFFERED: &[u32] = &[6, 13, CAPABILITY_PLAYER_STATUS_V1, CAPABILITY_ACTOR_LIVE_STATE_V1];
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            block_on(async {
+                let (client, mut server) = tokio::io::duplex(64 * 1024);
+                let peer = tokio::spawn(async move {
+                    join_peer(&mut server, OFFERED, &[13], &[]).await?;
+                    let command = read_frame(&mut server).await?;
+                    let envelope = decode_wire_envelope(&command)?;
+                    let command = envelope.client_command(1)?;
+                    assert_eq!(
+                        (command.command_id, command.command_type, command.payload),
+                        (7, world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, &[0x08, 0x02][..])
+                    );
+                    write_frame(
+                        &mut server,
+                        &encode_command_result(
+                            1, 41, 7, CommandStatus::Accepted,
+                            &encode_step_result(StepDisposition::Blocked),
+                        )?,
+                    ).await?;
+                    Ok::<(), BoxError>(())
+                });
+                let mut session = Session::admit(client, admission_with(OFFERED)?).await?;
+                for (capability, kind, payload) in [
+                    (CAPABILITY_PLAYER_STATUS_V1, COMMAND_TYPE_PLAYER_STATUS_QUERY, &[1; 24][..]),
+                    (CAPABILITY_ACTOR_LIVE_STATE_V1, COMMAND_TYPE_FOLLOW_STATE, &[][..]),
+                    (CAPABILITY_ACTOR_LIVE_STATE_V1, COMMAND_TYPE_MANA_SHIELD_REMAINING, &[][..]),
+                ] {
+                    assert!(matches!(
+                        session.gated_command(capability, kind, payload).await,
+                        Err(SessionError::CapabilityNotSelected { capability: actual }) if actual == capability
+                    ));
+                }
+                assert_eq!(session.step(StepDirection::East).await?.disposition, StepDisposition::Blocked);
+                peer.await??;
+                Ok(())
+            })?
+        })?
+        .join()
+        .map_err(|_| "legacy step regression thread failed")?
+}
+
+#[test]
+fn a_resume_cannot_add_shop_or_bed_receipt_selection() {
+    use oteryn_protocol_oteryn::{npc_shop, server_modal};
+    let original = [3, npc_shop::CAPABILITY_NPC_SHOP_V1, 92, server_modal::CAPABILITY_SERVER_MODAL_V1];
+    let mut widened = original.to_vec();
+    widened.extend([
+        npc_shop::CAPABILITY_NPC_SHOP_RECEIPT_V1,
+        server_modal::CAPABILITY_BED_RECEIPT_V1,
+    ]);
+    assert!(matches!(check_resume_selection(&original, &widened), Err(SessionError::ResumeSelectionChanged)));
+    assert!(check_resume_selection(&widened, &widened).is_ok());
 }

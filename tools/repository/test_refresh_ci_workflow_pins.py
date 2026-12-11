@@ -15,7 +15,7 @@ class RotationTests(unittest.TestCase):
     def test_generated_rotation_is_complete_idempotent_and_preserves_legacy(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            paths = set(pins.REFERENCES) | set(pins.SOURCES) | {pins.AUDIT, pins.CONTRACT_TEST, ".github/workflows/merge-gate.yml", pins.RUST_WORKFLOW}
+            paths = set(pins.REFERENCES) | set(pins.SOURCES) | {pins.AUDIT, pins.CONTRACT_TEST, pins.PR_WORKFLOW, pins.RUST_WORKFLOW}
             for relative in paths:
                 target = root / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -27,6 +27,11 @@ class RotationTests(unittest.TestCase):
             for relative in (*pins.SOURCES, pins.RUST_WORKFLOW):
                 with (root / relative).open("a") as stream:
                     stream.write("\n# Changed source for a new reviewed candidate.\n")
+            pr_gate = root / pins.PR_WORKFLOW
+            pr_text = pr_gate.read_text()
+            for job in pins.PR_JOB_PINS:
+                pr_text = pr_text.replace(f"  {job}:\n", f"  {job}:\n    # Changed job\n", 1)
+            pr_gate.write_text(pr_text)
             changes = pins.proposal(root)
             self.assertIn(pins.CORE, changes)
             self.assertIn(pins.AUDIT, changes)
@@ -40,6 +45,11 @@ class RotationTests(unittest.TestCase):
             self.assertIn(f'EXPECTED_MERGE_GROUP_GATE_BLOB = "{actual_git}"', (root / pins.CORE).read_text())
             rust_digest = hashlib.sha256((root / pins.RUST_WORKFLOW).read_bytes()).hexdigest()
             self.assertIn(f'EXPECTED_POST_MERGE_RUST_SHA256 = "{rust_digest}"', (root / pins.CORE).read_text())
+            for job, name in pins.PR_JOB_PINS.items():
+                block = pins.indented_yaml_mapping_block(pr_text, job, 2)
+                self.assertIn("    # Changed job\n", block)
+                digest = hashlib.sha256(block.encode()).hexdigest()
+                self.assertIn(f'{name} = "{digest}"', (root / pins.CORE).read_text())
 
     def test_ambiguous_or_missing_authority_pin_fails(self):
         for text in ('EXPECTED_MERGE_GATE_BLOB = "bad"\n', 'nothing\n',

@@ -1,5 +1,12 @@
 use crate::play::{PlayLink, mailbox::lock};
 use oteryn_client_ui::boss_difficulty::BossDifficultyPanel;
+
+fn context_text(panel: &BossDifficultyPanel) -> String {
+    panel
+        .context
+        .map(|id| id.iter().map(|byte| format!("{byte:02x}")).collect())
+        .unwrap_or_default()
+}
 impl PlayLink {
     #[must_use]
     pub fn boss_difficulty_panel(&self) -> BossDifficultyPanel {
@@ -19,10 +26,6 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
         snapshot: |mailbox| {
             let panel = &mailbox.boss_difficulty;
             let levels = native::difficulty_levels(panel.reply.as_ref());
-            let context = panel
-                .context
-                .map(|id| id.iter().map(|byte| format!("{byte:02x}")).collect::<String>())
-                .unwrap_or_default();
             let text = format!(
                 "Difficulty {}-{}\n{}",
                 levels.start(),
@@ -32,7 +35,11 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
             (
                 panel.open,
                 panel.pending,
-                vec![panel.boss_key.clone(), context, panel.difficulty.to_string()],
+                vec![
+                    panel.boss_key.clone(),
+                    context_text(panel),
+                    panel.difficulty.to_string(),
+                ],
                 text,
             )
         },
@@ -46,11 +53,13 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
                 3 => Intent::Cancel,
                 _ => return,
             };
+            let panel = &mut mailbox.boss_difficulty;
+            let context = context_text(panel);
             if let Some(command) = native::submit(
-                &mut mailbox.boss_difficulty,
+                panel,
                 intent,
                 field(&values, 0),
-                field(&values, 1),
+                &context,
                 field(&values, 2),
             ) && commands
                 .send(crate::combat_input::PlayCommand::Feature(command))

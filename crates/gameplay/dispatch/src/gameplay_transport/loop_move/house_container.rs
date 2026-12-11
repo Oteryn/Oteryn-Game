@@ -4,8 +4,8 @@ use super::super::ComposedFreshAdmission;
 use super::super::container_view::ContainerObservation;
 use super::super::item_ref_admission::{definition_ref, generation_item_facts, pinned_index};
 use super::super::item_view::{ItemKey, ViewItem};
-use crate::durability::consume_transform::HouseActionContext;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::{CheckoutOutcome, consume_transform::HouseActionContext};
 use crate::foundation::{ExactActorRef, RuntimeScopeRefV1};
 use oteryn_protocol_oteryn::container_tree::MAX_CONTAINER_VIEW_ENTRIES;
 use std::num::NonZeroU32;
@@ -24,7 +24,9 @@ pub(super) async fn observe(
     let ItemKey::Instance(container) = target else {
         return Some(ContainerObservation::Gone);
     };
-    let _lane = admission.spell_lane_permit().await?;
+    let _lane = super::super::flag_lane_checkout(
+        admission.try_spell_lane_permit().await.checkout_outcome(),
+    )?;
     let (context, index) = {
         let runtime = admission.runtime.lock().await;
         let context = match HouseActionContext::from_native_owner(
@@ -45,6 +47,7 @@ pub(super) async fn observe(
         .root
         .house_action_current(admission.holder, &context)
         .await
+        .map_err(super::super::flag_checkout)
         .ok()?
     {
         return Some(ContainerObservation::Gone);
@@ -55,6 +58,7 @@ pub(super) async fn observe(
         .root
         .read_item_loop_container(admission.character, fence.character_id, container)
         .await
+        .map_err(super::super::flag_checkout)
         .ok()?;
     let (read, is_house) = match carried {
         Some(read) => (Some(read), false),
@@ -69,6 +73,7 @@ pub(super) async fn observe(
                     house_capacity_v2,
                 )
                 .await
+                .map_err(super::super::flag_checkout)
                 .ok()?,
             true,
         ),
@@ -80,6 +85,7 @@ pub(super) async fn observe(
         .root
         .house_action_current(admission.holder, &context)
         .await
+        .map_err(super::super::flag_checkout)
         .ok()?
     {
         return Some(ContainerObservation::Gone);
@@ -135,6 +141,19 @@ pub(super) async fn observe(
     })
 }
 
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::gameplay_transport) enum HouseMoveCommitFault {
+    DelayedResponse,
+    LostResponse,
+    Rollback,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static HOUSE_MOVE_COMMIT_FAULT: HouseMoveCommitFault;
+}
+
 pub(super) async fn move_item(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -142,6 +161,7 @@ pub(super) async fn move_item(
     request: super::super::item_move::LoopMove,
     permit: &crate::durability::spell_owner_commit::SpellLanePermit,
     house_capacity_v2: bool,
+    binding: Option<crate::durability::item_loop_move::HouseMoveBinding<'_>>,
 ) -> super::super::item_move::LoopMoveResult {
     use super::super::item_move::{LoopMoveRefusal, LoopMoveResult, LoopTarget};
     use crate::durability::item_loop_move::{LoopDestination, LoopMoveRequest};
@@ -184,28 +204,60 @@ pub(super) async fn move_item(
     let Ok(id) = crate::foundation::CommandId::new(command.command_id) else {
         return refused(LoopMoveRefusal::Rejected);
     };
-    let result = admission
-        .root
-        .commit_house_item_loop_move_at(
-            permit,
-            admission.character,
-            admission.holder,
-            &context,
-            crate::foundation::CommandRef::new(command.game_session_id, id),
-            &super::super::item_ref_admission::NativeItemWeights(native)
-                .with_wheel(admission.premium_coordinator),
-            LoopMoveRequest {
-                item,
-                count: request.count,
-                pickup_cell: None,
-                destination,
-            },
-            house_capacity_v2,
-            // Capability 510: the placed entry takes the requested slot in the same transaction.
-            request.slot,
-        )
-        .await;
-    if matches!(result, Ok(Ok(_))) {
+    let command_ref = crate::foundation::CommandRef::new(command.game_session_id, id);
+    admission.mark_item_mutation(
+        command_ref,
+        super::super::session_ingress::ItemMutationReceipt::HouseMove(context.receipt_context()),
+    );
+    let weights = super::super::item_ref_admission::NativeItemWeights(native)
+        .for_pickup(admission, fence.game_session_id);
+    let write = admission.root.commit_house_item_loop_move_at(
+        permit,
+        admission.character,
+        admission.holder,
+        &context,
+        command_ref,
+        &weights,
+        LoopMoveRequest {
+            item,
+            count: request.count,
+            pickup_cell: None,
+            destination,
+        },
+        house_capacity_v2,
+        // Capability 510: the placed entry takes the requested slot in the same transaction.
+        request.slot,
+        binding,
+    );
+    #[cfg(test)]
+    let write = async {
+        match HOUSE_MOVE_COMMIT_FAULT.try_with(|fault| *fault) {
+            Ok(HouseMoveCommitFault::DelayedResponse) => {
+                let deadline = super::super::item_command_retry_deadline();
+                let result = write.await;
+                tokio::time::sleep_until(deadline + std::time::Duration::from_millis(50)).await;
+                result
+            }
+            Ok(HouseMoveCommitFault::LostResponse) => {
+                crate::durability::with_stalled_commit_response(write)
+                    .await
+                    .0
+            }
+            Ok(HouseMoveCommitFault::Rollback) => {
+                let armed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+                crate::durability::with_commit_transport_loss(armed, write).await
+            }
+            Err(_) => write.await,
+        }
+    };
+    let result = write.await.checkout_outcome();
+    use super::super::session_ingress::WriteState;
+    if matches!(result, CheckoutOutcome::Acquired(Ok(_))) {
+        super::super::record_committed();
+        admission
+            .states
+            .command_ingress
+            .record_write(command_ref, WriteState::Committed);
         admission
             .states
             .attack
@@ -214,8 +266,22 @@ pub(super) async fn move_item(
             .forget_weapon(actor, command.game_session_id);
     }
     match result {
-        Ok(Ok(_)) => LoopMoveResult::Committed,
-        Ok(Err(error)) => refused(error),
-        Err(_) => LoopMoveResult::Unknown,
+        CheckoutOutcome::Acquired(Ok(_)) => LoopMoveResult::Committed,
+        CheckoutOutcome::Acquired(Err(error)) => refused(error),
+        CheckoutOutcome::Busy(busy) => LoopMoveResult::HolderBusy(busy),
+        CheckoutOutcome::Failed(error) => {
+            if matches!(
+                error,
+                crate::durability::DurabilityError::CommitOutcomeUnknown
+            ) {
+                admission
+                    .states
+                    .command_ingress
+                    .record_write(command_ref, WriteState::IssuedUnknown);
+            }
+
+            crate::gameplay_transport::report_checkout_failure(&error);
+            LoopMoveResult::Unknown
+        }
     }
 }

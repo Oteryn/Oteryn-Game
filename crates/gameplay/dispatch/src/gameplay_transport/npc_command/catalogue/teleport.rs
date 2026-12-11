@@ -19,6 +19,33 @@ pub(in crate::gameplay_transport) struct DepartureProof {
     pub magic: usize,
 }
 
+fn landing_admissible(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &ChannelRuntimeV1,
+    destination: LastPositionCell,
+) -> bool {
+    let cell = crate::foundation::MovementLocalPosition {
+        x: destination.x,
+        y: destination.y,
+        floor: destination.floor,
+    };
+    super::super::super::respawn_cell_admissible(
+        admission.movement_cells().index(),
+        admission.movement_cells().scope(),
+        admission.world_id,
+        runtime.content_pin().server_artifact_digest(),
+        &std::collections::BTreeSet::new(),
+        cell,
+    ) && admission.bundle_map().is_none_or(|map| {
+        crate::content::bundle_spell_tiles::tile_pos(crate::content::LogicalCell {
+            x: cell.x,
+            y: cell.y,
+            z: i32::from(cell.floor),
+        })
+        .is_some_and(|tile| !map.facts.house_tile(tile) && !map.facts.doors().blocks(tile))
+    })
+}
+
 pub(super) fn start(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -44,26 +71,7 @@ pub(super) fn start(
     if states.is_dead(actor) || !states.spell_idle(runtime, actor, session) {
         return None;
     }
-    let cell = crate::foundation::MovementLocalPosition {
-        x: destination.x,
-        y: destination.y,
-        floor: destination.floor,
-    };
-    if !super::super::super::respawn_cell_admissible(
-        admission.movement_cells().index(),
-        admission.movement_cells().scope(),
-        admission.world_id,
-        runtime.content_pin().server_artifact_digest(),
-        &std::collections::BTreeSet::new(),
-        cell,
-    ) || admission.bundle_map().is_some_and(|map| {
-        crate::content::bundle_spell_tiles::tile_pos(crate::content::LogicalCell {
-            x: cell.x,
-            y: cell.y,
-            z: i32::from(cell.floor),
-        })
-        .is_none_or(|tile| map.facts.house_tile(tile) || map.facts.doors().blocks(tile))
-    }) {
+    if !landing_admissible(admission, runtime, destination) {
         return None;
     }
     let position = runtime.read_actor_position(actor).ok()?;
@@ -86,11 +94,7 @@ pub(super) fn start(
         arrival: PendingArrival {
             occurrence,
             world_id: admission.world_id,
-            destination: LastPositionCell {
-                x: destination.x,
-                y: destination.y,
-                floor: destination.floor,
-            },
+            destination,
         },
     };
     let work = runtime.issue_owner_work().ok()?;
@@ -152,7 +156,7 @@ pub(in crate::gameplay_transport) async fn commit(
         Ok(None) => {}
         Err(error) => return Some(Err(error)),
     }
-    let permit = admission.spell_lane_permit().await?;
+    let permit = admission.optional_spell_lane_permit().await?;
     let mut slot = admission
         .revision_sequencer
         .acquire(fence.character_id)
@@ -172,6 +176,7 @@ pub(in crate::gameplay_transport) async fn commit(
                 fence.game_session_id,
                 &proof.intent,
             ) != Some(proof.context)
+            || !landing_admissible(admission, &runtime, arrival.destination)
         {
             return Some(Err(
                 crate::durability::character_progression::CharacterProgressionError::InvalidInput,
@@ -189,7 +194,7 @@ pub(in crate::gameplay_transport) async fn commit(
             proof.request,
             proof.catalogue,
             &super::super::super::item_ref_admission::NativeItemWeights(native)
-                .with_wheel(admission.premium_coordinator),
+                .for_admission(admission),
             &admission.premium_coordinator,
             NpcTeleportAdmission { arrival },
         )

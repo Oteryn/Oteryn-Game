@@ -21,6 +21,16 @@ class ServerImportTests(unittest.TestCase):
         self.assertFalse(gems["runtime_admitted"])
         self.assertEqual(wheel["data"]["progression"], source["progression"])
         self.assertEqual(wheel["data"]["topology"], source["topology"])
+        self.assertEqual(wheel["revision"], source["revision"])
+        for vocation, fields in wheel["data"]["vocations"].items():
+            with self.subTest(vocation=vocation):
+                self.assertEqual(
+                    [slot["state_slot"] for slot in fields["slots"]],
+                    [
+                        slot["state_slot"]
+                        for slot in source["vocations"][vocation]["slots"]
+                    ],
+                )
         combined = {
             vocation: {**fields, **gems["data"]["vocations"][vocation]}
             for vocation, fields in wheel["data"]["vocations"].items()
@@ -30,7 +40,9 @@ class ServerImportTests(unittest.TestCase):
             / "docs/reference/wheel-of-destiny-testserver-20261113/new-supreme-mods.json"
         )["new_mods"]
         active = [row for row in additions if row["spell_name"] != "Shield Slam"]
-        for vocation, fields in source["vocations"].items():
+        expected_wheel = copy.deepcopy(source)
+        importer.apply_winter_wheel(expected_wheel)
+        for vocation, fields in expected_wheel["vocations"].items():
             extra_ids = [
                 row["source_id"] for row in active if row["vocation"] == vocation
             ]

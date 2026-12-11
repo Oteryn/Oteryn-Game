@@ -26,19 +26,31 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
                 .ok_or(tr!("Invalid furniture page"))?
         }
         Intent::Apply => {
-            let index = panel
-                .choice
-                .trim()
-                .parse::<usize>()
-                .ok()
-                .and_then(|value| value.checked_sub(1))
-                .ok_or(tr!("Choose a furniture number from the list"))?;
-            panel
+            let index = if let Some(clicked) = panel.clicked {
+                panel.handles.iter().position(|handle| *handle == Some(clicked))
+                    .ok_or(tr!("The clicked item is not on this furniture page. Change page or click it again"))?
+            } else {
+                panel
+                    .choice
+                    .trim()
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|value| value.checked_sub(1))
+                    .ok_or(tr!("Choose a furniture number from the list"))?
+            };
+            let request = panel
                 .catalogue
                 .as_ref()
                 .and_then(|catalogue| catalogue.request(index))
-                .ok_or(tr!("Refresh and choose furniture from the list"))?
-                .encode()
+                .ok_or(tr!("Refresh and choose furniture from the list"))?;
+            if panel.handles_selected {
+                let handle = panel.handles.get(index).copied().flatten().ok_or(tr!(
+                    "This furniture has no current item handle. Refresh the list"
+                ))?;
+                request.encode_with_handle(handle)
+            } else {
+                request.encode()
+            }
         }
     };
     Ok(FeatureCommand {
@@ -51,9 +63,9 @@ pub(in crate::play) fn apply(
     panel: &mut Panel,
     command: &FeatureCommand,
     result: &GatedCommandResult,
-) {
+) -> bool {
     if !panel.pending || panel.pending_payload != command.payload {
-        return;
+        return false;
     }
     panel.pending = false;
     panel.pending_payload.clear();
@@ -62,33 +74,72 @@ pub(in crate::play) fn apply(
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     );
     if wire::decode_catalogue_query(&command.payload).is_some() && accepted {
-        if let Some(catalogue) = wire::Catalogue::decode(&result.payload)
+        let decoded = if panel.handles_selected {
+            wire::Catalogue::decode_with_handles(&result.payload)
+        } else {
+            wire::Catalogue::decode(&result.payload).map(|catalogue| (catalogue, Vec::new()))
+        };
+        if let Some((catalogue, handles)) = decoded
             && wire::decode_catalogue_query(&command.payload) == Some(catalogue.page)
         {
             panel.catalogue = Some(catalogue);
             panel.choice.clear();
-            panel.feedback = tr!("Choose furniture from the list").into();
+            panel.handles = handles;
+            panel.feedback = match panel.clicked {
+                Some(clicked) if panel.handles.contains(&Some(clicked)) => {
+                    tr!("Clicked furniture selected. Press Wrap / place to review")
+                }
+                Some(_) => tr!(
+                    "The clicked item is not on this furniture page. Change page or click it again"
+                ),
+                None => tr!("Choose furniture from the list"),
+            }
+            .into();
         } else {
+            panel.catalogue = None;
+            panel.handles.clear();
             panel.feedback = tr!("Invalid furniture catalogue").into();
         }
-        return;
+        return false;
     }
+    let mut committed = false;
     panel.feedback = match wire::Reply::decode(&result.payload) {
         Some(wire::Reply::Committed(revision))
-            if accepted && wire::Request::decode(&command.payload).is_some() =>
+            if accepted
+                && (wire::Request::decode(&command.payload).is_some()
+                    || wire::Request::decode_with_handle(&command.payload).is_some()) =>
         {
+            committed = true;
             panel.catalogue = None;
+            panel.handles.clear();
             lfmt!(
                 "Furniture updated (revision {revision}). Refresh the list",
                 revision = revision
             )
         }
-        Some(wire::Reply::Refused(reason)) if !accepted => {
+        Some(wire::Reply::Refused(reason))
+            if matches!(
+                result.status,
+                CommandStatus::Rejected | CommandStatus::DuplicateReplay
+            ) =>
+        {
             panel.catalogue = None;
+            panel.handles.clear();
             refusal_feedback(reason).into()
+        }
+        None if result.status == CommandStatus::Rejected && result.payload.is_empty() => {
+            panel.catalogue = None;
+            panel.handles.clear();
+            tr!("The server refused the request").into()
+        }
+        None if result.status == CommandStatus::DuplicateOutcomeExpired => {
+            panel.catalogue = None;
+            panel.handles.clear();
+            tr!("The furniture result expired. Refresh the list to check what changed").into()
         }
         _ => tr!("Invalid furniture response").into(),
     };
+    committed
 }
 
 fn refusal_feedback(reason: wire::Refusal) -> &'static str {

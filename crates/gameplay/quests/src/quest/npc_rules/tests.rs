@@ -698,7 +698,7 @@ fn storage_owner_preserves_order_and_rejects_unowned_effects() -> Result<(), Npc
 
 // The accepted source cohorts from both parents retain these exact predecessors.
 // Draconia has no historical definition; Stag and schema2 have separate owners.
-const EXPECTED_LEGACY_QUESTS: [&str; 33] = [
+const EXPECTED_LEGACY_QUESTS: [&str; 34] = [
     "oteryn:quest.a_father_s_burden_quest",
     "oteryn:quest.a_pirates_tail",
     "oteryn:quest.adventurers_guild",
@@ -725,6 +725,7 @@ const EXPECTED_LEGACY_QUESTS: [&str; 33] = [
     "oteryn:quest.the_first_dragon_quest",
     "oteryn:quest.the_hidden_city_of_beregar_quest",
     "oteryn:quest.the_inquisition_quest",
+    super::super::isle_of_evil::QUEST,
     "oteryn:quest.the_paradox_tower_quest",
     "oteryn:quest.the_postman_missions_quest",
     "oteryn:quest.the_white_raven_monastery_quest",
@@ -863,6 +864,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         "oteryn:quest.the_first_dragon_quest",
         "oteryn:quest.the_hidden_city_of_beregar_quest",
         "oteryn:quest.the_inquisition_quest",
+        super::super::isle_of_evil::QUEST,
         "oteryn:quest.the_order_of_the_stag_quest",
         "oteryn:quest.the_paradox_tower_quest",
         "oteryn:quest.the_postman_missions_quest",
@@ -1312,6 +1314,9 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
                 }
                 "oteryn:quest.the_first_dragon_quest" => {
                     Some("oteryn:quest-npc-program.first-dragon-calendar")
+                }
+                super::super::isle_of_evil::QUEST => {
+                    Some("oteryn:quest-npc-program.isle-of-evil-travel")
                 }
                 "oteryn:quest.the_postman_missions_quest" => {
                     Some("oteryn:quest-npc-program.postman")

@@ -20,6 +20,7 @@ fn decode(status: CommandStatus, payload: Vec<u8>, capabilities: &[u32]) -> Resp
             payload,
         },
         capabilities,
+        None,
     )
 }
 

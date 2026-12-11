@@ -1,7 +1,7 @@
 use super::classic_quests_fixtures::install;
 use super::fixture::{Harness, debug};
 use super::qengine_rewards_fixtures;
-use super::questpc7_friends_fixtures::{mint, select_npc_capabilities};
+use super::questpc7_friends_fixtures::{mint, mint_on_live_wire, select_npc_capabilities};
 use super::questpc7_outfit_items_fixtures::quantity;
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::foundation::{MessageType, decode_wire_envelope};
@@ -166,7 +166,7 @@ pub(super) async fn exercise(
             Ok(wire.last_dialogue_sequence)
         }).await?;
         owner.states.npc_conversations.acknowledge_replies(admitted.game_session_id, sent, true);
-        assert!(owner.states.npc_conversations.recovered_quest_lines(admitted.game_session_id).is_none());
+        assert!(owner.states.npc_conversations.recovered_reply_lines(admitted.game_session_id).is_none());
         assert_eq!(snapshot(h).await?, committed);
         assert_eq!(quantity(h, STEEL).await?, 3);
     }
@@ -445,7 +445,7 @@ async fn unlock(
         );
         assert_eq!(snapshot(h).await?, before);
         for nonce in 7000..7003 {
-            mint(owner, &session, 3560, 1, nonce).await?;
+            mint_on_live_wire(owner, &session, 3560, 1, nonce).await?;
         }
         assert_eq!(
             wire.talk("yes", false).await?,
@@ -796,7 +796,10 @@ pub(super) async fn with_wire<T>(
     };
     let (end, result) = tokio::time::timeout(
         Duration::from_secs(45),
-        super::fixture::join_two(Box::pin(serving), driving),
+        super::fixture::join_two(
+            Box::pin(crate::durability::DurabilityRoot::with_holder_owner(serving)),
+            driving,
+        ),
     )
     .await?;
     let ConnectionEnd::AdmittedThenDisconnected(current) = end else {

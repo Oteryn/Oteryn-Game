@@ -27,7 +27,7 @@ fn s5_disconnect_forge_lost_reply_retains_one_debit() -> TestResult {
 }
 
 fn scenario(case: Case) -> TestResult {
-    world_scenario!("xmech_s5", |h,
+    world_scenario!("xmech_s5", forge_at: matches!(case, Case::Forge).then_some((6, 1)), |h,
                                  request,
                                  seal,
                                  authority,
@@ -69,7 +69,7 @@ fn scenario(case: Case) -> TestResult {
             );
         owner.premium_coordinator = Some(&premium);
         owner.admit_premium(id(40), session);
-        owner.admit_promotion(session).await;
+        owner.admit_promotion(session).await.map_err(debug)?;
         assert!(owner.session_premium_gate(session).await.premium_current());
         let forge_request = forge::Request {
             operation: forge::Operation::DustLimit,
@@ -537,7 +537,7 @@ async fn trade_until_loss(
         assert_eq!(snapshot(h).await?, before);
         drop(client_a);
         // The listener records the same loss when it sees EOF on client_a. While its pass holds
-        // the durability root this call reads `RootUnavailable` and returns `Unknown`, which the
+        // the durability root this call reads `RootNotReady` and returns `Unknown`, which the
         // listener itself retries (control_loss.rs commit_loss_cause); whichever call lands second
         // finds the session already Reconnectable (`NotApplicable`). Retry `Unknown` the same way,
         // then prove the durable loss directly (PC: 6/6 runs hit `Unknown` without the retry).

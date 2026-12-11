@@ -1,0 +1,191 @@
+//! Owned familiar choices and their server-confirmed selection.
+use super::*;
+use crate::play::PlayLink;
+use oteryn_session::familiar::{Change, View};
+
+#[derive(Clone)]
+pub(super) enum Control {
+    Pick(String),
+    Save,
+    Reload,
+}
+
+#[derive(Default)]
+pub(super) struct Editor {
+    enabled: bool,
+    requested: bool,
+    pending: bool,
+    view: Option<View>,
+    draft: Option<String>,
+    error: Option<&'static str>,
+}
+
+impl State {
+    pub(super) fn refresh_familiar(&mut self, link: &PlayLink) {
+        let enabled = link.familiar_selected();
+        if !enabled {
+            if self.familiar.enabled {
+                self.familiar = Editor::default();
+                self.preview_familiar(None);
+                self.dirty = true;
+            }
+            return;
+        }
+        self.dirty |= !self.familiar.enabled;
+        self.familiar.enabled = true;
+        if !self.familiar.requested && link.familiar_request(None) {
+            self.familiar.requested = true;
+            self.familiar.pending = true;
+            self.dirty = true;
+        }
+        if self.familiar.requested
+            && let Some(reply) = link.familiar_reply()
+        {
+            self.familiar.pending = false;
+            match reply {
+                Ok(view) => {
+                    let look = view.selected.as_ref().map(|choice| choice.look_type);
+                    self.familiar.draft = view.selected.as_ref().map(|choice| choice.key.clone());
+                    self.familiar.view = Some(view);
+                    self.preview_familiar(look);
+                }
+                Err(message) => {
+                    self.familiar.error = Some(message);
+                    self.familiar.view = None;
+                    self.familiar.draft = None;
+                    self.preview_familiar(None);
+                }
+            }
+            self.dirty = true;
+        }
+    }
+
+    pub(super) fn preview_familiar(&mut self, look: Option<u32>) {
+        self.gallery.set_familiar(look);
+        self.playback.layers.familiar = look;
+    }
+}
+
+impl Editor {
+    fn change(&self) -> Option<Change> {
+        let view = self.view.as_ref()?;
+        let key = self.draft.as_ref()?;
+        if view
+            .selected
+            .as_ref()
+            .is_some_and(|choice| &choice.key == key)
+        {
+            return None;
+        }
+        Some(Change {
+            root_revision: view.root_revision,
+            key: key.clone(),
+        })
+    }
+}
+
+pub(super) fn activate(control: &Control, link: &PlayLink, state: &mut State) {
+    let editor = &mut state.familiar;
+    if !editor.enabled || editor.pending || !link.appearance_panel().open {
+        return;
+    }
+    match control {
+        Control::Pick(key) => {
+            let Some(choice) = editor
+                .view
+                .as_ref()
+                .and_then(|view| view.choices.iter().find(|choice| &choice.key == key))
+            else {
+                return;
+            };
+            let look = choice.look_type;
+            editor.draft = Some(key.clone());
+            state.preview_familiar(Some(look));
+        }
+        Control::Save => {
+            if let Some(change) = editor.change() {
+                editor.pending = link.familiar_request(Some(change));
+            }
+        }
+        Control::Reload => {
+            editor.requested = false;
+            editor.error = None;
+        }
+    }
+    state.dirty = true;
+}
+
+pub(super) fn build(
+    commands: &mut Commands,
+    skin: &Skins,
+    root: Entity,
+    generation: u64,
+    editor: &Editor,
+    search: &str,
+) {
+    if !editor.enabled {
+        return;
+    }
+    let status = if let Some(error) = editor.error {
+        error
+    } else if editor.pending && editor.view.is_some() {
+        "Saving familiar…"
+    } else if editor.pending || !editor.requested {
+        "Loading owned familiars…"
+    } else if editor
+        .view
+        .as_ref()
+        .is_some_and(|view| view.choices.is_empty())
+    {
+        "No owned familiars"
+    } else {
+        "Owned familiars"
+    };
+    let title = commands
+        .spawn(source::button_caption(status, skin.font.clone()))
+        .id();
+    commands.entity(root).add_child(title);
+
+    if let Some(view) = &editor.view {
+        for choice in view
+            .choices
+            .iter()
+            .filter(|choice| search::matches(&choice.key, search))
+        {
+            let label = if view.selected.as_ref() == Some(choice) {
+                format!("{} (saved)", choice.key)
+            } else if editor.draft.as_ref() == Some(&choice.key) {
+                format!("{} (selected)", choice.key)
+            } else {
+                choice.key.clone()
+            };
+            button(
+                commands,
+                skin,
+                root,
+                generation,
+                Kind::Familiar(Control::Pick(choice.key.clone())),
+                &label,
+            );
+        }
+        if !editor.pending && editor.change().is_some() {
+            button(
+                commands,
+                skin,
+                root,
+                generation,
+                Kind::Familiar(Control::Save),
+                "Save familiar",
+            );
+        }
+    } else if editor.error.is_some() {
+        button(
+            commands,
+            skin,
+            root,
+            generation,
+            Kind::Familiar(Control::Reload),
+            "Reload familiars",
+        );
+    }
+}

@@ -1,0 +1,79 @@
+[
+  {
+    "id": "L11-039",
+    "test": null,
+    "result": "blocked",
+    "note": "The removed case sent XP facts, not loyalty replies. This batch does not drive two loyalty revisions and a delayed refusal through loyalty admission and its UI."
+  },
+  {
+    "id": "L11-045",
+    "test": null,
+    "result": "blocked",
+    "note": "The removed case sent kill facts, not recursive-sort replies. Needs a nested inventory and two real sort transactions with reordered reconciliations."
+  },
+  {
+    "id": "L11-046",
+    "test": null,
+    "result": "blocked",
+    "note": "The removed case sent loot facts, not destination projections. Needs two managed-destination states delivered through the quick-loot handler with a stale destination reply."
+  },
+  {
+    "id": "L11-082",
+    "test": null,
+    "result": "blocked",
+    "note": "The removed case sent analyser data, not Cyclopedia replies. Needs the Misc and Character request handlers with the late Misc result arriving while Character is active."
+  },
+  {
+    "id": "L11-102",
+    "result": "blocked",
+    "note": "no production-entry test: a retired Outbox cannot model stale wire traffic reaching the active tracker"
+  },
+  {
+    "id": "L11-103",
+    "test": null,
+    "result": "blocked",
+    "note": "The removed case sent a kill fact without task progress. Needs the same kill through Hunting Task attribution and a separately revisioned completion result."
+  },
+  {
+    "id": "L11-107",
+    "test": null,
+    "result": "blocked",
+    "note": "The removed case sent analyser state, not Soul Seal outcomes. Needs real confirmation commands and all typed success/refusal outcomes."
+  },
+  {
+    "id": "L11-117",
+    "test": null,
+    "result": "blocked",
+    "note": "The removed case sent kill facts, not Market receipts. Needs a committed order, dropped reply, re-admission and a receipt read tied to that order."
+  },
+  {
+    "id": "L11-122",
+    "test": null,
+    "result": "blocked",
+    "note": "The removed case sent analyser events, not Trade offers. Needs two participant sessions with an outdated offer and a disconnect before accepted state can be shown."
+  },
+  {
+    "id": "L12-195",
+    "test": null,
+    "result": "blocked",
+    "note": "The removed case sent analyser data, not area-scoped map marks. Personal pins are profile-local here; no old/new server mark baseline was driven through area handoff."
+  },
+  {
+    "id": "L12-204",
+    "test": null,
+    "result": "blocked",
+    "note": "The removed case sent loot facts, not quick-loot destination replies. Needs a real replacement and a delayed update for the prior destination."
+  },
+  {
+    "id": "L12-212",
+    "test": null,
+    "result": "blocked",
+    "note": "The removed case sent XP, not inscription save outcomes. Needs two writers and an authoritative stale-write conflict from the inscription save path."
+  },
+  {
+    "id": "L12-216",
+    "test": null,
+    "result": "blocked",
+    "note": "The removed case sent analyser events, not follow state. Needs real manual stop, re-admission and delayed prior-session follow traffic at the session boundary."
+  }
+]

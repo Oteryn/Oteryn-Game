@@ -1,6 +1,10 @@
 //! Purpose-separated enforcement clients. Construction validates the whole group before use.
 use super::*;
-use crate::premium::client::{ClientConfigError, PremiumClientConfig, platform_http};
+use crate::premium::client::{
+    ClientConfigError, PremiumClientConfig, platform_http, read_platform_pem,
+};
+use oteryn_gameplay_node_files::secure_file::FileClass;
+use rustls::pki_types::{CertificateDer, pem::PemObject};
 use std::{ffi::OsString, time::Duration};
 
 pub const READER_IDENTITY_VAR: &str = "OTERYN_PLATFORM_ENFORCEMENT_READER_CLIENT_IDENTITY_PEM";
@@ -13,7 +17,7 @@ pub struct Clients {
     reader: reqwest::Client,
     results: reqwest::Client,
     origin: reqwest::Url,
-    leaves: Vec<(&'static str, String)>,
+    leaves: Vec<(&'static str, CertificateDer<'static>)>,
 }
 impl Clients {
     pub fn from_lookup(
@@ -22,26 +26,15 @@ impl Clients {
         if !super::enabled_value(lookup(ENABLED_VAR))? {
             return Ok(None);
         }
-        let read = |var: &'static str| {
-            lookup(var)
-                .and_then(|path| std::fs::read(path).ok())
-                .ok_or(ClientConfigError::Invalid(var))
-        };
+        let read = |var: &'static str| read_platform_pem(lookup(var), var, FileClass::Secret);
         // Resolve identities first so a missing purpose fails with its own configuration key.
         let reader = read(READER_IDENTITY_VAR)?;
         let results = read(RESULTS_IDENTITY_VAR)?;
         let mut identities = Vec::new();
-        for var in [
-            super::super::SANCTION_IDENTITY_VAR,
-            super::super::LOYALTY_IDENTITY_VAR,
-            super::super::SECURITY_REVOCATION_IDENTITY_VAR,
-            crate::premium::client::IDENTITY_VAR,
-            crate::platform_streams::profile_b::transport::AUTHORITY_IDENTITY_VAR,
-            crate::platform_streams::profile_b::transport::CHANGES_IDENTITY_VAR,
-        ] {
-            if lookup(var).is_some() {
-                identities.push((var, read(var)?));
-            }
+        for (var, path) in super::super::enabled_identity_paths(&lookup)
+            .filter(|(var, _)| ![READER_IDENTITY_VAR, RESULTS_IDENTITY_VAR].contains(var))
+        {
+            identities.push((var, read_platform_pem(Some(path), var, FileClass::Secret)?));
         }
         identities.push((READER_IDENTITY_VAR, reader.clone()));
         identities.push((RESULTS_IDENTITY_VAR, results.clone()));
@@ -55,9 +48,9 @@ impl Clients {
         let leaves = identities[identities.len() - 2..]
             .iter()
             .map(|(key, pem)| {
-                super::super::leaf_certificate(pem)
+                CertificateDer::from_pem_slice(pem)
                     .map(|leaf| (*key, leaf))
-                    .ok_or(ClientConfigError::Invalid(key))
+                    .map_err(|_| ClientConfigError::Invalid(key))
             })
             .collect::<Result<Vec<_>, _>>()?;
         let rename = |identity_var| {
@@ -74,7 +67,11 @@ impl Clients {
         let origin = lookup(super::super::STREAMS_URL_VAR)
             .and_then(|value| value.into_string().ok())
             .ok_or(ClientConfigError::Invalid(super::super::STREAMS_URL_VAR))?;
-        let ca = read(super::super::STREAMS_PLATFORM_CA_VAR)?;
+        let ca = read_platform_pem(
+            lookup(super::super::STREAMS_PLATFORM_CA_VAR),
+            super::super::STREAMS_PLATFORM_CA_VAR,
+            FileClass::Trusted,
+        )?;
         let (reader, url) = platform_http(&PremiumClientConfig {
             origin: origin.clone(),
             identity_pem: reader,
@@ -94,13 +91,17 @@ impl Clients {
             leaves,
         }))
     }
+    pub fn serving_leaves(&self) -> impl Iterator<Item = &CertificateDer<'static>> {
+        self.leaves.iter().map(|(_, leaf)| leaf)
+    }
+
     pub fn check_other_identities(
         &self,
         others: &[(&'static str, Vec<u8>)],
     ) -> Result<(), ClientConfigError> {
         for (key, pem) in others {
             let leaf =
-                super::super::leaf_certificate(pem).ok_or(ClientConfigError::Invalid(key))?;
+                CertificateDer::from_pem_slice(pem).map_err(|_| ClientConfigError::Invalid(key))?;
             if let Some((key, _)) = self.leaves.iter().find(|(_, own)| own == &leaf) {
                 return Err(ClientConfigError::Invalid(key));
             }
@@ -246,22 +247,15 @@ mod tests {
     #[test]
     fn enforcement_reader_results_identity_overlap_is_rejected()
     -> Result<(), Box<dyn std::error::Error>> {
+        use crate::platform_streams::tests::IdentityFiles;
         use std::collections::HashMap;
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let directory = std::env::temp_dir().join(format!(
-            "enforcement-identities-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&directory)?;
-        let first = directory.join("reader.pem");
-        let second = directory.join("results.pem");
-        std::fs::write(
-            &first,
+        let identities = IdentityFiles::new()?;
+        let first = identities.write(
+            "reader.pem",
             "-----BEGIN CERTIFICATE-----\nYQ==\n-----END CERTIFICATE-----\n",
         )?;
-        std::fs::write(
-            &second,
+        let second = identities.write(
+            "results.pem",
             "-----BEGIN CERTIFICATE-----\nYg==\n-----END CERTIFICATE-----\n",
         )?;
         for results in [&first, &second] {
@@ -272,6 +266,10 @@ mod tests {
             ]);
             if results == &second {
                 values.insert(
+                    super::super::super::SECURITY_REVOCATIONS_ENABLED_VAR,
+                    OsString::from("true"),
+                );
+                values.insert(
                     super::super::super::SECURITY_REVOCATION_IDENTITY_VAR,
                     second.clone().into_os_string(),
                 );
@@ -281,7 +279,6 @@ mod tests {
                 Err(ClientConfigError::Invalid(RESULTS_IDENTITY_VAR))
             ));
         }
-        std::fs::remove_dir_all(directory)?;
         Ok(())
     }
 }

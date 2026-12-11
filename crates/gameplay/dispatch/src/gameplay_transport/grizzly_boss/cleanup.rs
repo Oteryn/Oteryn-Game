@@ -2,13 +2,30 @@ use super::*;
 use crate::gameplay_transport::{AdmissionRetryBudget, connection::AdmissionRefusal};
 use crate::monster_owner_cycle::respawn_job::RespawnExit;
 
+async fn retry_grizzly_lookup(
+    root: &crate::durability::DurabilityRoot,
+    mut acquire: impl AsyncFnMut() -> Option<SpellLanePermit>,
+    mut lookup: impl AsyncFnMut() -> Result<Option<GrizzlyBossEntry>, CharacterProgressionError>,
+) -> Result<Option<GrizzlyBossEntry>, AdmissionRefusal> {
+    AdmissionRetryBudget::for_command(root)
+        .retry_unavailable(async || {
+            let Some(_lookup_permit) = acquire().await else {
+                return Err(AdmissionRefusal::Rejected);
+            };
+            lookup()
+                .await
+                .map_err(crate::gameplay_transport::post_entry_progression_refusal)
+        })
+        .await
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// The already running boss cadence sweeps at most the thirty qualified room visits.
     /// The database clock decides expiry; owner replacement also returns abandoned visits.
     pub(in crate::gameplay_transport) async fn grizzly_boss_pass(
         &self,
     ) -> Result<bool, RespawnExit> {
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return Ok(false);
         };
         let start = self.background_start("grizzly-phase", 2);
@@ -164,7 +181,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => return false,
         };
         if let Some(pending) = pending {
-            let Some(permit) = self.spell_lane_permit().await else {
+            let Some(permit) = self.optional_spell_lane_permit().await else {
                 return false;
             };
             if !self.execute_grizzly_boss(&permit, &pending).await {
@@ -183,30 +200,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Serialize this cold-start lookup with the other connections' owner
         // work before borrowing Root; a busy cohort must queue, not starve a
         // peer's bounded callback-recovery read.
-        let Some(lookup_permit) = self.spell_lane_permit().await else {
-            return false;
-        };
-        // Concurrent sessions share the non-blocking holder. Its being busy is
-        // not evidence of an unresolved visit; retry only that transient failure.
-        let entry = match AdmissionRetryBudget::for_command(self.root)
-            .retry_unavailable(async || {
+        let entry = match retry_grizzly_lookup(
+            self.root,
+            async || self.optional_spell_lane_permit().await,
+            async || {
                 self.root
                     .pending_grizzly_boss_entry_for_session(self.character, session)
                     .await
-                    .map_err(|error| match error {
-                        CharacterProgressionError::Unavailable(
-                            crate::durability::DurabilityError::RootUnavailable,
-                        ) => AdmissionRefusal::Unavailable,
-                        _ => AdmissionRefusal::Rejected,
-                    })
-            })
-            .await
+            },
+        )
+        .await
         {
             Ok(entry) => entry,
             Err(_) => return false,
         };
-        // Expiry and return reconciliation below acquire their own lane permits.
-        drop(lookup_permit);
         if let Some(mut entry) = entry {
             let (actor, binding) = {
                 let runtime = self.runtime.lock().await;
@@ -241,7 +248,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 entry = current;
             }
             if entry.state == GrizzlyBossEntryState::ReturnPending {
-                let Some(permit) = self.spell_lane_permit().await else {
+                let Some(permit) = self.optional_spell_lane_permit().await else {
                     return false;
                 };
                 if !self
@@ -301,7 +308,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(map) = self.bundle_map() else {
             return false;
         };
-        let optional_pvp = self.special_movement_policy(permit, actor, session).await;
+        let optional_pvp = match self.special_movement_policy(permit, actor, session).await {
+            Ok(policy) => policy,
+            Err(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                return false;
+            }
+        };
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if !runtime
@@ -366,4 +379,83 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             false
         }
     }
+}
+
+#[cfg(test)]
+#[tokio::test(start_paused = true)]
+async fn fresh_grizzly_lookup_queues_on_holder_refusal() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::durability::{
+        CheckoutOutcome, DurabilityError, DurabilityRoot, spell_owner_commit::SpellLane,
+    };
+    use crate::foundation::{ChannelId, WorldId};
+    use crate::gameplay_transport::connection::join_stage;
+    use std::{
+        cell::Cell,
+        future::{Future, poll_fn},
+        task::Poll,
+        time::Duration,
+    };
+    use tokio::time::Instant;
+
+    let root = DurabilityRoot::connect_test_runtime("postgres://oteryn@127.0.0.1:1/unused")?;
+    let identity = |seed| {
+        [
+            seed, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, seed,
+        ]
+    };
+    let lane = SpellLane::new(
+        WorldId::decode(&identity(1)).map_err(|error| format!("{error:?}"))?,
+        ChannelId::decode(&identity(2)).map_err(|error| format!("{error:?}"))?,
+    );
+    let peer = lane.try_acquire_unparked().ok_or("test lane is not idle")?;
+    let lookup_attempts = Cell::new(0);
+    let mut admission = std::pin::pin!(join_stage(
+        Some(Instant::now() + Duration::from_secs(3)),
+        retry_grizzly_lookup(
+            &root,
+            async || lane.acquire().await.ok(),
+            async || {
+                assert!(crate::durability::holder_wait_forbidden());
+                lookup_attempts.set(lookup_attempts.get() + 1);
+                if lookup_attempts.get() == 1 {
+                    assert!(matches!(
+                        root.checkout_semantic_pass().checkout_outcome(),
+                        CheckoutOutcome::Busy(_)
+                    ));
+                    Err(DurabilityError::RootNotReady.into())
+                } else {
+                    Ok(None)
+                }
+            }
+        ),
+    ));
+    let blocked_by_peer = poll_fn(|context| Poll::Ready(admission.as_mut().poll(context))).await;
+    assert!(
+        blocked_by_peer.is_pending(),
+        "lookup must queue behind the peer on the spell lane"
+    );
+    assert_eq!(lookup_attempts.get(), 0);
+    drop(peer);
+    let first = poll_fn(|context| Poll::Ready(admission.as_mut().poll(context))).await;
+    assert_eq!(
+        lookup_attempts.get(),
+        1,
+        "the permit was acquired and the lookup ran"
+    );
+    assert!(
+        matches!(first, Poll::Pending),
+        "busy lookup refused instead of retrying: {:?}",
+        first.map(|stage| stage.map(|lookup| lookup.map(|entry| entry.is_some())))
+    );
+    assert!(
+        root.has_holder_waiter(),
+        "the lookup must join the holder FIFO"
+    );
+    assert!(
+        lane.try_acquire_unparked().is_some(),
+        "holder wait must not reserve the spell lane"
+    );
+    assert!(matches!(admission.await, Some(Ok(None))));
+    assert_eq!(lookup_attempts.get(), 2);
+    Ok(())
 }

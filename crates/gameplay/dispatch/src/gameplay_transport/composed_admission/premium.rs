@@ -1,4 +1,6 @@
 use super::*;
+use crate::durability::fresh_admission::{FreshAdmissionCheck, FreshAdmissionDecision};
+use oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind;
 
 /// A pending authenticated entry holds a pull registration, but no gameplay authority. Drop
 /// releases it on refusal, timeout or cancellation without cancelling another session's pulls.
@@ -39,18 +41,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         account: [u8; 16],
         capabilities: crate::durability::fresh_admission::CurrentCapabilityCheck,
-    ) -> crate::durability::fresh_admission::CurrentCapabilityCheck {
+    ) -> FreshAdmissionCheck {
         if !self.premium_only {
-            return capabilities;
+            return capabilities.into();
         }
         let premium = self
             .premium_coordinator
             .map(|coordinator| coordinator.view(account));
-        std::sync::Arc::new(move |scope, generation, policy| {
-            premium
+        #[cfg(test)]
+        let after_premium_refusal = FRESH_COMMIT_START_BARRIER
+            .try_with(|barrier| barrier.after_premium_refusal.clone())
+            .ok()
+            .flatten();
+        FreshAdmissionCheck::new(move |scope, generation, policy| {
+            let allowed = premium
                 .as_ref()
-                .is_some_and(|view| view.premium_gate().require().is_ok())
-                && capabilities(scope, generation, policy)
+                .is_some_and(|view| view.premium_gate().require().is_ok());
+            if !allowed {
+                #[cfg(test)]
+                if let Some(renew) = &after_premium_refusal {
+                    renew();
+                }
+                return FreshAdmissionDecision::PremiumRequired(
+                    PremiumTriggerKind::PremiumOnlyChannel,
+                );
+            }
+            capabilities(scope, generation, policy).into()
         })
     }
 
@@ -66,14 +82,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.premium_only {
             return Ok(None);
         }
-        self.admit_premium(account, session);
-        let entry = PremiumEntry {
-            sessions: &self.states.premium_sessions,
-            refresher: &self.premium,
-            account,
-            session,
-            retained: false,
-        };
+        let entry = self.register_pending_premium(account, session);
         let wait = async {
             loop {
                 if self.premium_gate(account).await.require().is_ok() {
@@ -85,8 +94,46 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         tokio::time::timeout(Duration::from_secs(2), wait)
             .await
-            .map_err(|_| AdmissionRefusal::PremiumRequired)?;
+            .map_err(|_| {
+                AdmissionRefusal::PremiumRequired(PremiumTriggerKind::PremiumOnlyChannel)
+            })?;
         Ok(Some(entry))
+    }
+
+    /// First-time waiters may have no local evidence. Share the account's
+    /// existing pull, and release the temporary registration on every exit.
+    pub(super) async fn queue_premium_current(
+        &self,
+        account: [u8; 16],
+        session: GameSessionId,
+        deadline: tokio::time::Instant,
+    ) -> bool {
+        let deadline = deadline.min(tokio::time::Instant::now() + Duration::from_secs(2));
+        tokio::time::timeout_at(deadline, async {
+            if self.premium_gate(account).await.premium_current() {
+                return true;
+            }
+            let _entry = self.register_pending_premium(account, session);
+            let _ = self.premium.refresh_on_demand(account).await;
+            self.premium_gate(account).await.premium_current()
+        })
+        .await
+        .unwrap_or(false)
+    }
+
+    fn register_pending_premium(
+        &self,
+        account: [u8; 16],
+        session: GameSessionId,
+    ) -> PremiumEntry<'_> {
+        self.admit_premium(account, session);
+        PremiumEntry {
+            sessions: &self.states.premium_sessions,
+            refresher: &self.premium,
+            account,
+            session,
+            retained: false,
+        }
     }
 
     /// PREM-1b: start (or wake) the account's Premium pulls for `session`.

@@ -34,7 +34,7 @@ impl BundleMapPosition<'_> {
         items: &mut item_view::SessionItemView,
         ground: Option<&loop_move::LoopGroundOverlay>,
         reset_epoch: u64,
-        training_statues: &[std::num::NonZeroU32],
+        training_targets: &[std::num::NonZeroU32],
     ) -> Result<Option<world_map::MapUpdate>, world_map::MapViewError> {
         // MAP-DOOR-1 (Codex 4239177726): one read of every door's state, so each door's
         // appearance and object revision in this update agree.
@@ -48,7 +48,7 @@ impl BundleMapPosition<'_> {
                     content_generation: self.content_generation,
                     reset_epoch,
                 };
-                view.update_with_training_statues(items, &source, self.at, training_statues)
+                view.update_with_training_targets(items, &source, self.at, training_targets)
             }
             None => {
                 let source = world_map::MapViewSource {
@@ -97,28 +97,92 @@ pub(super) async fn observe(
     view: &mut world_map::SessionMapView,
     items: &mut item_view::SessionItemView,
 ) -> Option<Result<Option<world_map::MapUpdate>, world_map::MapViewError>> {
+    let scope = admission.runtime.lock().await.binding().runtime_scope();
+    let bundle = admission.bundle_map()?.overlay.base().digest();
+    // Initial snapshots (admission, resume) are never deferred: they wait for the holder
+    // within the session's recovery window, then fail closed as an unserved map. Only a
+    // live poll that keeps its sent cursors may report "unchanged" and try again later.
+    let initial = view.awaiting_snapshot();
+    match loop_move::map_pickup::reconcile_ground_origins(admission, scope, bundle).await {
+        Ok(reconciled) => reconciled?,
+        Err(busy) => {
+            super::park_command(busy);
+            return if initial { None } else { Some(Ok(None)) };
+        }
+    }
+    let retry = if initial {
+        AdmissionRetryBudget::for_initial_read(admission.root)
+    } else {
+        AdmissionRetryBudget::for_command(admission.root)
+    };
+    loop {
+        let attempt =
+            without_holder_wait(async { Ok(observe_in_lane(admission, actor, view, items).await) })
+                .await;
+        match attempt {
+            Ok(update) => return update,
+            // The attempt has released the Channel lane; queue for the holder.
+            Err(_) => {
+                if !retry
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
+                {
+                    return if initial { None } else { Some(Ok(None)) };
+                }
+            }
+        }
+    }
+}
+
+async fn observe_in_lane(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    view: &mut world_map::SessionMapView,
+    items: &mut item_view::SessionItemView,
+) -> Option<Result<Option<world_map::MapUpdate>, world_map::MapViewError>> {
     // The view reads the same Ground owner as field casts, retirement and
     // expiry. Resolve an uncertain writer and serialize cache rebuilds before
     // borrowing runtime or issuing the bounded durable read.
-    let _permit = admission.spell_lane_permit().await?;
+    let permit = admission.optional_spell_lane_permit().await?;
     let (at, index) = {
         let mut runtime = admission.runtime.lock().await;
-        let index = item_ref_admission::pinned_index(&runtime, admission.active_generation);
+        let index = item_ref_admission::pinned_index(&runtime, admission.active_generation)?;
         (
             bundle_map_position(&mut runtime, admission.movement_cells(), actor)?,
             index,
         )
     };
     // ITEM-LOOP-1: the dropped items, read after the runtime lock is released.
-    let ground = loop_move::loop_ground(admission, at.map.overlay.base(), index).await?;
-    let training_statues = if view.training_statues_enabled() {
-        index
-            .zip(admission.states.training.config.as_deref())
-            .filter(|(_, rates)| rates.enabled)
-            .map(|(index, rates)| {
+    // A busy holder also marks the enclosing attempt, which `observe` retries.
+    let ground = match loop_move::loop_ground_in_lane(
+        admission,
+        &permit,
+        at.map.overlay.base(),
+        index,
+    )
+    .await
+    {
+        Ok(ground) => ground,
+        Err(loop_move::LaneGroundError::HolderBusy(busy)) => {
+            // The Ground read's nested holder scope consumed its busy signal.
+            // Report it to the outer attempt so it queues after the lane drops.
+            super::flag_busy(busy);
+            return None;
+        }
+        Err(loop_move::LaneGroundError::Unavailable) => return None,
+    };
+    let training_targets = if view.training_targets_enabled() {
+        admission
+            .states
+            .training
+            .config
+            .as_deref()
+            .filter(|rates| rates.enabled)
+            .map(|rates| {
                 rates
                     .statues
                     .keys()
+                    .chain(rates.dummies.keys())
                     .filter_map(|key| index.definition_ref("Item", key, index.revision(key)?))
                     .collect::<Vec<_>>()
             })
@@ -131,6 +195,6 @@ pub(super) async fn observe(
         items,
         Some(&ground),
         admission.reset_epoch,
-        &training_statues,
+        &training_targets,
     ))
 }

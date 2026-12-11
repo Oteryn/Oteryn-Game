@@ -1,6 +1,5 @@
 //! PREY-DIFF permanent Store delivery: current authority, immutable replay and atomic proof.
-//! These cases exercise the trusted delivery/reservation owners while the price remains an
-//! explicitly disabled owner decision; they do not manufacture a production coin quote.
+//! Also exercises a retained purchase of the retired offer through the Store wire route.
 use super::*;
 use crate::durability::prey::{PreyExpansionError, PreyStoreDelivery};
 use crate::durability::store::{PurchaseRequest, PurchaseRequestState, StoreDurabilityError};
@@ -17,6 +16,7 @@ enum Case {
     Binding,
     Atomicity,
     Reload,
+    StorePurchase,
 }
 
 fn run_case(case: Case) -> TestResult {
@@ -66,6 +66,11 @@ fn prey_diff_expansion_entitlement_receipts_and_outbox_commit_or_roll_back_toget
 #[test]
 fn prey_diff_expansion_survives_cold_admission_and_only_next_draw_expands() -> TestResult {
     run_case(Case::Reload)
+}
+
+#[test]
+fn prey_diff_retired_store_quote_refuses_new_orders_and_resumes_reserved_purchase() -> TestResult {
+    run_case(Case::StorePurchase)
 }
 
 fn scenario(case: Case) -> TestResult {
@@ -132,6 +137,9 @@ fn scenario(case: Case) -> TestResult {
             Case::Replay => replay(&owner, &h, admitted, delivery).await?,
             Case::Binding => binding(&owner, &h, admitted, delivery).await?,
             Case::Atomicity => atomicity(&owner, &h, admitted, delivery).await?,
+            Case::StorePurchase => {
+                store_purchase(&mut owner, &h, &mut admitted, account).await?;
+            }
             Case::Reload => {
                 let initial = send(&owner, &mut admitted, &wire::Request::Query).await?;
                 assert_eq!(initial.list_size, 9);
@@ -189,6 +197,130 @@ fn scenario(case: Case) -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+async fn store_purchase(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    admitted: &mut AdmittedSession,
+    account: [u8; 16],
+) -> TestResult {
+    use super::store_fixtures::{FakePlatform, Ledger, purchase, serve, sha256, uuid};
+    use crate::native_admission_source::store::StoreClient;
+    use oteryn_protocol_oteryn::store;
+    use std::sync::{Arc, Mutex};
+
+    let world = *admitted.world_id.as_bytes();
+    let ledger = Arc::new(Mutex::new(Ledger {
+        balance: 1_800,
+        world: uuid(&world),
+        lose_next_delivery_receipt_ack: true,
+        ..Ledger::default()
+    }));
+    owner.store_purchases = crate::gameplay_transport::StorePurchaseMode::Enabled;
+    owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(
+        Box::new(FakePlatform(ledger.clone())),
+        "oteryn-game/store-consumer".into(),
+    ))));
+    admitted.controller.as_mut().ok_or("controller")?.account_id = account;
+    let prior_capabilities = admitted.continuity.selected_capabilities;
+    let offered = [crate::gameplay_transport::capabilities::OfferedCapability {
+        id: store::CAPABILITY_STORE_V1,
+        requires: &[],
+    }];
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(&offered, &[store::CAPABILITY_STORE_V1])
+            .ok_or("Store capability")?;
+
+    let page = store::encode_catalogue_request(&store::StoreCatalogueRequest {
+        category: "useful-things.prey".into(),
+        page_cursor: String::new(),
+    })
+    .map_err(debug)?;
+    let results = serve(
+        owner,
+        admitted,
+        &[(store::COMMAND_TYPE_STORE_CATALOGUE_PAGE, page)],
+    )
+    .await?;
+    assert_eq!(results[0].0, CommandStatus::Accepted);
+    let page = store::decode_catalogue_page(&results[0].1).map_err(debug)?;
+    assert!(page.offers.iter().all(|offer| offer.offer_key != "store:prey-list-expansion"));
+    let snapshots: Vec<String> = serde_json::from_slice(include_bytes!(
+        "../../../../../../rulesets/economy/store/platform-predecessors.json"
+    ))?;
+    let revision = snapshots.iter().find_map(|bytes| {
+        let document: serde_json::Value = serde_json::from_str(bytes).ok()?;
+        document["offers"].as_array()?.iter().any(|row| {
+            row["offer_key"] == "store:prey-list-expansion" && row["unit_price"] == "900"
+        }).then(|| sha256(bytes.as_bytes()))
+    }).ok_or("retained expansion quote")?;
+    let mut request = store::StorePurchaseRequest {
+        purchase_request_id: id(230),
+        offer_key: "store:prey-list-expansion".into(),
+        catalog_revision: revision,
+        price: 900,
+        currency: "TIBIA_COIN".into(),
+        requested_name: None,
+    };
+    let command = |request: &store::StorePurchaseRequest| {
+        store::encode_purchase_request(request)
+            .map(|bytes| (store::COMMAND_TYPE_STORE_PURCHASE, bytes))
+            .map_err(debug)
+    };
+    let retired = purchase(owner, admitted, command(&request)?).await?;
+    assert_eq!(retired.code, store::StorePurchaseCode::OfferUnavailable);
+    use oteryn_gameplay_economy::store as rules;
+    let fence = current(owner, *admitted).await?;
+    let old_binding = rules::PurchaseStoreOffer {
+        purchase_request_id: rules::PurchaseRequestId::from_bytes(request.purchase_request_id).map_err(debug)?,
+        account_id: crate::domain::AccountId::from_bytes(account).map_err(debug)?,
+        character_id: fence.character_id,
+        offer_key: request.offer_key.clone(),
+        catalog_revision: request.catalog_revision.clone(),
+        price: request.price,
+        currency: rules::CurrencyKind::TibiaCoin,
+    };
+    let journal = PurchaseRequest {
+        purchase_request_id: request.purchase_request_id,
+        account_id: account,
+        character_id: *fence.character_id.as_bytes(),
+        binding: old_binding.binding_digest().to_vec(),
+    };
+    owner.root.record_purchase_request(journal.clone()).await.map_err(debug)?;
+    assert!(owner.root.reserve_prey_expansion_purchase(
+        owner.character, owner.holder, fence, journal,
+    ).await.map_err(debug)?);
+
+    let bought = purchase(owner, admitted, command(&request)?).await?;
+    assert_eq!(bought.code, store::StorePurchaseCode::Accepted);
+    assert_eq!(purchase(owner, admitted, command(&request)?).await?, bought);
+    request.purchase_request_id = id(231);
+    let duplicate = purchase(owner, admitted, command(&request)?).await?;
+    assert_eq!(duplicate.code, store::StorePurchaseCode::OfferUnavailable);
+    assert_eq!(ledger.lock().map_err(|_| "Platform ledger")?.receipts, 1);
+    super::store_fixtures::publish_pending_receipts(owner).await?;
+    {
+        let ledger = ledger.lock().map_err(|_| "Platform ledger")?;
+        assert_eq!(ledger.purchases, 1);
+        assert_eq!(ledger.debits, [request.price]);
+        assert_eq!(ledger.receipts, 2);
+    }
+    let operation_id = bought.operation_id.ok_or("Store operation")?;
+    let delivery = PreyStoreDelivery {
+        operation_id,
+        account_id: account,
+        world_id: world,
+        fulfilment_unit_id: uuid(&operation_id),
+    };
+    assert_eq!(proof_counts(h, &delivery).await?, (1, 1, 1, 1, 1));
+    admitted.continuity.selected_capabilities = prior_capabilities;
+    assert!(
+        send(owner, admitted, &wire::Request::Query)
+            .await?
+            .expansion_owned
+    );
+    Ok(())
 }
 
 fn purchase(admitted: AdmittedSession, account: [u8; 16], seed: u8) -> TestResult<PurchaseRequest> {
@@ -294,7 +426,7 @@ async fn release(
     }
     let current = current(owner, admitted).await?;
     assert!(owner.root.reserve_prey_expansion_purchase(owner.character, owner.holder, current, first.clone()).await.map_err(debug)?);
-    assert!(matches!(owner.root.release_refused_prey_expansion_purchase(owner.character, first.clone()).await,
+    assert!(matches!(owner.root.release_refused_prey_expansion_purchase(owner.character, owner.holder, current, first.clone()).await,
         Err(StoreDurabilityError::ConflictingBinding)));
     assert_eq!(reservation_count(h).await?, 1, "an unknown debit outcome must retain its reservation");
     let refused = serde_json::to_vec(&serde_json::json!({
@@ -302,16 +434,16 @@ async fn release(
     }))?;
     owner.root.record_store_answer(first.clone(), refused.clone()).await.map_err(debug)?;
     assert_eq!(owner.root.record_purchase_request(first.clone()).await.map_err(debug)?, PurchaseRequestState::Answered(refused));
-    owner.root.release_refused_prey_expansion_purchase(owner.character, first.clone()).await.map_err(debug)?;
+    owner.root.release_refused_prey_expansion_purchase(owner.character, owner.holder, current, first.clone()).await.map_err(debug)?;
     assert_eq!(reservation_count(h).await?, 0);
     // Retry of the same release is harmless; a fresh request can now reach Platform.
-    owner.root.release_refused_prey_expansion_purchase(owner.character, first).await.map_err(debug)?;
+    owner.root.release_refused_prey_expansion_purchase(owner.character, owner.holder, current, first).await.map_err(debug)?;
     assert!(owner.root.reserve_prey_expansion_purchase(owner.character, owner.holder, current, second.clone()).await.map_err(debug)?);
     let accepted = serde_json::to_vec(&serde_json::json!({
         "result": "ACCEPTED", "order_id": "accepted-order", "operation_ids": ["accepted-operation"],
     }))?;
     owner.root.record_store_answer(second.clone(), accepted).await.map_err(debug)?;
-    assert!(matches!(owner.root.release_refused_prey_expansion_purchase(owner.character, second).await,
+    assert!(matches!(owner.root.release_refused_prey_expansion_purchase(owner.character, owner.holder, current, second).await,
         Err(StoreDurabilityError::ConflictingBinding)));
     assert_eq!(reservation_count(h).await?, 1);
     Ok(())
@@ -330,7 +462,7 @@ async fn malformed_release(
         "result": "INSUFFICIENT_BALANCE", "order_id": "unexpected-order", "operation_ids": [],
     }))?;
     owner.root.record_store_answer(request.clone(), malformed).await.map_err(debug)?;
-    assert!(matches!(owner.root.release_refused_prey_expansion_purchase(owner.character, request.clone()).await,
+    assert!(matches!(owner.root.release_refused_prey_expansion_purchase(owner.character, owner.holder, current(owner, admitted).await?, request.clone()).await,
         Err(StoreDurabilityError::ConflictingBinding)));
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL ROLE oteryn_game_runtime").execute(&mut *tx).await?;

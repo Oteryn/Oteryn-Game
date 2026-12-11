@@ -74,6 +74,82 @@ fn character_services_v2_golden_bytes_and_closed_schema() {
         assert!(decode(kind(name), &fixture(name)).is_err(), "{name}");
     }
 }
+
+#[test]
+fn invalid_payload_retains_only_a_canonical_unique_binding() -> Result<(), SourceError> {
+    let invalid = fixture("invalid-intent");
+    let binding = CharacterCommandIntentV2::binding(&invalid)?;
+    assert_eq!(binding.command, "RenameCharacter");
+    assert_eq!(binding.source_revision, "22");
+    assert_eq!(binding.operation_id, "0192a000-0000-7000-8000-000000000006");
+
+    let duplicate = String::from_utf8(invalid.clone())
+        .unwrap_or_default()
+        .replacen(
+            "\"operation_id\":",
+            "\"operation_id\":\"0192a000-0000-7000-8000-000000000006\",\"operation_id\":",
+            1,
+        );
+    assert!(CharacterCommandIntentV2::binding(duplicate.as_bytes()).is_err());
+
+    let duplicate_account = String::from_utf8(invalid.clone())
+        .unwrap_or_default()
+        .replacen(
+            "\"account_id\":",
+            "\"account_id\":\"0192a000-0000-7000-8000-000000000002\",\"account_id\":",
+            1,
+        );
+    assert!(CharacterCommandIntentV2::binding(duplicate_account.as_bytes()).is_err());
+
+    let object: Object = serde_json::from_slice(&invalid).map_err(|_| SourceError::InvalidInput)?;
+    let mut reordered = object.clone();
+    reordered.0.swap(0, 1);
+    assert!(
+        CharacterCommandIntentV2::binding(&serde_json::to_vec(&reordered).unwrap_or_default())
+            .is_err()
+    );
+
+    let foreign_issuer = String::from_utf8(invalid).unwrap_or_default().replace(
+        "OTERYN_PLATFORM_CHARACTER_AUTHORITY",
+        "FOREIGN_CHARACTER_AUTHORITY",
+    );
+    assert!(CharacterCommandIntentV2::binding(foreign_issuer.as_bytes()).is_err());
+    assert!(CharacterCommandIntentV2::binding(b"not json").is_err());
+    assert!(CharacterCommandIntentV2::binding(&vec![b' '; 4097]).is_err());
+    Ok(())
+}
+
+#[test]
+fn pending_page_rejects_competing_operations_for_one_ordinal() {
+    let page = br#"{"contract_version":2,"pending":[{"command":"RenameCharacter","operation_id":"0192a000-0000-7000-8000-000000000001","source_revision":"19"},{"command":"RenameCharacter","operation_id":"0192a000-0000-7000-8000-000000000002","source_revision":"19"}]}"#;
+    assert!(PendingCharacterCommandsV2::decode(page).is_err());
+}
+
+#[test]
+fn character_authority_binding_fixtures_round_trip_exact_bytes() {
+    const ROOT: &str = "../../../docs/contracts/fixtures/character-authority-commands-v2/";
+    for (name, receipt) in [
+        ("cancel-before-finalization-intent", false),
+        ("cancel-before-finalization-receipt", true),
+        ("post-finalization-intent", false),
+        ("post-finalization-refused-receipt", true),
+    ] {
+        let bytes = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join(ROOT)
+                .join(format!("{name}.json")),
+        )
+        .unwrap_or_default();
+        assert!(!bytes.is_empty(), "missing or empty binding fixture {name}");
+        println!("round-tripping {name}.json ({} bytes)", bytes.len());
+        let encoded = if receipt {
+            PublishCharacterCommandReceiptV2::decode(&bytes).and_then(|value| value.encode())
+        } else {
+            CharacterCommandIntentV2::decode(&bytes).and_then(|value| value.encode())
+        };
+        assert_eq!(encoded.ok().as_deref(), Some(bytes.as_slice()), "{name}");
+    }
+}
 #[test]
 fn character_services_v2_types_ttl_unicode_and_bounds() {
     let original = String::from_utf8(fixture("rename")).unwrap_or_default();

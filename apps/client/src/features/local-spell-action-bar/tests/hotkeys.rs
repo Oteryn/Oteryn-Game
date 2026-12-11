@@ -328,3 +328,26 @@ fn automatic_text_hotkeys_send_without_auto_composer_focus()
     }
     Ok(())
 }
+
+#[test]
+fn focused_chat_targeted_hotkey_rejects_removed_target_and_reentry_profile_wins() -> Result<(), Box<dyn std::error::Error>> {
+    // audit row L12-190
+    use oteryn_session::{ActorPosition, EntityDetail, EntityKind, EntityRef, StepDirection, WorldSpatialEntity};
+    let (link, mut commands, outbox) = play_channel();
+    outbox.chat_initialize(true);
+    link.chat_text("unchanged draft".into());
+    outbox.targeting_initialize(true);
+    let target = WorldSpatialEntity { motion: None, display_name: None, kind: EntityKind::Creature, entity: EntityRef { identity: [9; 16], generation: 1 }, position: ActorPosition { x: 10, y: 10, floor: 7 }, detail: EntityDetail::Actor { direction: StepDirection::South, appearance_ref: 1, health_percent: 100 } };
+    outbox.battle_publish(Some(oteryn_session::ActorCombatState { target: Some(target.entity), modes: oteryn_session::FightModes::DEFAULT, in_fight: false }), Some(7), std::slice::from_ref(&target));
+    outbox.inventory_initialize(Some(oteryn_session::CharacterInventory { entries: vec![oteryn_session::ItemEntry { appearance_id: 0, handle: NonZeroU64::MIN, item_definition_ref: NonZeroU32::new(256).ok_or("item")?, count: NonZeroU32::MIN, sub_type: 0 }], ..Default::default() }), true);
+    assert!(link.assign_bar_action(0, BarAction::Use { definition: NonZeroU32::new(256).ok_or("item")?, sub_type: None, mode: ItemUseMode::Target }));
+    assert!(link.bind_action_key(0, "SUPER+ALT+F11"));
+    outbox.battle_publish(None, Some(7), &[]);
+    let key = NormalizedInputEvent::Key { code: KeyCode::new(68)?, state: ButtonState::Pressed, modifiers: Modifiers::one(Modifier::Super).with(Modifier::Alt), repeat: false };
+    assert!(link.custom_hotkeys_input(&[key]));
+    assert!(commands.try_recv().is_err());
+    assert_eq!(link.chat_panel().text, "unchanged draft");
+    outbox.inventory_end();
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}

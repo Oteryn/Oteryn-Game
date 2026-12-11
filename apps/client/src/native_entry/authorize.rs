@@ -1,8 +1,16 @@
 use super::*;
-use crate::character_selection::CharacterRow;
+use crate::character_selection::{ChannelChoice, CharacterRow, SelectionAction, TopologySelection};
 use oteryn_platform_client::native_login::DeviceRefusal;
 
-pub(super) async fn access_token(
+pub(super) async fn services_token(
+    client: &NativeLoginClient,
+    config: &NativeLoginConfig,
+    cancellation: CancellationToken,
+) -> Result<oteryn_platform_client::native_login::AccessToken, GameplayEntryError> {
+    access_token(client, config, cancellation, true).await
+}
+
+async fn access_token(
     client: &NativeLoginClient,
     config: &NativeLoginConfig,
     cancellation: CancellationToken,
@@ -52,84 +60,185 @@ pub(super) async fn access_token(
     .await
 }
 
+#[derive(Clone, Copy)]
+enum Authentication {
+    Initial,
+    Browser { enroll: bool },
+}
+
+struct Pinned {
+    pair: TopologySelection,
+    character_id: String,
+    train: bool,
+    enforce_preselection: bool,
+}
+
 pub(super) async fn authorize(
     client: &NativeLoginClient,
     config: &NativeLoginConfig,
     cancellation: CancellationToken,
+    replacement: Option<&Authorized>,
 ) -> Result<Authorized, GameplayEntryError> {
-    let mut device = config
-        .device_sessions
-        .begin(
-            client,
-            config
-                .session_options
-                .unwrap_or_else(|| session_options(config.preference_path.as_deref())),
-            cancellation.clone(),
+    let (mut authentication, mut pinned) = if let Some(previous) = replacement {
+        (
+            Authentication::Browser { enroll: false },
+            Some(Pinned {
+                pair: previous.pair.clone(),
+                character_id: previous.character_id.clone(),
+                train: previous.training_requested,
+                enforce_preselection: false,
+            }),
         )
-        .await
-        .map_err(login_rejected)?;
-    let mut token = if device.as_ref().is_some_and(|attempt| attempt.has_session()) {
-        None
     } else {
-        Some(access_token(client, config, cancellation.clone(), false).await?)
+        let target = if let Some((character_id, channel_id)) = &config.channel_switch {
+            Some(Pinned {
+                pair: TopologySelection {
+                    world_id: config
+                        .switch_world
+                        .as_deref()
+                        .unwrap_or(&config.world_ref)
+                        .to_owned(),
+                    channel_id: channel_id.clone(),
+                },
+                character_id: character_id.clone(),
+                train: false,
+                enforce_preselection: true,
+            })
+        } else {
+            None
+        };
+        (Authentication::Initial, target)
     };
-    if let Some(bearer) = token.take() {
-        token = Some(
-            enroll_or_fresh_browser(client, config, &mut device, bearer, cancellation.clone())
-                .await?,
-        );
-    }
+
+    let directory_client = topology::client(config)?;
+    let mut queued = if pinned.is_none() {
+        config.training_queue.pending_target()
+    } else {
+        None
+    };
+    let mut previous = pinned
+        .as_ref()
+        .map(|target| target.pair.clone())
+        .or_else(|| queued.clone());
     let mut quick = !config.require_character_picker;
-    let directory_client = directory_client(config)?;
-    let (selected, channel_id, training_requested) = loop {
-        let characters = if let Some(token) = &token {
-            client
-                .owner_characters(token, cancellation.clone())
+    'authorize: loop {
+        let directory = directory_client
+            .fetch_directory(cancellation.clone())
+            .await
+            .map_err(topology::refusal)?;
+        let pair = topology::choose(&directory, config, previous.as_ref(), &cancellation).await?;
+        previous = Some(pair.clone());
+
+        check_cancel(&cancellation)?;
+        if queued.take().is_some() {
+            let (selection, target) = config
+                .training_queue
+                .next()
+                .filter(|(_, target)| *target == pair)
+                .ok_or_else(|| rejected(PublicClass::RetryLogin))?;
+            pinned = Some(Pinned {
+                pair: target,
+                character_id: selection.character_id,
+                train: true,
+                enforce_preselection: false,
+            });
+        }
+        let mut device = if matches!(
+            authentication,
+            Authentication::Initial | Authentication::Browser { enroll: true }
+        ) {
+            config
+                .device_sessions
+                .begin(
+                    client,
+                    config
+                        .session_options
+                        .unwrap_or_else(|| session_options(config.preference_path.as_deref())),
+                    cancellation.clone(),
+                )
                 .await
                 .map_err(login_rejected)?
-        } else if let Some(attempt) = &mut device {
-            match attempt.characters(client, cancellation.clone()).await {
-                Ok(characters) => characters,
-                Err(_) => {
-                    let fresh = access_token(client, config, cancellation.clone(), false).await?;
-                    let fresh = if attempt
-                        .enroll(client, &fresh, cancellation.clone())
-                        .await
-                        .is_err()
-                    {
-                        access_token(client, config, cancellation.clone(), false).await?
-                    } else {
-                        fresh
-                    };
-                    let characters = client
-                        .owner_characters(&fresh, cancellation.clone())
-                        .await
-                        .map_err(login_rejected)?;
-                    token = Some(fresh);
-                    characters
-                }
-            }
         } else {
-            return Err(rejected(PublicClass::RetryLogin));
+            None
         };
-        let directory = directory_client
-            .fetch_directory_as(token.as_ref(), cancellation.clone())
-            .await
-            .map_err(retry_login)?;
-        let rows = crate::character_selection::join(characters, &directory);
-        use crate::character_selection::SelectionAction;
-        let action =
-            if quick && let Some((character_id, channel_id)) = config.channel_switch.clone() {
-                // chsw: the switch's fresh admission; the selection check below still requires the
-                // target to be a listed Channel of the character's World.
-                SelectionAction::Play {
-                    character_id,
-                    channel_id: Some(channel_id),
+        let token = if matches!(authentication, Authentication::Initial)
+            && device.as_ref().is_some_and(|attempt| attempt.has_session())
+        {
+            None
+        } else {
+            let bearer = access_token(client, config, cancellation.clone(), false).await?;
+            check_cancel(&cancellation)?;
+            if let Some(attempt) = &mut device
+                && attempt
+                    .enroll(client, &bearer, cancellation.clone())
+                    .await
+                    .is_err()
+            {
+                authentication = Authentication::Browser { enroll: false };
+                continue 'authorize;
+            }
+            Some(bearer)
+        };
+
+        loop {
+            check_cancel(&cancellation)?;
+            let characters = if let Some(token) = &token {
+                client
+                    .owner_characters(token, cancellation.clone())
+                    .await
+                    .map_err(login_rejected)?
+            } else if let Some(attempt) = &mut device {
+                match attempt.characters(client, cancellation.clone()).await {
+                    Ok(characters) => characters,
+                    Err(error) if device_roster_fallback(&error) => {
+                        authentication = Authentication::Browser { enroll: true };
+                        continue 'authorize;
+                    }
+                    Err(error) => return Err(login_rejected(error)),
                 }
-            } else if let Some(selection) = config.training_queue.next() {
-                SelectionAction::Train {
-                    character_id: selection.character_id,
-                    channel_id: selection.channel_id,
+            } else {
+                return Err(rejected(PublicClass::RetryLogin));
+            };
+            let empty = characters.is_empty();
+            let directory = directory_client
+                .fetch_directory_as(token.as_ref(), cancellation.clone())
+                .await
+                .map_err(topology::refusal)?;
+            let world = topology::resolve(&directory, &pair)
+                .ok_or(GameplayEntryError::TopologyUnavailable)?;
+            let channels = world.channels.iter().map(ChannelChoice::from).collect();
+            let mut rows = crate::character_selection::join(characters, &directory);
+            rows.retain(|row| row.available && row.character.world_id == pair.world_id);
+            for row in &mut rows {
+                row.channels.retain(|channel| channel.id == pair.channel_id);
+            }
+            let enforce_preselection = pinned
+                .as_ref()
+                .is_none_or(|target| target.enforce_preselection);
+            let explicit_id = if enforce_preselection {
+                config.character_id.as_str()
+            } else {
+                ""
+            };
+            if !empty && rows.is_empty() {
+                return Err(if explicit_id.is_empty() {
+                    GameplayEntryError::CharacterWorldMismatch
+                } else {
+                    GameplayEntryError::PreselectedCharacterUnavailable
+                });
+            }
+            check_cancel(&cancellation)?;
+            let action = if let Some(target) = &pinned {
+                if target.train {
+                    SelectionAction::Train {
+                        character_id: target.character_id.clone(),
+                        channel_id: None,
+                    }
+                } else {
+                    SelectionAction::Play {
+                        character_id: target.character_id.clone(),
+                        channel_id: None,
+                    }
                 }
             } else if quick
                 && let Some(selection) = device
@@ -140,181 +249,192 @@ pub(super) async fn authorize(
             } else {
                 config.training_queue.clear();
                 let selector = config.select_character.clone();
-                let preselect = config.character_id.clone();
+                let preselect = explicit_id.to_owned();
                 let cancel = cancellation.clone();
                 let shown = rows.clone();
                 tokio::task::spawn_blocking(move || selector(&shown, &preselect, cancel))
                     .await
                     .map_err(retry_login)?
             };
-        quick = false;
-        let action = match action {
-            SelectionAction::TrainMany { characters } => {
-                let first = config
-                    .training_queue
-                    .start(&rows, characters)
-                    .ok_or_else(|| rejected(PublicClass::RetryLogin))?;
-                SelectionAction::Train {
-                    character_id: first.character_id,
-                    channel_id: first.channel_id,
+            quick = false;
+            check_cancel(&cancellation)?;
+            let (action, explicit_id) = match action {
+                SelectionAction::TrainMany { characters } => {
+                    // A confirmed batch supplies its own explicit character selections.
+                    let first = config
+                        .training_queue
+                        .start(&rows, characters, pair.clone())
+                        .ok_or_else(|| rejected(PublicClass::RetryLogin))?;
+                    (
+                        SelectionAction::Train {
+                            character_id: first.character_id,
+                            channel_id: first.channel_id,
+                        },
+                        "",
+                    )
                 }
-            }
-            action => action,
-        };
-        let training_requested = matches!(&action, SelectionAction::Train { .. });
-        match action {
-            SelectionAction::Play {
-                character_id,
-                channel_id,
-            }
-            | SelectionAction::Train {
-                character_id,
-                channel_id,
-            } => {
-                let selected = selection_for_ticket(
-                    rows,
-                    &config.character_id,
-                    &character_id,
-                    channel_id.as_deref(),
-                )?;
-                break (selected, channel_id, training_requested);
-            }
-            SelectionAction::TrainMany { .. } => return Err(rejected(PublicClass::RetryLogin)),
-            SelectionAction::Create => {
-                let url = crate::web_links::destination_url(
-                    &config.platform_url,
-                    "account/characters/create",
-                )
-                .ok_or(GameplayEntryError::InvalidConfiguration)?;
-                if !(config.open_browser)(&url) {
+                action => (action, explicit_id),
+            };
+            let training_requested = matches!(&action, SelectionAction::Train { .. });
+            match action {
+                SelectionAction::Play {
+                    character_id,
+                    channel_id,
+                }
+                | SelectionAction::Train {
+                    character_id,
+                    channel_id,
+                } => {
+                    if channel_id.as_ref().is_some_and(|id| id != &pair.channel_id) {
+                        return Err(rejected(PublicClass::RetryLogin));
+                    }
+                    let selected = selection_for_ticket(&rows, explicit_id, &character_id)?;
+                    let from_device = token.is_none();
+                    let ticket = if let Some(token) = token {
+                        client
+                            .issue_native_ticket(token, cancellation.clone())
+                            .await
+                            .map_err(login_rejected)?
+                    } else if let Some(attempt) = &mut device {
+                        match attempt.ticket(client, cancellation.clone()).await {
+                            Ok(ticket) => ticket,
+                            Err(
+                                NativeLoginError::TicketSpent
+                                | NativeLoginError::DeviceRefused(DeviceRefusal {
+                                    status: 401, ..
+                                })
+                                | NativeLoginError::Platform(
+                                    oteryn_platform_client::PlatformClientError::InvalidPayload,
+                                ),
+                            ) => {
+                                pinned = Some(Pinned {
+                                    pair: pair.clone(),
+                                    character_id,
+                                    train: training_requested,
+                                    enforce_preselection: false,
+                                });
+                                authentication = Authentication::Browser { enroll: false };
+                                continue 'authorize;
+                            }
+                            Err(error) => return Err(login_rejected(error)),
+                        }
+                    } else {
+                        return Err(rejected(PublicClass::RetryLogin));
+                    };
+                    if let Some(attempt) = &device {
+                        attempt.remember_selection(&character_id, Some(&pair.channel_id));
+                    }
+                    return Ok(Authorized {
+                        ticket,
+                        from_device,
+                        character_id,
+                        pair,
+                        character_name: selected.character.name.clone(),
+                        training_requested,
+                        channels,
+                        #[cfg(bevy_shell)]
+                        roster: rows,
+                    });
+                }
+                SelectionAction::Create => {
+                    let url = crate::web_links::destination_url(
+                        &config.platform_url,
+                        "account/characters/create",
+                    )
+                    .ok_or(GameplayEntryError::InvalidConfiguration)?;
+                    if !(config.open_browser)(&url) {
+                        return Err(rejected(PublicClass::RetryLogin));
+                    }
+                }
+                SelectionAction::AccountServices => {
+                    account_services(client, config, &cancellation).await?;
+                    authentication = Authentication::Browser { enroll: true };
+                    continue 'authorize;
+                }
+                SelectionAction::Refresh => {}
+                SelectionAction::PreselectedCharacterUnavailable => {
+                    return Err(GameplayEntryError::PreselectedCharacterUnavailable);
+                }
+                SelectionAction::Cancel | SelectionAction::TrainMany { .. } => {
                     return Err(rejected(PublicClass::RetryLogin));
                 }
             }
-            SelectionAction::AccountServices => {
-                let mut services_session = config.device_sessions.commerce_session(
-                    &config.platform_url,
-                    &config.oauth_client_id,
-                    None,
-                );
-                let services = access_token(client, config, cancellation.clone(), true).await;
-                match services {
-                    Ok(services) => {
-                        crate::account_services::run(
-                            client,
-                            &services,
-                            config,
-                            &mut services_session,
-                            cancellation.clone(),
-                        )
-                        .await?
-                    }
-                    Err(_) => {
-                        let mut view = crate::account_services::View::default();
-                        view.feedback = tr!("Account services sign-in was not completed. Return to character selection to try again.").into();
-                        let _ = crate::account_services::ask(
-                            view,
-                            &config.account_services,
-                            cancellation.clone(),
-                        )
-                        .await?;
-                    }
-                }
-                // Visiting account services may outlive the normal token; acquire fresh game-only authority.
-                let fresh = access_token(client, config, cancellation.clone(), false).await?;
-                let fresh = enroll_or_fresh_browser(
-                    client,
-                    config,
-                    &mut device,
-                    fresh,
-                    cancellation.clone(),
-                )
-                .await?;
-                token = Some(fresh);
-            }
-            SelectionAction::Refresh => {}
-            SelectionAction::PreselectedCharacterUnavailable => {
-                return Err(GameplayEntryError::PreselectedCharacterUnavailable);
-            }
-            // The UI schedules revocation on explicit Cancel or Escape. The selector
-            // also returns Cancel on timeout or shutdown, which only ends admission.
-            SelectionAction::Cancel => return Err(rejected(PublicClass::RetryLogin)),
         }
-    };
-    let character_id = selected.character.character_id;
-    let mut character_name = selected.character.name;
-    let mut channels = selected.channels;
-    let mut from_device = false;
-    let ticket = if let Some(token) = token {
-        client
-            .issue_native_ticket(token, cancellation)
-            .await
-            .map_err(login_rejected)?
-    } else if let Some(attempt) = &mut device {
-        match attempt.ticket(client, cancellation.clone()).await {
-            Ok(ticket) => {
-                from_device = true;
-                ticket
-            }
-            Err(
-                NativeLoginError::TicketSpent
-                | NativeLoginError::DeviceRefused(DeviceRefusal { status: 401, .. })
-                | NativeLoginError::Platform(
-                    oteryn_platform_client::PlatformClientError::InvalidPayload,
-                ),
-            ) => {
-                let (ticket, selected) = fresh_ticket(
-                    client,
-                    config,
-                    &character_id,
-                    channel_id.as_deref(),
-                    cancellation,
-                )
-                .await?;
-                character_name = selected.character.name;
-                channels = selected.channels;
-                ticket
-            }
-            Err(error) => return Err(login_rejected(error)),
-        }
-    } else {
-        return Err(rejected(PublicClass::RetryLogin));
-    };
-    if let Some(attempt) = &device {
-        attempt.remember_selection(&character_id, channel_id.as_deref());
     }
-    Ok(Authorized {
-        ticket,
-        from_device,
-        character_id,
-        channel_id,
-        character_name,
-        training_requested,
-        channels,
-    })
 }
 
-/// Validates every selection against the roster before either kind of ticket is requested.
-fn selection_for_ticket(
-    rows: Vec<CharacterRow>,
+fn check_cancel(cancellation: &CancellationToken) -> Result<(), GameplayEntryError> {
+    if cancellation.is_cancelled() {
+        return Err(rejected(PublicClass::RetryLogin));
+    }
+    Ok(())
+}
+
+fn device_roster_fallback(error: &NativeLoginError) -> bool {
+    matches!(
+        error,
+        NativeLoginError::DeviceRefused(DeviceRefusal { status: 401, .. })
+            | NativeLoginError::Platform(
+                oteryn_platform_client::PlatformClientError::InvalidPayload
+            )
+    )
+}
+
+async fn account_services(
+    client: &NativeLoginClient,
+    config: &NativeLoginConfig,
+    cancellation: &CancellationToken,
+) -> Result<(), GameplayEntryError> {
+    let mut services_session = config.device_sessions.commerce_session(
+        &config.platform_url,
+        &config.oauth_client_id,
+        None,
+    );
+    match access_token(client, config, cancellation.clone(), true).await {
+        Ok(services) => {
+            crate::account_services::run(
+                client,
+                &services,
+                config,
+                &mut services_session,
+                cancellation.clone(),
+            )
+            .await?;
+        }
+        Err(_) => {
+            check_cancel(cancellation)?;
+            let mut view = crate::account_services::View::default();
+            view.feedback = tr!("Account services sign-in was not completed. Return to character selection to try again.").into();
+            let _ =
+                crate::account_services::ask(view, &config.account_services, cancellation.clone())
+                    .await?;
+        }
+    }
+    Ok(())
+}
+
+/// Validate every credential request against the revalidated roster and explicit preselection.
+fn selection_for_ticket<'a>(
+    rows: &'a [CharacterRow],
     explicit_id: &str,
     character_id: &str,
-    channel_id: Option<&str>,
-) -> Result<CharacterRow, GameplayEntryError> {
-    let explicit = !explicit_id.is_empty();
-    let required_id = if explicit { explicit_id } else { character_id };
-    let Some(selected) = rows
-        .into_iter()
-        .find(|row| row.available && row.character.character_id == required_id)
-    else {
-        return Err(if explicit {
-            GameplayEntryError::PreselectedCharacterUnavailable
-        } else {
-            rejected(PublicClass::RetryLogin)
-        });
+) -> Result<&'a CharacterRow, GameplayEntryError> {
+    let required_id = if explicit_id.is_empty() {
+        character_id
+    } else {
+        explicit_id
     };
-    if character_id != required_id
-        || channel_id.is_some_and(|id| !selected.channels.iter().any(|channel| channel.id == id))
-    {
+    let selected = rows
+        .iter()
+        .find(|row| row.available && row.character.character_id == required_id)
+        .ok_or_else(|| {
+            if explicit_id.is_empty() {
+                rejected(PublicClass::RetryLogin)
+            } else {
+                GameplayEntryError::PreselectedCharacterUnavailable
+            }
+        })?;
+    if character_id != required_id {
         return Err(rejected(PublicClass::RetryLogin));
     }
     Ok(selected)
@@ -325,87 +445,12 @@ pub(super) struct Authorized {
     pub ticket: NativeTicket,
     pub from_device: bool,
     pub character_id: String,
-    pub channel_id: Option<String>,
+    pub pair: TopologySelection,
     pub character_name: String,
     pub training_requested: bool,
-    /// The Channels of the selected World, as the directory listed them (chsw, capability 513).
-    pub channels: Vec<crate::character_selection::ChannelChoice>,
-}
-
-impl Authorized {
-    pub(super) async fn refresh_ticket(
-        &mut self,
-        client: &NativeLoginClient,
-        config: &NativeLoginConfig,
-        cancel: CancellationToken,
-    ) -> Result<(), GameplayEntryError> {
-        let (ticket, selected) = fresh_ticket(
-            client,
-            config,
-            &self.character_id,
-            self.channel_id.as_deref(),
-            cancel,
-        )
-        .await?;
-        self.ticket = ticket;
-        self.from_device = false;
-        self.character_name = selected.character.name;
-        self.channels = selected.channels;
-        Ok(())
-    }
-}
-
-async fn fresh_ticket(
-    client: &NativeLoginClient,
-    config: &NativeLoginConfig,
-    character_id: &str,
-    channel_id: Option<&str>,
-    cancel: CancellationToken,
-) -> Result<(NativeTicket, CharacterRow), GameplayEntryError> {
-    let fresh = access_token(client, config, cancel.clone(), false).await?;
-    let characters = client
-        .owner_characters(&fresh, cancel.clone())
-        .await
-        .map_err(login_rejected)?;
-    let directory = directory_client(config)?
-        .fetch_directory_as(Some(&fresh), cancel.clone())
-        .await
-        .map_err(retry_login)?;
-    let rows = crate::character_selection::join(characters, &directory);
-    let selected = selection_for_ticket(rows, &config.character_id, character_id, channel_id)?;
-    let ticket = client
-        .issue_native_ticket(fresh, cancel)
-        .await
-        .map_err(login_rejected)?;
-    Ok((ticket, selected))
-}
-
-fn directory_client(
-    config: &NativeLoginConfig,
-) -> Result<oteryn_platform_client::PlatformClient, GameplayEntryError> {
-    let platform = PlatformClientConfig::new(&config.platform_url)
-        .map_err(|_| GameplayEntryError::InvalidConfiguration)?;
-    oteryn_platform_client::PlatformClient::new(platform)
-        .map_err(|_| GameplayEntryError::InvalidConfiguration)
-}
-
-async fn enroll_or_fresh_browser(
-    client: &NativeLoginClient,
-    config: &NativeLoginConfig,
-    device: &mut Option<crate::device_login::DeviceAttempt>,
-    token: oteryn_platform_client::native_login::AccessToken,
-    cancel: CancellationToken,
-) -> Result<oteryn_platform_client::native_login::AccessToken, GameplayEntryError> {
-    if let Some(attempt) = device
-        && attempt
-            .enroll(client, &token, cancel.clone())
-            .await
-            .is_err()
-    {
-        // Never reuse the OAuth bearer of an uncertain enrollment. Do not loop enrollment.
-        return access_token(client, config, cancel, false).await;
-    }
-    Ok(token)
+    #[cfg(bevy_shell)]
+    pub roster: Vec<CharacterRow>,
+    pub channels: Vec<ChannelChoice>,
 }
 
 fn session_options(
@@ -424,10 +469,14 @@ fn session_options(
 #[cfg(any(bevy_shell, test))]
 impl crate::NativeLoginConfig {
     /// Called by the explicit picker-cancel worker before it dismisses admission.
-    pub(crate) fn record_picker_opt_out(&self) -> Result<(), String> {
+    pub(crate) fn record_picker_opt_out(
+        &self,
+        on_fence_recorded: impl FnOnce(),
+    ) -> Result<(), String> {
         self.device_sessions
             .block_remembered()
             .map_err(|error| error.to_string())?;
+        on_fence_recorded();
         if let Some(path) = &self.preference_path {
             crate::play::MiscellaneousPreferences::disable_remember_device_at(
                 &path.with_extension("session-options.json"),

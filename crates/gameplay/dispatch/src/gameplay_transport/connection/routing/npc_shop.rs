@@ -8,7 +8,7 @@ use super::super::{
 use super::Dispatch;
 use crate::foundation::CommandStatus;
 use oteryn_protocol_oteryn::ClientCommandView;
-use oteryn_protocol_oteryn::npc_shop::{decode_npc_shop_intent_for, encode_npc_shop_result};
+use oteryn_protocol_oteryn::npc_shop::{self as wire, decode_npc_shop_intent_for, encode_npc_shop_result};
 use transport::npc_shop::NpcShopStep;
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -18,6 +18,26 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     command: ClientCommandView<'_>,
     item_view: &mut Option<SessionItemView>,
 ) -> Option<Dispatch> {
+    if transport::npc_shop::receipt_query_selected(
+        admitted.continuity.selected_capabilities,
+        command.payload,
+    ) {
+        let reply = match wire::decode_receipt_query(command.payload) {
+            Some(key) => authority.npc_shop_receipt(*admitted, key).await,
+            None => None,
+        };
+        return Some(match reply {
+            Some(reply) => Dispatch::Reply(CommandStatus::Accepted, reply.encode()),
+            None => Dispatch::Reply(CommandStatus::Rejected, Vec::new()),
+        });
+    }
+    if let Some(ledger) = authority.session_commands() {
+        let reference = crate::foundation::CommandRef::new(
+            admitted.game_session_id,
+            crate::foundation::CommandId::new(command.command_id).ok()?,
+        );
+        ledger.remember_use_wire(reference, command.payload)?;
+    }
     Some({
         // NPC-TRADE-SELLALL-1: a malformed intent is REJECTED. LOOK answers the text alone; a
         // committed sell-all answers OK with its units and gold, then the inventory delta
@@ -51,18 +71,17 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             NpcShopStep::Sold { .. } => {
                 let mut deltas = Vec::new();
                 if let Some(view) = item_view.as_mut() {
-                    let inventory = item_move::observe_inventory(
-                        authority,
-                        actor,
-                        admitted.game_session_id,
-                        view,
-                    )
-                    .await?;
-                    let Ok(delta) = view.inventory_committed(inventory) else {
-                        return None;
-                    };
-                    admitted.continuity.item_view = view.continuity();
-                    deltas.extend(delta);
+                    let inventory = transport::without_command_parking(item_move::observe_inventory(
+                        authority, actor, admitted.game_session_id, view,
+                    )).await;
+                    if let Some(inventory) = inventory
+                        && let Ok(delta) = view.inventory_committed(inventory)
+                    {
+                        admitted.continuity.item_view = view.continuity();
+                        deltas.extend(delta);
+                    } else {
+                        view.inventory_refresh_pending = true;
+                    }
                 }
                 Dispatch::NpcShop(CommandStatus::Accepted, payload, NpcUpdate::default(), deltas)
             }

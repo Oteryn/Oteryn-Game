@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/radiant-expedition/briefing",
+      "quest": "oteryn:quest.authored.radiant_expedition",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "oteryn:content/quests/authored-recipes/radiant-expedition.json"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/radiant-expedition/briefing",
+      "quest": "oteryn:quest.authored.radiant_expedition",
+      "npc": "oteryn:npc.arden_cole",
+      "keywords": [
+        "briefing"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/radiant-expedition/briefing",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "minimum_level": 300,
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I have entered your name in the register. There is no shelter at the landing. Stay together and look for Mira at the foot of the steps. Say {radiant expedition} when you are ready."
+      ],
+      "failure_reply": [
+        "I only register explorers of level 300 or above. If you have already signed in, ask for the {radiant expedition}."
+      ],
+      "sources": [
+        "oteryn:content/quests/authored-recipes/radiant-expedition.json"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/radiant-expedition/return",
+      "quest": "oteryn:quest.authored.radiant_expedition",
+      "npc": "oteryn:npc.mira_sedge",
+      "keywords": [
+        "return"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/radiant-expedition/briefing",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your name is in the register. Ask for the {mainland quay} for the crossing back."
+      ],
+      "failure_reply": [
+        "Have Arden enter your name in the register before travelling."
+      ],
+      "sources": [
+        "oteryn:content/quests/authored-recipes/radiant-expedition.json"
+      ]
+    }
+  ]
+}

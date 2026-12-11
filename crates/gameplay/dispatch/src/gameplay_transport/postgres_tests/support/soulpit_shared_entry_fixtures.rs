@@ -222,7 +222,7 @@ pub(super) async fn admit_inner(
     };
     let composed = deps.owner(h, &authority);
     let permit = composed
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("current source spell lane")?;
     let _staff = if gm_case {
@@ -231,11 +231,6 @@ pub(super) async fn admit_inner(
                 h,
                 authority: &authority,
                 source,
-                group: &group,
-                entry: &entry,
-                owner: &owner,
-                permit: &permit,
-                native,
             }
             .verify()
             .await?,

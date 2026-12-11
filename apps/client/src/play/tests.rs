@@ -120,6 +120,7 @@ impl Stepper for Fake {
         Ok(match command {
             CombatCommand::Cast(_)
             | CombatCommand::CastAt { .. }
+            | CombatCommand::CastSelfOrigin(_)
             | CombatCommand::CastCursor { .. }
             | CombatCommand::CastFacing { .. } => {
                 CombatReport::Cast(SpellCastDisposition::NotEnoughMana)
@@ -347,6 +348,13 @@ mod additional;
 #[path = "tests_marker_scope.rs"]
 mod marker_scope;
 
+#[path = "audit_c02.rs"]
+mod audit_c02;
+#[path = "tests_audit.rs"]
+pub(in crate::play) mod tests_audit;
+#[path = "tests_audit_resources.rs"]
+mod tests_audit_resources;
+
 #[test]
 fn owner_drop_stops_session_with_auxiliary_sender_alive() -> Result<(), String> {
     on_session_test_thread(|| {
@@ -391,8 +399,23 @@ struct HandoffPeer {
     queries: Arc<std::sync::Mutex<Vec<tokio::time::Instant>>>,
 }
 impl Stepper for HandoffPeer {
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+        let reply = self.feature(command).await?;
+        crate::play::tests::tests_audit::fixture_feature_exchange(command, progress, reply)
+    }
+
     fn feature_selected(&self, capability: u32) -> bool {
-        capability == if self.modal { 450 } else { 463 }
+        capability
+            == if self.modal {
+                450
+            } else {
+                oteryn_client_runtime::support_intake::CAPABILITY_SUPPORT_INTAKE_V1
+            }
     }
     async fn feature(
         &mut self,
@@ -424,6 +447,13 @@ impl Stepper for HandoffPeer {
             .push(tokio::time::Instant::now());
         if self.feature_calls.fetch_add(1, Ordering::SeqCst) == 0 {
             Err(SessionError::ActivityScopeChanged)
+        } else if !self.modal {
+            Ok(oteryn_session::GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload: vec![1],
+            })
         } else {
             Err(SessionError::SessionUnusable)
         }
@@ -474,18 +504,12 @@ fn modal_and_support_handoffs_recover_before_servicing_destination() -> Result<(
                 };
                 let fixture = tempfile::tempdir().map_err(|e| e.to_string())?;
                 if !modal {
-                    assert!(
-                        link.commands
-                            .send(PlayCommand::SupportDelivery(
-                                oteryn_client_runtime::raw_feature::FeatureCommand {
-                                    capability: 463,
-                                    kind: 1,
-                                    payload: Vec::new(),
-                                },
-                                fixture.path().join("handoff-delivery"),
-                            ))
-                            .is_ok()
-                    );
+                    std::fs::write(
+                        fixture.path().join("approved-crash.txt"),
+                        "Reference: handoff-delivery",
+                    )
+                    .map_err(|error| error.to_string())?;
+                    link.queue_support_at(fixture.path());
                 }
                 outbox.push(vec![SessionEvent::ServerMessage(
                     oteryn_session::AppliedDelta {
@@ -598,4 +622,214 @@ fn on_session_test_thread(test: fn() -> Result<(), String>) -> Result<(), String
         .map_err(|error| error.to_string())?
         .join()
         .map_err(|_| "session regression thread failed".to_owned())?
+}
+
+struct ScopePeer {
+    session: [u8; 16],
+}
+
+impl Stepper for ScopePeer {
+    fn feature_selected(&self, capability: u32) -> bool {
+        capability == oteryn_session::actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2
+    }
+    fn game_session_id(&self) -> Option<[u8; 16]> {
+        Some(self.session)
+    }
+    async fn serve(&mut self, _duration: Duration) -> Result<(), SessionError> {
+        Ok(())
+    }
+    async fn step(&mut self, _direction: StepDirection) -> Result<StepOutcome, SessionError> {
+        Ok(moved_to(100, 199, 0))
+    }
+    fn drain(&mut self) -> Vec<SessionEvent> {
+        Vec::new()
+    }
+    async fn combat(&mut self, _command: CombatCommand) -> Result<CombatReport, SessionError> {
+        Ok(CombatReport::Stop(AttackIntentDisposition::Ok))
+    }
+    async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
+        Ok(None)
+    }
+}
+
+#[test]
+fn legacy_house_handoff_keeps_the_negotiated_spell_parameters_flag() {
+    let (_link, _commands, outbox) = play_channel();
+    let mut peer = ScopePeer { session: [1; 16] };
+    outbox.scope_publish(&mut peer);
+    // Admission delivered SessionEvent::SpellParametersSelected for capability 608.
+    super::mailbox::lock(&outbox.0)
+        .bar_actions
+        .parameters_selected = true;
+    // The House handoff ACK moves the session to a new GameSessionId without an ActivityScope.
+    peer.session = [2; 16];
+    outbox.scope_publish(&mut peer);
+    assert!(
+        super::mailbox::lock(&outbox.0)
+            .bar_actions
+            .parameters_selected
+    );
+}
+
+#[test]
+fn staff_audit_link_is_visible_in_the_signed_action_form() -> Result<(), Box<dyn std::error::Error>>
+{
+    check_staff_audit_link(false)
+}
+
+#[test]
+fn staff_audit_link_is_visible_with_staff_tools_inspection()
+-> Result<(), Box<dyn std::error::Error>> {
+    check_staff_audit_link(true)
+}
+
+fn check_staff_audit_link(tools: bool) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::feature_0115_mail::view::form::FeatureForm;
+    use oteryn_protocol_oteryn::{staff, staff_tools};
+
+    let (link, mut commands, outbox) = play_channel();
+    {
+        let mut mailbox = mailbox::lock(&link.mailbox);
+        mailbox.properties.staff.selected = true;
+        mailbox.properties.staff.tools = tools;
+    }
+    let form = FeatureForm::all()
+        .iter()
+        .copied()
+        .find(|form| form.title(&link) == "Staff authorized actions")
+        .ok_or("staff form")?;
+    link.staff_open();
+    link.feature_form_submit(form, 0, vec!["operator".into(), "{}".into(), "ab".into()]);
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("staff request".into());
+    };
+    assert_eq!(command.capability, if tools { 330 } else { 51 });
+    let reply = staff::StaffResult {
+        code: staff::StaffCode::Ok,
+        disposition: 1,
+        control_seq: 42,
+        link_sha256: (0..32).collect(),
+        mute_until_ms: 123,
+    };
+    let info = "Staff inspection";
+    let payload = if tools {
+        staff_tools::encode_reply(&staff_tools::StaffToolsReply {
+            result: reply,
+            info: info.into(),
+        })
+    } else {
+        staff::encode_result(&reply)
+    }
+    .map_err(|_| "staff reply encoding")?;
+    outbox.properties_result(
+        &command,
+        &oteryn_session::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload,
+        },
+    );
+    let view = link.feature_form_view(form);
+    assert!(view.open);
+    assert!(!view.pending);
+    assert!(view.fields.iter().all(String::is_empty));
+    assert!(view.text.contains("Control sequence 42; mute until 123 ms"));
+    assert!(view.text.contains(if tools {
+        info
+    } else {
+        "Audited action confirmed"
+    }));
+    assert!(view.text.contains(
+        "Audit link (SHA-256): 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+    ));
+    Ok(())
+}
+
+#[test]
+fn player_status_refusal_and_malformed_reply_reach_battle_feedback()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::raw_feature::FeatureCommand;
+    use oteryn_session::{
+        EntityDetail, EntityKind, GatedCommandResult, WorldSpatialEntity, live_status::*,
+    };
+
+    let target = EntityRef {
+        identity: [9; 16],
+        generation: 1,
+    };
+    let command = FeatureCommand {
+        capability: CAPABILITY_PLAYER_STATUS_V1,
+        kind: COMMAND_TYPE_PLAYER_STATUS_QUERY,
+        payload: encode_player_status_query(target)
+            .ok_or("status query")?
+            .to_vec(),
+    };
+    for (status, expected) in [
+        (CommandStatus::Rejected, "Player status query was refused."),
+        (CommandStatus::Accepted, "Invalid player status reply."),
+        (
+            CommandStatus::DuplicateOutcomeExpired,
+            "Player status query result expired.",
+        ),
+    ] {
+        let (link, _, outbox) = play_channel();
+        {
+            let mut mailbox = super::mailbox::lock(&link.mailbox);
+            mailbox.entities_wire.push(WorldSpatialEntity {
+                motion: None,
+                display_name: None,
+                entity: target,
+                kind: EntityKind::Player,
+                position: ActorPosition {
+                    x: 101,
+                    y: 200,
+                    floor: 0,
+                },
+                detail: EntityDetail::Actor {
+                    direction: StepDirection::South,
+                    appearance_ref: 1,
+                    health_percent: 100,
+                },
+            });
+            mailbox.player_status.selected = true;
+            assert!(mailbox.player_status.begin(target));
+        }
+        assert!(outbox.live_status_preflight(&command));
+        outbox.apply_live_status(
+            &command,
+            &GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status,
+                payload: Vec::new(),
+            },
+        );
+        assert_eq!(link.battle_panel().feedback, Some(expected));
+
+        let value = PlayerStatus {
+            presence: PlayerPresence::Away,
+            no_logout: false,
+        };
+        assert!(
+            super::mailbox::lock(&link.mailbox)
+                .player_status
+                .begin(target)
+        );
+        outbox.apply_live_status(
+            &command,
+            &GatedCommandResult {
+                command_id: 2,
+                server_sequence: 2,
+                status: CommandStatus::Accepted,
+                payload: value.encode().to_vec(),
+            },
+        );
+        assert_eq!(link.battle_panel().feedback, None);
+        assert_eq!(
+            super::mailbox::lock(&link.mailbox).player_status.value(),
+            Some((target, value))
+        );
+    }
+    Ok(())
 }

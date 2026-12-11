@@ -94,12 +94,18 @@ pub fn map_text(panel: &Panel) -> String {
 
 /// Reference manual §3.2.2 and the official 8834 source capture: range only.
 pub fn discovery_speed_tooltip(panel: &Panel) -> String {
-    format!(
-        "{}\r\n{} +{}",
-        tr!(
-            "Discovery speed bonus: +100–195 in fully discovered areas, depending on the number of fully discovered areas. Resetting a subarea removes its discovery credit."
+    let explanation = tr!(
+        "Discovery speed bonus: +100–195 in fully discovered areas, depending on the number of fully discovered areas. Resetting a subarea removes its discovery credit."
+    );
+    match panel.speed_bonus {
+        Some(bonus) => format!(
+            "{explanation}\r\n{} +{bonus}",
+            tr!("Current discovery speed bonus:")
         ),
-        tr!("Current discovery speed bonus:"),
-        panel.speed_bonus
-    )
+        None if panel.speed_unavailable => format!(
+            "{explanation}\r\n{}",
+            tr!("Current discovery speed unavailable")
+        ),
+        None => explanation.to_owned(),
+    }
 }

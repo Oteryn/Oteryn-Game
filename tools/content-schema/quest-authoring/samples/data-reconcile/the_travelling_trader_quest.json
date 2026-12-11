@@ -1,0 +1,72 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_travelling_trader_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction": "canary:interaction/the_travelling_trader/actions_outlaw_camp_door",
+            "operands": [
+              {
+                "target": "canary:interaction/the_travelling_trader/actions_outlaw_camp_door#rule:2:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "teleport",
+                  "actor": "player",
+                  "position": "callback.toPosition",
+                  "push_movement": true
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/the_travelling_trader/actions_outlaw_camp_door.lua",
+                  "line": 5
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/the_travelling_trader/actions_outlaw_camp_door.lua",
+        "line": 5
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "operands": [
+          {
+            "target": "canary:interaction/the_travelling_trader/actions_outlaw_camp_door#rule:2:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "teleport",
+              "actor": "player",
+              "position": "callback.toPosition",
+              "push_movement": true
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/the_travelling_trader/actions_outlaw_camp_door.lua",
+              "line": 5
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/the_travelling_trader/actions_outlaw_camp_door.lua",
+        "line": 5
+      }
+    }
+  ],
+  "unresolved": []
+}

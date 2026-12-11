@@ -37,14 +37,21 @@ struct Plan {
     experience: i64,
     weapon: &'static str,
     spells: &'static [(&'static str, u32, i64)],
+    hold_reward_checkout: bool,
 }
+
+#[path = "client_e2e/c18b.rs"]
+mod c18b;
 
 #[derive(Clone, Copy)]
 enum Targeting {
+    Client,
     PositionOnly,
     MissingHeldTarget,
     ClickHeldTarget,
     ClickOtherCreature,
+    ClickCasterTile,
+    SelfOrigin,
     HeldPlayer,
 }
 
@@ -62,7 +69,20 @@ const PALADIN: Plan = Plan {
         ("candidate:spell/divine_barrage", 70, 175),
         ("candidate:spell/ethereal_barrage", 60, 135),
     ],
+    hold_reward_checkout: false,
 };
+
+#[test]
+fn committed_native_cast_keeps_result_through_reward_holder_expiry_postgres() -> TestResult {
+    scenario(
+        Plan {
+            tag: "crosshair_reward_holder",
+            hold_reward_checkout: true,
+            ..PALADIN
+        },
+        Targeting::ClickHeldTarget,
+    )
+}
 
 #[test]
 fn crosshair_spells_postgres_paladin_barrages_hit_position_target() -> TestResult {
@@ -92,6 +112,28 @@ fn crosshair_spells_postgres_paladin_barrages_prefer_held_target() -> TestResult
 }
 
 #[test]
+fn crosshair_spells_postgres_legacy_own_tile_keeps_held_target() -> TestResult {
+    scenario(
+        Plan {
+            tag: "crosshair_paladin_own_tile",
+            ..PALADIN
+        },
+        Targeting::ClickCasterTile,
+    )
+}
+
+#[test]
+fn crosshair_spells_postgres_self_origin_centers_barrages_with_a_held_target() -> TestResult {
+    scenario(
+        Plan {
+            tag: "crosshair_paladin_self_origin",
+            ..PALADIN
+        },
+        Targeting::SelfOrigin,
+    )
+}
+
+#[test]
 fn crosshair_spells_postgres_paladin_barrages_accept_held_player_in_both_encodings() -> TestResult {
     scenario(
         Plan { tag: "crosshair_pvp_paladin", ..PALADIN },
@@ -99,19 +141,30 @@ fn crosshair_spells_postgres_paladin_barrages_accept_held_player_in_both_encodin
     )
 }
 
+const MONK: Plan = Plan {
+    tag: "crosshair_monk",
+    vocation: "monk",
+    // Level 120 needs 27_393_800 experience.
+    experience: 30_000_000,
+    // A FIST weapon with a known attack: Thousand Fist Blows reads attack_skill.
+    weapon: "oteryn:item.tibia.i50157",
+    spells: &[("candidate:spell/thousand_fist_blows", 120, 145)],
+    hold_reward_checkout: false,
+};
+
 #[test]
 fn crosshair_spells_postgres_monk_thousand_fist_blows_hits_position_target() -> TestResult {
+    scenario(MONK, Targeting::PositionOnly)
+}
+
+#[test]
+fn crosshair_spells_postgres_self_origin_centers_thousand_fist_blows() -> TestResult {
     scenario(
         Plan {
-            tag: "crosshair_monk",
-            vocation: "monk",
-            // Level 120 needs 27_393_800 experience.
-            experience: 30_000_000,
-            // A FIST weapon with a known attack: Thousand Fist Blows reads attack_skill.
-            weapon: "oteryn:item.tibia.i50157",
-            spells: &[("candidate:spell/thousand_fist_blows", 120, 145)],
+            tag: "crosshair_monk_self_origin",
+            ..MONK
         },
-        Targeting::PositionOnly,
+        Targeting::SelfOrigin,
     )
 }
 
@@ -124,7 +177,9 @@ fn scenario(plan: Plan, targeting: Targeting) -> TestResult {
         .spawn(move || {
             run(async move |admin| {
                 for native_frame in [false, true] {
-                    scenario_inner(admin.clone(), plan, targeting, native_frame).await?;
+                    if native_frame || !matches!(targeting, Targeting::SelfOrigin) {
+                        scenario_inner(admin.clone(), plan, targeting, native_frame).await?;
+                    }
                 }
                 Ok(())
             })
@@ -390,6 +445,88 @@ async fn scenario_inner(
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7])
             .ok_or("chat capabilities")?;
+    if matches!(targeting, Targeting::Client) {
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(owner.offered_capabilities(), &[6, 17])
+                .ok_or("spell and attack capabilities")?;
+        let (key, _, mana) = *plan.spells.first().ok_or("client cursor spell")?;
+        let spell = (1..=deps.spells.source_len())
+            .filter_map(|index| std::num::NonZeroU32::new(u32::try_from(index).ok()?))
+            .find(|index| deps.spells.source_indexed(*index).is_some_and(|(spell, active)| active && spell.key == key))
+            .ok_or("cursor spell index")?;
+        {
+            let mut runtime = deps.runtime.lock().await;
+            runtime.set_test_creature_health(target, 1).map_err(debug)?;
+            runtime
+                .set_test_creature_health(other, RAT_HEALTH)
+                .map_err(debug)?;
+        }
+        // A connection combat tick can kill the 1 HP rat before Barrage reaches it.
+        ComposedFreshAdmission::with_fixture_attack_turns(c18b::exercise(
+            &owner,
+            admitted,
+            spell,
+            target_ref,
+            actor_spell::SpellTargetPosition {
+                x: target_position.x,
+                y: target_position.y,
+                floor: target_position.floor.abs(),
+            },
+            u32::try_from(mana)?,
+        ))
+        .await?;
+        assert_eq!(deps.runtime.lock().await.live_creature_health(other), Some(u64::try_from(RAT_HEALTH)?));
+        let spent: Vec<i64> = sqlx::query_scalar(
+            "SELECT (convert_from(cost,'UTF8')::jsonb->>'mana_before')::bigint -
+                    (convert_from(cost,'UTF8')::jsonb->>'mana_after')::bigint
+             FROM game_spell_item_receipts WHERE game_session_id=encode($1,'hex')::uuid AND spell_production_key=$2",
+        )
+        .bind(session.as_bytes().as_slice()).bind(key).fetch_all(&h.pool).await?;
+        assert_eq!(spent, [mana]);
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return h.cleanup().await;
+    }
+    if matches!(targeting, Targeting::SelfOrigin) {
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[6, 7, actor_spell::CAPABILITY_SPELL_SELF_ORIGIN_V1],
+        )
+        .ok_or("self-origin capabilities")?;
+        assert!(
+            admitted
+                .continuity
+                .selected_capabilities
+                .contains(actor_spell::CAPABILITY_SPELL_SELF_ORIGIN_V1)
+        );
+        let spell = (1..=deps.spells.source_len())
+            .filter_map(|index| std::num::NonZeroU32::new(u32::try_from(index).ok()?))
+            .find(|index| {
+                deps.spells
+                    .indexed(*index)
+                    .is_some_and(|s| s.key == "candidate:spell/light")
+            })
+            .ok_or("Light spell index")?;
+        let payload = actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
+            spell,
+            target: actor_spell::SpellTarget::SelfOrigin,
+            aim_at_target: false,
+        });
+        let result = exchange(
+            &owner,
+            &mut admitted,
+            &[(
+                actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+                payload,
+            )],
+        )
+        .await?;
+        assert_eq!(
+            actor_spell::decode_spell_cast_result(&result[0].1).map_err(debug)?,
+            actor_spell::SpellCastDisposition::Rejected,
+        );
+    }
     let player = if pvp {
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
             .bind(id(101).as_slice()).execute(&h.pool).await?;
@@ -418,10 +555,17 @@ async fn scenario_inner(
     } else {
         None
     };
-    let position = if matches!(targeting, Targeting::ClickOtherCreature) {
-        other_position
-    } else {
-        target_position
+    let position = match targeting {
+        Targeting::ClickOtherCreature => other_position,
+        // A legacy POSITION at the caster does not opt into an explicit self origin.
+        Targeting::ClickCasterTile => deps
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position(),
+        _ => target_position,
     };
     let mut observed = Vec::new();
     let mut expected = Vec::new();
@@ -440,7 +584,14 @@ async fn scenario_inner(
             .ok_or("spell index")?;
         let (definition, _) = deps.spells.source_indexed(spell).ok_or("spell profile")?;
         let policy = &definition.authored.as_ref().ok_or("cast policy")?.header.targeting;
-        let needs_target = !matches!(targeting, Targeting::PositionOnly);
+        let needs_target = match targeting {
+            Targeting::PositionOnly => false,
+            Targeting::SelfOrigin => matches!(
+                *key,
+                "candidate:spell/divine_barrage" | "candidate:spell/ethereal_barrage"
+            ),
+            _ => true,
+        };
         assert_eq!(policy.cast_at_position, Some(true), "{key}");
         assert_eq!(policy.needs_target, needs_target, "{key}");
         if index > 0 {
@@ -458,10 +609,7 @@ async fn scenario_inner(
                     .map_err(debug)?;
             }
         }
-        if matches!(
-            targeting,
-            Targeting::ClickHeldTarget | Targeting::ClickOtherCreature | Targeting::HeldPlayer
-        ) {
+        if needs_target && !matches!(targeting, Targeting::MissingHeldTarget) {
             assert_eq!(
                 owner
                     .select_attack_target(
@@ -492,7 +640,9 @@ async fn scenario_inner(
         };
         let payload = actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
             spell,
-            target: if hotkey {
+            target: if matches!(targeting, Targeting::SelfOrigin) {
+                actor_spell::SpellTarget::SelfOrigin
+            } else if hotkey {
                 actor_spell::SpellTarget::AttackTarget
             } else {
                 actor_spell::SpellTarget::Position(actor_spell::SpellTargetPosition {
@@ -501,15 +651,16 @@ async fn scenario_inner(
             },
             aim_at_target: false,
         });
-        let results = exchange(
-            &owner,
-            &mut admitted,
-            &[(
-                actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
-                payload,
-            )],
-        )
-        .await?;
+        let commands = [(
+            actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+            payload,
+        )];
+        let cast = exchange(&owner, &mut admitted, &commands);
+        let results = if plan.hold_reward_checkout {
+            owner.with_cast_reward_holder_busy_for_test(cast).await??
+        } else {
+            cast.await?
+        };
         let disposition = actor_spell::decode_spell_cast_result(&results[0].1).map_err(debug)?;
         let damaged = {
             let runtime = deps.runtime.lock().await;
@@ -549,7 +700,11 @@ async fn scenario_inner(
         } else {
             (
                 actor_spell::SpellCastDisposition::Cast,
-                if pvp { vec![true] } else { vec![true, false] },
+                if pvp {
+                    vec![true]
+                } else {
+                    vec![true, matches!(targeting, Targeting::SelfOrigin)]
+                },
                 *mana,
             )
         };

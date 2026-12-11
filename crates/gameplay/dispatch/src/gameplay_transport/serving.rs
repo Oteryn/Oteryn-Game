@@ -5,6 +5,13 @@ use super::*;
 /// guard or a source-cycle cancellation alone cannot construct this proof.
 pub(super) struct QuiescedKillOwners(());
 
+fn log_owner_unavailable(owner: &str, scope: crate::foundation::RuntimeScopeRefV1) {
+    let scope = world_respawns::log_scope(scope);
+    operator_event(&format!(
+        "event=gameplay_owner_unavailable owner={owner} scope={scope}"
+    ));
+}
+
 /// The production gameplay seam: TCP + TLS 1.3 (ALPN `oteryn-game/1`),
 /// bounded FND-02 framing and fresh admission through the composed owners,
 /// served on `listener` until `shutdown`.
@@ -71,6 +78,9 @@ pub async fn serve_gameplay(
                 })
         })
         .collect();
+    let game_reconnect_key = game_reconnect_key::GameReconnectKey::from_env()
+        .map_err(|_| GameplayServeError::InvalidReconnectSigningKey)?
+        .map(std::sync::Arc::new);
     let authority = ComposedFreshAdmission {
         server_motd: &config.server_motd,
         reset_epoch: drain.epoch(),
@@ -107,6 +117,7 @@ pub async fn serve_gameplay(
             .unwrap_or(true),
             casts,
             bulletin_source: config.bulletin_source,
+            game_reconnect_key,
             gameplay_idle_policy: owners.gameplay_idle_policy,
             ..Default::default()
         }),
@@ -122,11 +133,12 @@ pub async fn serve_gameplay(
             .map(std::sync::Arc::new),
         // PREM-WIRE-1: one Premium fence. The refresher pulls into the consumer the spell casts
         // and every other Premium gate read; a node without the Premium reads keeps its own.
-        premium: premium_refresher(
-            owners.root,
+        premium: crate::premium::refresh::PremiumRefresher::new(
             owners
                 .premium_coordinator
                 .map_or_else(Default::default, |reads| reads.consumer()),
+            owners.root.clone(),
+            owners.premium_client,
         ),
         spell_lane: crate::durability::spell_owner_commit::SpellLane::new(
             owners.world_id,
@@ -202,8 +214,6 @@ pub async fn serve_gameplay(
             .chat
             .install_relay(std::sync::Arc::new(relay));
     }
-    // N009/N014: the Platform stream pullers run until this seam ends; dropping them aborts them.
-    let _platform_streams = platform_stream_pullers(owners.root);
     // Check every initial boss clock before accepting connections; confirmed claims may wait for a free tile.
     let mut boss_timers = std::collections::BTreeMap::new();
     loop {
@@ -301,9 +311,16 @@ pub async fn serve_gameplay(
     let mut cycles_done = false;
     let mut flush_done = false;
     poll_fn(|context| {
-        if !respawns_done && let Poll::Ready(exit) = respawns.as_mut().poll(context) {
+        if !respawns_done && let Poll::Ready((owner, exit)) = respawns.as_mut().poll(context) {
             respawns_done = true;
             if exit != crate::monster_owner_cycle::respawn_job::RespawnExit::Shutdown {
+                log_owner_unavailable(
+                    owner,
+                    crate::foundation::RuntimeScopeRefV1::channel(
+                        authority.world_id,
+                        authority.channel_id,
+                    ),
+                );
                 owner_failed = true;
                 return Poll::Ready(());
             }
@@ -374,6 +391,6 @@ pub async fn serve_gameplay(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "serving/kill_statistics_shutdown_tests.rs"]
 mod kill_statistics_shutdown_tests;

@@ -1,12 +1,12 @@
 {
   "schema": "OTERYN_BOUNTY_ELITE/v1",
   "parity": "PARITY_PENDING",
-  "decision": "Owner decision T201 2026-11-09; Winter Update 2026 test server (thread 560): caps 75/20/5%, Elite dust Beginner 5, Adept 15, Master 70; Expert dust and per-miss increments unpublished (provisional)",
+  "decision": "Winter Update 2026 release: Elite points and Premium dust use 1/10/30/60 per tier and grade multipliers 1/2/4/8. Rarity caps 75/20/5%; base odds and per-miss increments remain provisional.",
   "dust_by_difficulty": [
-    5,
-    15,
-    3,
-    70
+    1,
+    10,
+    30,
+    60
   ],
   "base_basis_points": [
     500,

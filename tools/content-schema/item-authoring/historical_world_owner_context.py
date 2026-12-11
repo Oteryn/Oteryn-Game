@@ -196,6 +196,21 @@ def original_marker(root):
         ):
             raise ValueError("source digest drift: Bear Cave Terrain witness")
         marker["notes"] = marker["notes"].replace(classic_quest_ground.NOTE, "")
+    cradle_ground = root / "content/world/terrain/terrain-08888-08888.json"
+    if cradle_ground.exists():
+        sys.path.insert(
+            0, str(Path(__file__).resolve().parents[1] / "world-object-authoring")
+        )
+        try:
+            import cradle_arena_ground as cradle
+        finally:
+            sys.path.pop(0)
+        if (
+            marker["notes"].count(cradle.NOTE) != 1
+            or cradle_ground.read_bytes() != cradle.outputs(root)[cradle.SHARD]
+        ):
+            raise ValueError("source digest drift: Cradle arena Terrain witness")
+        marker["notes"] = marker["notes"].replace(cradle.NOTE, "")
     for note in (
         " Additionally M49 Earth altar ground7748 retains its canonical Item identity.",
         " Additionally one source-qualified Rafzan elevator ground; total 8694 Terrain records.",

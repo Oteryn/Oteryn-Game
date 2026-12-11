@@ -277,6 +277,51 @@ fn item_view_admission_selecting_4_sends_domain_9_and_without_4_none() -> Result
 }
 
 #[test]
+fn command_refusal_detail_negotiates_on_fresh_admission_and_resume_never_widens()
+-> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::refusal_detail::{
+        CAPABILITY_COMMAND_REFUSAL_DETAIL_V1 as DETAIL, CAPABILITY_REFUSAL_DETAIL_V1 as PARENT,
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async {
+                let authority = NegotiatingAuthority::new(Some(BUNDLE_WORLD_OFFERED_CAPABILITIES));
+                let (legacy, frames) = admit(&authority, &bootstrap(&[PARENT])?).await?;
+                assert_eq!(accepted_selection(&frames)?, [PARENT]);
+                authority
+                    .lost
+                    .set(Some(legacy.map_err(|end| format!("{end:?}"))?));
+                let (resumed, _) = admit(&authority, &resume(&[PARENT, DETAIL])).await?;
+                assert_eq!(
+                    resumed
+                        .map_err(|end| format!("{end:?}"))?
+                        .continuity
+                        .selected_capabilities
+                        .as_slice(),
+                    [PARENT],
+                );
+                for (supported, expected) in [
+                    (&[DETAIL][..], &[][..]),
+                    (&[PARENT, DETAIL][..], &[PARENT, DETAIL][..]),
+                ] {
+                    let (fresh, frames) = admit(&authority, &bootstrap(supported)?).await?;
+                    fresh.map_err(|end| format!("{end:?}"))?;
+                    assert_eq!(accepted_selection(&frames)?, expected);
+                }
+                let fixture = NegotiatingAuthority::new(None);
+                let (_, frames) = admit(&fixture, &bootstrap(&[PARENT, DETAIL])?).await?;
+                assert!(accepted_selection(&frames)?.is_empty());
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "command refusal negotiation thread panicked")??;
+    Ok(())
+}
+
+#[test]
 fn resume_keeps_the_original_selection_and_a_downgrade_falls_back_to_fresh_admission()
 -> Result<(), Box<dyn Error>> {
     run(async {
@@ -336,6 +381,37 @@ fn resume_keeps_the_original_selection_and_a_downgrade_falls_back_to_fresh_admis
         let (fresh, frames) = admit(&authority, &bootstrap(&[1])?).await?;
         assert!(fresh.is_ok());
         assert_eq!(accepted_selection(&frames)?, [1]);
+        Ok(())
+    })
+}
+
+#[test]
+fn wire_record_extensions_negotiate_on_fresh_admission_and_never_widen_on_resume()
+-> Result<(), Box<dyn Error>> {
+    run(async {
+        let authority = NegotiatingAuthority::new(Some(BUNDLE_WORLD_OFFERED_CAPABILITIES));
+        let legacy = [4, 6, 37, 55, 62, 103, 153, 723];
+        let extended = [4, 6, 37, 55, 62, 103, 153, 723, 749, 750, 751];
+        let (admitted, _) = admit(&authority, &bootstrap(&legacy)?).await?;
+        authority
+            .lost
+            .set(Some(admitted.map_err(|end| format!("{end:?}"))?));
+        let (resumed, _) = admit(&authority, &resume(&extended)).await?;
+        assert_eq!(
+            resumed
+                .map_err(|end| format!("{end:?}"))?
+                .continuity
+                .selected_capabilities
+                .as_slice(),
+            legacy
+        );
+        let (fresh, frames) = admit(&authority, &bootstrap(&extended)?).await?;
+        fresh.map_err(|end| format!("{end:?}"))?;
+        assert_eq!(
+            accepted_selection(&frames)?,
+            extended,
+            "wire record extensions negotiate on fresh admission"
+        );
         Ok(())
     })
 }
@@ -696,15 +772,24 @@ fn join_unavailable_frame(frames: &[Vec<u8>], generation: u64) -> Result<(), Box
 
 #[test]
 fn a_join_that_cannot_be_prepared_reports_session_join_unavailable() -> Result<(), Box<dyn Error>> {
-    run(async {
-        let authority = NegotiatingAuthority::new(Some(INJECTED));
-        let (admitted, _) = admit(&authority, &bootstrap(&[])?).await?;
-        let admitted = admitted.map_err(|end| format!("{end:?}"))?;
-        authority.scope_fails.set(true);
-        let (end, frames) = serve(&authority, admitted, &[]).await?;
-        assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
-        join_unavailable_frame(&frames, admitted.continuity.connection_generation)
-    })
+    let mut result = Ok(());
+    let logs = oteryn_error_codes::capture(|| {
+        result = run(async {
+            let authority = NegotiatingAuthority::new(Some(INJECTED));
+            let (admitted, _) = admit(&authority, &bootstrap(&[])?).await?;
+            let admitted = admitted.map_err(|end| format!("{end:?}"))?;
+            authority.scope_fails.set(true);
+            let (end, frames) = serve(&authority, admitted, &[]).await?;
+            assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+            join_unavailable_frame(&frames, admitted.continuity.connection_generation)
+        });
+    });
+    result?;
+    let reason_code = FoundationProtocolError::SessionJoinUnavailable.code();
+    assert!(logs.iter().any(|line| line.contains(&format!(
+        "event=join_preparation_refused reason_code={reason_code} cause=activity_scope"
+    ))), "{logs:?}");
+    Ok(())
 }
 
 #[test]

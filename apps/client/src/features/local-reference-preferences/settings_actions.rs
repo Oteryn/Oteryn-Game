@@ -49,14 +49,6 @@ impl SettingsState {
             return;
         }
         let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
-        if mailbox.local_preferences.action_bar.three_rows != self.preferences.action_bar.three_rows
-        {
-            for (index, row) in mailbox.bar_actions.layout.rows.iter_mut().enumerate() {
-                row.enabled = index == 0 || self.preferences.action_bar.three_rows;
-            }
-            mailbox.bar_actions.dirty = true;
-            mailbox.bar_actions.edit = crate::play::feature_0017_attack::view::next_edit();
-        }
         mailbox
             .skill_progress
             .order
@@ -196,7 +188,7 @@ impl SettingsState {
         self.minimap_edit = self.battle_edit;
         self.hud_edit = self.battle_edit;
         self.spellbook_edit = self.battle_edit;
-        self.stash_sort_edit = self.battle_edit;
+        self.stash_preferences_edit = self.battle_edit;
         self.archive_edit = self.battle_edit;
     }
 
@@ -245,6 +237,7 @@ impl SettingsState {
             unconfirmed_rooms: [None; 8],
             restore_closed_rooms: false,
             restore_guild_channel: false,
+            guild_channel_session: None,
             chat_context: None,
             help_report_pending: false,
             control_input: super::super::controls::ControlInput::default(),
@@ -260,7 +253,7 @@ impl SettingsState {
             minimap_edit: 0,
             hud_edit: 0,
             spellbook_edit: 0,
-            stash_sort_edit: 0,
+            stash_preferences_edit: 0,
             archive_edit: 0,
             battle_edit: 0,
             store,
@@ -490,8 +483,10 @@ impl SettingsState {
         if self.preferences.archive_bindings != preferences.archive_bindings {
             self.archive_edit = crate::play::feature_0017_attack::view::next_edit();
         }
-        if self.preferences.stash_stock_order != preferences.stash_stock_order {
-            self.stash_sort_edit = crate::play::feature_0017_attack::view::next_edit();
+        if self.preferences.stash_stock_order != preferences.stash_stock_order
+            || self.preferences.stash_filters != preferences.stash_filters
+        {
+            self.stash_preferences_edit = crate::play::feature_0017_attack::view::next_edit();
         }
         if self.preferences.spellbook_filter != preferences.spellbook_filter {
             self.spellbook_edit = crate::play::feature_0017_attack::view::next_edit();

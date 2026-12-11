@@ -15,20 +15,36 @@ use crate::gameplay_transport::connection::{FirstEntryOutcome, UseCommand};
 
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseDisposition, UseIntent, UseTarget};
 
-pub(in super::super) fn scenario(drive_native: bool, capacity: usize) -> TestResult { scenario_inner(drive_native,capacity,None) }
+pub(in super::super) fn scenario(drive_native: bool, capacity: usize) -> TestResult { scenario_inner(drive_native,capacity,None, None) }
 
 pub(in super::super) fn soulseal_scenario(mode:super::super::soulseal_fights_fixtures::Mode)->TestResult {
-    scenario_inner(false,if mode==super::super::soulseal_fights_fixtures::Mode::Capacity {11} else {32},Some(mode))
+    scenario_inner(false,if mode==super::super::soulseal_fights_fixtures::Mode::Capacity {11} else {32},Some(mode), None)
 }
 
-fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::super::soulseal_fights_fixtures::Mode>) -> TestResult {
+pub(in super::super) type ClientEntry = for<'a, 'b, 'c, 'd> fn(
+    &'a crate::gameplay_transport::ComposedFreshAdmission<'b, 'c, 'd>,
+    &'a Harness,
+    crate::gameplay_transport::connection::AdmittedSession,
+    oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+    std::num::NonZeroU32,
+    bool,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = TestResult> + 'a>>;
+
+pub(in super::super) fn client_entry(capacity: usize, client: ClientEntry) -> TestResult {
+    scenario_inner(false, capacity, None, Some(client))
+}
+
+fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::super::soulseal_fights_fixtures::Mode>, client: Option<ClientEntry>) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     super::super::kill_reward_e2e_fixtures::scenario_thread::run("soulpit-native-use", move || {
         run(async |admin| {
-            let h = Harness::create_with_admission_seed(admin, "soulpit_native_use", true, false)
-                .await?;
+            let low_level_gm =
+                soulseals == Some(super::super::soulseal_fights_fixtures::Mode::LowLevelGm);
+            let h =
+                Harness::create_with_admission_seed(admin, "soulpit_native_use", !low_level_gm, false)
+                    .await?;
             super::super::reset();
             let evidence = prepare_source(&h).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
@@ -166,12 +182,25 @@ fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::s
                     .0,
             )
             .ok_or("source fence")?;
+            if low_level_gm {
+                staff::GmProof {
+                    h: &h,
+                    authority: &authority,
+                    source,
+                }
+                .verify()
+                .await?;
+            }
             let mut admitted = deps.admitted;
             admitted.first_entry = FirstEntryOutcome::Positioned;
             admitted.item_fence = Some(source);
             admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                 BUNDLE_WORLD_OFFERED_CAPABILITIES,
-                &[4, 6, 11, 15, 18, 72, 117, 168],
+                if client.is_some() {
+                    &[4, 6, 11, 15, 18, 117]
+                } else {
+                    &[4, 6, 11, 15, 18, 72, 117, 168]
+                },
             )
             .ok_or("Soulpit capabilities")?;
             let mut owner = deps.owner(&h, &authority);
@@ -207,6 +236,13 @@ fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::s
             }
             let target =
                 super::super::autowalk_fixtures::object(map.base().digest(), tile(32375, 31157), 0)?;
+            if let Some(drive) = client {
+                drive(&owner, &h, admitted, target, reference(&core)?, capacity >= 12).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             let intent = UseIntent {
                 target: UseTarget::ItemByDefinition(reference(&core)?),
                 use_with: None,
@@ -336,7 +372,7 @@ fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::s
                 shared
                     .drive_soulpit(&owner, started + 4_000_000, false)
                     .await
-                    .map_err(|_| "production Soulpit spawn drive")?;
+                    .map_err(|error| format!("production Soulpit spawn drive: {error:?}"))?;
                 let stored = h
                     .root
                     .read_soulpit_encounter(
@@ -405,7 +441,7 @@ fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::s
                 shared
                     .drive_soulpit(&owner, started + 4_000_000, false)
                     .await
-                    .map_err(|_| "production Soulpit repeated deadline")?;
+                    .map_err(|error| format!("production Soulpit repeated deadline: {error:?}"))?;
                 let repeated = {
                     let mut runtime = destination.runtime.lock().await;
                     let kernel = runtime.borrow_soulpit_kernel().map_err(debug)?;
@@ -438,7 +474,7 @@ fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::s
                         false,
                     )
                     .await
-                    .map_err(|_| "production Soulpit timeout drive")?;
+                    .map_err(|error| format!("production Soulpit timeout drive: {error:?}"))?;
                 let back = owner
                     .activity_runtimes
                     .pending_switch(switch.destination)

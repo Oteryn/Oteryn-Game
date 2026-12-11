@@ -85,7 +85,7 @@ fn cast_observer_join_and_renew_reject_expiry_across_holder_and_sql_waits_postgr
                         released?;
                         reply
                     } else {
-                        let held = h.root.try_issue_semantic_pass()?;
+                        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
                         let mut exchange = Box::pin(apply_durable(
                             &mut owner, &h.root, &h.node, &Access, &accounts,
                             operation, REQUEST_NOW_MS, 0,

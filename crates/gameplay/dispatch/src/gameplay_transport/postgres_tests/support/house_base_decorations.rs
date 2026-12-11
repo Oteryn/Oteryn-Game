@@ -59,12 +59,46 @@ pub(super) async fn window_scenario(
             .await?,
         "committed"
     );
-    assert_eq!(
-        apply(401, 0, "oteryn:item.tibia.i6447", connection)
-            .fetch_one(&h.pool)
-            .await?,
-        "committed"
-    );
+    let original = fence;
+    super::set_receipt_replay_generation(
+        &h.pool,
+        original,
+        original.connection_generation.get() + 1,
+    )
+    .await?;
+    let blocker = super::lock_character_root(&h.pool).await?;
+    let mut replay = h.pool.begin().await?;
+    sqlx::query("SET LOCAL statement_timeout='1s'")
+        .execute(&mut *replay)
+        .await?;
+    let applied = apply(401, 0, "oteryn:item.tibia.i6447", connection)
+        .fetch_one(&mut *replay)
+        .await;
+    replay.rollback().await?;
+    let intent = [0];
+    let wrong_generation = apply(401, 0, "oteryn:item.tibia.i6447", connection + 1)
+        .fetch_one(&h.pool)
+        .await;
+    let recovered = owner
+        .root
+        .reconcile_house_base_decoration(
+            owner.holder,
+            fence,
+            context.house(),
+            bundle,
+            crate::foundation::CommandRef::new(
+                admitted.game_session_id,
+                crate::foundation::CommandId::new(401).map_err(debug)?,
+            ),
+            &intent,
+        )
+        .await;
+    blocker.rollback().await?;
+    super::set_receipt_replay_generation(&h.pool, original, original.connection_generation.get())
+        .await?;
+    assert_eq!(applied?, "committed");
+    assert_eq!(wrong_generation?, "stale");
+    assert_eq!(recovered?, Some(UseDisposition::Committed));
     assert_eq!(
         apply(402, 0, "oteryn:item.tibia.i6447", connection)
             .fetch_one(&h.pool)
@@ -87,6 +121,20 @@ pub(super) async fn window_scenario(
             .await?,
         "stale",
         "a replaced connection cannot write or replay the House placement"
+    );
+    let mut legacy = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *legacy).await?;
+    sqlx::query("UPDATE game_house_base_decoration_receipts SET original_fence=NULL
+        WHERE game_session_id=encode($1,'hex')::uuid AND command_id=401")
+        .bind(fence.game_session_id.as_bytes().as_slice())
+        .execute(&mut *legacy).await?;
+    legacy.commit().await?;
+    assert_eq!(
+        apply(401, 0, "oteryn:item.tibia.i6447", connection + 1)
+            .fetch_one(&h.pool).await?,
+        "stale",
+        "a legacy receipt refuses replay",
     );
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_base_decoration_receipts WHERE game_session_id=encode($1,'hex')::uuid")
         .bind(fence.game_session_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
@@ -123,9 +171,13 @@ pub(super) async fn window_scenario(
         placement: bundle.into_iter().chain(placement.to_be_bytes()).collect(),
         expected_revision: 0,
     };
+    use super::item_mutation_receipt::{recover, reserve};
+    use oteryn_protocol_oteryn::world_object::{decode_use_result, encode_use_intent};
+    let wire = encode_use_intent(&target).map_err(debug)?;
+    let (stream, reference) = reserve(owner, &admitted, &wire)?;
     let command = UseCommand {
         game_session_id: admitted.game_session_id,
-        command_id: 405,
+        command_id: reference.command_id().get(),
         item_fence: Some(fence),
     };
     assert_eq!(
@@ -133,6 +185,14 @@ pub(super) async fn window_scenario(
             .use_world_object(actor, command, target.clone())
             .await
             .disposition,
+        UseDisposition::Committed
+    );
+    // Drop the transport reservation before it publishes the writer's result.
+    drop(stream);
+    super::item_mutation_receipt::fail_recovery_read(owner, &admitted, reference).await?;
+    let (admitted, payload) = recover(owner, admitted, reference).await?;
+    assert_eq!(
+        decode_use_result(&payload).map_err(debug)?,
         UseDisposition::Committed
     );
     assert_eq!(
@@ -269,6 +329,67 @@ pub(super) async fn aqueduct_scenario(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(advanced["key"], "oteryn:item.tibia.i35951");
+    use super::item_mutation_receipt::{recover, reserve};
+    use crate::gameplay_transport::item_rotate::{Target, execute};
+    use oteryn_protocol_oteryn::{house_rotation, item_rotate, world_object};
+    let placement = crate::map::view::placement_key(
+        crate::map::overlay::TilePos {
+            x: 32310,
+            y: 32804,
+            floor: -7,
+        },
+        1,
+    )
+    .ok_or("aqueduct placement")?;
+    let target = WorldObjectTarget {
+        placement: bundle.into_iter().chain(placement.to_be_bytes()).collect(),
+        expected_revision: changes[0].revision,
+    };
+    let request = house_rotation::Request::Rotate(house_rotation::Target::Base(target.clone()));
+    let wire = request.encode().ok_or("House map rotation wire")?;
+    let (stream, reference) = reserve(owner, &admitted, &wire)?;
+    assert_eq!(
+        crate::gameplay_transport::house_rotation::execute(
+            owner,
+            admitted,
+            reference.command_id().get(),
+            request
+        )
+        .await,
+        Some(house_rotation::Reply::Applied(UseDisposition::Committed))
+    );
+    drop(stream);
+    let (admitted, payload) = recover(owner, admitted, reference).await?;
+    assert_eq!(
+        house_rotation::Reply::decode(&payload),
+        Some(house_rotation::Reply::Applied(UseDisposition::Committed))
+    );
+
+    tokio::time::sleep(crate::gameplay_transport::map_door::WORLD_ACTION_COOLDOWN).await;
+    let target = WorldObjectTarget {
+        expected_revision: target.expected_revision + 1,
+        ..target
+    };
+    let wire = item_rotate::encode(&world_object::UseTarget::WorldObject(target.clone()))
+        .map_err(debug)?;
+    let (stream, reference) = reserve(owner, &admitted, &wire)?;
+    assert_eq!(
+        execute(
+            owner,
+            admitted,
+            reference.command_id().get(),
+            Target::Map(target),
+            &wire
+        )
+        .await,
+        Some(UseDisposition::Committed)
+    );
+    drop(stream);
+    let (_, payload) = recover(owner, admitted, reference).await?;
+    assert_eq!(
+        world_object::decode_use_result(&payload).map_err(debug)?,
+        UseDisposition::Committed
+    );
     eprintln!("W18_STATIC_POSTGRES_COMPLETED aqueduct_reset_epoch_offline_catchup");
     Ok(())
 }

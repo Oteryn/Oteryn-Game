@@ -2,16 +2,23 @@
   {
     "mechanic": "0061-item-stack-count",
     "kind": "handlers",
-    "id": "0061-item-stack-count-unsupported",
-    "status": "unsupported",
-    "reason": "CLIENT-STRUCT-1 installs guards only; feature migration is pending.",
+    "id": "0061-item-stack-count-handler",
+    "status": "supported",
     "commands": [],
+    "direction": "client_to_server",
+    "capability": 61,
+    "entry_owner": "native",
+    "entry": "features/0004-item-view-move/input.rs::PlayLink::item_move_confirm",
+    "test": "bevy_shell/game_ui/inventory/world_drag/tests.rs::cgap_0061_item_stack_count",
+    "shared_commands": [
+      9
+    ],
     "not_applicable": {
-      "state": "Unsupported until the owning mechanic migration.",
-      "protocol": "Unsupported until the owning mechanic migration.",
-      "view": "Unsupported until the owning mechanic migration.",
-      "input": "Unsupported until the owning mechanic migration.",
-      "settings": "Unsupported until the owning mechanic migration."
+      "state": "The item-move reducer retains the pending source, destination, and count.",
+      "protocol": "The selected stack-count extension appends the count to command 9.",
+      "view": "The native quantity dialog shows the pending move.",
+      "input": "Stack drag-and-drop and quantity confirmation use the existing item controls.",
+      "settings": "This capability adds no client settings."
     }
   }
 ]

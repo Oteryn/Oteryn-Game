@@ -1,0 +1,197 @@
+{
+  "name": "Siltglass Cistern",
+  "design": "Original Oteryn layout. The outer maintenance circuit links the settling stair, intake screen, spillway and drain bench. The short loop crosses a shallow shelf around the west settling pocket. The impassable sumps keep both circuits legible.",
+  "staging": "1dff433ef9dd212c65580788000788ae86ca198d",
+  "origin": [
+    32513,
+    31021,
+    11
+  ],
+  "quarry": {
+    "z": 10,
+    "bounds": [
+      32514,
+      31020,
+      32537,
+      31039
+    ],
+    "candidate_cells": 300,
+    "reserved": {
+      "inspection": [
+        32525,
+        31025,
+        10
+      ],
+      "arrival": [
+        32516,
+        31028,
+        10
+      ],
+      "egress": [
+        32516,
+        31030,
+        10
+      ],
+      "rat_north": [
+        32532,
+        31026,
+        10
+      ],
+      "rat_south": [
+        32533,
+        31032,
+        10
+      ]
+    },
+    "seam": {
+      "ingress_z10": [
+        [32515, 31026],
+        [32514, 31026],
+        [32513, 31026],
+        [32513, 31025]
+      ],
+      "return_z10": [
+        [32513, 31034],
+        [32513, 31033],
+        [32513, 31032],
+        [32513, 31031],
+        [32514, 31031],
+        [32515, 31031]
+      ]
+    }
+  },
+  "warrens": {
+    "floors": [
+      8,
+      9
+    ],
+    "candidate_cells": 244
+  },
+  "terrain": {
+    "bank": {
+      "symbol": "#",
+      "item": 101,
+      "terrain_shard": 0,
+      "item_shard": 0,
+      "walkable": false
+    },
+    "walkway": {
+      "symbol": ".",
+      "item": 351,
+      "terrain_shard": 0,
+      "item_shard": 21000,
+      "walkable": true
+    },
+    "shallows": {
+      "symbol": "s",
+      "item": 629,
+      "terrain_shard": 0,
+      "item_shard": 30000,
+      "walkable": true
+    },
+    "water": {
+      "symbol": "~",
+      "item": 4597,
+      "terrain_shard": 1000,
+      "item_shard": 26000,
+      "walkable": false
+    },
+    "pad": {
+      "symbol": "P",
+      "item": 231,
+      "terrain_shard": 0,
+      "item_shard": 12000,
+      "walkable": true
+    }
+  },
+  "pads": {
+    "access": [
+      0,
+      4
+    ],
+    "return": [
+      0,
+      13
+    ]
+  },
+  "stations": {
+    "settling_stair": [
+      3,
+      2
+    ],
+    "intake_screen": [
+      21,
+      2
+    ],
+    "spillway": [
+      21,
+      15
+    ],
+    "drain_bench": [
+      3,
+      15
+    ],
+    "shelf_gauge": [
+      10,
+      5
+    ]
+  },
+  "loops": {
+    "full": [
+      [
+        3,
+        2
+      ],
+      [
+        21,
+        2
+      ],
+      [
+        21,
+        15
+      ],
+      [
+        3,
+        15
+      ]
+    ],
+    "short": [
+      [
+        3,
+        5
+      ],
+      [
+        10,
+        5
+      ],
+      [
+        10,
+        10
+      ],
+      [
+        3,
+        10
+      ]
+    ]
+  },
+  "rows": [
+    "  ##################### ",
+    " ###################### ",
+    "###...................##",
+    "#...~~~~~~~~~~~~~~....##",
+    "P...~~~~~~~~~~~~~~....##",
+    "#...sssssss~~~~~~~~sss##",
+    "###.~~~~~~s~~~~~~~~sss##",
+    "###.~~~~~~s~~~~~~~~sss##",
+    "###.~~~~~~s~~~~~~~~~~.##",
+    "###.~~~~~~s~~~~~~~~~~.##",
+    "###.sssssss~~~~~~~~~~.##",
+    "###...~~~~~~~~~~~~~~~.##",
+    "#.....~~~~~~~~~~~~~sss##",
+    "P.....~~~~~~~~~~~~~sss##",
+    "#.....~~~~~~~~~~.....s##",
+    "###...................##",
+    " ###################### ",
+    " #####################  "
+  ]
+}

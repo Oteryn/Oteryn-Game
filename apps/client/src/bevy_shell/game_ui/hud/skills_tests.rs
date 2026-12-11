@@ -307,3 +307,73 @@ fn skills_combat_group_toggle_shows_confirmed_offence() -> Result<(), Box<dyn st
     );
     Ok(())
 }
+
+#[test]
+fn top_bar_shows_unavailable_when_current_levels_absent() -> Result<(), Box<dyn std::error::Error>>
+{
+    use oteryn_session::skill_display::{
+        CAPABILITY_SKILL_DISPLAY_V1, COMMAND_TYPE_SKILL_DISPLAY_QUERY, SkillDisplay,
+    };
+    use oteryn_session::skill_progress::{SkillProgress, SkillProgressSnapshot};
+
+    let reply = SkillDisplay {
+        trained: SkillProgressSnapshot {
+            skills: [SkillProgress {
+                level: 20,
+                progress: 450,
+                required: 1000,
+                percent: 4500,
+            }; 8],
+        },
+        level: 30,
+        loyalty_levels: [23; 8],
+        current_levels: None,
+        ..default()
+    };
+    crate::bevy_shell::hints::with_hud_reply(
+        CAPABILITY_SKILL_DISPLAY_V1,
+        COMMAND_TYPE_SKILL_DISPLAY_QUERY,
+        reply.encode().ok_or("skill display reply")?,
+        move |session| async move {
+            let (mut app, commands, outbox) = super::super::tests::app()?;
+            let task = tokio::spawn(crate::play::run_session(session, commands, outbox));
+            app.world_mut()
+                .non_send_mut::<HostOwner>()
+                .settings
+                .preferences
+                .status_bar_skills[3] = true;
+            loop {
+                app.update();
+                let host = app.world().non_send::<HostOwner>();
+                if host
+                    .play
+                    .as_ref()
+                    .ok_or("play")?
+                    .link
+                    .skill_progress_panel()
+                    .complete
+                    == Some(reply)
+                {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            app.update();
+            let widget = app
+                .world_mut()
+                .query::<(&Value, &Text)>()
+                .iter(app.world())
+                .find_map(|(value, text)| (value.0 == 3).then_some(text.0.as_str()))
+                .ok_or("Sword skill")?;
+            assert_eq!(widget, "20 / 23 / —");
+            let (node, text) = app
+                .world_mut()
+                .query_filtered::<(&Node, &Text), With<super::super::top_bar::SelectedSkills>>()
+                .single(app.world())?;
+            assert_eq!(node.display, Display::Flex);
+            assert_eq!(text.0, "Sword —");
+            task.abort();
+            Ok(())
+        },
+    )
+}

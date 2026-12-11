@@ -5,6 +5,11 @@ mod state;
 mod view;
 pub use input::{nearby_key, open_key};
 pub use protocol::{Action, apply_result, request};
+#[path = "protocol/destinations.rs"]
+mod destinations;
+pub use destinations::{
+    DestinationEdit, DestinationKind, apply_destination_result, destination_request,
+};
 pub use state::{Discovery, Panel};
 pub use view::{panel_text, result_notice};
 #[cfg(test)]

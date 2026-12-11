@@ -14,6 +14,13 @@ use oteryn_client_runtime::{
 };
 use oteryn_client_ui::weapon_proficiency::Intent;
 use oteryn_session::CommandStatus;
+#[path = "options_forget_tests.rs"]
+mod options_forget;
+#[path = "rank_max_tests.rs"]
+mod rank_max;
+#[path = "recovery_controls_tests.rs"]
+mod recovery_controls;
+
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 type Fixture = (
     App,
@@ -66,38 +73,53 @@ fn publish(outbox: &crate::play::Outbox, page: &ProficiencyCataloguePage) -> Res
     Ok(())
 }
 fn command(
+    outbox: &crate::play::Outbox,
     commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
 ) -> std::result::Result<FeatureCommand, Box<dyn std::error::Error>> {
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
-        return Err("feature command".into());
-    };
-    Ok(command)
+    let marker = commands.try_recv()?;
+    match marker {
+        PlayCommand::Feature(command) if !matches!(command.capability, 195 | 448 | 736) => {
+            Ok(command)
+        }
+        marker => outbox
+            .fixture_feature_command(marker)
+            .ok_or_else(|| "feature command".into()),
+    }
 }
 fn app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
-    let mut owner = HostOwner::new(None)?;
     let (link, mut commands, outbox) = play_channel();
     link.use_shared_frontend();
     outbox.bevy_proficiency_initialize();
+    open(&link)?;
+    assert_eq!(command(&outbox, &mut commands)?.kind, 660);
+    publish(&outbox, &catalogue(150))?;
+    let mut app = shell(link)?;
+    app.update();
+    Ok((app, commands, outbox))
+}
+fn open(link: &crate::play::PlayLink) -> Result {
+    link.weapon_proficiency_input(&[oteryn_input_actions::NormalizedInputEvent::Key {
+        code: oteryn_input_actions::KeyCode::new(19)?,
+        state: oteryn_input_actions::ButtonState::Pressed,
+        modifiers: oteryn_input_actions::Modifiers::one(oteryn_input_actions::Modifier::Control)
+            .with(oteryn_input_actions::Modifier::Shift),
+        repeat: false,
+    }]);
+    Ok(())
+}
+fn shell(link: crate::play::PlayLink) -> std::result::Result<App, Box<dyn std::error::Error>> {
+    shell_with_preferences(link, None)
+}
+
+fn shell_with_preferences(
+    link: crate::play::PlayLink,
+    preferences: Option<std::path::PathBuf>,
+) -> std::result::Result<App, Box<dyn std::error::Error>> {
+    let mut owner = HostOwner::new(preferences)?;
     let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
     view.use_shared_frontend();
     owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
     owner.phase = crate::bevy_shell::owner::Phase::Playing;
-    owner
-        .play
-        .as_ref()
-        .ok_or("play")?
-        .link
-        .weapon_proficiency_input(&[oteryn_input_actions::NormalizedInputEvent::Key {
-            code: oteryn_input_actions::KeyCode::new(19)?,
-            state: oteryn_input_actions::ButtonState::Pressed,
-            modifiers: oteryn_input_actions::Modifiers::one(
-                oteryn_input_actions::Modifier::Control,
-            )
-            .with(oteryn_input_actions::Modifier::Shift),
-            repeat: false,
-        }]);
-    assert_eq!(command(&mut commands)?.kind, 660);
-    publish(&outbox, &catalogue(150))?;
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
@@ -111,8 +133,7 @@ fn app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
     .add_systems(Startup, crate::bevy_shell::ui::setup);
     super::super::modal::install(&mut app);
     install(&mut app);
-    app.update();
-    Ok((app, commands, outbox))
+    Ok(app)
 }
 fn click(app: &mut App, kind: impl Fn(Kind) -> bool) -> Result {
     let entity = app
@@ -131,6 +152,23 @@ fn texts(app: &mut App) -> Vec<String> {
         .iter(app.world())
         .map(|text| text.0.clone())
         .collect()
+}
+impl crate::play::PlayLink {
+    pub(crate) fn test_proficiency_open_text(self) -> std::result::Result<Vec<String>, String> {
+        let mut app = shell(self).map_err(|error| error.to_string())?;
+        app.update();
+        {
+            let owner = app.world().non_send::<HostOwner>();
+            let link = &owner.play.as_ref().ok_or("active play")?.link;
+            assert!(!link.weapon_proficiency_is_open());
+            open(link).map_err(|error| error.to_string())?;
+            assert!(link.weapon_proficiency_is_open());
+        }
+        app.update();
+        app.world_mut().resource_mut::<State>().dirty = true;
+        app.update();
+        Ok(texts(&mut app))
+    }
 }
 #[test]
 fn proficiency_weapon_list() -> Result {
@@ -186,7 +224,7 @@ fn proficiency_perk_select_guard() -> Result {
     assert!(commands.try_recv().is_err());
     app.update();
     click(&mut app, |kind| matches!(kind, Kind::Apply))?;
-    let sent = command(&mut commands)?;
+    let sent = command(&outbox, &mut commands)?;
     assert_eq!((sent.capability, sent.kind), (195, 378));
     let selection = SelectPerkRequest::decode(&sent.payload).ok_or("perk request")?;
     assert_eq!(selection.definition.get(), 258);
@@ -210,7 +248,7 @@ fn proficiency_perk_select_guard() -> Result {
         .ok_or("play")?
         .link
         .weapon_proficiency_request(Intent::Catalogue);
-    assert_eq!(command(&mut commands)?.kind, 660);
+    assert_eq!(command(&outbox, &mut commands)?.kind, 660);
     publish(&outbox, &catalogue(0))?;
     click(&mut app, |kind| matches!(kind, Kind::Perk(0, 1)))?;
     assert!(
@@ -252,12 +290,12 @@ fn proficiency_modal_and_session_fences() -> Result {
 fn proficiency_reopen_restarts_catalogue_after_all_pages() -> Result {
     let (mut app, mut commands, outbox) = app()?;
     click(&mut app, |kind| matches!(kind, Kind::Refresh))?;
-    assert_eq!(command(&mut commands)?.payload, 0u32.to_be_bytes());
+    assert_eq!(command(&outbox, &mut commands)?.payload, 0u32.to_be_bytes());
     let mut first = catalogue(150);
     first.total = 3;
     publish(&outbox, &first)?;
     app.update();
-    let next = command(&mut commands)?;
+    let next = command(&outbox, &mut commands)?;
     assert_eq!(next.kind, 660);
     assert_eq!(next.payload, 2u32.to_be_bytes());
     let mut last = catalogue(150);
@@ -282,7 +320,7 @@ fn proficiency_reopen_restarts_catalogue_after_all_pages() -> Result {
     app.world_mut()
         .non_send_mut::<HostOwner>()
         .route_input(&[key], false);
-    let reopened = command(&mut commands)?;
+    let reopened = command(&outbox, &mut commands)?;
     assert_eq!(reopened.kind, 660);
     assert_eq!(
         reopened.payload,
@@ -391,7 +429,7 @@ fn proficiency_applies_a_reviewed_build_only_after_each_server_confirmation() ->
     app.update();
     assert!(commands.try_recv().is_err());
     click(&mut app, |kind| matches!(kind, Kind::Apply))?;
-    let first = command(&mut commands)?;
+    let first = command(&outbox, &mut commands)?;
     assert_eq!(
         SelectPerkRequest::decode(&first.payload)
             .ok_or("first perk")?
@@ -413,7 +451,7 @@ fn proficiency_applies_a_reviewed_build_only_after_each_server_confirmation() ->
         });
         app.update();
         if id == 2 {
-            let next = command(&mut commands)?;
+            let next = command(&outbox, &mut commands)?;
             assert_eq!(
                 SelectPerkRequest::decode(&next.payload)
                     .ok_or("next perk")?
@@ -444,7 +482,7 @@ fn restored_proficiency_preview_allows_switch_and_refresh_then_apply() -> Result
         app.update();
         if refresh {
             click(&mut app, |k| matches!(k, Kind::Refresh))?;
-            assert_eq!(command(&mut commands)?.kind, 660);
+            assert_eq!(command(&outbox, &mut commands)?.kind, 660);
         } else {
             click(&mut app, |k| matches!(k, Kind::Weapon(1)))?;
         }
@@ -461,7 +499,7 @@ fn restored_proficiency_preview_allows_switch_and_refresh_then_apply() -> Result
         })?;
         app.update();
         click(&mut app, |k| matches!(k, Kind::Apply))?;
-        let sent = command(&mut commands)?;
+        let sent = command(&outbox, &mut commands)?;
         let selection = SelectPerkRequest::decode(&sent.payload).ok_or("perk request")?;
         assert_eq!(selection.definition.get(), if refresh { 258 } else { 259 });
     }
@@ -502,6 +540,107 @@ fn shaping_state(revision: u64) -> std::result::Result<Vec<u8>, Box<dyn std::err
     .ok_or("shaping state encoding")?)
 }
 #[test]
+fn proficiency_not_found_notice_survives_redraws() -> Result {
+    proficiency_recovery_notice_survives_redraws("bevy-receipt-not-found", false)
+}
+
+#[test]
+fn proficiency_exhausted_notice_survives_redraws() -> Result {
+    proficiency_recovery_notice_survives_redraws("bevy-receipt-exhausted", true)
+}
+
+fn proficiency_recovery_notice_survives_redraws(
+    character: &'static str,
+    exhausted: bool,
+) -> Result {
+    use oteryn_client_runtime::weapon_proficiency::ProficiencyPage;
+    let (link, mut commands, outbox) =
+        crate::play::PlayLink::proficiency_notice_test_channel(character, exhausted)
+            .map_err(|error| -> Box<dyn std::error::Error> { error })?;
+    link.use_shared_frontend();
+    outbox.bevy_proficiency_initialize();
+    outbox.bevy_proficiency_state_initialize();
+    open(&link)?;
+    assert_eq!(command(&outbox, &mut commands)?.kind, 660);
+    let mut app = shell(link)?;
+    let notice = "The server refused the proficiency action";
+    let visible = |app: &mut App| {
+        texts(app)
+            .iter()
+            .any(|text| text.lines().any(|line| line == notice))
+    };
+    app.update();
+    assert!(visible(&mut app), "initial recovery notice");
+
+    publish(&outbox, &catalogue(150))?;
+    app.update();
+    assert!(visible(&mut app), "after the catalogue reply (660)");
+
+    click(&mut app, |kind| matches!(kind, Kind::Weapon(0)))?;
+    assert_eq!(command(&outbox, &mut commands)?.kind, 732);
+    app.update();
+    reply(&outbox, 2, shaping_state(9)?);
+    app.update();
+    assert!(visible(&mut app), "after the shaping state reply (732)");
+
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .weapon_proficiency_tick(std::time::Instant::now() + std::time::Duration::from_secs(6));
+    assert_eq!(command(&outbox, &mut commands)?.kind, 641);
+    app.update();
+    let page = ProficiencyPage {
+        offset: 0,
+        total: 0,
+        rows: Vec::new(),
+    };
+    reply(&outbox, 3, page.encode().ok_or("progress encoding")?);
+    app.update();
+    assert!(visible(&mut app), "after the progress reply (641)");
+
+    let mut search = app
+        .world_mut()
+        .query_filtered::<&mut bevy::text::EditableText, With<Search>>();
+    *search.single_mut(app.world_mut())? = bevy::text::EditableText::new("sword");
+    app.update();
+    assert_eq!(app.world().resource::<State>().search, "sword");
+    assert!(visible(&mut app), "after editing search");
+
+    if exhausted {
+        let dismiss = app
+            .world_mut()
+            .query::<(&Text, &ChildOf)>()
+            .iter(app.world())
+            .find_map(|(text, parent)| (text.0 == "Dismiss").then_some(parent.parent()))
+            .ok_or("notice dismissal button")?;
+        app.world_mut().trigger(Activate { entity: dismiss });
+        app.update();
+        assert!(!visible(&mut app), "after acknowledging the notice");
+    }
+    click(&mut app, |kind| matches!(kind, Kind::Close))?;
+    app.update();
+    assert!(!visible(&mut app));
+    open(
+        &app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link,
+    )?;
+    assert_eq!(command(&outbox, &mut commands)?.kind, 660);
+    app.update();
+    assert!(
+        !visible(&mut app),
+        "after deliberately closing and reopening"
+    );
+    Ok(())
+}
+
+#[test]
 fn proficiency_shapes_slot_through_modify_rank_reshape_and_confirmed_clear() -> Result {
     use oteryn_client_runtime::weapon_proficiency::{
         ModificationOperation, ModificationReply, ModificationRequest, ModificationResult,
@@ -512,7 +651,7 @@ fn proficiency_shapes_slot_through_modify_rank_reshape_and_confirmed_clear() -> 
     // Actions bind to the observed panel; let the window observe the selected capability.
     app.update();
     click(&mut app, |kind| matches!(kind, Kind::Weapon(0)))?;
-    let query = command(&mut commands)?;
+    let query = command(&outbox, &mut commands)?;
     assert_eq!((query.capability, query.kind), (448, 732));
     assert_eq!(query.payload, 258u32.to_be_bytes());
     let mut revision = 9;
@@ -587,7 +726,7 @@ fn proficiency_shapes_slot_through_modify_rank_reshape_and_confirmed_clear() -> 
             );
         }
         click(&mut app, target)?;
-        let sent = command(&mut commands)?;
+        let sent = command(&outbox, &mut commands)?;
         assert_eq!(
             (sent.capability, sent.kind),
             (195, operation.command_type())
@@ -620,7 +759,7 @@ fn proficiency_shapes_slot_through_modify_rank_reshape_and_confirmed_clear() -> 
                 .any(|text| text.contains("Modification: Accepted"))
         );
         // The accepted change invalidates the projection; the window re-reads committed state.
-        let refresh = command(&mut commands)?;
+        let refresh = command(&outbox, &mut commands)?;
         assert_eq!(refresh.kind, 732);
         revision += 1;
         reply(&outbox, sequence + 1, shaping_state(revision)?);
@@ -637,9 +776,9 @@ fn proficiency_shapes_slot_through_modify_rank_reshape_and_confirmed_clear() -> 
 
 #[test]
 fn proficiency_close_while_catalogue_refresh_is_pending() -> Result {
-    let (mut app, mut commands, _) = app()?;
+    let (mut app, mut commands, outbox) = app()?;
     click(&mut app, |kind| matches!(kind, Kind::Refresh))?;
-    assert_eq!(command(&mut commands)?.kind, 660);
+    assert_eq!(command(&outbox, &mut commands)?.kind, 660);
     app.update();
     click(&mut app, |kind| matches!(kind, Kind::Close))?;
     let panel = app
@@ -677,7 +816,7 @@ fn save_and_close_during_refresh(reply_first: bool) -> Result {
         .ok_or("play")?
         .link
         .weapon_proficiency_tick(std::time::Instant::now() + std::time::Duration::from_secs(6));
-    assert_eq!(command(&mut commands)?.kind, 641);
+    assert_eq!(command(&outbox, &mut commands)?.kind, 641);
     app.update();
     click(&mut app, |kind| matches!(kind, Kind::Close))?;
     app.update();
@@ -696,7 +835,7 @@ fn save_and_close_during_refresh(reply_first: bool) -> Result {
         reply(&outbox, 2, progress);
     }
     app.update();
-    assert!(SelectPerkRequest::decode(&command(&mut commands)?.payload).is_some());
+    assert!(SelectPerkRequest::decode(&command(&outbox, &mut commands)?.payload).is_some());
     confirm_perk(&outbox, 3)?;
     app.update();
     assert!(
@@ -720,7 +859,7 @@ fn close_and_escape_wait_for_an_applying_draft() -> Result {
         click(&mut app, |kind| matches!(kind, Kind::Perk(0, 1)))?;
         app.update();
         click(&mut app, |kind| matches!(kind, Kind::Apply))?;
-        command(&mut commands)?;
+        command(&outbox, &mut commands)?;
         app.update();
         if escape {
             use bevy::input::keyboard::{Key, KeyboardInput};
@@ -787,7 +926,7 @@ fn regression_proficiency_save_during_refresh_feedback_is_localized() -> Result 
 
 fn close_feedback_is_localized(refresh: bool) -> Result {
     use oteryn_client_ui::localization::{Language, translate, with_language};
-    let (mut app, mut commands, _outbox) = app()?;
+    let (mut app, mut commands, outbox) = app()?;
     click(&mut app, |kind| matches!(kind, Kind::Weapon(0)))?;
     app.update();
     click(&mut app, |kind| matches!(kind, Kind::Perk(0, 1)))?;
@@ -803,7 +942,7 @@ fn close_feedback_is_localized(refresh: bool) -> Result {
     } else {
         click(&mut app, |kind| matches!(kind, Kind::Apply))?;
     }
-    command(&mut commands)?;
+    command(&outbox, &mut commands)?;
     app.update();
     with_language(Language::De, || {
         click(&mut app, |kind| matches!(kind, Kind::Close))
@@ -824,3 +963,12 @@ fn close_feedback_is_localized(refresh: bool) -> Result {
 
 #[path = "parity_tests.rs"]
 mod parity_tests;
+
+#[path = "houses_world_tests.rs"]
+mod houses_world_tests;
+
+#[path = "notice_handoff_tests.rs"]
+mod notice_handoff_tests;
+
+#[path = "recovery_locale_tests.rs"]
+mod recovery_locale_tests;

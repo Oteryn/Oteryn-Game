@@ -1,0 +1,2 @@
+# Install with visudo on test/staging only. The ADM-03 relay uses a separate account.
+oteryn-host-lifecycle ALL=(root) NOPASSWD: /usr/bin/systemctl --system --no-ask-password --no-pager --job-mode\=fail --no-block start oteryn-game-server.service

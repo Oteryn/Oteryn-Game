@@ -94,7 +94,7 @@ pub(super) async fn live_other_character(
     );
     let actor = {
         let _permit = owner
-            .spell_lane_permit()
+            .optional_spell_lane_permit()
             .await
             .ok_or("current Channel lane")?;
         let mut runtime = owner.runtime.lock().await;

@@ -4,8 +4,8 @@ use sha2::{Digest, Sha256};
 pub(in crate::gameplay_transport) mod source_vitals;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_progression::charm_effects::{
-    CharmCatalogueRead, CharmDamageKind, CharmEffectOutcome, CharmElement, CharmHookEvent,
-    CharmOutcome, CharmResult,
+    CharmCatalogueRead, CharmDamageKind, CharmEffectOutcome, CharmElement, CharmHitSource,
+    CharmHookEvent, CharmOutcome, CharmResult,
 };
 
 #[derive(Debug)]
@@ -153,6 +153,57 @@ pub(in crate::gameplay_transport) fn evaluate(
     .unwrap_or_default()
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum AutoAttackTarget {
+    Primary,
+    AreaSecondary,
+    CleaveExtension,
+}
+
+impl AutoAttackTarget {
+    pub(super) fn classify(extension: bool, has_area: bool) -> Self {
+        match (extension, has_area) {
+            (false, _) => Self::Primary,
+            (true, true) => Self::AreaSecondary,
+            (true, false) => Self::CleaveExtension,
+        }
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the exact actor, occurrence and race stay explicit"
+    )]
+    pub(super) fn outcomes(
+        self,
+        states: &ChannelSpellStates,
+        runtime: &ChannelRuntimeV1,
+        catalogue: &dyn CharmCatalogueRead,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        race: &str,
+        root: &GameplayDecisionRoot,
+        occurrence: DecisionOccurrenceId,
+        event: impl FnOnce(CharmHitSource) -> CharmHookEvent,
+    ) -> Vec<CharmOutcome> {
+        let source = match self {
+            Self::Primary => CharmHitSource::CharacterAttack,
+            Self::AreaSecondary => CharmHitSource::CharacterAutoAttackOffTarget,
+            Self::CleaveExtension => return Vec::new(),
+        };
+        evaluate(
+            states,
+            runtime,
+            catalogue,
+            actor,
+            session,
+            race,
+            root,
+            occurrence,
+            event(source),
+        )
+    }
+}
+
 // The pure evaluator still identifies historically unavailable systems. Only these consumers
 // discharge that marker locally; all other FailedClosed outcomes stay unapplied.
 pub(in crate::gameplay_transport) fn effect(outcome: &CharmOutcome) -> Option<CharmEffectOutcome> {
@@ -227,8 +278,8 @@ pub(super) fn bonuses(
     }
 }
 
-/// The committed hit's passive contributions. Secondary auto targets receive
-/// no ordinary equipment Leech, but retain the accepted D186 charm exceptions.
+/// The committed hit's passive contributions. Secondary auto targets lose ordinary
+/// leech. The supplied outcomes contain any eligible D186 charm effects.
 pub(in crate::gameplay_transport) fn committed_hit_bonuses(
     offence: &mut oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence,
     outcomes: &[CharmOutcome],
@@ -612,14 +663,103 @@ pub(in crate::gameplay_transport) fn apply_incoming_minor(
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]
-mod tests {
+pub(super) mod tests {
     use super::*;
+    use crate::domain::charm::{BestiaryRaceKey, CharmKey, CharmStage};
     use crate::durability::charm_state::{CharacterCharmState, CombatCharmState};
-    use crate::gameplay_transport::actor_spell::tests::runtime_with_player;
+    use crate::gameplay_transport::actor_spell::tests::{FACTS, runtime_with_player};
+    use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
+    use oteryn_gameplay_progression::charm_effects::CharmAttackerFacts;
+
+    pub(in crate::gameplay_transport::attack) fn assigned_auto_attack_outcomes(
+        target: AutoAttackTarget,
+        name: &str,
+    ) -> (Vec<CharmOutcome>, Vec<CharmOutcome>) {
+        let (mut runtime, actor, session) = runtime_with_player(26);
+        let character =
+            crate::foundation::CharacterId::decode(session.as_bytes()).expect("character");
+        runtime
+            .bind_attacker_lease(
+                actor,
+                session,
+                crate::foundation::CharacterLease::new(character, 1).expect("lease"),
+            )
+            .expect("bind");
+        let mut states = ChannelSpellStates::default();
+        let catalogue =
+            crate::content::charm_source::CanonicalCharmCatalogue::embedded().expect("catalogue");
+        let key = CharmKey::new(format!("oteryn:charm.{name}")).expect("charm key");
+        let race = "oteryn:creature.rat";
+        assert!(catalogue.charm(key.as_str()).is_some(), "{name}");
+        let character =
+            crate::domain::CharacterId::from_bytes(*character.as_bytes()).expect("character");
+        assert!(states.install_charm_state(
+            &runtime,
+            actor,
+            session,
+            CombatCharmState::new(
+                character,
+                CharacterCharmState {
+                    unlocks: [(key.clone(), CharmStage::FIRST)].into(),
+                    assignments: [(key, BestiaryRaceKey::new(race).expect("race"))].into(),
+                },
+            ),
+        ));
+        let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
+        let damage = target.outcomes(
+            &states,
+            &runtime,
+            &catalogue,
+            actor,
+            session,
+            race,
+            &root,
+            DecisionOccurrenceId::from_bytes(actor.placement_identity()),
+            |source| CharmHookEvent::AttackDamageCalculation { source },
+        );
+        let hit = target.outcomes(
+            &states,
+            &runtime,
+            &catalogue,
+            actor,
+            session,
+            race,
+            &root,
+            DecisionOccurrenceId::from_bytes(actor.placement_identity()),
+            |source| {
+                CharmHookEvent::committed_hit(
+                    &crate::foundation::OwnerDamageResult {
+                        applied: true,
+                        health_before: 2,
+                        health_after: 1,
+                    },
+                    source,
+                    CharmAttackerFacts {
+                        level: FACTS.level,
+                        max_health: u64::from(FACTS.max_health),
+                        max_mana: u64::from(FACTS.max_mana),
+                    },
+                    2,
+                )
+            },
+        );
+        (damage, hit)
+    }
+
+    #[test]
+    fn cleave_extension_hit_grants_no_leech() {
+        let gains = ["vampiric_embrace", "voids_call"].map(|name| {
+            let (_, outcomes) =
+                assigned_auto_attack_outcomes(AutoAttackTarget::classify(true, false), name);
+            let mut offence = EquippedOffence::from_sums(0, 0, 1600, 800);
+            committed_hit_bonuses(&mut offence, &outcomes, true);
+            (offence.life_leech, offence.mana_leech)
+        });
+        assert_eq!(gains, [(0, 0), (0, 0)], "Cleave grants neither leech skill");
+    }
 
     #[test]
     fn charm_bonuses_augment_intrinsic_critical_but_require_existing_leech() {
-        use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
         use oteryn_gameplay_progression::charm_effects::{
             CharmHook, CharmMissingSystem, CharmPercent,
         };

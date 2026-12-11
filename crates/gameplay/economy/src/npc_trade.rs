@@ -15,6 +15,23 @@ pub const NPC_TRADE_QUANTITY_MAX: u32 = 100;
 /// Global stackable shop transaction ceiling; individual stacks keep their own limit.
 pub const NPC_TRADE_BULK_QUANTITY_MAX: u32 = 10_000;
 
+/// The packed shop quotes at most two full bags of purchased stacks.
+pub const NPC_PACKED_STACKS_MAX: usize = 2 * BACKPACK_ENTRIES_MAX;
+
+/// The yearly Valentine offers allow one item per purchase.
+pub fn annual_single_purchase(npc: &str, item: &str) -> bool {
+    npc == "oteryn:npc.valentina"
+        && matches!(
+            item,
+            "oteryn:item.tibia.i10202" | "oteryn:item.tibia.i21953"
+        )
+}
+
+/// Number of 20-slot shopping bags required to hold these individually minted stacks.
+pub const fn packed_backpacks(stacks: usize) -> usize {
+    stacks.div_ceil(BACKPACK_ENTRIES_MAX)
+}
+
 /// The coins a SELL of `value` gold units mints: crystal, platinum, gold, each only when
 /// positive (NPC-0 §5.4). `None` when a stack would exceed 100.
 pub fn sell_coins(value: u64) -> Option<Vec<(Coin, u32)>> {
@@ -256,10 +273,11 @@ pub fn plan_buy_with_packaging(
     }
     let item_stacks =
         usize::try_from(units.div_ceil(maximum)).map_err(|_| PlanError::InvalidInput)?;
-    if packed && item_stacks > BACKPACK_ENTRIES_MAX {
-        return Err(PlanError::DoesNotFit);
-    }
-    let purchase_slots = if packed { 1 } else { item_stacks };
+    let purchase_slots = if packed {
+        packed_backpacks(item_stacks)
+    } else {
+        item_stacks
+    };
     let mut inputs = Vec::new();
     // §5.3: a price of 0 pays from no coin, so no coin stack is an input or refused.
     for entry in entries.iter().filter(|entry| entry.live && total != 0) {

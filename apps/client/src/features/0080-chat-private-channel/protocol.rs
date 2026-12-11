@@ -59,6 +59,11 @@ impl Outbox {
         }
         oteryn_client_ui::chat_private_channel::apply_result(&mut mailbox.chat_private, outcome);
         oteryn_client_ui::chat::private_result(&mut mailbox.chat, pending, channel, outcome);
+        if matches!(command, PrivateChannelIntent::Join { .. } | PrivateChannelIntent::Create)
+            && let Some(feedback) = &mailbox.chat_private.feedback
+        {
+            mailbox.chat.feedback = Some(feedback.clone());
+        }
         // A line sent from a private-channel tab of the console ends its pending state too.
         if mailbox.chat.pending && matches!(command, PrivateChannelIntent::Say { .. }) {
             oteryn_client_ui::chat::apply_result(&mut mailbox.chat, outcome);

@@ -10,6 +10,7 @@ use std::sync::Mutex;
 use oteryn_gameplay_characters::soul::{AppliedKillSoulFacts, SoulKillHook, soul_kill_participant};
 
 use super::ComposedFreshAdmission;
+use super::promotion_login::PromotionSnapshot;
 use crate::domain::CharacterId;
 use crate::durability::character_progression::ExperienceCommitOutcome;
 use crate::foundation::{ExactActorRef, GameSessionId};
@@ -50,8 +51,29 @@ impl SoulKills {
         }
     }
 
-    fn take(&self, character: CharacterId) -> Option<SoulKillHook> {
-        self.0.lock().ok()?.remove(&character)
+    /// An eligible open hook stays queued until promotion can be observed.
+    fn take_change_with(
+        &self,
+        character: CharacterId,
+        promotion: PromotionSnapshot,
+        settle_unknown_open: impl FnOnce(u32) -> bool,
+    ) -> Result<Option<SoulWindowChange>, ()> {
+        let Ok(mut marked) = self.0.lock() else {
+            return Ok(None);
+        };
+        let change = match marked.get(&character).copied() {
+            Some(SoulKillHook::OpenWindow { seconds }) => match promotion {
+                PromotionSnapshot::Known(promoted) => {
+                    Some(SoulWindowChange::Open { seconds, promoted })
+                }
+                PromotionSnapshot::Unknown if settle_unknown_open(seconds) => None,
+                PromotionSnapshot::Unknown => return Err(()),
+            },
+            Some(SoulKillHook::CloseWindow) => Some(SoulWindowChange::Close),
+            Some(SoulKillHook::NoHook) | None => return Ok(None),
+        };
+        marked.remove(&character);
+        Ok(change)
     }
 }
 
@@ -66,48 +88,76 @@ pub(super) fn soul_hook(outcome: &ExperienceCommitOutcome) -> Option<(CharacterI
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Applies the Character's pending hook to its live actor at the owner's clock. Promotion
-    /// is the stored value read at admission; the fast cadence also needs live Premium.
+    /// Applies the Character's pending hook to its live actor at the owner's clock. The
+    /// fast cadence needs a known promotion and live Premium.
     pub(super) async fn apply_soul_kills(&self, actor: ExactActorRef, session: GameSessionId) {
-        let now = self.owner_now();
-        let runtime = self.runtime.lock().await;
-        let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
-            return;
-        };
-        let Ok(character) = CharacterId::from_bytes(*lease.character_id().as_bytes()) else {
-            return;
-        };
-        let mut states = self.states.spell_states.lock().await;
-        // A pending cast commit installs its own successor; the hook waits for the next tick.
-        if states.has_pending_spell_commit(actor, session) {
-            return;
-        }
-        let Some(hook) = self.states.soul_kills.take(character) else {
-            return;
-        };
-        let change = match hook {
-            SoulKillHook::NoHook => return,
-            SoulKillHook::CloseWindow => SoulWindowChange::Close,
-            SoulKillHook::OpenWindow { seconds } => SoulWindowChange::Open {
-                seconds,
-                promoted: self
-                    .states
-                    .premium_sessions
-                    .lock()
-                    .is_ok_and(|sessions| sessions.promoted(session)),
-            },
-        };
-        if let Some(state) = states.get_mut(&runtime, actor, session) {
-            state.change_soul_window(change, now.get());
+        let mut promotion = self
+            .states
+            .premium_sessions
+            .lock()
+            .map_or(PromotionSnapshot::Unknown, |sessions| {
+                sessions.promotion_snapshot(session)
+            });
+        loop {
+            let (runtime, mut states) = self.runtime_with_spell_states().await;
+            let Ok(lease) = runtime.bound_attacker_lease(actor, session) else {
+                return;
+            };
+            let Ok(character) = CharacterId::from_bytes(*lease.character_id().as_bytes()) else {
+                return;
+            };
+            // A pending cast commit installs its own successor; the hook waits for the next tick.
+            if states.has_pending_spell_commit(actor, session) {
+                return;
+            }
+            let Some(state) = states.get_mut(&runtime, actor, session) else {
+                return;
+            };
+            let now = self.owner_now().get();
+            if let Ok(change) =
+                self.states
+                    .soul_kills
+                    .take_change_with(character, promotion, |seconds| {
+                        state.resolve_soul_window_open(seconds, None, now)
+                    })
+            {
+                if let Some(change) = change {
+                    state.change_soul_window(change, now);
+                }
+                return;
+            }
+
+            // Admission may have missed the snapshot. On a busy read, leave the hook for
+            // the next tick. On success, recheck the live binding before taking the hook.
+            drop(states);
+            drop(runtime);
+            let Ok(promoted) = self
+                .root
+                .read_character_promotion(self.character, character)
+                .await
+            else {
+                return;
+            };
+            promotion = PromotionSnapshot::Known(promoted);
         }
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #![allow(clippy::expect_used)]
 
     use super::*;
+
+    impl SoulKills {
+        fn take_change(
+            &self,
+            character: CharacterId,
+            promotion: PromotionSnapshot,
+        ) -> Result<Option<SoulWindowChange>, ()> {
+            self.take_change_with(character, promotion, |_| false)
+        }
+    }
 
     fn id(last: u8) -> CharacterId {
         let mut bytes = [0x11; 16];
@@ -127,9 +177,23 @@ mod tests {
             (id(2), open),
             (id(2), SoulKillHook::CloseWindow),
         ]);
-        assert_eq!(kills.take(id(1)), Some(open));
-        assert_eq!(kills.take(id(2)), Some(SoulKillHook::CloseWindow));
-        assert_eq!(kills.take(id(1)), None);
+        assert_eq!(
+            kills.take_change(id(1), PromotionSnapshot::Unknown),
+            Err(())
+        );
+        let promoted = PromotionSnapshot::Known(true);
+        assert_eq!(
+            kills.take_change(id(1), promoted),
+            Ok(Some(SoulWindowChange::Open {
+                seconds: 240,
+                promoted: true,
+            }))
+        );
+        assert_eq!(
+            kills.take_change(id(2), PromotionSnapshot::Unknown),
+            Ok(Some(SoulWindowChange::Close))
+        );
+        assert_eq!(kills.take_change(id(1), promoted), Ok(None));
     }
 
     #[test]
@@ -143,18 +207,31 @@ mod tests {
         source
             .transfer_activity(&destination, id(1))
             .map_err(|_| "move soul hook")?;
-        assert_eq!(source.take(id(1)), None);
-        assert_eq!(source.take(id(2)), Some(SoulKillHook::CloseWindow));
-        assert_eq!(destination.take(id(1)), Some(open));
+        let unpromoted = PromotionSnapshot::Known(false);
+        assert_eq!(source.take_change(id(1), unpromoted), Ok(None));
+        assert_eq!(
+            source.take_change(id(2), unpromoted),
+            Ok(Some(SoulWindowChange::Close))
+        );
+        assert_eq!(
+            destination.take_change(id(1), unpromoted),
+            Ok(Some(SoulWindowChange::Open {
+                seconds: 240,
+                promoted: false,
+            }))
+        );
         source
             .transfer_activity(&destination, id(1))
             .map_err(|_| "retry consumed hook")?;
-        assert_eq!(destination.take(id(1)), None);
+        assert_eq!(destination.take_change(id(1), unpromoted), Ok(None));
         destination.mark([(id(1), SoulKillHook::CloseWindow)]);
         source
             .transfer_activity(&destination, id(1))
             .map_err(|_| "retry after newer award")?;
-        assert_eq!(destination.take(id(1)), Some(SoulKillHook::CloseWindow));
+        assert_eq!(
+            destination.take_change(id(1), unpromoted),
+            Ok(Some(SoulWindowChange::Close))
+        );
         Ok(())
     }
 }

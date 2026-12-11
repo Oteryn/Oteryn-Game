@@ -1,0 +1,8 @@
+{
+  "decision_revision": 2,
+  "operation_id": "019a5620-0000-7000-8001-000000000041",
+  "profile": "ban_account",
+  "runtime_effect": "online_applied",
+  "sanction_state": "revoked",
+  "sanction_stream_id": "019a0000-0000-7000-8000-000000000201"
+}

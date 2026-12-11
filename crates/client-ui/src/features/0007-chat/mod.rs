@@ -29,8 +29,8 @@ pub use state::{
     ConsoleTab, Mode, PendingFocus,
 };
 pub use view::{
-    ChannelEntry, channel_entries, channel_list_text, dialog_entries, mirror_text, panel_text,
-    write_log,
+    ChannelEntry, channel_entries, channel_list_text, dialog_entries, mirror_text, npc_line,
+    panel_text, write_log,
 };
 #[cfg(test)]
 #[path = "tests/state.rs"]

@@ -4,6 +4,22 @@ impl Outbox {
         lock(&self.0).task_board.weekly_results_selected = selected;
     }
 
+    pub(in crate::play) fn task_board_daily_bounty_initialize(
+        &self,
+        selected: bool,
+        claimed_selected: bool,
+    ) {
+        let mut mailbox = lock(&self.0);
+        mailbox.task_board.daily_bounty_selected = selected;
+        mailbox.task_board.daily_bounty_claimed_selected = claimed_selected;
+    }
+
+    pub(in crate::play) fn task_board_markers_initialize(&self, selected: bool) {
+        let mut mailbox = lock(&self.0);
+        mailbox.task_board.markers_selected = selected;
+        mailbox.task_board.markers = Default::default();
+    }
+
     pub(in crate::play) fn task_board_initialize(&self, selected: bool) {
         let mut m = lock(&self.0);
         m.task_board.selected = selected;
@@ -11,6 +27,7 @@ impl Outbox {
     }
     pub(in crate::play) fn task_board_result(
         &self,
+        command: &oteryn_client_runtime::task_board::TaskBoardCommand,
         response: &oteryn_client_runtime::task_board::TaskBoardResponse,
     ) {
         let mut mailbox = lock(&self.0);
@@ -19,25 +36,50 @@ impl Outbox {
             response.status,
             oteryn_session::CommandStatus::Accepted
                 | oteryn_session::CommandStatus::DuplicateReplay
-        ) && !response.reply.refused;
-        crate::play::feature_0010_analyser::protocol::task_progress(&mut mailbox, confirmed);
+        ) && response.reply.as_ref().is_some_and(|reply| !reply.refused);
+        publish_progress(&mut mailbox, confirmed, command.0.action == 3);
     }
 }
 
 impl crate::play::Outbox {
+    pub(in crate::play) fn task_board_feature_result(
+        &self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
+    ) {
+        let talisman = oteryn_client_runtime::task_board::task_board::full::decode_request(&command.payload)
+            .is_ok_and(|request| matches!(request.action, 17 | 18));
+        self.apply_task_board_full_result(result, talisman);
+    }
+
+    #[cfg(test)]
     pub(in crate::play) fn task_board_full_result(
         &self,
         result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
     ) {
-        let mut mailbox = lock(&self.0);
-        oteryn_client_ui::task_board::apply_full_result(&mut mailbox.task_board, result);
-        let confirmed = matches!(
-            result.status,
-            oteryn_session::CommandStatus::Accepted
-                | oteryn_session::CommandStatus::DuplicateReplay
-        ) && mailbox.task_board.feedback.is_none();
-        crate::play::feature_0010_analyser::protocol::task_progress(&mut mailbox, confirmed);
+        self.apply_task_board_full_result(result, false);
     }
+
+    fn apply_task_board_full_result(
+        &self,
+        result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
+        talisman: bool,
+    ) {
+        let mut mailbox = lock(&self.0);
+        let confirmed =
+            oteryn_client_ui::task_board::apply_full_result(&mut mailbox.task_board, result);
+        publish_progress(&mut mailbox, confirmed, talisman);
+    }
+}
+
+fn publish_progress(mailbox: &mut crate::play::mailbox::Mailbox, confirmed: bool, talisman: bool) {
+    if confirmed && talisman {
+        mailbox.connection.notices.confirm(
+            crate::play::mailbox::logout::ExchangeSlot::TaskBoard,
+            tr!("Bounty Talisman updated."),
+        );
+    }
+    crate::play::feature_0010_analyser::protocol::task_progress(mailbox, confirmed);
 }
 
 impl crate::play::Outbox {

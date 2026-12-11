@@ -61,7 +61,17 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         }
         let observed=crate::durability::admission_journal::party_target_binding::observe_current_party_actor_for_source_read(&runtime,actor,session).ok_or(())?;
         drop(runtime);
-        let pass = self.root.try_issue_semantic_pass().map_err(|_| ())?;
+        let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                Err(())
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                Err(())
+            }
+        })?;
         let mut context = (self, &observed, permit);
         pass.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             use crate::durability::spell_item_transaction::{assert_spell_item_scope_in_transaction, begin_spell_owner_transaction, check_scope_transaction};

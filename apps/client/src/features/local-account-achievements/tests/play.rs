@@ -11,15 +11,33 @@ use std::time::Duration;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 struct Peer {
     replies: VecDeque<(u32, Response)>,
+    gate: oteryn_session::LogoutGate,
 }
 impl Stepper for Peer {
-    async fn account_achievements(&mut self, page: u32) -> Result<Response, SessionError> {
+    fn set_logout_gate(&mut self, gate: oteryn_session::LogoutGate) {
+        self.gate = gate;
+    }
+
+    async fn account_achievements_exchange(
+        &mut self,
+        page: u32,
+        completion: Option<oteryn_session::account_achievements::AchievementCompletion>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<(u64, Response), SessionError> {
         let (wanted, reply) = self
             .replies
             .pop_front()
             .ok_or(SessionError::SessionUnusable)?;
         assert_eq!(page, wanted);
-        Ok(reply)
+        crate::play::feature_local_account_achievements::protocol::test_support::account_exchange(
+            self.gate.clone(),
+            page,
+            completion,
+            progress,
+            &reply,
+        )
+        .await
+        .map_err(|_| SessionError::SessionUnusable)
     }
     async fn serve(&mut self, duration: Duration) -> Result<(), SessionError> {
         tokio::time::sleep(duration).await;
@@ -83,6 +101,7 @@ fn achievements_shell_input_pages_refusal_retry_and_logout() -> Result<(), Error
                     ..first.clone()
                 };
                 let peer = Peer {
+                    gate: Default::default(),
                     replies: [
                         (0, Response::Page(first.clone())),
                         (1, Response::Refused),
@@ -93,7 +112,10 @@ fn achievements_shell_input_pages_refusal_retry_and_logout() -> Result<(), Error
                 };
                 let (link, incoming, outbox) = play_channel();
                 let task = tokio::spawn(run_session(peer, incoming, outbox));
-                ready(&link, |p| p.selected).await?;
+                ready(&link, |p| {
+                    p.selected && !crate::play::mailbox::lock(&link.mailbox).scope_initialize
+                })
+                .await?;
                 let open = NormalizedInputEvent::Key {
                     code: KeyCode::new(4)?,
                     state: ButtonState::Pressed,
@@ -142,23 +164,44 @@ fn achievements_shell_input_pages_refusal_retry_and_logout() -> Result<(), Error
 }
 
 #[test]
+fn account_achievements_open_during_admission_sends_refresh_when_ready() -> Result<(), Error> {
+    let (link, mut commands, outbox) = play_channel();
+    outbox.begin_exchange_admission();
+    outbox.achievements_initialize();
+    assert!(link.achievements_panel().selected);
+    let open = NormalizedInputEvent::Key {
+        code: KeyCode::new(4)?,
+        state: ButtonState::Pressed,
+        modifiers: Modifiers::one(Modifier::Control).with(Modifier::Shift),
+        repeat: false,
+    };
+    assert!(link.achievements_input(&[open]));
+    assert!(commands.try_recv().is_err());
+
+    outbox.scope_initialized();
+    let refreshed = outbox
+        .take_test_account_read(&mut commands, 0)
+        .and_then(|attempt| outbox.finish_test_account_read(attempt, &Response::Refused));
+    assert!(
+        refreshed.is_ok(),
+        "opening achievements during admission must send a refresh once reads are accepted: {refreshed:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn account_browser_follows_real_page_commands_before_global_secret_filtering() -> Result<(), Error>
 {
-    use crate::combat_input::PlayCommand;
-    use oteryn_client_ui::account_achievements::{
-        AchievementFilter, catalog_next_request, catalog_rows,
-    };
+    use oteryn_client_ui::account_achievements::{AchievementFilter, catalog_rows};
     let (link, mut commands, outbox) = play_channel();
     outbox.achievements_initialize();
-    crate::play::mailbox::lock(&link.mailbox)
-        .achievements
-        .catalog
-        .enabled = true;
+    {
+        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+        mailbox.achievements.catalog.enabled = true;
+        mailbox.achievements.open = true;
+    }
     link.achievements_request(Intent::Refresh);
-    assert!(matches!(
-        commands.try_recv(),
-        Ok(PlayCommand::AccountAchievements(0))
-    ));
+    let first = outbox.take_test_account_read(&mut commands, 0)?;
     let row = |i, secret| AccountAchievementRow {
         key: format!("oteryn:achievement/a{i}"),
         name: format!("Award {i}"),
@@ -168,27 +211,31 @@ fn account_browser_follows_real_page_commands_before_global_secret_filtering() -
         earned_at: 1,
         secret,
     };
-    outbox.achievements_result(&Response::Page(AccountAchievementsResult {
-        page: 0,
-        fact_count: 65,
-        total_points: 164,
-        has_more: true,
-        rows: (0..64).map(|i| row(i, false)).collect(),
-    }));
-    let next = catalog_next_request(&mut crate::play::mailbox::lock(&link.mailbox).achievements)
-        .ok_or("next page")?;
-    link.commands.send(PlayCommand::AccountAchievements(next))?;
-    assert!(matches!(
-        commands.try_recv(),
-        Ok(PlayCommand::AccountAchievements(1))
-    ));
-    outbox.achievements_result(&Response::Page(AccountAchievementsResult {
-        page: 1,
-        fact_count: 65,
-        total_points: 164,
-        has_more: false,
-        rows: vec![row(64, true)],
-    }));
+    outbox.finish_test_account_read(
+        first,
+        &Response::Page(AccountAchievementsResult {
+            page: 0,
+            fact_count: 65,
+            total_points: 164,
+            has_more: true,
+            rows: (0..64).map(|i| row(i, false)).collect(),
+        }),
+    )?;
+    crate::play::feature_local_account_achievements::view::tick(
+        &mut crate::play::mailbox::lock(&link.mailbox),
+        &link.commands,
+    );
+    let next = outbox.take_test_account_read(&mut commands, 1)?;
+    outbox.finish_test_account_read(
+        next,
+        &Response::Page(AccountAchievementsResult {
+            page: 1,
+            fact_count: 65,
+            total_points: 164,
+            has_more: false,
+            rows: vec![row(64, true)],
+        }),
+    )?;
     let mut p = link.achievements_panel();
     assert!(p.catalog.ready);
     p.catalog.filter = AchievementFilter::Secret;
@@ -200,3 +247,6 @@ fn account_browser_follows_real_page_commands_before_global_secret_filtering() -
 
 #[path = "browser.rs"]
 mod browser;
+
+#[path = "logout_exchange.rs"]
+mod logout_exchange;

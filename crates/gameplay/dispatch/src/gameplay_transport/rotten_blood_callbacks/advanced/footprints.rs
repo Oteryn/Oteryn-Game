@@ -26,17 +26,20 @@ impl super::super::RottenBloodCallbacks {
 impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
     #[cfg(test)]
     pub(crate) async fn drain_rotten_movement_callbacks(&self) {
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
-        self.resolve_rotten_movement_callbacks(&permit).await;
+        // A busy holder leaves the callbacks pending for the next drain.
+        let _pending_or_busy = self.resolve_rotten_movement_callbacks(&permit).await;
     }
     /// One scheduled source event; direct/foreground callers retain their full drain.
     pub(crate) async fn drain_rotten_movement_callback_unit(&self) {
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
-        self.resolve_rotten_movement_callbacks_inner(&permit, 1)
+        // A busy holder leaves the event pending; the source cycle schedules it again.
+        let _busy = self
+            .resolve_rotten_movement_callbacks_inner(&permit, 1)
             .await;
     }
     /// True only after every synchronous onMove and started callback has a
@@ -45,25 +48,25 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn resolve_rotten_movement_callbacks(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
-    ) -> bool {
+    ) -> Result<bool, crate::gameplay_transport::HolderBusy> {
         self.resolve_rotten_movement_callbacks_inner(permit, 32)
-            .await;
+            .await?;
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
-        !states
+        Ok(!states
             .rotten_blood_callbacks
-            .movement_callbacks_pending(&runtime)
+            .movement_callbacks_pending(&runtime))
     }
     async fn resolve_rotten_movement_callbacks_inner(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         limit: usize,
-    ) {
+    ) -> Result<(), crate::gameplay_transport::HolderBusy> {
         let Some(native) = self
             .active_generation
             .and_then(|active| active.native_gameplay())
         else {
-            return;
+            return Ok(());
         };
         for _ in 0..limit {
             let now = self.owner_now().get();
@@ -78,14 +81,14 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
                     now,
                 ) {
                     Ok(prefix) => prefix,
-                    Err(()) => return,
+                    Err(()) => return Ok(()),
                 };
                 let advanced = &mut states.rotten_blood_callbacks.advanced;
                 // Preserve the original physical movement event until a known
                 // Item receipt. No reconstruction from the mover's later pose.
                 let events = match runtime.pending_rotten_movement(16) {
                     Ok(events) => events,
-                    Err(_) => return,
+                    Err(_) => return Ok(()),
                 };
                 for event in events {
                     if prefix
@@ -104,10 +107,10 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
                     if advanced.footprints.len() >= 1024
                         || advanced.footprints.try_reserve(1).is_err()
                     {
-                        return;
+                        return Ok(());
                     }
                     let Some(room) = self.effective_rooms().gate_wire_position() else {
-                        return;
+                        return Ok(());
                     };
                     let callback = match RottenFootprintCallback::from_committed_translation(
                         &runtime, room, native, &event,
@@ -118,7 +121,7 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
                             eprintln!("SRX3_ROTTEN_MOVE_SOURCE_REFUSED {error:?}");
                             #[cfg(not(test))]
                             let _ = error;
-                            return;
+                            return Ok(());
                         }
                     };
                     advanced.footprints.push(Pending {
@@ -141,7 +144,7 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
                 let callback = if let Some(index) = selected {
                     let started = match advanced.footprints[index].callback.begin_execution(now) {
                         Ok(callback) => callback,
-                        Err(_) => return,
+                        Err(_) => return Ok(()),
                     };
                     advanced.footprints[index].callback = Arc::new(started);
                     Some(Arc::clone(&advanced.footprints[index].callback))
@@ -150,7 +153,9 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
                 };
                 (callback, prefix, super::super::context(&runtime))
             };
-            let Some(mut callback) = callback else { return };
+            let Some(mut callback) = callback else {
+                return Ok(());
+            };
             if callback.needs_intrinsic_decay_clock() {
                 let sample = match self
                     .root
@@ -158,14 +163,22 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
                     .await
                 {
                     Ok(sample) => sample,
-                    Err(_) => return,
+                    Err(crate::durability::spell_item_transaction::SpellItemError::Durability(
+                        error,
+                    )) => {
+                        if let Some(busy) = crate::durability::classify_checkout_error(&error) {
+                            return Err(busy);
+                        }
+                        return Ok(());
+                    }
+                    Err(_) => return Ok(()),
                 };
                 // Pair the fenced epoch sample with this SAME owner clock as
                 // soon as the read returns. Retain before any physical write.
                 let sampled_owner_us = self.owner_now().get();
                 let started = match callback.with_intrinsic_decay_clock(sample, sampled_owner_us) {
                     Ok(started) => Arc::new(started),
-                    Err(_) => return,
+                    Err(_) => return Ok(()),
                 };
                 let mut states = self.states.spell_states.lock().await;
                 let Some(pending) = states
@@ -175,7 +188,7 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
                     .iter_mut()
                     .find(|pending| Arc::ptr_eq(&pending.callback, &callback))
                 else {
-                    return;
+                    return Ok(());
                 };
                 pending.callback = Arc::clone(&started);
                 callback = started;
@@ -192,6 +205,15 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
                 .await
             {
                 Ok(outcome) => outcome,
+                Err(crate::durability::spell_item_transaction::SpellItemError::Durability(
+                    error,
+                )) => {
+                    // The started callback stays pending with its sampled clock.
+                    if let Some(busy) = crate::durability::classify_checkout_error(&error) {
+                        return Err(busy);
+                    }
+                    return Ok(());
+                }
                 Err(error) => {
                     #[cfg(test)]
                     eprintln!(
@@ -201,7 +223,7 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
                     );
                     #[cfg(not(test))]
                     let _ = error;
-                    return;
+                    return Ok(());
                 }
             };
             self.states.loop_ground.invalidate();
@@ -213,7 +235,7 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
                     .as_ref()
                     .is_some_and(|prefix| !prefix.current(&runtime, &states))
             {
-                return;
+                return Ok(());
             }
             let advanced = &mut states.rotten_blood_callbacks.advanced;
             let Some(index) = advanced
@@ -221,12 +243,12 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
                 .iter()
                 .position(|pending| Arc::ptr_eq(&pending.callback, &callback))
             else {
-                return;
+                return Ok(());
             };
             if let Some(event) = advanced.footprints[index].movement.as_ref()
                 && runtime.acknowledge_rotten_movement(event).is_err()
             {
-                return;
+                return Ok(());
             }
             // Existing bounded slot is reused by the next nested callback;
             // there is no fallible allocation after acknowledgement.
@@ -240,8 +262,9 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
             }
             states.owner_wake.notify_one();
             if prefix.is_some() {
-                return;
+                return Ok(());
             }
         }
+        Ok(())
     }
 }

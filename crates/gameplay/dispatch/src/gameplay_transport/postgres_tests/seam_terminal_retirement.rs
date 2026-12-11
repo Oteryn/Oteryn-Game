@@ -76,7 +76,7 @@ fn seam_terminal_retirement_retries_offline_ack_after_actor_removal_postgres() -
         maintain_ready(&h.root).await?;
 
         // A missing actor does not turn an unreadable durable row into success.
-        let held = h.root.try_issue_semantic_pass()?;
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
         assert_eq!(
             owner.expire_control_loss(deps.admitted).await,
             GraceExpiryResult::Unknown,

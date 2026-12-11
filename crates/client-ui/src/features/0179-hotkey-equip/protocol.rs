@@ -36,29 +36,59 @@ pub fn request(
     p.feedback = None;
     Some(c)
 }
-pub fn apply_result(p: &mut HotkeyEquipPanel, r: &ServerMechanicResponse) {
+/// Applies the panel result and returns the localized notice for an unsuccessful equip.
+pub fn apply_result(p: &mut HotkeyEquipPanel, r: &ServerMechanicResponse) -> Option<&'static str> {
     p.pending = false;
     if !matches!(
         r.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
-        p.feedback = Some(lfmt!("Server refused hotkey equip: {:?}", r.status));
-        return;
+    ) || (r.status == CommandStatus::DuplicateReplay && r.payload.is_empty())
+    {
+        let message = if r.status == CommandStatus::DuplicateOutcomeExpired {
+            tr!("The equip result expired. Check your equipment.")
+        } else {
+            tr!("The server refused the equip action")
+        };
+        p.feedback = Some(message.into());
+        return Some(message);
     }
     // Capability 66 appends field 15 to a refusal; the outcome codec still refuses it.
     let decoded = refusal_detail::split_refusal_detail(&r.payload)
         .ok()
         .and_then(|(payload, detail)| {
             let outcome = hotkey_equip::decode_reply(payload).ok()?;
-            (outcome != ItemMoveOutcome::Moved || detail.is_none()).then_some(outcome)
-        })
-        .ok_or(());
+            (outcome != ItemMoveOutcome::Moved || detail.is_none()).then_some((outcome, detail))
+        });
     match decoded {
-        Ok(v) => {
-            p.outcome = Some(v);
-            p.feedback = None
+        Some((outcome, detail)) => {
+            p.outcome = Some(outcome);
+            let detail = detail.map(|detail| crate::localization::tr(detail.reference_message()));
+            p.feedback = detail.map(str::to_owned);
+            detail.or_else(|| (outcome != ItemMoveOutcome::Moved).then(|| outcome_label(outcome)))
         }
-        Err(_) => p.feedback = Some(tr!("The server returned an invalid equip result").into()),
+        None => {
+            let notice = tr!("The server returned an invalid equip result");
+            p.feedback = Some(notice.into());
+            Some(notice)
+        }
+    }
+}
+
+pub fn outcome_label(outcome: ItemMoveOutcome) -> &'static str {
+    use ItemMoveOutcome::*;
+    match outcome {
+        Moved => tr!("Equipment updated"),
+        Stale => tr!("The item revision is stale; inspect the item again"),
+        TooFar => tr!("Too far away"),
+        NoBackpack => tr!("Equip a main backpack first"),
+        NoRoom => tr!("There is not enough room"),
+        NotOwner => tr!("You do not own this item"),
+        NotPickupable => tr!("You cannot take this object"),
+        NotSupported => tr!("This equip action is unavailable."),
+        Rejected => tr!("The server refused the equip action"),
+        Blocked => tr!("That item cannot be equipped or removed right now."),
+        SlotMismatch => tr!("This item does not fit this slot"),
+        RequirementNotMet => tr!("You do not meet this item’s requirements"),
     }
 }
 #[cfg(test)]
@@ -125,5 +155,6 @@ mod tests {
             p.outcome,
             Some(oteryn_client_runtime::cui3::item_view::ItemMoveOutcome::SlotMismatch)
         );
+        assert_eq!(p.feedback.as_deref(), Some(tr!("Sorry, not possible.")));
     }
 }

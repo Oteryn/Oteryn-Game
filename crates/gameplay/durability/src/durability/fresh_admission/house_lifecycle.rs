@@ -85,6 +85,16 @@ impl FreshAdmissionStore {
         tx: &mut Transaction<'_, Postgres>,
         current: GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>,
     ) -> Result<Option<AdmissionAuthorityPublicationChangeV1>> {
+        self.recovery_runtime_locked_with_access(tx, current, true)
+            .await
+    }
+
+    async fn recovery_runtime_locked_with_access(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        current: GameSessionAuthoritySnapshot<AuthenticatedTransportRefV1>,
+        require_access: bool,
+    ) -> Result<Option<AdmissionAuthorityPublicationChangeV1>> {
         let scope = match current.current_runtime_scope() {
             RuntimeScopeRefV1::Channel { .. } => current.current_runtime_scope(),
             RuntimeScopeRefV1::Instance { .. } => {
@@ -92,7 +102,9 @@ impl FreshAdmissionStore {
                     "SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid AND runtime_scope_house_key IS NOT NULL)",
                 ).bind(current.current_game_session_id().as_bytes().as_slice()).fetch_one(&mut **tx).await?;
                 if named_house {
-                    let Some(origin) = self.house_lifecycle_fence_locked(tx, current, true).await?
+                    let Some(origin) = self
+                        .house_lifecycle_fence_locked(tx, current, require_access)
+                        .await?
                     else {
                         return Ok(None);
                     };
@@ -127,6 +139,23 @@ impl FreshAdmissionStore {
         &self,
         session: GameSessionId,
     ) -> Result<Option<AdmissionAuthorityPublicationChangeV1>> {
+        self.read_recovery_runtime_publication(session, true).await
+    }
+
+    /// Origin policy for authenticating recovery of a pending House move receipt.
+    /// Only custody is required here. Re-entry still requires the live House ACL.
+    pub async fn recovery_runtime_publication_for_house_move_receipt(
+        &self,
+        session: GameSessionId,
+    ) -> Result<Option<AdmissionAuthorityPublicationChangeV1>> {
+        self.read_recovery_runtime_publication(session, false).await
+    }
+
+    async fn read_recovery_runtime_publication(
+        &self,
+        session: GameSessionId,
+        require_access: bool,
+    ) -> Result<Option<AdmissionAuthorityPublicationChangeV1>> {
         let store = self.clone();
         let backend = self.guards.backend.clone();
         let issued = backend.try_issue_root()?;
@@ -138,7 +167,9 @@ impl FreshAdmissionStore {
                             .await?;
                     super::super::db::lock_admission_relations(&mut tx).await?;
                     let current = store.current_session_locked(&mut tx, session).await?;
-                    let result = store.recovery_runtime_locked(&mut tx, current).await?;
+                    let result = store
+                        .recovery_runtime_locked_with_access(&mut tx, current, require_access)
+                        .await?;
                     super::super::admission_journal::commit_pass_transaction(tx, deadline).await?;
                     Ok(result)
                 })

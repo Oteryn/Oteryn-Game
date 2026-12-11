@@ -10,15 +10,33 @@ use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
 #[test]
 fn srx3_cloak_accepted_q6a_actual_normal_player_hit_mints_blood_once_postgres() -> TestResult {
-    cloak_case(false)
+    cloak_case(Mode::Hit)
 }
 
 #[test]
 fn srx3_cloak_blood_step_unknown_commit_delivers_hp_once_postgres() -> TestResult {
-    cloak_case(true)
+    cloak_case(Mode::Replay)
 }
 
-fn cloak_case(replay_after_commit: bool) -> TestResult {
+#[test]
+fn m06_holder_fifo_pending_cloak_blood_step_queues_when_holder_is_busy() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    cloak_case(Mode::BusyHolder)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Hit,
+    /// The blood STEP commit fails, then commits without its volatile install.
+    Replay,
+    /// The blood STEP commit fails, then the retained step meets a busy holder.
+    BusyHolder,
+}
+
+fn cloak_case(mode: Mode) -> TestResult {
+    let replay_after_commit = mode != Mode::Hit;
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -396,6 +414,13 @@ fn cloak_case(replay_after_commit: bool) -> TestResult {
                     std::sync::Arc::clone(&states.cloak_blood_steps[0])
                 };
                 sqlx::raw_sql("DROP TRIGGER boss2_blood_step_fault ON game_spell_item_receipts; DROP FUNCTION boss2_blood_step_fault();").execute(&h.pool).await?;
+                if mode == Mode::BusyHolder {
+                    owner.clock_origin = owner
+                        .clock_origin
+                        .checked_sub(std::time::Duration::from_secs(1))
+                        .ok_or("return-step pacing clock")?;
+                    busy_holder_step(&owner, player, admitted.game_session_id, direction).await?;
+                } else {
                 // Commit the genuine pending writer without its volatile install,
                 // reproducing the boundary left by a lost ACK or cancellation.
                 let permit = owner
@@ -430,7 +455,7 @@ fn cloak_case(replay_after_commit: bool) -> TestResult {
                     assert_eq!(states.cloak_blood_steps.len(), 1);
                 }
                 let permit = owner
-                    .spell_lane_permit()
+                    .optional_spell_lane_permit()
                     .await
                     .ok_or("blood receipt reconciliation")?;
                 drop(permit);
@@ -450,10 +475,11 @@ fn cloak_case(replay_after_commit: bool) -> TestResult {
                         .is_empty()
                 );
                 let permit = owner
-                    .spell_lane_permit()
+                    .optional_spell_lane_permit()
                     .await
                     .ok_or("already acknowledged blood delivery")?;
                 drop(permit);
+                }
             }
             {
                 let runtime = owner.runtime.lock().await;
@@ -483,6 +509,75 @@ fn cloak_case(replay_after_commit: bool) -> TestResult {
     eprintln!(
         "SRX3_CLOAK_BLOOD_NATIVE_ITEM_POSTGRES_EXECUTED elapsed {:?}",
         started.elapsed()
+    );
+    Ok(())
+}
+
+/// The retained blood STEP meets a busy holder: the lane entry reports the holder
+/// class (never a terminal refusal) and the next STEP queues through the FIFO.
+async fn busy_holder_step(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    player: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    entered: oteryn_protocol_oteryn::world_spatial::StepDirection,
+) -> TestResult {
+    use crate::durability::DurabilityRoot;
+    use crate::gameplay_transport::HOLDER_TICKET_REGISTERED;
+    use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
+    use std::sync::Arc;
+
+    let holder = tokio::time::timeout(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        owner.root.issue_ready_semantic_pass(),
+    )
+    .await??;
+    assert!(
+        matches!(
+            owner.try_spell_lane_permit().await.checkout_outcome(),
+            crate::gameplay_transport::CheckoutOutcome::Busy(_)
+        ),
+        "a busy holder on a retained blood STEP is the holder class"
+    );
+    let back = match entered {
+        StepDirection::East => StepDirection::West,
+        StepDirection::West => StepDirection::East,
+        StepDirection::North => StepDirection::South,
+        _ => StepDirection::North,
+    };
+    let registered = Arc::new(tokio::sync::Notify::new());
+    let leave = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
+        Arc::clone(&registered),
+        owner.ordinary_paced_step(player, session, back, None, None),
+    ));
+    tokio::pin!(leave);
+    tokio::select! {
+        biased;
+        result = &mut leave => return Err(format!(
+            "STEP ended before queueing behind the holder: {:?}", result.0.disposition
+        ).into()),
+        () = registered.notified() => {}
+    }
+    drop(
+        owner
+            .spell_lane
+            .try_acquire()
+            .ok_or("blood STEP waited for the holder while holding the Channel lane")?,
+    );
+    assert_eq!(
+        owner.states.spell_states.lock().await.cloak_blood_steps.len(),
+        1
+    );
+    holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    let (step, _) = leave.await;
+    assert_eq!(step.disposition, StepDisposition::Moved);
+    assert!(
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .cloak_blood_steps
+            .is_empty()
     );
     Ok(())
 }

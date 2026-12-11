@@ -1,8 +1,8 @@
 //! W03 personal reward collection through the existing reward-claim custody owner.
 //! The command consumes immutable entitlements and mints fresh ItemInstances together.
-//! Current owner/session/lease fences precede replay; only Content and reach are fresh-use checks.
+//! Retained outcomes verify current identity; Content and reach are fresh-use checks.
 use crate::durability::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use crate::durability::character_progression::assert_item_only_fence;
+use crate::durability::character_progression::{assert_item_only_fence, observe_item_only_fence};
 use crate::durability::db::{begin_type2_transaction, lock_admission_relations};
 use crate::durability::item_loop_move::ItemLoopContent;
 use crate::durability::item_mint::TypedDefinitionRef;
@@ -123,12 +123,13 @@ impl DurabilityRoot {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
-                    // A retained response never authorizes a displaced session, lease or node.
-                    // Reach and current Content are fresh-application checks; owner fences precede replay.
-                    if assert_item_only_fence(&mut tx, &fence, &node)
-                        .await?
-                        .is_err()
-                    {
+                    let mut receipt = store::receipt(&mut tx, fence, &request).await?;
+                    let current = if receipt.is_some() {
+                        observe_item_only_fence(&mut tx, &fence, &node).await?
+                    } else {
+                        assert_item_only_fence(&mut tx, &fence, &node).await?
+                    };
+                    if current.is_err() {
                         return Ok(Some(BossRewardCollection::refused(
                             BossRewardCollectionStatus::Rejected,
                         )));
@@ -151,8 +152,11 @@ impl DurabilityRoot {
                             BossRewardCollectionStatus::Rejected,
                         )));
                     }
-                    store::lock_command(&mut tx, request.command).await?;
-                    if let Some(result) = store::receipt(&mut tx, fence, &request).await? {
+                    if receipt.is_none() {
+                        store::lock_command(&mut tx, request.command).await?;
+                        receipt = store::receipt(&mut tx, fence, &request).await?;
+                    }
+                    if let Some(result) = receipt {
                         tx.commit(deadline).await?;
                         return Ok(Some(result));
                     }

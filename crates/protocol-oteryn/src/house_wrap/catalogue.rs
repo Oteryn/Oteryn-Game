@@ -1,5 +1,6 @@
 //! Bounded native furniture selection. UUIDs and revisions stay inside the codec.
 use super::{Action, Request};
+use crate::item_view::ItemHandle;
 
 pub const CATALOGUE_PAGE_SIZE: usize = 8;
 const MAX_PAGE: u16 = 252; // House limit 2,000 plus the supported 20-slot backpack.
@@ -40,6 +41,22 @@ impl Catalogue {
         })
     }
     pub fn encode(&self) -> Option<Vec<u8>> {
+        self.encode_for(false, |_| None)
+    }
+
+    /// Encode the capability-737 layout using handles from the recipient's item view.
+    pub fn encode_with_handles(
+        &self,
+        item_handle: impl FnMut([u8; 16]) -> Option<ItemHandle>,
+    ) -> Option<Vec<u8>> {
+        self.encode_for(true, item_handle)
+    }
+
+    fn encode_for(
+        &self,
+        with_handles: bool,
+        mut item_handle: impl FnMut([u8; 16]) -> Option<ItemHandle>,
+    ) -> Option<Vec<u8>> {
         if self.page > MAX_PAGE
             || self.acl_revision == 0
             || self.entries.len() > CATALOGUE_PAGE_SIZE
@@ -68,10 +85,26 @@ impl Catalogue {
             out.push(entry.action as u8);
             out.push(u8::try_from(entry.name.len()).ok()?);
             out.extend(entry.name.as_bytes());
+            if with_handles {
+                out.extend(
+                    item_handle(entry.item)
+                        .map_or(0, ItemHandle::get)
+                        .to_be_bytes(),
+                );
+            }
         }
         Some(out)
     }
-    pub fn decode(mut bytes: &[u8]) -> Option<Self> {
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        Self::decode_for(bytes, false).map(|(catalogue, _)| catalogue)
+    }
+
+    /// Decode the capability-737 layout. Handles are in catalogue entry order.
+    pub fn decode_with_handles(bytes: &[u8]) -> Option<(Self, Vec<Option<ItemHandle>>)> {
+        Self::decode_for(bytes, true)
+    }
+
+    fn decode_for(mut bytes: &[u8], with_handles: bool) -> Option<(Self, Vec<Option<ItemHandle>>)> {
         fn take<'a>(bytes: &mut &'a [u8], len: usize) -> Option<&'a [u8]> {
             let (head, tail) = bytes.split_at_checked(len)?;
             *bytes = tail;
@@ -96,6 +129,7 @@ impl Catalogue {
             return None;
         }
         let mut entries = Vec::with_capacity(count);
+        let mut handles = Vec::new();
         for _ in 0..count {
             let item = take(&mut bytes, 16)?.try_into().ok()?;
             let revision = u64::from_be_bytes(take(&mut bytes, 8)?.try_into().ok()?);
@@ -106,6 +140,14 @@ impl Catalogue {
             };
             let len = usize::from(*take(&mut bytes, 1)?.first()?);
             let name = std::str::from_utf8(take(&mut bytes, len)?).ok()?.to_owned();
+            if with_handles {
+                let handle =
+                    ItemHandle::new(u64::from_be_bytes(take(&mut bytes, 8)?.try_into().ok()?));
+                if handle.is_some() && handles.contains(&handle) {
+                    return None;
+                }
+                handles.push(handle);
+            }
             if entries
                 .iter()
                 .any(|entry: &CatalogueEntry| entry.item == item)
@@ -126,7 +168,7 @@ impl Catalogue {
             position,
             entries,
         };
-        (bytes.is_empty() && result.encode().is_some()).then_some(result)
+        (bytes.is_empty() && result.encode().is_some()).then_some((result, handles))
     }
 }
 
@@ -165,6 +207,55 @@ mod tests {
         assert_eq!(decode_catalogue_query(&[3, 0, 0]), Some(0));
         assert!(decode_catalogue_query(&[3, 0, 0, 0]).is_none());
         assert!(encode_catalogue_query(253).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn catalogue_handle_layout_is_negotiated_and_exact() -> Result<(), Box<dyn std::error::Error>> {
+        let entry = CatalogueEntry {
+            item: [1; 16],
+            revision: 2,
+            action: Action::Wrap,
+            name: "oven".into(),
+        };
+        let mut catalogue = Catalogue {
+            page: 0,
+            more: false,
+            acl_revision: 1,
+            position: [1, 2, 7],
+            entries: vec![entry],
+        };
+        let handle = ItemHandle::new(42);
+        let legacy = catalogue.encode().ok_or("legacy catalogue")?;
+        let extended = catalogue
+            .encode_with_handles(|_| handle)
+            .ok_or("extended catalogue")?;
+        assert_eq!(extended[..legacy.len()], legacy);
+        assert_eq!(extended[legacy.len()..], 42_u64.to_be_bytes());
+        assert_eq!(
+            Catalogue::decode_with_handles(&extended),
+            Some((catalogue.clone(), vec![handle]))
+        );
+        assert!(Catalogue::decode(&extended).is_none());
+        assert!(Catalogue::decode_with_handles(&legacy).is_none());
+        for end in legacy.len()..extended.len() {
+            assert!(Catalogue::decode_with_handles(&extended[..end]).is_none());
+        }
+        let mut second = catalogue.entries[0].clone();
+        second.item = [2; 16];
+        catalogue.entries.push(second);
+        let duplicate = catalogue
+            .encode_with_handles(|_| handle)
+            .ok_or("duplicate")?;
+        assert!(Catalogue::decode_with_handles(&duplicate).is_none());
+        let bytes = catalogue
+            .encode_with_handles(|item| if item == [1; 16] { handle } else { None })
+            .ok_or("absent handle")?;
+        assert_eq!(bytes[bytes.len() - 8..], [0; 8]);
+        assert_eq!(
+            Catalogue::decode_with_handles(&bytes),
+            Some((catalogue, vec![handle, None]))
+        );
         Ok(())
     }
 }

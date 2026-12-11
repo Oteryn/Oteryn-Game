@@ -259,6 +259,26 @@ fn e2e_n07c_replays_kill_facts_into_the_analyser_selector() -> Result<(), Error>
 }
 
 #[test]
+// DEFECT L13-271: expected Catalogue/party analyser frames retain distinct actor attribution and every occurrence exactly once; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn delayed_loot_stat_converges_with_attributed_occurrences_exactly_once_observed_defect_l13_271() -> Result<(), Error> {
+    // audit row L13-271
+    use oteryn_protocol_oteryn::analyser::{decode_analyser_fact, encode_analyser_fact};
+    let facts = [
+        AnalyserFact::Experience { raw: 100, gained: 125 },
+        AnalyserFact::SupplyUsed(AnalyserItemCount { item_type: NonZeroU32::MIN, count: NonZeroU16::MIN }),
+        AnalyserFact::Impact(AnalyserImpact::Damage { value: NonZeroU32::new(30).ok_or("impact")?, element: DamageElement::Physical }),
+        AnalyserFact::KillLoot { race: NonZeroU32::new(7), corpse_items: vec![AnalyserItemCount { item_type: NonZeroU32::new(2).ok_or("item")?, count: NonZeroU16::MIN }], gold: 9 },
+    ];
+    let decoded = facts.iter().map(|fact| encode_analyser_fact(fact).and_then(|bytes| decode_analyser_fact(&bytes))).collect::<Result<Vec<_>, _>>().map_err(|error| format!("{error:?}"))?;
+    let (link, _, outbox) = play_channel();
+    outbox.analyser_initialize(true);
+    outbox.push(vec![delta(decoded[..3].to_vec(), 2), delta(decoded[3..].to_vec(), 3)]);
+    let panel = link.analyser_panel();
+    assert_eq!((panel.raw_xp, panel.gained_xp, panel.supplies, panel.damage, panel.gold, panel.loot_items), (100, 125, 1, 30, 9, 1));
+    Ok(())
+}
+
+#[test]
 fn attributed_capture_retains_attacker_and_requires_selection() -> Result<(), Error> {
     use oteryn_session::analyser_transport::encode_attributed_analyser_fact;
     let attacker = oteryn_protocol_oteryn::world_spatial_entities::EntityRef {

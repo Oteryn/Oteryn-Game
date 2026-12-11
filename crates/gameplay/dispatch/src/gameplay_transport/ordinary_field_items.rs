@@ -281,6 +281,6 @@ pub fn select_source_field_id(
         mode == crate::durability::spell_field_policy::FieldWorldType::NoPvp,
     )
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "ordinary_field_items_tests.rs"]
 mod tests;

@@ -1,0 +1,1283 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NodeCommand",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "character.item.compensate"
+        },
+        "params": {
+          "$ref": "#/$defs/CompensationParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "character.item.confiscate"
+        },
+        "params": {
+          "$ref": "#/$defs/ConfiscationParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "character.rename.staff"
+        },
+        "params": {
+          "$ref": "#/$defs/StaffRenameParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "character.rescue.teleport"
+        },
+        "params": {
+          "$ref": "#/$defs/CharacterRescueParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "character.session.disconnect"
+        },
+        "params": {
+          "$ref": "#/$defs/CharacterDisconnectParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "character.transfer.placement"
+        },
+        "params": {
+          "$ref": "#/$defs/PlacementParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "node.drain"
+        },
+        "params": {
+          "$ref": "#/$defs/ReadParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "player.gm.grant"
+        },
+        "params": {
+          "$ref": "#/$defs/GmGrantParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "player.kick"
+        },
+        "params": {
+          "$ref": "#/$defs/KickParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "player.message"
+        },
+        "params": {
+          "$ref": "#/$defs/MessageParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "player.stats.set"
+        },
+        "params": {
+          "$ref": "#/$defs/StatsSetParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "player.teleport"
+        },
+        "params": {
+          "$ref": "#/$defs/TeleportParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "world.broadcast"
+        },
+        "params": {
+          "$ref": "#/$defs/MessageParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "world.broadcast.publish"
+        },
+        "params": {
+          "$ref": "#/$defs/BroadcastPublishParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "world.motd.set"
+        },
+        "params": {
+          "$ref": "#/$defs/MotdParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "world.restart"
+        },
+        "params": {
+          "$ref": "#/$defs/RestartParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "world.save_now"
+        },
+        "params": {
+          "$ref": "#/$defs/ReadParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "world.state.set"
+        },
+        "params": {
+          "$ref": "#/$defs/WorldStateParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    }
+  ],
+  "$defs": {
+    "BroadcastAudience": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "channel_id": {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "CHANNEL"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "channel_id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "WORLD"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "BroadcastMessage": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "TEXT"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "text"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "TEMPLATE"
+            },
+            "substitutions": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "template_id": {
+              "type": "string"
+            },
+            "template_revision": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "template_id",
+            "template_revision",
+            "substitutions"
+          ]
+        }
+      ]
+    },
+    "BroadcastPublishParams": {
+      "type": "object",
+      "properties": {
+        "audience": {
+          "$ref": "#/$defs/BroadcastAudience"
+        },
+        "broadcast_expires_at": {
+          "type": "string"
+        },
+        "expected_topology_revision": {
+          "type": "string"
+        },
+        "locale": {
+          "type": "string"
+        },
+        "message": {
+          "$ref": "#/$defs/BroadcastMessage"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "starts_at": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "audience",
+        "locale",
+        "message",
+        "starts_at",
+        "broadcast_expires_at",
+        "expected_topology_revision"
+      ]
+    },
+    "CharacterDisconnectParams": {
+      "type": "object",
+      "properties": {
+        "active_session_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "channel_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "expected_session_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 43,
+          "minLength": 43,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "session_generation": {
+          "$ref": "#/$defs/SessionGeneration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "channel_id",
+        "active_session_id",
+        "session_generation",
+        "expected_session_revision"
+      ]
+    },
+    "CharacterRescueParams": {
+      "type": "object",
+      "properties": {
+        "channel_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "destination_policy_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "expected_location_revision": {
+          "$ref": "#/$defs/LocationRevision"
+        },
+        "expected_session_generation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionGeneration"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "preview_digest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RescuePreviewDigest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "safe_destination_id": {
+          "$ref": "#/$defs/SafeDestinationId"
+        },
+        "stuck_evidence_ref": {
+          "$ref": "#/$defs/EvidenceReference"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "channel_id",
+        "expected_location_revision",
+        "stuck_evidence_ref",
+        "safe_destination_id",
+        "destination_policy_revision"
+      ]
+    },
+    "CompensationParams": {
+      "type": "object",
+      "properties": {
+        "definition_revision": {
+          "type": "string"
+        },
+        "expected_inventory_revision": {
+          "type": "string"
+        },
+        "expected_loss_revision": {
+          "type": "string"
+        },
+        "item_definition_key": {
+          "type": "string"
+        },
+        "line_id": {
+          "type": "string"
+        },
+        "loss_id": {
+          "type": "string"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provenance_ref": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "integer",
+          "format": "uint32",
+          "maximum": 100,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "expected_inventory_revision",
+        "item_definition_key",
+        "definition_revision",
+        "quantity",
+        "provenance_ref",
+        "line_id",
+        "loss_id",
+        "expected_loss_revision"
+      ]
+    },
+    "ConfiscationParams": {
+      "type": "object",
+      "properties": {
+        "custody_location": {
+          "$ref": "#/$defs/ConfiscationSource"
+        },
+        "definition_revision": {
+          "type": "string"
+        },
+        "expected_custody_revision": {
+          "type": "string"
+        },
+        "expected_inventory_revision": {
+          "type": "string"
+        },
+        "item_definition_key": {
+          "type": "string"
+        },
+        "item_instance_id": {
+          "type": "string"
+        },
+        "line_id": {
+          "type": "string"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provenance_ref": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "integer",
+          "format": "uint32",
+          "maximum": 100,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "expected_inventory_revision",
+        "item_definition_key",
+        "definition_revision",
+        "quantity",
+        "provenance_ref",
+        "line_id",
+        "item_instance_id",
+        "custody_location",
+        "expected_custody_revision"
+      ]
+    },
+    "ConfiscationSource": {
+      "type": "string",
+      "enum": [
+        "character_backpack"
+      ]
+    },
+    "CoordinateDestination": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/Coordinates"
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "position"
+      ]
+    },
+    "Coordinates": {
+      "type": "string",
+      "enum": [
+        "coordinates"
+      ]
+    },
+    "CountdownSeconds": {
+      "type": "integer",
+      "format": "uint16",
+      "maximum": 3600,
+      "minimum": 1
+    },
+    "EnforcementId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "EvidenceReference": {
+      "type": "string",
+      "maxLength": 160,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$"
+    },
+    "GmGrantParams": {
+      "type": "object",
+      "properties": {
+        "expected_roster_revision": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "grant_expires_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "preview_digest": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+        },
+        "principal": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.@-]{1,64}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "principal",
+        "expected_roster_revision",
+        "grant_expires_at"
+      ]
+    },
+    "KickParams": {
+      "type": "object",
+      "properties": {
+        "expected_game_session_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expected_session_generation": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "expected_session_generation"
+      ]
+    },
+    "LocationRevision": {
+      "type": "string",
+      "maxLength": 41,
+      "pattern": "^[1-9][0-9]{0,19}:[1-9][0-9]{0,19}$"
+    },
+    "MessageParams": {
+      "type": "object",
+      "properties": {
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "$ref": "#/$defs/MessageText"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ]
+    },
+    "MessageText": {
+      "type": "string",
+      "maxLength": 255,
+      "minLength": 1
+    },
+    "MotdParams": {
+      "type": "object",
+      "properties": {
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "$ref": "#/$defs/MotdText"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ]
+    },
+    "MotdText": {
+      "type": "string",
+      "maxLength": 255,
+      "minLength": 0
+    },
+    "NamelockRef": {
+      "type": "object",
+      "properties": {
+        "decision_revision": {
+          "type": "string"
+        },
+        "sanction_stream_id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sanction_stream_id",
+        "decision_revision"
+      ]
+    },
+    "PlacementAuthorization": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "consent_expires_at_ms": {
+              "$ref": "#/$defs/UnixMillis"
+            },
+            "consent_ref": {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            "consented_at_ms": {
+              "$ref": "#/$defs/UnixMillis"
+            },
+            "owner_authenticated_at_ms": {
+              "$ref": "#/$defs/UnixMillis"
+            },
+            "profile": {
+              "type": "string",
+              "const": "owner_consent"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "profile",
+            "consent_ref",
+            "owner_authenticated_at_ms",
+            "consented_at_ms",
+            "consent_expires_at_ms"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "profile": {
+              "type": "string",
+              "const": "staff_repair"
+            },
+            "repair_decision_ref": {
+              "$ref": "#/$defs/EnforcementId"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "profile",
+            "repair_decision_ref"
+          ]
+        }
+      ]
+    },
+    "PlacementMove": {
+      "description": "Placement shape is closed independently of the native Character Service v2.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string",
+              "const": "TransferCharacterChannel"
+            },
+            "expected_from_channel_id": {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            "target_channel_id": {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            "world_id": {
+              "$ref": "#/$defs/EnforcementId"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "command",
+            "world_id",
+            "expected_from_channel_id",
+            "target_channel_id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string",
+              "const": "TransferCharacterWorld"
+            },
+            "expected_from_world_id": {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            "target_world_id": {
+              "$ref": "#/$defs/EnforcementId"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "command",
+            "expected_from_world_id",
+            "target_world_id"
+          ]
+        }
+      ]
+    },
+    "PlacementParams": {
+      "type": "object",
+      "properties": {
+        "account_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "authorization": {
+          "$ref": "#/$defs/PlacementAuthorization"
+        },
+        "capacity_reservation_ref": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "character_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "expected_character_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "expected_lifecycle_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "placement": {
+          "$ref": "#/$defs/PlacementMove"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "transfer_operation_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "transfer_policy_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "account_id",
+        "character_id",
+        "transfer_operation_id",
+        "expected_character_revision",
+        "expected_lifecycle_revision",
+        "capacity_reservation_ref",
+        "transfer_policy_revision",
+        "authorization",
+        "placement"
+      ]
+    },
+    "Position": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "y": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "z": {
+          "type": "integer",
+          "format": "int32"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "z"
+      ]
+    },
+    "ReadParams": {
+      "type": "object",
+      "properties": {
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "RescuePreviewDigest": {
+      "type": "string",
+      "maxLength": 43,
+      "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+    },
+    "RestartParams": {
+      "type": "object",
+      "properties": {
+        "countdown_seconds": {
+          "$ref": "#/$defs/CountdownSeconds"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "countdown_seconds"
+      ]
+    },
+    "SafeDestinationId": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_-]*$"
+    },
+    "SessionGeneration": {
+      "description": "A positive session generation, represented as a string to cover the full u64 range.",
+      "type": "string",
+      "maxLength": 20,
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "StaffRenameParams": {
+      "type": "object",
+      "properties": {
+        "evidence_ref": {
+          "type": "string"
+        },
+        "expected_character_revision": {
+          "type": "string"
+        },
+        "namelock_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NamelockRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "requested_name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "expected_character_revision",
+        "requested_name",
+        "evidence_ref"
+      ]
+    },
+    "StatChanges": {
+      "type": "object",
+      "properties": {
+        "blessings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "capacity_centi_ounces": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "health": {
+          "type": "integer",
+          "format": "int32",
+          "minimum": 1
+        },
+        "magic": {
+          "$ref": "#/$defs/StatMagic"
+        },
+        "mana": {
+          "type": "integer",
+          "format": "int32",
+          "minimum": 0
+        },
+        "progression": {
+          "$ref": "#/$defs/StatProgression"
+        },
+        "skills": {
+          "$ref": "#/$defs/StatSkills"
+        },
+        "stamina_minutes": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 2520,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "minProperties": 1
+    },
+    "StatMagic": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 1000,
+          "minimum": 0
+        },
+        "mana_spent": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,18})$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "mana_spent"
+      ]
+    },
+    "StatProgression": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        },
+        "total_experience": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,18})$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "total_experience"
+      ]
+    },
+    "StatSkill": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 1000,
+          "minimum": 10
+        },
+        "tries": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,18})$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "tries"
+      ]
+    },
+    "StatSkills": {
+      "type": "object",
+      "properties": {
+        "axe": {
+          "$ref": "#/$defs/StatSkill"
+        },
+        "club": {
+          "$ref": "#/$defs/StatSkill"
+        },
+        "distance": {
+          "$ref": "#/$defs/StatSkill"
+        },
+        "fishing": {
+          "$ref": "#/$defs/StatSkill"
+        },
+        "fist": {
+          "$ref": "#/$defs/StatSkill"
+        },
+        "shielding": {
+          "$ref": "#/$defs/StatSkill"
+        },
+        "sword": {
+          "$ref": "#/$defs/StatSkill"
+        }
+      },
+      "additionalProperties": false,
+      "minProperties": 1
+    },
+    "StatsSetParams": {
+      "type": "object",
+      "properties": {
+        "changes": {
+          "$ref": "#/$defs/StatChanges"
+        },
+        "expected_character_revision": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,19}$"
+        },
+        "preview_digest": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "expected_character_revision",
+        "changes"
+      ]
+    },
+    "TeleportDestination": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TempleDestination"
+        },
+        {
+          "$ref": "#/$defs/CoordinateDestination"
+        }
+      ]
+    },
+    "TeleportParams": {
+      "type": "object",
+      "properties": {
+        "destination": {
+          "$ref": "#/$defs/TeleportDestination"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "destination"
+      ]
+    },
+    "Temple": {
+      "type": "string",
+      "enum": [
+        "temple"
+      ]
+    },
+    "TempleDestination": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/Temple"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ]
+    },
+    "UnixMillis": {
+      "type": "integer",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0
+    },
+    "WorldState": {
+      "type": "string",
+      "enum": [
+        "open",
+        "closed",
+        "maintenance"
+      ]
+    },
+    "WorldStateParams": {
+      "type": "object",
+      "properties": {
+        "expected_revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kick_sessions": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/WorldState"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "state"
+      ]
+    }
+  }
+}

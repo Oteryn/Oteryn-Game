@@ -2,20 +2,95 @@
 use super::super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::super::character_progression::CurrentCharacterGameplayFence;
 use super::super::db::{
-    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+    begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
+    lock_admission_relations,
 };
-use super::super::item_transfer::ItemWeightLookup;
+use super::super::house_hireling::{MAX_HIRELINGS, fence::assert_inventory_fence};
+use super::super::item_transfer::{CurrentCharacterItemFence, ItemWeightLookup};
 use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::{DurabilityError, DurabilityRoot};
 use super::codec::PurchaseRequest;
 use super::hireling_model::{HirelingStoreAction, HirelingStorePurchase};
-use super::purchase::{lock_request, record_request};
+use super::purchase::{lock_request, lock_request_id, record_request};
 use super::storage::{
     PurchaseRequestState, StoreDurabilityError, account_matches, assert_store_fence,
 };
 use sqlx::{Postgres, Row, Transaction};
 
+pub struct HirelingStoreTargets {
+    pub hirelings: Vec<([u8; 16], String)>,
+    /// No purchase journal exists for this character and immutable request ID.
+    pub unsubmitted: bool,
+}
+
 impl DurabilityRoot {
+    /// A fresh selector uses the owned list. A retained purchase allows only the
+    /// identity bound by checkout, including after a complete debit and delivery.
+    pub async fn read_hireling_store_targets(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        origin_channel: [u8; 16],
+        purchase_id: [u8; 16],
+    ) -> Result<HirelingStoreTargets, DurabilityError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    // Wait for any original reservation before proving its absence.
+                    lock_request_id(&mut tx, purchase_id).await?;
+                    if !assert_inventory_fence(&mut tx, &node, &fence, origin_channel).await? {
+                        return Err(DurabilityError::InvalidStoredState);
+                    }
+                    // Reservations and delivery receipts reference this immutable journal.
+                    let unsubmitted = sqlx::query_scalar(
+                        "SELECT NOT EXISTS (SELECT 1 FROM store_purchase_requests
+                         WHERE purchase_request_id=encode($1,'hex')::uuid
+                           AND character_id=encode($2,'hex')::uuid)",
+                    )
+                    .bind(purchase_id.as_slice())
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    let rows: Vec<(sqlx::types::Uuid, String)> = sqlx::query_as(
+                        "WITH reserved AS (
+                            SELECT hireling_id FROM game_hireling_store_reservations
+                            WHERE purchase_request_id=encode($1,'hex')::uuid
+                              AND character_id=encode($2,'hex')::uuid AND hireling_id IS NOT NULL
+                         )
+                         SELECT r.hireling_id, COALESCE(h.name, 'Previously selected Hireling')
+                         FROM reserved r LEFT JOIN game_house_hirelings h
+                           ON h.hireling_id=r.hireling_id AND h.owner_character_id=encode($2,'hex')::uuid
+                         UNION ALL
+                         SELECT h.hireling_id, h.name FROM game_house_hirelings h
+                         WHERE h.owner_character_id=encode($2,'hex')::uuid
+                           AND NOT EXISTS (SELECT 1 FROM reserved)
+                         ORDER BY hireling_id LIMIT 11",
+                    )
+                    .bind(purchase_id.as_slice())
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .fetch_all(&mut *tx)
+                    .await?;
+                    if rows.len() > MAX_HIRELINGS {
+                        return Err(DurabilityError::InvalidStoredState);
+                    }
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(HirelingStoreTargets {
+                        hirelings: rows.into_iter().map(|(id, name)| (*id.as_bytes(), name)).collect(),
+                        unsubmitted,
+                    })
+                })
+            })
+            .await
+    }
+
     /// Reserve a slot/unlock/target before Platform may debit. An uncertain request keeps its
     /// reservation until that same immutable id receives a terminal Platform answer.
     #[allow(

@@ -371,6 +371,6 @@ pub(in crate::gameplay_transport) fn third_policy(
         .third_policy(runtime, issuer, target, now)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "taints_retained_tests.rs"]
 mod retained_tests;

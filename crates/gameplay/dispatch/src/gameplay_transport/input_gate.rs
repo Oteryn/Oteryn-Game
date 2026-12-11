@@ -7,8 +7,7 @@
 //! begins meanwhile. A closed gate refuses new work; it never reopens (a stopping node is not
 //! resumed).
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
+use oteryn_foundation::CancellationToken;
 use tokio::sync::{RwLock, RwLockReadGuard};
 
 /// Held while one admission or one command runs; releases the gate's drain on drop.
@@ -23,7 +22,7 @@ impl InputPermit<'_> {
 
 #[derive(Debug, Default)]
 pub struct InputGate {
-    closed: AtomicBool,
+    closed: CancellationToken,
     running: RwLock<()>,
 }
 
@@ -33,25 +32,34 @@ impl InputGate {
     /// always drained by it.
     pub async fn enter(&self) -> Option<InputPermit<'_>> {
         // A closed gate refuses at once instead of queuing behind the drain.
-        if self.closed.load(Ordering::Acquire) {
+        if self.closed.is_cancelled() {
             return None;
         }
         let guard = self.running.read().await;
-        if self.closed.load(Ordering::Acquire) {
+        if self.closed.is_cancelled() {
             return None;
         }
         Some(InputPermit(Some(guard)))
     }
 
+    #[cfg(test)]
+    pub(super) async fn hold_test_writer(&self) -> impl Drop + '_ {
+        self.running.write().await
+    }
+
+    pub(super) async fn closed(&self) {
+        self.closed.cancelled().await;
+    }
+
     /// Close the gate, then wait until every permit granted before is released. New work is
     /// refused from the first instruction on; the node bounds this wait with its flush budget.
     pub async fn quiesce(&self) {
-        self.closed.store(true, Ordering::Release);
+        self.closed.cancel();
         drop(self.running.write().await);
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod tests {
     use std::time::Duration;

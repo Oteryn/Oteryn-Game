@@ -12,7 +12,7 @@ fn panel() -> ImbuePanel {
             slot_count: 2,
             applied: vec![imbuement::AppliedImbuement {
                 slot: 0,
-                family: 1,
+                family: 3,
                 tier: 2,
                 remaining_ms: 123_000,
             }],
@@ -129,7 +129,7 @@ fn render_fixture(mut commands: Commands, skins: Res<Skins>, panel: Res<TestPane
         &skins,
         0,
         1,
-        &panel.0,
+        (&panel.0, None),
         &[],
         &Selection {
             offer: Some(panel.0.offer),
@@ -188,7 +188,7 @@ fn click(owner: &HostOwner, state: &mut State, kind: Kind) {
 #[test]
 fn imbuing_shortcut_requests_window_and_respects_input_fence() -> TestResult {
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
-    let (mut owner, mut commands, _) = host()?;
+    let (mut owner, mut commands, outbox) = host()?;
     owner
         .play
         .as_ref()
@@ -204,10 +204,10 @@ fn imbuing_shortcut_requests_window_and_respects_input_fence() -> TestResult {
     owner.route_input(std::slice::from_ref(&key), true);
     assert!(commands.try_recv().is_err());
     owner.route_input(&[key], false);
-    let crate::combat_input::PlayCommand::Imbue(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_imbue_request(commands.try_recv()?) else {
         return Err("query missing".into());
     };
-    assert_eq!(command.0.action, imbuement::ImbuementAction::Query);
+    assert_eq!(command.action, imbuement::ImbuementAction::Query);
     assert!(owner.play.as_ref().ok_or("play")?.link.imbue_panel().open);
     Ok(())
 }
@@ -228,11 +228,11 @@ fn imbuing_commands_require_confirmation_and_show_result() -> TestResult {
     assert!(commands.try_recv().is_err());
     click(&owner, &mut state, Kind::Clear);
     click(&owner, &mut state, Kind::Confirm);
-    let crate::combat_input::PlayCommand::Imbue(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_imbue_request(commands.try_recv()?) else {
         return Err("clear missing".into());
     };
     assert_eq!(
-        command.0.action,
+        command.action,
         imbuement::ImbuementAction::Clear { slot: 0 }
     );
     publish(&outbox, &panel());
@@ -244,11 +244,11 @@ fn imbuing_commands_require_confirmation_and_show_result() -> TestResult {
     click(&owner, &mut state, Kind::Apply);
     assert!(commands.try_recv().is_err());
     click(&owner, &mut state, Kind::Confirm);
-    let crate::combat_input::PlayCommand::Imbue(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_imbue_request(commands.try_recv()?) else {
         return Err("apply missing".into());
     };
     assert_eq!(
-        command.0.action,
+        command.action,
         imbuement::ImbuementAction::Apply {
             slot: 1,
             imbuement: 0
@@ -263,6 +263,42 @@ fn imbuing_commands_require_confirmation_and_show_result() -> TestResult {
         }),
     });
     assert_eq!(link.imbue_panel().feedback, Some("Insufficient funds"));
+    Ok(())
+}
+
+#[test]
+fn recovered_imbuement_snapshot_shows_one_committed_apply_without_pending_confirmation()
+-> TestResult {
+    // audit row L12-191
+    let (owner, mut commands, outbox) = host()?;
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    link.imbue_item(NonZeroU64::MIN);
+    link.open_imbue();
+    let _query = commands.try_recv()?;
+    let mut recovered = panel();
+    recovered.window.as_mut().ok_or("window")?.applied = vec![imbuement::AppliedImbuement {
+        slot: 1,
+        family: 1,
+        tier: 2,
+        remaining_ms: 600_000,
+    }];
+    publish(&outbox, &recovered);
+    let actual = link.imbue_panel();
+    assert_eq!(actual.window.as_ref().ok_or("window")?.applied.len(), 1);
+    assert!(!actual.pending);
+    assert!(
+        commands.try_recv().is_err(),
+        "snapshot must not replay the paid mutation"
+    );
+    recovered.window.as_mut().ok_or("window")?.applied.clear();
+    publish(&outbox, &recovered);
+    let removed = link.imbue_panel();
+    assert!(removed.window.as_ref().ok_or("window")?.applied.is_empty());
+    assert!(!removed.pending);
+    assert!(
+        commands.try_recv().is_err(),
+        "authoritative removal must not replay the clear command"
+    );
     Ok(())
 }
 #[test]
@@ -424,7 +460,239 @@ fn parity_a_apply_case() -> TestResult {
     click(&owner, &mut state, Kind::Apply);
     click(&owner, &mut state, Kind::Confirm);
     assert!(
-        matches!(commands.try_recv()?, crate::combat_input::PlayCommand::Imbue(command) if matches!(command.0.action, imbuement::ImbuementAction::Apply { slot: 1, imbuement: 0 }))
+        outbox
+            .fixture_imbue_request(commands.try_recv()?)
+            .is_some_and(|command| matches!(
+                command.action,
+                imbuement::ImbuementAction::Apply {
+                    slot: 1,
+                    imbuement: 0
+                }
+            ))
     );
     Ok(())
+}
+
+mod affordability;
+
+#[derive(Resource)]
+struct ShrineWidgetFixture {
+    panel: ImbuePanel,
+    items: Vec<ItemEntry>,
+    selection: Selection,
+}
+
+fn render_shrine_widget(
+    mut commands: Commands,
+    skins: Res<Skins>,
+    fixture: Res<ShrineWidgetFixture>,
+) {
+    widgets::build(
+        &mut commands,
+        &skins,
+        0,
+        1,
+        (&fixture.panel, None),
+        &fixture.items,
+        &fixture.selection,
+    );
+}
+
+fn shrine_widget_text(fixture: ShrineWidgetFixture) -> Vec<String> {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .insert_resource(fixture)
+        .add_systems(
+            Startup,
+            (crate::bevy_shell::ui::setup, render_shrine_widget).chain(),
+        );
+    app.update();
+    let world = app.world_mut();
+    world
+        .query::<&Text>()
+        .iter(world)
+        .map(|text| text.0.clone())
+        .collect()
+}
+
+#[test]
+fn shrine_widget_distinguishes_scroll_inscription() {
+    let mut panel = panel();
+    if let Some(window) = &mut panel.window {
+        window.slot_count = 1;
+        window.applied.clear();
+    }
+    let mut selection = Selection {
+        slot: Some(0),
+        offer: Some(0),
+        ..Default::default()
+    };
+    selection.intent(&panel, Kind::Apply);
+    let scroll = ItemEntry {
+        appearance_id: 51_442,
+        handle: ItemHandle::MIN,
+        item_definition_ref: std::num::NonZeroU32::MIN,
+        count: std::num::NonZeroU32::MIN,
+        sub_type: 0,
+    };
+    let output = shrine_widget_text(ShrineWidgetFixture {
+        panel: panel.clone(),
+        items: vec![scroll],
+        selection,
+    });
+    assert!(
+        output
+            .iter()
+            .any(|text| text.contains("Blank imbuement scroll"))
+    );
+    assert!(
+        output
+            .iter()
+            .any(|text| text.contains("Inscribe") && text.contains("500 gold"))
+    );
+
+    oteryn_client_ui::imbue::apply_result(
+        &mut panel,
+        &oteryn_client_runtime::imbue::ImbueResponse {
+            status: oteryn_client_runtime::imbue::CommandStatus::Accepted,
+            reply: Some(imbuement::ImbuementReply {
+                result: imbuement::ImbuementResult::Ok,
+                window: None,
+            }),
+            success: vec![],
+        },
+    );
+    let filled_scroll = ItemEntry {
+        appearance_id: 51_742,
+        ..scroll
+    };
+    let output = shrine_widget_text(ShrineWidgetFixture {
+        panel,
+        items: vec![filled_scroll],
+        selection: Selection::default(),
+    });
+    assert!(
+        output
+            .iter()
+            .any(|text| text == "Imbuement scroll created.")
+    );
+    assert!(output.iter().all(|text| !text.contains("updated slots")));
+}
+
+#[test]
+fn shrine_widget_shows_material_name_and_quantity() {
+    let mut panel = panel();
+    panel.details = Some(oteryn_client_runtime::imbuement_details::Reply {
+        item: ItemHandle::MIN,
+        quotes: vec![oteryn_client_runtime::imbuement_details::Quote {
+            family: 1,
+            tier: 2,
+            gold: 500,
+            requires_premium: false,
+            recipe_available: true,
+            success_percent: 75,
+            materials: vec![oteryn_client_runtime::imbuement_details::Material {
+                definition_key: "oteryn:item.tibia.i11466".into(),
+                quantity: 4,
+            }],
+        }],
+    });
+    let output = shrine_widget_text(ShrineWidgetFixture {
+        panel,
+        items: vec![],
+        selection: Selection {
+            offer: Some(0),
+            ..Default::default()
+        },
+    });
+    assert!(
+        output
+            .iter()
+            .any(|text| text == "4 × Flask of Embalming Fluid")
+    );
+}
+
+#[test]
+fn imbuing_shrine_only_offers_direct_backpack_items() -> TestResult {
+    use oteryn_client_runtime::depot::{CharacterInventory, ItemEntry, Items};
+
+    let (owner, mut commands, outbox) = host()?;
+    let direct = ItemEntry {
+        appearance_id: 1,
+        handle: 2.try_into()?,
+        item_definition_ref: 1.try_into()?,
+        count: 1.try_into()?,
+        sub_type: 0,
+    };
+    let backpack = ItemEntry {
+        handle: 1.try_into()?,
+        ..direct
+    };
+    let nested = ItemEntry {
+        handle: 3.try_into()?,
+        ..direct
+    };
+    outbox.bevy_depot_items(Items {
+        inventory: CharacterInventory {
+            main_backpack: Some(backpack),
+            entries: vec![direct],
+            equipment: vec![],
+        },
+        views: vec![nested],
+        containers_selected: true,
+    });
+    owner.play.as_ref().ok_or("play")?.link.open_imbue();
+
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .insert_non_send(owner)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    install(&mut app);
+    app.update();
+    let items = app
+        .world_mut()
+        .query::<(Entity, &Control)>()
+        .iter(app.world())
+        .filter_map(|(entity, control)| match control.kind {
+            Kind::Item(handle) => Some((entity, handle)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(!items.iter().any(|(_, handle)| *handle == nested.handle));
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].1, direct.handle);
+
+    let owner = app.world().non_send::<HostOwner>();
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    assert!(!link.imbue_carried_item(nested.handle));
+    assert!(commands.try_recv().is_err());
+    app.world_mut().trigger(Activate { entity: items[0].0 });
+    let Some(query) = outbox.fixture_imbue_request(commands.try_recv()?) else {
+        return Err("shrine query missing".into());
+    };
+    assert_eq!(query.item, direct.handle);
+    Ok(())
+}
+
+impl crate::play::PlayLink {
+    pub(crate) fn fixture_activate_bound_imbue_apply(self) -> Result<Self, String> {
+        let mut owner = HostOwner::new(None).map_err(|error| error.to_string())?;
+        let view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(101, 200), 7, &[])
+            .map_err(|error| error.to_string())?;
+        owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link: self });
+        owner.phase = Phase::Playing;
+        let mut state = current(&owner);
+        click(&owner, &mut state, Kind::Slot(0));
+        click(&owner, &mut state, Kind::Offer(0));
+        click(&owner, &mut state, Kind::Apply);
+        if state.selection.confirmation.is_none() {
+            return Err("Apply did not open the shrine confirmation".into());
+        }
+        click(&owner, &mut state, Kind::Confirm);
+        Ok(owner.play.take().ok_or("active shrine play")?.link)
+    }
 }

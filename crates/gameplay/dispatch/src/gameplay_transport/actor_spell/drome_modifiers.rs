@@ -110,7 +110,7 @@ impl ChannelSpellStates {
             crate::player_lethal::PlayerHitKind::Mitigated,
             now,
             oteryn_protocol_oteryn::analyser::AnalyserDamageSource::Creature(None),
-            true,
+            super::PlayerHitOrigin::DirectHealth,
             // Current-HP arena hazards have no creature caster.
             None,
         )

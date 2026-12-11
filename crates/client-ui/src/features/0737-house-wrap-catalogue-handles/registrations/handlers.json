@@ -1,0 +1,22 @@
+{
+  "mechanic": "0737-house-wrap-catalogue-handles",
+  "kind": "handlers",
+  "id": "0737-house-wrap-catalogue-handles-handler",
+  "status": "supported",
+  "commands": [],
+  "direction": "client_to_server",
+  "capability": 737,
+  "entry_owner": "native",
+  "entry": "features/0207-house-furniture-wrap/protocol.rs::command",
+  "test": "bevy_shell/gameplay_dialogs/furniture_tests.rs::wrap_context_matches_clicked_catalogue_handle_and_reports_stale",
+  "shared_commands": [
+    402
+  ],
+  "not_applicable": {
+    "state": "The furniture catalogue retains the session handles for its current page.",
+    "protocol": "The negotiated catalogue and mutation carry item handles.",
+    "view": "The furniture form shows the catalogue and the clicked item status.",
+    "input": "The Bevy context action selects the furniture by the clicked handle.",
+    "settings": "The layout follows session negotiation."
+  }
+}

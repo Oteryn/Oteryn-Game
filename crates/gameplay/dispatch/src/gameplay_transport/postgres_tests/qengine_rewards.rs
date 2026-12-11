@@ -16,7 +16,7 @@ fn qengine_rewards_knight_outfit() -> TestResult {
 }
 #[test]
 fn qengine_rewards_deepling_outfit() -> TestResult {
-    scenario("qengine-rewards-deepling")
+    super::qengine_rewards_fixtures::scenario_on_large_stack("qengine-rewards-deepling")
 }
 #[test]
 fn qengine_rewards_hallowed_ground_exchange() -> TestResult {

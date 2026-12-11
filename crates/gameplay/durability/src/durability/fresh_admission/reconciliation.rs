@@ -3,8 +3,16 @@ impl FreshAdmissionStore {
         &self,
         original: &FreshAdmissionOperationV1,
     ) -> Result<FreshReconciliation> {
-        let store = (*self).clone();
-        let original = (*original).clone();
+        self.reconcile_revalidated(original, None).await
+    }
+
+    pub(super) async fn reconcile_revalidated(
+        &self,
+        original: &FreshAdmissionOperationV1,
+        revalidate: Option<OwnerRevalidation<FreshAdmissionDecision>>,
+    ) -> Result<FreshReconciliation> {
+        let store = self.clone();
+        let original = original.clone();
         let issued = store.guards.backend.try_issue_root()?;
         let backend = store.guards.backend.clone();
         backend
@@ -12,9 +20,25 @@ impl FreshAdmissionStore {
                 Box::pin(async move {
                     let mut tx =
                         super::admission_journal::begin_pass_transaction(holder, deadline).await?;
-                    super::db::lock_admission_relations(&mut tx).await?;
-                    let result = store.reconcile_locked(&mut tx, &original).await?;
-                    super::admission_journal::commit_pass_read(tx, deadline).await?;
+                    let result = if let Some(revalidate) = revalidate {
+                        lock_admission_portfolio(&mut tx, &original.authorization.account_id).await?;
+                        store.reconcile_admission_locked(&mut tx, &original, revalidate).await?
+                    } else {
+                        super::db::lock_admission_relations(&mut tx).await?;
+                        store.reconcile_locked(&mut tx, &original).await?
+                    };
+                    match result {
+                        FreshReconciliation::Conflict
+                        | FreshReconciliation::RejectedStaleAuthority
+                        | FreshReconciliation::RejectedPremiumRequired(_) => {
+                            // Reconciliation stages no writes. Release its locks by rollback,
+                            // as in direct admission, so a cleanup COMMIT cannot erase a refusal.
+                            drop(tx);
+                        }
+                        FreshReconciliation::Absent | FreshReconciliation::Committed(_) => {
+                            super::admission_journal::commit_pass_read(tx, deadline).await?;
+                        }
+                    }
                     Ok(result)
                 })
             })
@@ -47,13 +71,37 @@ impl FreshAdmissionStore {
                     };
                     let current = match store.reconcile_locked(&mut tx, &original).await? {
                         FreshReconciliation::Committed(snapshot) => Some(snapshot.current_session),
-                        FreshReconciliation::Absent | FreshReconciliation::Conflict => None,
+                        FreshReconciliation::Absent
+                        | FreshReconciliation::Conflict
+                        | FreshReconciliation::RejectedStaleAuthority
+                        | FreshReconciliation::RejectedPremiumRequired(_) => None,
                     };
                     super::admission_journal::commit_pass_read(tx, deadline).await?;
                     Ok(current)
                 })
             })
             .await
+    }
+
+    async fn reconcile_admission_locked(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        original: &FreshAdmissionOperationV1,
+        revalidate: OwnerRevalidation<FreshAdmissionDecision>,
+    ) -> Result<FreshReconciliation> {
+        if let Some(receipt) = self.exact_retry_receipt_locked(tx, original).await? {
+            let snapshot = self
+                .read_reconciled_session(tx, receipt, original.authorization.candidate_session)
+                .await?;
+            return Ok(FreshReconciliation::Committed(Box::new(snapshot)));
+        }
+        match revalidate(tx).await? {
+            FreshAdmissionDecision::Allowed => self.reconcile_locked(tx, original).await,
+            FreshAdmissionDecision::StaleAuthority => Ok(FreshReconciliation::RejectedStaleAuthority),
+            FreshAdmissionDecision::PremiumRequired(trigger) => {
+                Ok(FreshReconciliation::RejectedPremiumRequired(trigger))
+            }
+        }
     }
 
     async fn reconcile_locked(

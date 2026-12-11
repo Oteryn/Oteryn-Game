@@ -153,6 +153,7 @@ impl RoomFixture {
                 scope: self.runtime.encounter_owner_scope(),
             },
             visit: EncounterVisit {
+                abandonment_scope: None,
                 room: self.room.clone(),
                 participants: vec![(self.actor, self.session)],
                 creatures,

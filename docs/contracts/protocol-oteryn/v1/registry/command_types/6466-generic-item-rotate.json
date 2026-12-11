@@ -1,0 +1,10 @@
+{
+  "id": 6466,
+  "name": "GENERIC_ITEM_ROTATE",
+  "owner_decision": "Coordinator GO 2026-12-01 for generic item rotation",
+  "capability": 693,
+  "payload_schema": "docs/contracts/protocol-oteryn/v1/generic-item-rotate-v1.md#request",
+  "result_schema": "docs/contracts/protocol-oteryn/v1/generic-item-rotate-v1.md#reply",
+  "max_payload_bytes": 55,
+  "max_result_payload_bytes": 2
+}

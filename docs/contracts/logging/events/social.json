@@ -46,6 +46,20 @@
       "note": "Platform stream page applied."
     },
     {
+      "event": "premium_snapshot_pull_failed",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "pull_error",
+        "account",
+        "attempt",
+        "status",
+        "retry_ms"
+      ],
+      "codes": [],
+      "note": "Retryable Premium snapshot pull failure with a bounded kind. Account is the first eight hex digits. The first attempt is zero. Status is zero for transport, timeout or nonce failures."
+    },
+    {
       "event": "profile_b_alarm",
       "level": "warn",
       "span": false,
@@ -57,6 +71,22 @@
       "note": "Bounded Profile-B transport/fence alarm; never identities, entitlements, payloads or credentials."
     },
     {
+      "event": "security_revocation_stream_ack",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "result",
+        "cursor",
+        "page",
+        "read_at_ms",
+        "applied",
+        "replayed",
+        "lag_ms"
+      ],
+      "codes": [],
+      "note": "GPO-4 committed Game checkpoint and observed delivery lag. Contains no player identities or credentials."
+    },
+    {
       "event": "security_revocation_stream_failed",
       "level": "warn",
       "span": false,
@@ -64,7 +94,7 @@
         "result"
       ],
       "codes": [],
-      "note": "P1-a failed stream read; current play continues. Contains no credential or identity."
+      "note": "GPO-4 native read or application refusal, including unknown commit. Contains no credential or identity."
     },
     {
       "event": "security_revocation_stream_page",

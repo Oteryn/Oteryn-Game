@@ -46,7 +46,7 @@ async fn cook(
         owner.root,
         authority,
         owner.holder,
-        &owner.spell_lane_permit().await.ok_or("NPC permit")?,
+        &owner.optional_spell_lane_permit().await.ok_or("NPC permit")?,
         fence,
         request,
         catalogue,

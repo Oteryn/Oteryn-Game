@@ -29,6 +29,27 @@ pub(super) async fn mint(
     amount: u16,
     nonce: u64,
 ) -> TestResult {
+    mint_seed(owner, admitted, item, amount, nonce, false).await
+}
+
+pub(super) async fn mint_on_live_wire(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    item: u32,
+    amount: u16,
+    nonce: u64,
+) -> TestResult {
+    mint_seed(owner, admitted, item, amount, nonce, true).await
+}
+
+async fn mint_seed(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    item: u32,
+    amount: u16,
+    nonce: u64,
+    live_wire: bool,
+) -> TestResult {
     // The donor unlock seeds skirts between two commands on an open wire.
     // Let the seed wait for a visibility refresh and keep its foreground grant
     // until the inventory transfer is durable.
@@ -39,22 +60,26 @@ pub(super) async fn mint(
         .await
         .map_err(|()| "seed item fence read")?
         .ok_or("seed item session ended")?;
-    super::quest_world_callbacks_fixtures::input_item(
-        owner,
-        fence.item_fence(),
-        &Offering {
-            position: Position {
-                x: 33293,
-                y: 31677,
-                floor: -15,
-            },
-            item: format!("oteryn:item.tibia.i{item}"),
-            count: amount,
+    let offering = Offering {
+        position: Position {
+            x: 33293,
+            y: 31677,
+            floor: -15,
         },
-        nonce,
-        true,
-    )
-    .await
+        item: format!("oteryn:item.tibia.i{item}"),
+        count: amount,
+    };
+    if live_wire {
+        super::quest_world_callbacks_fixtures::input_item_on_live_wire(
+            owner, fence.item_fence(), &offering, nonce, &budget,
+        )
+        .await
+    } else {
+        super::quest_world_callbacks_fixtures::input_item(
+            owner, fence.item_fence(), &offering, nonce, true,
+        )
+        .await
+    }
 }
 
 pub(super) fn select_npc_capabilities(
@@ -87,7 +112,13 @@ pub(super) fn run(name: &'static str) -> TestResult {
         return Ok(());
     }
     let started = std::time::Instant::now();
-    let result = super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
+    let stack_bytes = if name == "questpc7-friends" {
+        256 << 20
+    } else {
+        64 << 20
+    };
+    use super::kill_reward_e2e_fixtures::scenario_thread;
+    let result = scenario_thread::run_with_stack(name, stack_bytes, move || {
         super::quest_world_callbacks_fixtures::scenario(
             name,
             Position {

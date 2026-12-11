@@ -1,0 +1,11 @@
+[
+  {"event":"security_revocation_stream_ack","result":"committed","cursor":"v1:1","page":1,"read_at_ms":1700000000123,"applied":1,"replayed":0,"lag_ms":123},
+  {"event":"security_revocation_stream_ack","result":"committed","cursor":"v1:2","page":2,"read_at_ms":1700000000200,"applied":0,"replayed":1,"lag_ms":"none"},
+  {"event":"security_revocation_stream_ack","result":"caught_up","cursor":"v1:2","page":3,"read_at_ms":1700000000300,"applied":0,"replayed":0,"lag_ms":"none"},
+  {"event":"security_revocation_stream_failed","result":"not_issued"},
+  {"event":"security_revocation_stream_failed","result":"read_failed"},
+  {"event":"security_revocation_stream_failed","result":"invalid_page"},
+  {"event":"security_revocation_stream_failed","result":"apply_rejected"},
+  {"event":"security_revocation_stream_failed","result":"idempotency_conflict"},
+  {"event":"security_revocation_stream_failed","result":"issued_unknown"}
+]

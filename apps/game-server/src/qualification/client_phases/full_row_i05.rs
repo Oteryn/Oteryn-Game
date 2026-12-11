@@ -209,7 +209,8 @@ async fn buy_energy_ring(
         }
     }
     let delta = client.session_mut().read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1).await?;
-    let window = npc::decode_npc_trade_window(&delta.payload).map_err(|error| format!("trade-window-decode:{error:?}"))?;
+    let window = qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
+        .map_err(|error| format!("trade-window-decode:{error:?}"))?;
     let wanted = reference(ENERGY_RING)?;
     let (offer_index, offer) = window.offers.iter().enumerate().find(|(_, offer)| {
         offer.side == npc::NpcTradeSide::Buy && offer.item_definition_ref == wanted.get()

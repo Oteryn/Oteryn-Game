@@ -21,20 +21,31 @@ use tokio::sync::Mutex;
 
 #[path = "drome_cube/cases.rs"]
 mod cases;
+#[path = "drome_cube/concoction_action_bar_cooldown.rs"]
+mod concoction_action_bar_cooldown;
 #[path = "drome_cube/fixture.rs"]
 mod fixture;
 #[path = "drome_cube/kooldown_aid.rs"]
 mod kooldown_aid;
 #[path = "drome_cube/wire.rs"]
 mod wire;
+#[path = "client_e2e/w09.rs"]
+mod client_e2e;
 
 #[derive(Clone, Copy)]
 enum Case {
+    Client,
     FullRetry,
     HandleReplay,
     ExistingStack,
     ConcurrentLastUnit,
     KooldownAid,
+    ActionBarCooldown,
+    KooldownAidBusyReceipt,
+    KooldownAidCommitRace,
+    KooldownAidRouteDeadline,
+    KooldownAidReceiptFailureSuccessor,
+    KooldownAidInterruptedCommit,
 }
 
 fn scenario(case: Case) -> TestResult {
@@ -79,7 +90,32 @@ fn kooldown_aid_lost_ack_replays_once_and_keeps_its_durable_cooldown() -> TestRe
     scenario(Case::KooldownAid)
 }
 
-struct WireOwner<'a, 'b, 'f, 's>(&'a ComposedFreshAdmission<'b, 'f, 's>);
+#[test]
+fn kooldown_aid_busy_after_receipt_returns_sequenced_committed_result() -> TestResult {
+    scenario(Case::KooldownAidBusyReceipt)
+}
+
+#[test]
+fn kooldown_aid_receipt_waits_for_the_in_flight_commit() -> TestResult {
+    scenario(Case::KooldownAidCommitRace)
+}
+
+#[test]
+fn kooldown_aid_post_commit_route_deadline_recovers_before_successor_use() -> TestResult {
+    scenario(Case::KooldownAidRouteDeadline)
+}
+
+#[test]
+fn kooldown_aid_failed_receipt_read_preserves_the_successor_use() -> TestResult {
+    scenario(Case::KooldownAidReceiptFailureSuccessor)
+}
+
+#[test]
+fn kooldown_aid_unconfirmed_write_rejects_and_serves_the_next_command() -> TestResult {
+    scenario(Case::KooldownAidInterruptedCommit)
+}
+
+struct WireOwner<'a, 'b, 'f, 's>(&'a ComposedFreshAdmission<'b, 'f, 's>, bool);
 impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     fn take_tutorial_notice(
         &self,
@@ -93,6 +129,23 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     ) -> Option<crate::gameplay_transport::world_spatial::WorldSpatialObservation> {
         self.0.observe(actor).await
     }
+    fn session_commands(
+        &self,
+    ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+        self.1.then_some(&self.0.states.command_ingress)
+    }
+
+    async fn replay_or_fence(
+        &self,
+        admitted: AdmittedSession,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> Result<
+        Option<crate::durability::command_replay::CommandReceipt>,
+        crate::durability::DurabilityError,
+    > {
+        self.0.replay_or_fence(admitted, command).await
+    }
+
     async fn admit(
         &self,
         _: crate::gameplay_transport::connection::FreshAdmissionAttempt<'_>,
@@ -127,6 +180,33 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     ) -> Option<crate::gameplay_transport::container_view::ContainerObservation> {
         self.0.observe_container(actor, fence, target).await
     }
+    async fn observe_spell_catalog(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<Vec<oteryn_protocol_oteryn::actor_spell_catalog::SpellCatalogEntry>> {
+        self.0.observe_spell_catalog(actor, session).await
+    }
+
+    async fn action_bar_cooldowns_query(
+        &self,
+        admitted: AdmittedSession,
+        command_id: u64,
+        definitions: Vec<u32>,
+    ) -> Option<Vec<u8>> {
+        self.0
+            .action_bar_cooldowns_query(admitted, command_id, definitions)
+            .await
+    }
+
+    async fn drome_use_after_timeout(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> Result<Option<UseOutcome>, ()> {
+        self.0.drome_use_after_timeout(actor, command).await
+    }
+
     async fn use_drome_cube(
         &self,
         actor: ExactActorRef,
@@ -338,7 +418,7 @@ async fn source_quantity(harness: &Harness) -> TestResult<i64> {
 }
 
 async fn runtime_role(root: &crate::durability::DurabilityRoot) -> TestResult {
-    let mut connection = root.try_acquire_ready()?;
+    let mut connection = crate::gameplay_transport::fixture_checkout(root.checkout_ready())?;
     sqlx::query("SET ROLE oteryn_game_runtime")
         .execute(&mut *connection)
         .await?;

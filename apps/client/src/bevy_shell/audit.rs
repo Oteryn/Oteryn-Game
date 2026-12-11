@@ -100,7 +100,7 @@ pub(super) fn capture_on_key(
         &mut automatic,
         occupied,
         &clock,
-        &writes,
+        &mut writes,
         manual_batch,
     );
     if !occupied && !writes.is_full() && (manual_batch.is_none() || readback.is_some()) {

@@ -108,12 +108,7 @@ pub(in crate::play) fn enqueue_returner(
     if mailbox.world_input_blocked() {
         return;
     }
-    if let Some(command) =
-        oteryn_client_ui::daily_reward::request_returner(&mut mailbox.daily_reward, claim)
-        && commands.send(PlayCommand::Feature(command)).is_err()
-    {
-        mailbox.daily_reward.returner.pending = false;
-        mailbox.daily_reward.returner_pending = None;
-        mailbox.daily_reward.returner.feedback = Some(tr!("The session has ended"));
+    if let Some(request) = super::protocol::returner_exchange::ReturnerExchange::prepare(mailbox, claim, false) {
+        mailbox.register_fifo_exchange(commands, request);
     }
 }

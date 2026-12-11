@@ -280,7 +280,7 @@ async fn open_trade(client: &mut DevClientSession, actor: EntityRef) -> TestResu
         .session_mut()
         .read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
         .await?;
-    let window = npc::decode_npc_trade_window(&delta.payload)
+    let window = qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
         .map_err(|error| format!("trade window delta: {error:?}"))?;
     if delta.server_sequence <= trade
         || window.open.map(|open| open.0) != Some(actor)

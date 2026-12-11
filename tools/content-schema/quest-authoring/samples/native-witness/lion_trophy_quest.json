@@ -1,0 +1,29 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.lion_trophy_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.u8_0.shardsof_ancient_winters.formorgar_mines",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/u8_0/shardsof_ancient_winters/formorgar_mines"
+      },
+      "recipe_digest": "sha256:b7a8a7f0b3089c632020f0eec705c5f29b9d9e988a4c4f8dd0029705cda29ed2",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.quest.u8_0.shardsof_ancient_winters.formorgar_mines"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.u8_0.shardsof_ancient_winters.formorgar_mines"
+      },
+      "pg_case": "r4_c03_lion_trophy_quest_claim_use_refusal_and_replay",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

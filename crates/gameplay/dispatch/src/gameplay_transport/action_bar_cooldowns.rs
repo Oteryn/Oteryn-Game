@@ -59,7 +59,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if states.is_dead(actor) {
             return None;
         }
-        let mut items = Vec::with_capacity(definitions.len());
+        let now_ms = self.owner_ms();
+        let mut classified = Vec::with_capacity(definitions.len());
         for id in definitions {
             let definition = super::item_look::typed_definition(
                 native.item_index()?,
@@ -68,6 +69,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let record = native
                 .item_policy(&definition.production_key, &definition.revision_ref)?
                 .record();
+            let concoction = oteryn_gameplay_items::concoctions::Concoction::from_production_key(
+                &definition.production_key,
+            );
             let class = match &record.semantics.consumption {
                 ReferenceItemField::Known(ReferenceItemConsumption::Food(_)) => {
                     super::item_use::CooldownClass::Food
@@ -84,17 +88,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 _ => super::item_use::CooldownClass::Other,
             };
-            let remaining_ms = states.item_uses.cooldown_remaining(
+            let transient = states.item_uses.cooldown_remaining(
                 &runtime,
                 actor,
                 admitted.game_session_id,
                 class,
-                self.owner_ms(),
+                now_ms,
             )?;
+            classified.push((*id, concoction, transient));
+        }
+        drop(states);
+        drop(runtime);
+        let mut items = Vec::with_capacity(classified.len());
+        let mut read_durable = false;
+        for (definition, concoction, transient) in classified {
+            let durable = if let Some(concoction) = concoction {
+                read_durable = true;
+                self.root
+                    .concoction_cooldown_remaining_ms(
+                        self.character,
+                        fence.character_id,
+                        concoction,
+                    )
+                    .await
+                    .ok()?
+            } else {
+                0
+            };
             items.push(ItemCooldown {
-                definition: *id,
-                remaining_ms,
+                definition,
+                remaining_ms: transient.max(durable),
             });
+        }
+        if read_durable
+            && self.runtime.lock().await.bound_attacker_lease(actor, admitted.game_session_id).ok()? != lease
+        {
+            return None;
         }
         wire::encode_reply(&items)
     }
@@ -118,7 +147,7 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     #[test]

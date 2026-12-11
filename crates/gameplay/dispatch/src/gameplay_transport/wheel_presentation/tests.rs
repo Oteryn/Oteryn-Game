@@ -70,6 +70,19 @@ fn wheel_presentation_single_point_and_full_slot_use_existing_executable_project
     let nodes = project(&data, &rules, "knight").ok_or("nodes")?.0;
     assert!(nodes[13].per_point.iter().any(|s| s == "Maximum mana: +1"));
     assert_eq!(nodes[13].capacity, 75);
+    assert_eq!(nodes[8].name, "Revelation Mastery");
+    assert!(
+        nodes[8]
+            .full_slot
+            .iter()
+            .any(|line| line == "Domain Revelation progress: +125")
+    );
+    assert!(
+        nodes[8]
+            .per_point
+            .iter()
+            .all(|line| !line.contains("Revelation progress"))
+    );
     assert!(nodes[13].full_slot.iter().any(|s| s == "Maximum mana: +75"));
     assert!(nodes[13].full_slot.iter().any(|s| s == "weapon skill: +1"));
     Ok(())

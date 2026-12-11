@@ -239,7 +239,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod srx3_source_marker_tests {
     use super::*;
     #[test]

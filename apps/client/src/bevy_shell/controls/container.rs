@@ -73,3 +73,22 @@ impl HostOwner {
         opened
     }
 }
+
+impl HostOwner {
+    pub(in crate::bevy_shell) fn request_container_page(
+        &self,
+        generation: u64,
+        view: u8,
+        handle: oteryn_session::ItemHandle,
+        page: oteryn_session::container_tree::ContainerPage,
+        action: oteryn_client_ui::container_tree::pages::PageAction,
+    ) -> bool {
+        if generation != self.generation() || self.modal_active() {
+            return false;
+        }
+        self.play.as_ref().is_some_and(|play| {
+            !play.view.gameplay_input_blocked(&play.link)
+                && play.link.container_page_seek(view, handle, page, action)
+        })
+    }
+}

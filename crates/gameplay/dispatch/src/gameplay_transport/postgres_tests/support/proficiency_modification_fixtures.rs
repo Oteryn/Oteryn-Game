@@ -32,11 +32,19 @@ const BAG: u8 = 170;
 const ORBS: u8 = 172;
 
 pub(super) fn state_scenario() -> TestResult {
-    scenario_with_state(true)
+    scenario(true, false)
+}
+
+pub(super) fn receipt_scenario() -> TestResult {
+    scenario(false, true)
+}
+
+pub(super) fn scenario_with_state(project_state: bool) -> TestResult {
+    scenario(project_state, false)
 }
 
 #[allow(clippy::too_many_lines)]
-pub(super) fn scenario_with_state(project_state: bool) -> TestResult {
+fn scenario(project_state: bool, recover_receipts: bool) -> TestResult {
     run(async |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "proficiency_modification", false, false)
@@ -164,6 +172,23 @@ pub(super) fn scenario_with_state(project_state: bool) -> TestResult {
             .map_err(|_| "fence")?
             .ok_or("fence")?
             .item_fence();
+        if recover_receipts {
+            deps.runtime
+                .lock()
+                .await
+                .bind_attacker_lease(
+                    actor, session,
+                    crate::foundation::CharacterLease::new(
+                        crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
+                            .map_err(debug)?,
+                        fence.character_lease_generation,
+                    ).map_err(debug)?,
+                ).map_err(debug)?;
+            let projected = super::weapon_proficiency_state_fixtures::admission(admitted, fence)?;
+            return super::weapon_proficiency_receipt_fixtures::exercise(
+                &harness, &deps, &owner, projected, sword,
+            ).await;
+        }
         let command = |command_id| UseCommand {
             game_session_id: session,
             command_id,

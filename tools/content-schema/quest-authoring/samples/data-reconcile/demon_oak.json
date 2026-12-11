@@ -1,0 +1,1427 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.demon_oak",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/demon_oak/actions_demon_oak",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/then/0",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/0/branch/1/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2",
+              "/unresolved/3",
+              "/unresolved/4"
+            ],
+            "semantics": {
+              "used_item_id": 919,
+              "target_ids": [
+                914,
+                915,
+                916,
+                917
+              ],
+              "storage_by_target": {
+                "914": "AxeBlowsBird",
+                "915": "AxeBlowsLeft",
+                "916": "AxeBlowsRight",
+                "917": "AxeBlowsFace"
+              },
+              "room_center": [
+                32716,
+                32351,
+                7
+              ],
+              "kick_destination": [
+                32716,
+                32340,
+                7
+              ],
+              "spectator_range": [
+                9,
+                9,
+                6,
+                6
+              ],
+              "waves": 10,
+              "bonebeast_roll_threshold": 90,
+              "bonebeast_count": 4,
+              "summon_positions": [
+                [
+                  32714,
+                  32348,
+                  7
+                ],
+                [
+                  32712,
+                  32349,
+                  7
+                ],
+                [
+                  32711,
+                  32351,
+                  7
+                ],
+                [
+                  32713,
+                  32354,
+                  7
+                ],
+                [
+                  32716,
+                  32354,
+                  7
+                ],
+                [
+                  32719,
+                  32354,
+                  7
+                ],
+                [
+                  32721,
+                  32351,
+                  7
+                ],
+                [
+                  32719,
+                  32348,
+                  7
+                ]
+              ],
+              "summons": {
+                "914": {
+                  "5": [
+                    "Spectre",
+                    "Blightwalker",
+                    "Braindeath",
+                    "Demon"
+                  ],
+                  "10": [
+                    "Betrayed Wraith",
+                    "Betrayed Wraith"
+                  ]
+                },
+                "915": {
+                  "5": [
+                    "Plaguesmith",
+                    "Plaguesmith",
+                    "Blightwalker"
+                  ],
+                  "10": [
+                    "Dark Torturer",
+                    "Blightwalker"
+                  ]
+                },
+                "916": {
+                  "5": [
+                    "Banshee",
+                    "Plaguesmith",
+                    "Hellhound"
+                  ],
+                  "10": [
+                    "Grim Reaper"
+                  ]
+                },
+                "917": {
+                  "5": [
+                    "Plaguesmith",
+                    "Hellhound",
+                    "Hellhound"
+                  ],
+                  "10": [
+                    "Undead Dragon",
+                    "Hand of Cursed Fate"
+                  ]
+                }
+              },
+              "operation": "Reject target IDs outside the configured set. Sum the four nonnegative blow counters and scan nearby spectators on the same floor for an uncontrolled monster, breaking on the first one. Defeat is equality with 44. If the optional killAllBeforeCut flag or defeat is true and any such monster remains, stop. Otherwise on defeat teleport to the kick position and write Done 1 and Progress 3. For an unfinished cut, clamp the target counter to at least 1, reject 11 or higher, and use total progress 43 as the last-cut test. At a configured wave spawn a single Demon on that last cut, or each configured wave monster otherwise. At other counts a random 1–100 roll of 90 or greater spawns four Bonebeasts. Each summon uses an independently selected configured position. Save target progress plus one and apply earth combat with arguments -170 and -210 to the player.",
+              "damage": {
+                "type": "COMBAT_EARTHDAMAGE",
+                "arguments": [
+                  -170,
+                  -210
+                ],
+                "effect": "CONST_ME_BIGPLANTS"
+              }
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 31
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 49
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 57
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 69
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 72
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 73
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 74
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 80
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 81
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 86
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 87
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 89
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 90
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 94
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 96
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 101
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 103
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 105
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 111
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 116
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 124
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 126
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/demon_oak.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/demon_oak.lua",
+                "line": 2
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/demon_oak/actions_demon_oak_chest",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/0/otherwise/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "reward_item_id_by_uid": {
+                "1002": 3389,
+                "1003": 8077,
+                "1004": 14768,
+                "1005": 14769
+              },
+              "operation": "Ignore unconfigured UIDs. A configured chest with Done == 2 selects its item ID and only formats the notification when ItemType returns a value. The grant of one item and the write to Done 3 follow that guard."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+                "line": 24
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+              "line": 10
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/demon_oak/actions_demon_oak_gravestone",
+            "operands": [
+              "/rules/0/branch/0/then/0"
+            ],
+            "semantics": {
+              "uid": 1001,
+              "required_done_value": 2,
+              "destination": [
+                32714,
+                32398,
+                8
+              ],
+              "operation": "When the player Done storage equals 2, teleport to the configured reward room and emit the destination effect."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_gravestone.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_gravestone.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_gravestone.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/demon_oak.lua",
+                "line": 4
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_gravestone.lua",
+              "line": 4
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/demon_oak/movements_area_damage",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "item_id": 918,
+              "chance": {
+                "numerator": 1,
+                "denominator": 24
+              },
+              "damage": {
+                "type": "COMBAT_EARTHDAMAGE",
+                "arguments": [
+                  -270,
+                  -310
+                ],
+                "effect": "CONST_ME_BIGPLANTS"
+              },
+              "operation": "On a player step-in, apply the combat call only when the 1–24 roll equals 1."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_area_damage.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_area_damage.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_area_damage.lua",
+                "line": 16
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/demon_oak/movements_area_damage.lua",
+              "line": 9
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/demon_oak/movements_entrance",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/then/0",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/then/1",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/branch/0/then/0/branch/0/then/0/branch/0/then/1",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/branch/0/then/3",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/0"
+            ],
+            "semantics": {
+              "uid": 9000,
+              "minimum_level": 120,
+              "room_center": [
+                32716,
+                32351,
+                7
+              ],
+              "spectator_range": [
+                9,
+                9,
+                6,
+                6
+              ],
+              "kick_destination": [
+                32716,
+                32340,
+                7
+              ],
+              "entry_destination": [
+                32716,
+                32347,
+                7
+              ],
+              "operation": "Reject to the kick tile if Done >= 1, level < 120, any player occupies the configured same-floor spectator range, or item 9388 is absent and Progress < 1. A missing axe 919 prompts the player but does not block entry. The entry branch attempts removal of item 9388, relocates to the entry destination and writes Progress 1."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 32
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 36
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 37
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 39
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 42
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 49
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/demon_oak.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/demon_oak.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/demon_oak.lua",
+                "line": 3
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+              "line": 22
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/demon_oak/movements_squares",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "start_uid": 9000,
+              "registered_uids": [
+                9001,
+                9002,
+                9003,
+                9004,
+                9005
+              ],
+              "operation": "Read Squares storage with a zero floor. If the stepped-on UID minus 9000 equals that count plus one, increment the storage and emit a randomly chosen existing voice line."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_squares.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_squares.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_squares.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_squares.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_squares.lua",
+                "line": 29
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/demon_oak/movements_squares.lua",
+              "line": 21
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+        "line": 63
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/demon_oak/actions_demon_oak",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/then/0",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/0/branch/1/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2",
+              "/unresolved/3",
+              "/unresolved/4"
+            ],
+            "semantics": {
+              "used_item_id": 919,
+              "target_ids": [
+                914,
+                915,
+                916,
+                917
+              ],
+              "storage_by_target": {
+                "914": "AxeBlowsBird",
+                "915": "AxeBlowsLeft",
+                "916": "AxeBlowsRight",
+                "917": "AxeBlowsFace"
+              },
+              "room_center": [
+                32716,
+                32351,
+                7
+              ],
+              "kick_destination": [
+                32716,
+                32340,
+                7
+              ],
+              "spectator_range": [
+                9,
+                9,
+                6,
+                6
+              ],
+              "waves": 10,
+              "bonebeast_roll_threshold": 90,
+              "bonebeast_count": 4,
+              "summon_positions": [
+                [
+                  32714,
+                  32348,
+                  7
+                ],
+                [
+                  32712,
+                  32349,
+                  7
+                ],
+                [
+                  32711,
+                  32351,
+                  7
+                ],
+                [
+                  32713,
+                  32354,
+                  7
+                ],
+                [
+                  32716,
+                  32354,
+                  7
+                ],
+                [
+                  32719,
+                  32354,
+                  7
+                ],
+                [
+                  32721,
+                  32351,
+                  7
+                ],
+                [
+                  32719,
+                  32348,
+                  7
+                ]
+              ],
+              "summons": {
+                "914": {
+                  "5": [
+                    "Spectre",
+                    "Blightwalker",
+                    "Braindeath",
+                    "Demon"
+                  ],
+                  "10": [
+                    "Betrayed Wraith",
+                    "Betrayed Wraith"
+                  ]
+                },
+                "915": {
+                  "5": [
+                    "Plaguesmith",
+                    "Plaguesmith",
+                    "Blightwalker"
+                  ],
+                  "10": [
+                    "Dark Torturer",
+                    "Blightwalker"
+                  ]
+                },
+                "916": {
+                  "5": [
+                    "Banshee",
+                    "Plaguesmith",
+                    "Hellhound"
+                  ],
+                  "10": [
+                    "Grim Reaper"
+                  ]
+                },
+                "917": {
+                  "5": [
+                    "Plaguesmith",
+                    "Hellhound",
+                    "Hellhound"
+                  ],
+                  "10": [
+                    "Undead Dragon",
+                    "Hand of Cursed Fate"
+                  ]
+                }
+              },
+              "operation": "Reject target IDs outside the configured set. Sum the four nonnegative blow counters and scan nearby spectators on the same floor for an uncontrolled monster, breaking on the first one. Defeat is equality with 44. If the optional killAllBeforeCut flag or defeat is true and any such monster remains, stop. Otherwise on defeat teleport to the kick position and write Done 1 and Progress 3. For an unfinished cut, clamp the target counter to at least 1, reject 11 or higher, and use total progress 43 as the last-cut test. At a configured wave spawn a single Demon on that last cut, or each configured wave monster otherwise. At other counts a random 1–100 roll of 90 or greater spawns four Bonebeasts. Each summon uses an independently selected configured position. Save target progress plus one and apply earth combat with arguments -170 and -210 to the player.",
+              "damage": {
+                "type": "COMBAT_EARTHDAMAGE",
+                "arguments": [
+                  -170,
+                  -210
+                ],
+                "effect": "CONST_ME_BIGPLANTS"
+              }
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 31
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 49
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 57
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 69
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 72
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 73
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 74
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 80
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 81
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 86
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 87
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 89
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 90
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 94
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 96
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 101
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 103
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 105
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 111
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 116
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 124
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+                "line": 126
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/demon_oak.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/demon_oak.lua",
+                "line": 2
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/demon_oak/actions_demon_oak_chest",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/0/otherwise/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "reward_item_id_by_uid": {
+                "1002": 3389,
+                "1003": 8077,
+                "1004": 14768,
+                "1005": 14769
+              },
+              "operation": "Ignore unconfigured UIDs. A configured chest with Done == 2 selects its item ID and only formats the notification when ItemType returns a value. The grant of one item and the write to Done 3 follow that guard."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+                "line": 24
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_chest.lua",
+              "line": 10
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/demon_oak/actions_demon_oak_gravestone",
+            "operands": [
+              "/rules/0/branch/0/then/0"
+            ],
+            "semantics": {
+              "uid": 1001,
+              "required_done_value": 2,
+              "destination": [
+                32714,
+                32398,
+                8
+              ],
+              "operation": "When the player Done storage equals 2, teleport to the configured reward room and emit the destination effect."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_gravestone.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_gravestone.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_gravestone.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/demon_oak.lua",
+                "line": 4
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/demon_oak/actions_demon_oak_gravestone.lua",
+              "line": 4
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/demon_oak/movements_area_damage",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "item_id": 918,
+              "chance": {
+                "numerator": 1,
+                "denominator": 24
+              },
+              "damage": {
+                "type": "COMBAT_EARTHDAMAGE",
+                "arguments": [
+                  -270,
+                  -310
+                ],
+                "effect": "CONST_ME_BIGPLANTS"
+              },
+              "operation": "On a player step-in, apply the combat call only when the 1–24 roll equals 1."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_area_damage.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_area_damage.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_area_damage.lua",
+                "line": 16
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/demon_oak/movements_area_damage.lua",
+              "line": 9
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/demon_oak/movements_entrance",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/then/0",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/then/1",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/branch/0/then/0/branch/0/then/0/branch/0/then/1",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/branch/0/then/3",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/0"
+            ],
+            "semantics": {
+              "uid": 9000,
+              "minimum_level": 120,
+              "room_center": [
+                32716,
+                32351,
+                7
+              ],
+              "spectator_range": [
+                9,
+                9,
+                6,
+                6
+              ],
+              "kick_destination": [
+                32716,
+                32340,
+                7
+              ],
+              "entry_destination": [
+                32716,
+                32347,
+                7
+              ],
+              "operation": "Reject to the kick tile if Done >= 1, level < 120, any player occupies the configured same-floor spectator range, or item 9388 is absent and Progress < 1. A missing axe 919 prompts the player but does not block entry. The entry branch attempts removal of item 9388, relocates to the entry destination and writes Progress 1."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 32
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 36
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 37
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 39
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 42
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+                "line": 49
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/demon_oak.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/demon_oak.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/lib/quests/demon_oak.lua",
+                "line": 3
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/demon_oak/movements_entrance.lua",
+              "line": 22
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/demon_oak/movements_squares",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "start_uid": 9000,
+              "registered_uids": [
+                9001,
+                9002,
+                9003,
+                9004,
+                9005
+              ],
+              "operation": "Read Squares storage with a zero floor. If the stepped-on UID minus 9000 equals that count plus one, increment the storage and emit a randomly chosen existing voice line."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_squares.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_squares.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_squares.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_squares.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_oak/movements_squares.lua",
+                "line": 29
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/demon_oak/movements_squares.lua",
+              "line": 21
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/demon_oak/actions_demon_oak.lua",
+        "line": 63
+      }
+    }
+  ],
+  "unresolved": []
+}

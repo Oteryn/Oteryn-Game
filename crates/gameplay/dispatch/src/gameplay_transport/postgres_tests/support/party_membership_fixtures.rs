@@ -26,40 +26,69 @@ use std::time::Duration;
 use tokio::{io::AsyncWriteExt, sync::Mutex};
 
 pub(super) fn run(partyskull: bool) -> TestResult {
-    run_case(partyskull, false, false, false, false, None)
+    run_case(partyskull, false, ChatCase::None, false, false, None)
 }
 
 pub(super) fn run_reference_level() -> TestResult {
-    run_case(false, true, false, false, false, None)
+    run_case(false, true, ChatCase::None, false, false, None)
 }
 
 pub(super) fn run_chat() -> TestResult {
-    run_case(false, false, true, false, false, None)
+    run_case(false, false, ChatCase::Wire, false, false, None)
+}
+
+type ChatDriver = for<'h, 'a, 'b, 'c> fn(
+    &'h Harness,
+    &'h ComposedFreshAdmission<'a, 'b, 'c>,
+    &'h mut [AdmittedSession],
+) -> std::pin::Pin<
+    Box<dyn std::future::Future<Output = TestResult> + 'h>,
+>;
+
+#[derive(Clone, Copy)]
+enum ChatCase {
+    None,
+    Wire,
+    #[allow(dead_code, reason = "the native client case is mounted in a separate shard")]
+    Client(ChatDriver),
+}
+
+#[allow(dead_code, reason = "the native client case is mounted in a separate shard")]
+pub(super) fn run_client_chat(drive: ChatDriver) -> TestResult {
+    run_case(false, false, ChatCase::Client(drive), false, false, None)
 }
 
 pub(super) fn run_busy_holder() -> TestResult {
-    run_case(false, false, false, true, false, None)
+    run_case(false, false, ChatCase::None, true, false, None)
 }
 
 pub(super) fn run_notices(admin: String) -> TestResult {
-    run_with_admin(admin, false, false, false, false, true, None)
+    run_with_admin(admin, false, false, ChatCase::None, false, true, None)
 }
 
 #[derive(Clone, Copy)]
 pub(super) enum HuntCase {
     Reset,
+    ResetRecovery,
+    ResetPendingRead,
+    ResetLeaderExpiry,
     Valuation,
+    InlineRecovery(oteryn_protocol_oteryn::analyser_party::ValuationSource),
+    InlineResetRecovery,
+    BusyValuation,
+    BusySettingsFailure,
+    BusyReset,
     NpcPrices,
 }
 
 pub(super) fn run_hunt(admin: String, case: HuntCase) -> TestResult {
-    run_with_admin(admin, false, false, false, false, false, Some(case))
+    run_with_admin(admin, false, false, ChatCase::None, false, false, Some(case))
 }
 
 fn run_case(
     partyskull: bool,
     reference_level: bool,
-    chat: bool,
+    chat: ChatCase,
     busy: bool,
     notices: bool,
     hunt: Option<HuntCase>,
@@ -74,7 +103,7 @@ fn run_with_admin(
     admin: String,
     partyskull: bool,
     reference_level: bool,
-    chat: bool,
+    chat: ChatCase,
     busy: bool,
     notices: bool,
     hunt: Option<HuntCase>,
@@ -382,7 +411,7 @@ async fn scenario(
     h: &Harness,
     partyskull: bool,
     reference_level: bool,
-    chat: bool,
+    chat: ChatCase,
     busy: bool,
     notices: bool,
     hunt: Option<HuntCase>,
@@ -513,8 +542,9 @@ async fn scenario(
     }.build()
     };
     if partyskull {
-        sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,'world-policy-1')").bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
-        sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'world-policy-1',2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'party-skull-fixture')").bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
+        let policy_revision = h.readiness_world_policy_revision().await?;
+        sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,$2)").bind(world.as_bytes().as_slice()).bind(&policy_revision).execute(&h.pool).await?;
+        sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,$2,2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'party-skull-fixture')").bind(world.as_bytes().as_slice()).bind(&policy_revision).execute(&h.pool).await?;
     }
     let mut owner = make_owner();
     for a in &mut admitted {
@@ -536,7 +566,7 @@ async fn scenario(
         .await?;
         super::party_skull_fixtures::aggression(h, &targets, &characters, true).await?;
         super::party_skull_fixtures::check_situation_replacement(
-            &owner, &mut admitted[1], h, &characters,
+            &owner, &mut admitted[1], h, &characters, targets[0],
         ).await?;
         let result = roundtrip(&owner, &mut admitted[0], &[Step::Invite(targets[1])]).await?;
         assert_eq!(result[0].disposition, PartyDisposition::Rejected);
@@ -578,7 +608,7 @@ async fn scenario(
     assert_eq!(refused[0].disposition, PartyDisposition::Rejected);
     // Carry the stale connection's ended continuity while keeping the current lease.
     admitted[2].continuity = stale.continuity;
-    if !partyskull && !reference_level && !chat {
+    if !partyskull && !reference_level && matches!(chat, ChatCase::None) {
         // Re-invite the last invitee so the succession check still exercises the first.
         let target = targets[2];
         roundtrip(&owner, &mut admitted[0], &[Step::Revoke(target)]).await?;
@@ -618,7 +648,12 @@ async fn scenario(
     if notices {
         return check_notices(&owner, &mut admitted).await;
     }
-    for a in admitted.iter_mut().skip(1) {
+    let initial_members = if matches!(hunt, Some(HuntCase::InlineRecovery(_) | HuntCase::BusyValuation | HuntCase::BusySettingsFailure)) {
+        2
+    } else {
+        admitted.len()
+    };
+    for a in admitted[..initial_members].iter_mut().skip(1) {
         let results = roundtrip(&owner, a, &[Step::Query, Step::Accept]).await?;
         assert_eq!(results[0].invitations.len(), 1);
         assert_eq!(results[1].disposition, PartyDisposition::Ok);
@@ -629,7 +664,10 @@ async fn scenario(
             .and_then(|(controller, _)| controller.active());
         return super::analyser_hunt_fixtures::check(h, &owner, &mut admitted, case).await;
     }
-    let chat_line = if chat {
+    if let ChatCase::Client(drive) = chat {
+        return drive(h, &owner, &mut admitted).await;
+    }
+    let chat_line = if matches!(chat, ChatCase::Wire) {
         Some(super::party_chat_fixtures::check(h, &owner, &mut admitted).await?)
     } else {
         None

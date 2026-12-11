@@ -169,15 +169,15 @@ class QuestCompletionMatrixTest(unittest.TestCase):
                 self.assertEqual(
                     capture["source_sha256"], container_native.SOURCE_SHA256
                 )
-        # Native Item qualification can resolve a live claim without rewriting
-        # its historical SOURCE witness or declaring the whole quest playable.
+        # The reviewed data overlay resolves Draconia's claim item semantics.
+        # Four native claim bindings still gate runtime completion.
         draconia = by_title["Draconia Quest"]
         self.assertEqual(
             draconia["reward_claim_owner"]["state"],
             "REWARD_CLAIM_IMPLEMENTATION_PENDING",
         )
-        self.assertIn(
-            "claim_item_semantics_missing",
+        self.assertEqual(
+            ["claim_native_lowering_missing"] * 4,
             draconia["canonical"][0]["missing_data_codes"],
         )
         self.assertEqual(draconia["playable_verification"], "NOT_ASSESSED")
@@ -272,8 +272,8 @@ class QuestCompletionMatrixTest(unittest.TestCase):
         )
         self.assertEqual(
             {
-                "SOURCE_HOLDS_CLEAR": 152,
-                "SOURCE_HOLDS_PRESENT": 221,
+                "SOURCE_HOLDS_CLEAR": 259,
+                "SOURCE_HOLDS_PRESENT": 114,
             },
             self.result["summary"]["source_fidelity_state"],
         )

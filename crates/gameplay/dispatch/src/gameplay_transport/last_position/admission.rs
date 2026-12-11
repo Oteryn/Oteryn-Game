@@ -1,3 +1,8 @@
+use crate::content::static_cell_engine::EngineeringStaticCellScope;
+use crate::map::boot::{BUNDLE_FRAME, bundle_frame_binding_digest};
+use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
+use sha2::{Digest, Sha256};
+
 /// Whether `placed` records exactly `cell`: the in-session respawn upserts only the cell it
 /// places the actor at.
 pub(super) fn respawn_cell_recorded(
@@ -7,16 +12,56 @@ pub(super) fn respawn_cell_recorded(
     placed.record.cell == cell_of(cell)
 }
 
-/// §3.3 "valid", the parts the stored row decides: the same World and the same coordinate
-/// frame. The map and artifact digests are diagnostics only: a cell of another map revision is
-/// re-checked against the active cells, never trusted or skipped.
+// #3749: these two qualified bundles use the same world-bundle-v3 coordinates. Extend this
+// only with verified transitions until saved-position admission can use qualified reset history.
+const BUNDLE_REFRESH_PREDECESSOR: &str =
+    "sha256:4731c3312d2d8660ec6660817f5ee4aa347dffacc485da144e3b50b9ee820024";
+const BUNDLE_REFRESH_SUCCESSOR: &str =
+    "sha256:409954b6e256df8f88f71b92be47b621c089892afb0b91ea03723028f8346931";
+
+#[derive(Clone, Copy)]
+struct BundlePositionPredecessor {
+    frame: [u8; 32],
+    map: [u8; 32],
+}
+
+/// Only an active bundle scope qualified against the Channel pin can admit a predecessor row.
+fn bundle_position_predecessor(
+    pin: &ChannelContentPin,
+    bundle_scope: Option<&EngineeringStaticCellScope>,
+) -> Option<BundlePositionPredecessor> {
+    let scope = bundle_scope?;
+    if scope.map_revision.as_str() != BUNDLE_REFRESH_SUCCESSOR
+        || scope.coordinate_frame.as_str() != BUNDLE_FRAME
+        || scope.world_id != pin.world_id()
+        || scope.generation_digest != pin.server_artifact_digest()
+        || <[u8; 32]>::from(Sha256::digest(BUNDLE_REFRESH_SUCCESSOR)) != pin.map_revision_digest()
+        || bundle_frame_binding_digest(pin.world_id(), BUNDLE_REFRESH_SUCCESSOR)
+            != pin.frame_binding_digest()
+    {
+        return None;
+    }
+    Some(BundlePositionPredecessor {
+        frame: bundle_frame_binding_digest(pin.world_id(), BUNDLE_REFRESH_PREDECESSOR),
+        map: Sha256::digest(BUNDLE_REFRESH_PREDECESSOR).into(),
+    })
+}
+
+/// §3.3 "valid", the parts the stored row decides: the same World and coordinate frame. A
+/// predecessor's exact map and frame markers establish compatibility, and every eligible cell is
+/// still re-checked against the active map.
 fn stored_position_applies(
     stored: &StoredLastPosition,
     world_id: WorldId,
     coordinate_frame_digest: [u8; 32],
+    predecessor: Option<BundlePositionPredecessor>,
 ) -> bool {
     stored.record.world_id == world_id
-        && stored.record.coordinate_frame_digest == coordinate_frame_digest
+        && (stored.record.coordinate_frame_digest == coordinate_frame_digest
+            || predecessor.is_some_and(|predecessor| {
+                stored.record.coordinate_frame_digest == predecessor.frame
+                    && stored.record.map_revision_digest == predecessor.map
+            }))
 }
 
 pub use oteryn_gameplay_housing::last_position::house_cell as house_cell_rule;
@@ -132,12 +177,13 @@ pub(super) fn admitted_vitals(
 }
 
 /// §3.3: the first-entry input `decided` selects. A pending respawn's recorded cell; a stored
-/// cell only when it is of `world_id` and `frame_digest` and not a `house` tile (a saved house
+/// cell only when it is of `world_id` and a compatible frame and not a `house` tile (a saved house
 /// tile goes straight to step 4, never through the radius fallback); else the entry start.
 fn first_entry_input(
     decided: &AdmissionPosition,
     world_id: WorldId,
     frame_digest: [u8; 32],
+    predecessor: Option<BundlePositionPredecessor>,
     house: impl Fn(MovementLocalPosition) -> bool,
 ) -> FirstEntryInput {
     match decided {
@@ -149,7 +195,7 @@ fn first_entry_input(
         }
         AdmissionPosition::Relocated(cell, _, _) => FirstEntryInput::Recorded(Some(*cell)),
         AdmissionPosition::Stored(stored)
-            if stored_position_applies(stored, world_id, frame_digest)
+            if stored_position_applies(stored, world_id, frame_digest, predecessor)
                 && !house(position_of(stored.record.cell)) =>
         {
             FirstEntryInput::Recorded(Some(position_of(stored.record.cell)))
@@ -158,22 +204,19 @@ fn first_entry_input(
     }
 }
 
-/// §3.3 "it replaces `entry_start` as the input to `initialize_position`", in one Channel-owner
-/// step: the actor's position is initialized and, before the caller releases the lock and any
-/// owner reads it, moved to the cell `input` selects (`admissible` and free, or by the NPC-0 §6.1
-/// fallback, else `entry_start`). An initialization that had already completed (`Reconciled`)
-/// moves nothing. An error leaves the actor not playable.
+/// Resolve the saved cell and its radius fallback within the first-entry owner
+/// step. The pinned start is the final fallback if it is available for entry.
 pub(super) fn initialize_first_entry_at(
     runtime: &mut ChannelRuntimeV1,
     actor: ExactActorRef,
     session: GameSessionId,
     input: FirstEntryInput,
+    entry_start_allowed: bool,
     admissible: impl Fn(MovementLocalPosition) -> bool,
 ) -> Result<FirstEntryPosition, CarrierError> {
-    match (runtime.initialize_first_entry_position(actor)?, input) {
-        (FirstEntryPosition::Initialized(_), FirstEntryInput::Recorded(cell)) => runtime
-            .place_admitted_respawn(actor, session, cell, admissible)
-            .map(FirstEntryPosition::Initialized),
-        (initialized, _) => Ok(initialized),
-    }
+    let recorded = match input {
+        FirstEntryInput::EntryStart => None,
+        FirstEntryInput::Recorded(cell) => cell,
+    };
+    runtime.initialize_admitted_player_position(actor, session, recorded, entry_start_allowed, admissible)
 }

@@ -8,7 +8,7 @@ House position. UUIDs, item revisions and ACL revisions remain protocol data.
 
 ## Request
 
-A mutation is exactly 45 bytes: action (1 wrap, 2 unwrap), item UUID (16 bytes),
+The capability 207 mutation is exactly 45 bytes: action (1 wrap, 2 unwrap), item UUID (16 bytes),
 expected Item state revision (u64 big endian), expected House ACL revision (u64
 big endian), then x, y, floor (each i32 big endian, runtime coordinates).
 The session supplies character, named House, connection, lease and scope.
@@ -41,7 +41,9 @@ UUID (16), revision (u64), action (u8, 1/2), UTF-8 name length (u8), name
 (1..120 bytes, no NUL). All integers are big endian. The maximum reply is 2048
 bytes. Decoders reject trailing bytes, truncation, duplicate UUIDs, zero
 UUIDs/revisions and out-of-range fields. Selecting an entry constructs the
-existing 45-byte mutation; reads never grant mutation authority.
+45-byte mutation (53 bytes with capability 737). Reads do not grant mutation authority.
+[Capability 737](house-wrap-catalogue-handles-v1.md) extends each entry with
+a session item handle when negotiated.
 
 The client prevents a second request while pending. A successful mutation or
 refusal invalidates cached selection. Refresh obtains new revisions. Admission

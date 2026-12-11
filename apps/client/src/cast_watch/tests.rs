@@ -114,3 +114,10 @@ fn s17b_unselected_chat_is_disabled_before_any_observer_input_is_sent() -> Resul
     assert_eq!(panel.picture.delay, 300);
     Ok(())
 }
+
+#[test]
+fn cgap_0033_spectate() -> Result<(), Box<dyn std::error::Error>> {
+    s17b_native_picture_draws_map_and_creatures_then_blanks_on_terminal()
+        .map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0033-spectate", "retired", &[34, 35])
+}

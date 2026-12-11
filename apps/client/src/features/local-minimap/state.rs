@@ -125,6 +125,7 @@ pub struct Minimap {
     pub markers: Vec<Marker>,
     /// Current Character facts; never serialized into the World-only local cache.
     pub quest_marks: oteryn_client_ui::personal_map_marks::PersonalMapMarks,
+    pub quest_marks_status: Option<&'static str>,
     pub quest_markers: Vec<Marker>,
     pub x: i32,
     pub y: i32,
@@ -166,6 +167,7 @@ impl Default for Minimap {
             cells: BTreeMap::new(),
             markers: Vec::new(),
             quest_marks: Default::default(),
+            quest_marks_status: None,
             quest_markers: Vec::new(),
             x: 0,
             y: 0,
@@ -233,6 +235,7 @@ impl Minimap {
         self.pending_edit = None;
         // Native admission calls this even when another Character enters the same World.
         self.quest_marks = Default::default();
+        self.quest_marks_status = None;
         self.quest_markers.clear();
         if !(1..=36).contains(&world.len())
             || !world.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-')
@@ -275,6 +278,7 @@ impl Minimap {
             return false;
         }
         self.quest_marks = marks;
+        self.quest_marks_status = None;
         true
     }
     fn path(&self) -> Option<PathBuf> {

@@ -128,6 +128,7 @@ pub(super) fn built_window(
     (sequence, base): (u64, u64),
     npc: ([u8; 16], u64),
     window: &npc_service::NpcTradeWindow,
+    capabilities: &[u32],
 ) -> Result<Frame, BoxError> {
     Ok(Frame {
         step: step.into(),
@@ -137,12 +138,26 @@ pub(super) fn built_window(
         new: base + 1,
         npc: Some(npc),
         lines: window_lines(window),
-        payload: npc_service::encode_npc_trade_window(window)
-            .map_err(|error| format!("{error:?}"))?,
+        payload: npc_service::encode_npc_trade_window_selected(
+            window,
+            capabilities
+                .contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1),
+            capabilities
+                .contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1),
+        )
+        .map_err(|error| format!("{error:?}"))?,
     })
 }
 
 pub(super) fn replay(row: &str, frames: Vec<Frame>) -> Result<(), BoxError> {
+    replay_selected(row, frames, &[npc_service::CAPABILITY_NPC_SERVICE_V1])
+}
+
+pub(super) fn replay_selected(
+    row: &str,
+    frames: Vec<Frame>,
+    capabilities: &[u32],
+) -> Result<(), BoxError> {
     // Captured server sequences interleave other domains; only their order is replayed.
     if frames
         .windows(2)
@@ -160,6 +175,48 @@ pub(super) fn replay(row: &str, frames: Vec<Frame>) -> Result<(), BoxError> {
         join_revision(npc_service::STATE_DOMAIN_NPC_CONVERSATION),
         join_revision(npc_service::STATE_DOMAIN_NPC_TRADE_WINDOW),
     );
+    use oteryn_protocol_oteryn::trade_details::{
+        CAPABILITY_NPC_PACKED_QUOTES_V1, CAPABILITY_TRADE_DETAILS_V1,
+    };
+    use oteryn_protocol_oteryn::{
+        item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+        npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
+        world_spatial_entities::{
+            SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2, WorldSpatialEntitiesSnapshot,
+            encode_world_spatial_entities_snapshot,
+        },
+    };
+    // Keep the negotiated NPC features and their admission dependencies.
+    let selected: Vec<_> = capabilities
+        .iter()
+        .copied()
+        .filter(|capability| {
+            matches!(
+                *capability,
+                npc_service::CAPABILITY_NPC_SERVICE_V1
+                    | CAPABILITY_TRADE_DETAILS_V1
+                    | CAPABILITY_NPC_PACKED_QUOTES_V1
+                    | CAPABILITY_ITEM_VIEW_MOVE_V1
+                    | CAPABILITY_NPC_SHOP_OPTIONS_V1
+                    | CAPABILITY_WORLD_SPATIAL_ENTITIES
+            )
+        })
+        .collect();
+    let spatial_baseline = if selected.contains(&CAPABILITY_WORLD_SPATIAL_ENTITIES) {
+        let actor_position = at(0, 0);
+        (
+            SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+            encode_world_spatial_entities_snapshot(&WorldSpatialEntitiesSnapshot {
+                content_generation: CONTENT_GENERATION,
+                actor_position,
+                own_identity: OWN,
+                entities: vec![own(actor_position)],
+            })
+            .map_err(|error| format!("{error:?}"))?,
+        )
+    } else {
+        (1, spatial(0))
+    };
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn({
@@ -171,9 +228,9 @@ pub(super) fn replay(row: &str, frames: Vec<Frame>) -> Result<(), BoxError> {
                         join_peer_with(
                             &mut server,
                             CLIENT_SUPPORTED_CAPABILITIES,
-                            &[npc_service::CAPABILITY_NPC_SERVICE_V1],
+                            &selected,
                             &[],
-                            (1, spatial(0)),
+                            spatial_baseline,
                             &[
                                 (
                                     npc_service::STATE_DOMAIN_NPC_CONVERSATION,

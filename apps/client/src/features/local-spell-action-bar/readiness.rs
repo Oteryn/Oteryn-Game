@@ -1,10 +1,11 @@
 //! Local availability and advisory cooldowns for multiactions.
-use super::{ArchiveBindings, BarAction, Mailbox, NonZeroU32, item_source};
+use super::{ArchiveBindings, BarAction, Mailbox, NonZeroU32, aim_supported, item_source};
 
 pub(super) fn action_ready(mailbox: &Mailbox, action: &BarAction, preview: bool) -> bool {
     let entry = match action {
-        BarAction::Spell { name, words, .. } => {
+        BarAction::Spell { name, words, aim } => {
             ArchiveBindings::matching_spell(name, words, mailbox.spell_catalog.catalog.entries())
+                .filter(|entry| aim_supported(mailbox, *aim, entry))
         }
         BarAction::Use {
             definition,

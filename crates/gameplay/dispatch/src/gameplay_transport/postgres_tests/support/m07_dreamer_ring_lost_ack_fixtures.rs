@@ -17,7 +17,7 @@ pub(super) async fn exercise(
     fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
 ) -> TestResult {
     use crate::gameplay_transport::item_move::{
-        LoopMove, LoopMoveReplay, LoopMoveResult, LoopTarget,
+        LoopMove, LoopMoveResult, LoopTarget,
     };
     use crate::gameplay_transport::item_view::ItemKey;
     use oteryn_protocol_oteryn::item_view::WorldTilePosition;
@@ -66,22 +66,21 @@ pub(super) async fn exercise(
     owner.fixture_interrupt_dreamer_ring_commit(command.game_session_id, command.command_id)?;
     ready(owner).await?;
     assert_eq!(
-        owner
-            .move_loop_item(
-                actor,
-                command,
-                LoopMove {
-                    slot: None,
-                    item: ItemKey::Instance(ring),
-                    count: None,
-                    target: LoopTarget::Ground(WorldTilePosition {
-                        x: 99,
-                        y: 101,
-                        floor: -11,
-                    }),
-                },
-            )
-            .await,
+        Box::pin(owner.move_loop_item(
+            actor,
+            command,
+            LoopMove {
+                slot: None,
+                item: ItemKey::Instance(ring),
+                count: None,
+                target: LoopTarget::Ground(WorldTilePosition {
+                    x: 99,
+                    y: 101,
+                    floor: -11,
+                }),
+            },
+        ))
+        .await,
         LoopMoveResult::Unknown,
         "the acknowledgement of the committed offering is lost"
     );
@@ -106,11 +105,47 @@ pub(super) async fn exercise(
         );
     }
     ready(owner).await?;
-    assert_eq!(
-        owner.committed_loop_move(actor, command).await,
-        Some(LoopMoveReplay::Moved),
-        "the resend replays the committed offering"
-    );
+    {
+        use crate::durability::DurabilityRoot;
+        use crate::gameplay_transport::loop_move::DREAMER_REPLAY_OFFERING_READ;
+        use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED};
+        use std::sync::Arc;
+        use tokio::sync::Notify;
+
+        let offering_read = Arc::new((Notify::new(), Notify::new()));
+        let queued = Arc::new(Notify::new());
+        // Keep the command state out of the nested task-local and select frames.
+        let replay = Box::pin(owner.committed_loop_move(actor, command));
+        let mut replay = Box::pin(DurabilityRoot::with_holder_owner(
+            HOLDER_TICKET_REGISTERED.scope(
+                Arc::clone(&queued),
+                DREAMER_REPLAY_OFFERING_READ.scope(Arc::clone(&offering_read), replay),
+            ),
+        ));
+        tokio::select! {
+            result = &mut replay => return Err(format!("replay ended before reading the offering: {result:?}").into()),
+            () = offering_read.0.notified() => {}
+        }
+        let held = tokio::time::timeout(
+            COMMAND_HOLDER_WINDOW,
+            owner.root.issue_ready_semantic_pass(),
+        )
+        .await??;
+        offering_read.1.notify_one();
+        tokio::select! {
+            biased;
+            result = &mut replay => return Err(format!("replay ended before queueing for the offering: {result:?}").into()),
+            () = queued.notified() => {}
+        }
+        drop(
+            owner
+                .spell_lane
+                .try_acquire()
+                .ok_or("replay queued while holding the spell lane")?,
+        );
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        assert_eq!(replay.await, crate::gameplay_transport::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved));
+    }
     let cursor = {
         let map = owner.bundle_map().ok_or("map")?;
         for key in keys {
@@ -122,8 +157,8 @@ pub(super) async fn exercise(
     };
     ready(owner).await?;
     assert_eq!(
-        owner.committed_loop_move(actor, command).await,
-        Some(LoopMoveReplay::Moved)
+        Box::pin(owner.committed_loop_move(actor, command)).await,
+        crate::gameplay_transport::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved)
     );
     let map = owner.bundle_map().ok_or("map")?;
     for key in keys {

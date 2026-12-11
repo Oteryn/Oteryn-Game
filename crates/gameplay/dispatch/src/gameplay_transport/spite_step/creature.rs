@@ -29,7 +29,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &SpellLanePermit,
         through_us: u64,
-    ) -> Result<(), ()> {
+    ) -> Result<(), crate::gameplay_transport::source_death::KillDrainError> {
         self.drain_selected_source_creature_ground_steps(permit, Selection::Through(through_us))
             .await
     }
@@ -40,7 +40,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &SpellLanePermit,
         parent: &Arc<P>,
-    ) -> Result<(), ()> {
+    ) -> Result<(), crate::gameplay_transport::source_death::KillDrainError> {
         let parent: SourceCreatureStepParent = parent.clone();
         self.drain_selected_source_creature_ground_steps(permit, Selection::Parent(parent))
             .await
@@ -50,7 +50,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &SpellLanePermit,
         selection: Selection,
-    ) -> Result<(), ()> {
+    ) -> Result<(), crate::gameplay_transport::source_death::KillDrainError> {
         let queue = Arc::clone(&self.states.spell_states.lock().await.spite_steps.creatures);
         let bound = queue.pending_items().map_err(|_| ())?;
         for _ in 0..bound {
@@ -66,8 +66,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let outcome = self
                 .root
                 .commit_source_ground_step(permit, self.character, self.holder, input)
-                .await
-                .map_err(|_| ())?;
+                .await?;
             let mut runtime = self.runtime.lock().await;
             queue
                 .publish_known_item_outcome(&mut runtime, &pending, outcome.removed)
@@ -78,7 +77,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let runtime = self.runtime.lock().await;
         if selection.accepts(&queue, &runtime)? {
-            return Err(());
+            return Err(crate::gameplay_transport::source_death::KillDrainError::local(()));
         }
         Ok(())
     }

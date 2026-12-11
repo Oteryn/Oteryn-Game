@@ -92,7 +92,8 @@ impl PlayLink {
         saved
     }
     pub fn item_catalogue_set_open(&self, open: bool) {
-        lock(&self.mailbox).discovery.inspection.catalogue_open = open;
+        let mut mailbox = lock(&self.mailbox);
+        set_catalogue_open(&mut mailbox, open);
     }
     #[cfg(bevy_shell)]
     pub(crate) fn catalogue_loot_options(&self, id: Option<u32>) -> (bool, bool, bool) {
@@ -195,8 +196,11 @@ impl PlayLink {
         submit(&mut lock(&self.mailbox), &self.commands, action);
     }
     pub fn item_catalogue_open(&self) {
-        self.item_catalogue_request(0);
-        lock(&self.mailbox).discovery.inspection.catalogue_open = true;
+        let mut mailbox = lock(&self.mailbox);
+        set_catalogue_open(&mut mailbox, true);
+        mailbox.request_panel_read(crate::play::activity_scope::PanelRead::ItemCatalogue, &self.commands, |mailbox, commands| {
+            submit(mailbox, commands, 0);
+        });
     }
     pub fn item_catalogue_input(
         &self,
@@ -205,13 +209,25 @@ impl PlayLink {
         if !oteryn_client_ui::inspection::open_key(events) {
             return false;
         }
-        if !lock(&self.mailbox).discovery.inspection.selected {
-            return false;
+        {
+            let mailbox = lock(&self.mailbox);
+            if !mailbox.discovery.inspection.selected && !mailbox.scope_initialize {
+                return false;
+            }
         }
         self.item_catalogue_open();
         true
     }
 }
+pub(super) fn set_catalogue_open(mailbox: &mut crate::play::mailbox::Mailbox, open: bool) {
+    #[cfg(bevy_shell)]
+    if open && !mailbox.discovery.inspection.catalogue_open {
+        use crate::play::feature_0199_cyclopedia_character::input::Window;
+        mailbox.cyclopedia_openings.begin(Window::Catalogue);
+    }
+    mailbox.discovery.inspection.catalogue_open = open;
+}
+
 pub(in crate::play) fn submit(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
@@ -236,21 +252,16 @@ pub(in crate::play) fn submit(
             panel.feedback = "Select a catalogue item before browsing offers".into();
             return;
         };
-        if mailbox.market.pending.is_some() || !mailbox.market.selected {
-            panel.feedback = "Market offers are unavailable or waiting for the server".into();
-            return;
-        }
-        panel.catalogue_market = Some(definition);
-        mailbox.market.definition = definition;
-        mailbox.market.page = 0;
-        mailbox.market.view = oteryn_client_ui::market::MarketView::Browse;
-        mailbox.market.rows.clear();
-        mailbox.market.selected_offer = None;
-        crate::play::feature_0063_market::input::enqueue(
+        if crate::play::feature_0063_market::input::enqueue_legacy_book(
             mailbox,
             commands,
-            oteryn_client_ui::market::Intent::Browse,
-        );
+            definition,
+        ) {
+            mailbox.discovery.inspection.catalogue_market = Some(definition);
+        } else {
+            mailbox.discovery.inspection.feedback =
+                "Market offers are unavailable or waiting for the server".into();
+        }
         return;
     }
     if action == 4 || action == 5 {

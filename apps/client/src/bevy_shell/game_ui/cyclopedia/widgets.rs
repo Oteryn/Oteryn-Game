@@ -4,6 +4,8 @@ use bevy::{
     ui::{Checked, InteractionDisabled},
     ui_widgets::ScrollArea,
 };
+use oteryn_client_runtime::cyclopedia_character::achievements::Completion;
+use oteryn_client_ui::cyclopedia_character::Gallery;
 use oteryn_client_ui_bevy as source;
 pub(super) struct Widgets {
     pub overlay: Entity,
@@ -61,14 +63,35 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
         content: None,
     }
 }
+pub(super) fn holdings_editor(commands: &mut Commands, skin: &Skins, search: &str) -> Entity {
+    commands
+        .spawn((
+            HoldingsSearch,
+            bevy::ui_widgets::TextInput,
+            bevy::input_focus::tab_navigation::TabIndex(0),
+            bevy::text::EditableText::new(search),
+            source::font(skin.font.clone(), false),
+            TextColor(source::TEXT_COLOR),
+            Node {
+                width: px(240.),
+                min_height: px(24.),
+                ..default()
+            },
+        ))
+        .id()
+}
+
 pub(super) fn render(
     commands: &mut Commands,
     skin: &Skins,
     parent: Entity,
     control: Control,
-    tab: Tab,
-    grid: bool,
+    (tab, grid): (Tab, bool),
     panel: &CyclopediaCharacterPanel,
+    holdings_editor: Option<(
+        Entity,
+        Option<oteryn_client_runtime::cyclopedia_character::items::Location>,
+    )>,
 ) -> Entity {
     let content = commands
         .spawn(Node {
@@ -128,7 +151,8 @@ pub(super) fn render(
         .id();
     commands.entity(content).add_child(page);
     let (body, content) = (content, page);
-    for choice in Tab::ALL {
+    let credits = panel.kill_credits.selected.then_some(Tab::KillCredits);
+    for choice in Tab::ALL.into_iter().chain(credits) {
         let button = sized_button(
             commands,
             skin,
@@ -138,18 +162,25 @@ pub(super) fn render(
                 ..control
             },
             choice.label(),
-            panel.pending || !panel.selected,
+            !panel.selected,
             if choice == tab { 200. } else { 140. },
         );
         if choice == tab {
             commands.entity(button).insert(Checked);
         }
     }
+    if tab == Tab::Titles {
+        commands
+            .entity(content)
+            .insert(super::super::feature_forms::TitlesHost);
+        button(commands, skin, body, control, tr!("Close"), false);
+        return body;
+    }
     text(
         commands,
         skin,
         content,
-        if panel.pending {
+        if panel.request_pending() {
             "Waiting for the server"
         } else if !panel.selected {
             "Feature unavailable in this session"
@@ -157,15 +188,38 @@ pub(super) fn render(
             tab.label()
         },
     );
-    if let Some(feedback) = panel.feedback {
+    let feedback = if tab == Tab::Items {
+        panel.items.refusal_message()
+    } else if panel
+        .feedback_tab
+        .is_none_or(|owner| owner == tab.feedback_tab())
+    {
+        panel.feedback
+    } else {
+        None
+    };
+    if let Some(feedback) = feedback {
         text(commands, skin, content, feedback);
     }
-    if let Some(error) = panel
-        .achievements
-        .error
-        .filter(|_| tab == Tab::Character(CharacterTab::Achievements))
-    {
-        text(commands, skin, content, error);
+    if tab == Tab::Character(CharacterTab::Achievements) {
+        if let Some(completion) = panel.achievement_completion {
+            achievement_controls(commands, skin, content, control, panel, completion);
+        }
+        let achievements = &panel.achievements;
+        let page_limit_reached = panel.achievement_completion.is_none()
+            && !panel.request_pending()
+            && achievements.has_next()
+            && achievements
+                .page
+                .as_ref()
+                .is_some_and(|page| page.page == u32::from(u8::MAX));
+        if let Some(error) = achievements.error.or_else(|| {
+            page_limit_reached.then_some(oteryn_client_ui::tr!(
+                "The achievement list exceeded its page limit"
+            ))
+        }) {
+            text(commands, skin, content, error);
+        }
     }
     if tab == Tab::General {
         button(
@@ -177,7 +231,7 @@ pub(super) fn render(
                 ..control
             },
             "XP boost shop",
-            panel.pending || !panel.selected,
+            !panel.selected,
         );
     }
     let shortcut = match tab {
@@ -198,7 +252,20 @@ pub(super) fn render(
             content,
             Control { kind, ..control },
             label,
-            panel.pending || !panel.selected,
+            !panel.selected,
+        );
+    }
+    if tab == Tab::Character(CharacterTab::Offence) {
+        button(
+            commands,
+            skin,
+            content,
+            Control {
+                kind: Kind::SpellModifiers,
+                ..control
+            },
+            "Spell modifiers",
+            !panel.selected,
         );
     }
     if tab == Tab::Items {
@@ -212,25 +279,14 @@ pub(super) fn render(
             })
             .id();
         commands.entity(content).add_child(filters);
-        let search = commands
-            .spawn((
-                HoldingsSearch,
-                bevy::ui_widgets::TextInput,
-                bevy::input_focus::tab_navigation::TabIndex(0),
-                bevy::text::EditableText::new(&panel.items.search),
-                source::font(skin.font.clone(), false),
-                TextColor(source::TEXT_COLOR),
-                Node {
-                    width: px(240.),
-                    min_height: px(24.),
-                    ..default()
-                },
-            ))
-            .id();
-        if panel.pending || !panel.holdings_selected {
-            commands.entity(search).insert(InteractionDisabled);
+        if let Some((search, _)) = holdings_editor {
+            if !panel.holdings_selected || panel.target.is_some() {
+                commands.entity(search).insert(InteractionDisabled);
+            } else {
+                commands.entity(search).remove::<InteractionDisabled>();
+            }
+            commands.entity(filters).add_child(search);
         }
-        commands.entity(filters).add_child(search);
         button(
             commands,
             skin,
@@ -240,7 +296,7 @@ pub(super) fn render(
                 ..control
             },
             "Search holdings",
-            panel.pending || !panel.holdings_selected,
+            !panel.holdings_selected || panel.target.is_some(),
         );
         for (location, label) in [
             (None, "All locations"),
@@ -258,9 +314,9 @@ pub(super) fn render(
                     ..control
                 },
                 label,
-                panel.pending || !panel.holdings_selected,
+                !panel.holdings_selected || panel.target.is_some(),
             );
-            if panel.items.location == location {
+            if holdings_editor.and_then(|(_, selected)| selected) == location {
                 commands.entity(choice).insert(Checked);
             }
         }
@@ -277,6 +333,9 @@ pub(super) fn render(
                 ),
             );
         }
+    }
+    if tab == Tab::Badges && panel.badges.is_some() {
+        badge_filters(commands, skin, content, control, panel);
     }
     let rows = commands
         .spawn((
@@ -313,19 +372,52 @@ pub(super) fn render(
         tab,
         Tab::Familiars | Tab::Character(CharacterTab::Appearances)
     ) {
-        text(
-            commands,
-            skin,
-            rows,
-            "Familiars are content catalogue entries, not account unlocks.",
-        );
+        if !panel.gallery.owned_selected {
+            text(
+                commands,
+                skin,
+                rows,
+                "Familiars are content catalogue entries, not account unlocks.",
+            );
+        } else if tab == Tab::Character(CharacterTab::Appearances) && panel.target.is_none() {
+            let filters = commands
+                .spawn(Node {
+                    flex_wrap: FlexWrap::Wrap,
+                    column_gap: px(4.),
+                    row_gap: px(4.),
+                    ..default()
+                })
+                .id();
+            commands.entity(rows).add_child(filters);
+            for (source, name) in Gallery::source_filters() {
+                let choice = button(
+                    commands,
+                    skin,
+                    filters,
+                    Control {
+                        kind: Kind::GallerySource(source),
+                        ..control
+                    },
+                    &format!("Source: {name}"),
+                    panel.gallery.page.is_none(),
+                );
+                if panel.gallery.outfit_source == source {
+                    commands.entity(choice).insert(Checked);
+                }
+            }
+        }
         if let Some(page) = &panel.gallery.page {
             text(
                 commands,
                 skin,
                 rows,
                 format!(
-                    "Appearance catalogue: {}–{} of {}. Familiar filtering applies to this page.",
+                    "{}: {}–{} of {}.{}",
+                    if panel.gallery.owned_selected {
+                        "Owned appearances"
+                    } else {
+                        "Appearance catalogue"
+                    },
                     if page.total == 0 {
                         0
                     } else {
@@ -333,6 +425,11 @@ pub(super) fn render(
                     },
                     usize::from(page.offset) + page.entries.len(),
                     page.total,
+                    if panel.gallery.owned_selected {
+                        ""
+                    } else {
+                        " Familiar filtering applies to this page."
+                    },
                 ),
             );
         }
@@ -426,7 +523,7 @@ pub(super) fn render(
                     ..control
                 },
                 &label,
-                panel.pending || !panel.selected,
+                !panel.selected,
             );
         }
     }
@@ -438,15 +535,20 @@ pub(super) fn render(
         .id();
     commands.entity(body).add_child(footer);
     for (kind, label) in [
-        (Kind::Encyclopedia, "Item encyclopedia"),
-        (Kind::Refresh, "Refresh"),
-        (Kind::Previous, "Previous"),
-        (Kind::Next, "Next"),
-        (Kind::Close, "Close"),
+        (Kind::Encyclopedia, tr!("Item encyclopedia")),
+        (Kind::Refresh, tr!("Refresh")),
+        (Kind::Previous, tr!("Previous")),
+        (Kind::Next, tr!("Next")),
+        (Kind::Close, tr!("Close")),
     ] {
+        if tab == Tab::Character(CharacterTab::Achievements)
+            && panel.achievement_completion.is_some()
+            && matches!(kind, Kind::Previous | Kind::Next)
+        {
+            continue;
+        }
         let disabled = !matches!(kind, Kind::Close | Kind::Encyclopedia)
-            && (panel.pending
-                || !panel.selected
+            && (!panel.selected
                 || (matches!(kind, Kind::Previous | Kind::Next)
                     && !tab.can_page(kind == Kind::Next, panel)));
         button(
@@ -487,6 +589,101 @@ fn button(
 ) -> Entity {
     sized_button(commands, skin, parent, control, label, disabled, 140.)
 }
+fn achievement_controls(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    control: Control,
+    panel: &CyclopediaCharacterPanel,
+    completion: Completion,
+) {
+    let controls = commands
+        .spawn(Node {
+            column_gap: px(6.),
+            row_gap: px(4.),
+            flex_wrap: FlexWrap::Wrap,
+            align_items: AlignItems::Center,
+            ..default()
+        })
+        .id();
+    commands.entity(parent).add_child(controls);
+    for (mode, label) in [
+        (Completion::All, tr!("All")),
+        (Completion::Completed, tr!("Completed")),
+        (Completion::Incomplete, tr!("Not Completed")),
+    ] {
+        let entity = plain_button(commands, skin, controls, label, !panel.selected, 140.);
+        commands
+            .entity(entity)
+            .insert(AchievementControl {
+                window: control,
+                intent: Intent::AchievementPage {
+                    completion: mode,
+                    page: 0,
+                },
+            })
+            .observe(activate_achievement);
+        if mode == completion {
+            commands.entity(entity).insert(Checked);
+        }
+    }
+    if let Some(page) = &panel.achievements.page {
+        text(
+            commands,
+            skin,
+            controls,
+            oteryn_client_ui::lfmt!("Page {}", page.page + 1),
+        );
+        let previous = page.page.checked_sub(1);
+        let next = page.has_more.then_some(page.page + 1);
+        for (label, page) in [(tr!("Previous"), previous), (tr!("Next"), next)] {
+            let page = page.and_then(|page| u8::try_from(page).ok());
+            let entity = plain_button(commands, skin, controls, label, page.is_none(), 140.);
+            if let Some(page) = page {
+                commands
+                    .entity(entity)
+                    .insert(AchievementControl {
+                        window: control,
+                        intent: Intent::AchievementPage { completion, page },
+                    })
+                    .observe(activate_achievement);
+            }
+        }
+    }
+}
+
+#[derive(Component)]
+struct AchievementControl {
+    window: Control,
+    intent: Intent,
+}
+
+fn activate_achievement(
+    event: On<Activate>,
+    controls: Query<&AchievementControl>,
+    guard: ModalGuard,
+    owner: NonSend<HostOwner>,
+    state: Res<State>,
+) {
+    let Ok(control) = controls.get(event.entity) else {
+        return;
+    };
+    if !guard.allows(event.entity)
+        || control.window.generation != owner.generation()
+        || control.window.serial != state.serial
+        || owner.modal_active()
+        || state.tab != Tab::Character(CharacterTab::Achievements)
+        || state.tab != state.displayed_tab
+    {
+        return;
+    }
+    if let (Some(play), Some(displayed)) = (&owner.play, &state.snapshot)
+        && !play.view.gameplay_input_blocked(&play.link)
+    {
+        play.link.cyclopedia_page_request(control.intent, displayed);
+    }
+}
+
 fn sized_button(
     commands: &mut Commands,
     skin: &Skins,
@@ -496,9 +693,21 @@ fn sized_button(
     disabled: bool,
     width: f32,
 ) -> Entity {
+    let button = plain_button(commands, skin, parent, label, disabled, width);
+    commands.entity(button).insert(control).observe(activate);
+    button
+}
+
+fn plain_button(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    label: &str,
+    disabled: bool,
+    width: f32,
+) -> Entity {
     let button = commands
-        .spawn((source::button(skin.buttons.clone(), width), control))
-        .observe(activate)
+        .spawn(source::button(skin.buttons.clone(), width))
         .id();
     if disabled {
         commands.entity(button).insert(InteractionDisabled);
@@ -518,4 +727,47 @@ fn model_badges(
         .into_iter()
         .filter(|row| row.earned)
         .collect()
+}
+
+fn badge_filters(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    control: Control,
+    panel: &CyclopediaCharacterPanel,
+) {
+    let filters = commands
+        .spawn(Node {
+            flex_wrap: FlexWrap::Wrap,
+            column_gap: px(4.),
+            row_gap: px(4.),
+            flex_shrink: 0.,
+            ..default()
+        })
+        .id();
+    commands.entity(parent).add_child(filters);
+    for (filter, label) in [
+        (BadgeFilter::All, "All"),
+        (BadgeFilter::Earned, "Earned"),
+        (BadgeFilter::Locked, "Locked"),
+        (BadgeFilter::Public, "Public"),
+        (BadgeFilter::HiddenPublic, "Hidden"),
+    ] {
+        let needs_visibility = matches!(filter, BadgeFilter::Public | BadgeFilter::HiddenPublic);
+        let button = sized_button(
+            commands,
+            skin,
+            filters,
+            Control {
+                kind: Kind::BadgeFilter(filter),
+                ..control
+            },
+            label,
+            !panel.selected || (needs_visibility && !panel.badge_visibility_known),
+            88.,
+        );
+        if filter == panel.badge_filter {
+            commands.entity(button).insert(Checked);
+        }
+    }
 }

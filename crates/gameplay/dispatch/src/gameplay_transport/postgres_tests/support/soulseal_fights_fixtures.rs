@@ -13,7 +13,9 @@ mod transport;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mode {
     Spend,
+    LowLevelGm,
     Capacity,
+    AssignmentBusy,
     Rollback,
     Insufficient,
 }
@@ -25,6 +27,7 @@ pub(super) async fn exercise(
     mode: Mode,
 ) -> TestResult {
     use super::cyclopedia_fixtures::support::exchange;
+    use oteryn_gameplay_quests::quest::task_board::full::TaskBoardAction;
     let native = owner
         .active_generation
         .and_then(crate::content::ActiveGeneration::native_gameplay)
@@ -67,10 +70,11 @@ pub(super) async fn exercise(
                         crate::foundation::CommandId::new(900_000)?,
                     ),
                 ),
-                action:
-                    oteryn_gameplay_quests::quest::task_board::full::TaskBoardAction::StartWeekly {
-                        difficulty: 0,
-                    },
+                action: if mode == Mode::LowLevelGm {
+                    TaskBoardAction::SetElite { enabled: true }
+                } else {
+                    TaskBoardAction::StartWeekly { difficulty: 0 }
+                },
                 payload_binding: vec![],
                 fee_change: None,
             },
@@ -111,7 +115,9 @@ pub(super) async fn exercise(
         .ok_or("canonical fight")?;
     assert_eq!(fight.name, facts.name);
     assert_eq!(fight.cost, (u16::from(fight.stars) + 1) * 10);
-    let authorization = catalogue.authorization.ok_or("staging authorization")?;
+    let authorization = catalogue
+        .authorization
+        .ok_or_else(|| format!("staging authorization missing: {}", catalogue.reason))?;
     let request = wire::Request::Enter {
         authorization,
         race: fight.race,
@@ -122,8 +128,25 @@ pub(super) async fn exercise(
         sqlx::raw_sql("CREATE SEQUENCE t114_after_debit; GRANT USAGE ON SEQUENCE t114_after_debit TO oteryn_game_runtime; CREATE FUNCTION t114_fail_successor() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('t114_after_debit'); RAISE EXCEPTION 'T114 successor failure' USING ERRCODE='23514'; END $$; CREATE CONSTRAINT TRIGGER t114_fail_successor AFTER UPDATE ON game_activity_handoff_groups DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.state=2 AND NEW.activity_key='oteryn:activity.soulpit') EXECUTE FUNCTION t114_fail_successor();").execute(&h.pool).await?;
     }
     let source = admitted;
-    let result = if mode == Mode::Spend {
+    let should_enter = matches!(mode, Mode::Spend | Mode::LowLevelGm);
+    let result = if should_enter {
         transport::enter(owner, &mut admitted, &request).await
+    } else if mode == Mode::AssignmentBusy {
+        use crate::gameplay_transport::activity_content::{
+            ASSIGNMENT_READ_FAILURES, AssignmentReadFault,
+        };
+        use std::cell::Cell;
+
+        ASSIGNMENT_READ_FAILURES
+            .scope((AssignmentReadFault::Unavailable, Cell::new(0)), async {
+                let result = exchange(owner, &mut admitted, 2, wire::COMMAND_TYPE, &request).await;
+                assert!(
+                    ASSIGNMENT_READ_FAILURES.with(|(_, failures)| failures.get() > 1),
+                    "the command must exhaust assignment read retries"
+                );
+                result
+            })
+            .await
     } else {
         exchange(owner, &mut admitted, 2, wire::COMMAND_TYPE, &request).await
     };
@@ -152,7 +175,7 @@ pub(super) async fn exercise(
             "failure must happen after the seal debit and successor preparation"
         );
     }
-    if mode != Mode::Spend {
+    if !should_enter {
         assert_eq!(
             (balance, payments, encounters),
             (initial, 0, 0),
@@ -161,10 +184,15 @@ pub(super) async fn exercise(
         if mode != Mode::Rollback {
             let (status, bytes) = result?;
             assert_eq!(status, CommandStatus::Accepted);
-            assert_eq!(
-                wire::Reply::decode(&bytes).map_err(debug)?.status,
-                wire::Status::Refused
-            );
+            let reply = wire::Reply::decode(&bytes).map_err(debug)?;
+            assert_eq!(reply.status, wire::Status::Refused);
+            if mode == Mode::AssignmentBusy {
+                assert_eq!(
+                    reply.reason,
+                    "The Soulpit is currently unavailable. Refresh the catalogue and try again."
+                );
+                eprintln!("SOULPIT POSTGRES_CASE_COMPLETED: exhausted assignment retries");
+            }
         }
         return Ok(());
     }

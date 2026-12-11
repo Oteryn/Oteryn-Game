@@ -2,7 +2,7 @@
 //! capability 9. The handler reads one page of a persisted World snapshot (migration 0129) and
 //! never computes ranks. T143 permits public World selection while the asking Character
 //! and authority World remain bound to the admitted session. A category this server does not publish (outside 1..=14, 16 or 17, or 11 while no Charm
-//! point source is activated; the dispatch route also withholds 13 without capability 498) is `NOT_SUPPORTED` (1200) and an echoed token that
+//! point source is activated; the dispatch route also withholds 13 without capability 498 or 667) is `NOT_SUPPORTED` (1200) and an echoed token that
 //! is no longer retained `SNAPSHOT_EXPIRED` (1201), both FND-02 error results without a payload.
 //! A malformed query, unreadable storage or a stored row the wire grammar refuses is `REJECTED`
 //! with no payload and no code; a result over its bound fails closed with
@@ -19,6 +19,7 @@ use crate::foundation::{
 use oteryn_protocol_oteryn::highscores::{
     HighscoreRow, HighscoresQuery, HighscoresResult, HighscoresWireError, encode_highscores_result,
 };
+use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
 
 /// The terminal outcome of one `HIGHSCORES_QUERY_V1`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +30,8 @@ pub enum HighscoresReply {
     Terminal(FoundationProtocolError),
     /// `REJECTED` with no payload and no code.
     Rejected,
+    /// `REJECTED` with a detail for peers that selected the command refusal extension.
+    Refused(RefusalDetail),
 }
 
 /// HIGHSCORES0 §6: the asking Character is the one the current, non-terminal session of
@@ -52,7 +55,7 @@ pub async fn answer_session_highscores(
     {
         return HighscoresReply::Rejected;
     }
-    answer_highscores(root, world, current.commit().character_id(), query).await
+    legacy_reply(answer_highscores(root, world, current.commit().character_id(), query).await)
 }
 
 /// `HighscoresQueryV1.vocation` (`highscores_v1.proto`): 0 all, 1 knight, 2 paladin, 3 sorcerer,
@@ -106,7 +109,33 @@ pub async fn answer_highscores(
         }
         page
     });
-    highscores_reply_with_details(page, character, query.details.then_some(target))
+    highscores_reply_with_details(page, Some(character), query.details.then_some(target))
+}
+
+/// V2 resolves the own row by the admitted Character's account inside the World cut read.
+pub(crate) async fn answer_loyalty_v2(
+    root: &DurabilityRoot,
+    world: WorldId,
+    session: GameSessionId,
+    query: HighscoresQuery,
+) -> HighscoresReply {
+    if query.category != u32::from(super::LOYALTY_CATEGORY) {
+        return HighscoresReply::Terminal(FoundationProtocolError::NotSupported);
+    }
+    let Some(vocation) = QUERY_VOCATIONS.get(query.vocation as usize) else {
+        return HighscoresReply::Rejected;
+    };
+    let target = query.world.unwrap_or(world);
+    let page = root
+        .read_loyalty_v2_page(
+            target,
+            *vocation,
+            query.page,
+            query.snapshot_id,
+            (target == world).then_some(session),
+        )
+        .await;
+    highscores_reply_with_details(page, None, query.details.then_some(target))
 }
 
 /// The reply of one read for the asking `character`: the encoded page or its fail-closed
@@ -115,12 +144,19 @@ pub fn highscores_reply(
     page: Result<SnapshotPage, SnapshotError>,
     character: CharacterId,
 ) -> HighscoresReply {
-    highscores_reply_with_details(page, character, None)
+    legacy_reply(highscores_reply_with_details(page, Some(character), None))
+}
+
+fn legacy_reply(reply: HighscoresReply) -> HighscoresReply {
+    match reply {
+        HighscoresReply::Refused(_) => HighscoresReply::Rejected,
+        reply => reply,
+    }
 }
 
 fn highscores_reply_with_details(
     page: Result<SnapshotPage, SnapshotError>,
-    character: CharacterId,
+    character: Option<CharacterId>,
     world: Option<WorldId>,
 ) -> HighscoresReply {
     let page = match page {
@@ -131,19 +167,17 @@ fn highscores_reply_with_details(
         Err(SnapshotError::SnapshotExpired) => {
             return HighscoresReply::Terminal(FoundationProtocolError::SnapshotExpired);
         }
-        Err(
-            SnapshotError::InvalidQuery
-            | SnapshotError::RetryableConflict
-            | SnapshotError::CapacityExceeded
-            | SnapshotError::Unavailable(_),
-        ) => return HighscoresReply::Rejected,
+        Err(SnapshotError::Unavailable(error)) if error.is_holder_unavailable() => {
+            return HighscoresReply::Refused(RefusalDetail::Busy);
+        }
+        Err(_) => return HighscoresReply::Refused(RefusalDetail::Unavailable),
     };
     if page
         .own_row
         .as_ref()
-        .is_some_and(|own| own.character_id != character)
+        .is_some_and(|own| character.is_some_and(|character| own.character_id != character))
     {
-        return HighscoresReply::Rejected;
+        return HighscoresReply::Refused(RefusalDetail::Unavailable);
     }
     let result = HighscoresResult {
         world,
@@ -161,7 +195,7 @@ fn highscores_reply_with_details(
         Err(HighscoresWireError::LimitExceeded) => {
             HighscoresReply::Terminal(FoundationProtocolError::PayloadLimitExceeded)
         }
-        Err(HighscoresWireError::Malformed) => HighscoresReply::Rejected,
+        Err(HighscoresWireError::Malformed) => HighscoresReply::Refused(RefusalDetail::Unavailable),
     }
 }
 
@@ -174,4 +208,23 @@ fn wire_row(row: SnapshotRow) -> HighscoreRow {
         level: row.level,
         value: row.value.0,
     }
+}
+
+#[cfg(test)]
+#[test]
+fn snapshot_reply_distinguishes_checkout_contention_from_other_read_failure() {
+    use super::super::DurabilityError;
+
+    let replies = [
+        DurabilityError::RootNotReady,
+        DurabilityError::InvalidStoredState,
+    ]
+    .map(|error| highscores_reply_with_details(Err(SnapshotError::Unavailable(error)), None, None));
+    assert_eq!(
+        replies,
+        [
+            HighscoresReply::Refused(RefusalDetail::Busy),
+            HighscoresReply::Refused(RefusalDetail::Unavailable),
+        ]
+    );
 }

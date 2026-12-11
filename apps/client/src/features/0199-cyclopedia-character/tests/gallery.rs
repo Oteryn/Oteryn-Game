@@ -50,7 +50,6 @@ fn t093_gallery_uses_confirmed_server_looks_and_filters_all_three_kinds() -> Res
     }
     link.cyclopedia_character_request(Intent::GalleryNext);
     assert!(commands.try_recv().is_err());
-    let confirmed = link.cyclopedia_character_panel().gallery.page;
     link.cyclopedia_character_request(Intent::Appearances);
     assert!(commands.try_recv().is_ok());
     outbox.cyclopedia_character_result(&GatedCommandResult {
@@ -58,7 +57,11 @@ fn t093_gallery_uses_confirmed_server_looks_and_filters_all_three_kinds() -> Res
         ..reply
     });
     let panel = link.cyclopedia_character_panel();
-    assert_eq!(panel.gallery.page, confirmed);
-    assert!(panel.feedback.is_some());
+    assert_eq!(panel.gallery.page, None);
+    assert!(panel.gallery.rows().is_empty());
+    assert_eq!(
+        panel.feedback,
+        Some("The server returned an invalid appearance gallery")
+    );
     Ok(())
 }

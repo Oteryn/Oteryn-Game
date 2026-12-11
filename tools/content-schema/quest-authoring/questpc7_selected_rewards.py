@@ -4,6 +4,8 @@ import hashlib
 import json
 import re
 
+from quest_native_witness import source_shard_digest
+
 from token_exchanges import GLOBAL_ITEM_REVISIONS, JORGE
 
 GOLDEN_OWNED_CONFIRMATION = "already owned"
@@ -48,7 +50,7 @@ def append_golden(root, callbacks, offers, inputs, pin):
     path, index, raw, definition, prices = golden_recipe(root)
     source = "data-global/npc/king_tibianus.lua"
     sources = [
-        f"canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}",
+        f"canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}",
         f"crystal:{pin}:{source}:131-200:sha256:{hashlib.sha256(inputs[source]).hexdigest()}",
     ]
     track = "oteryn:quest-progress/questpc7/golden/commission"
@@ -184,7 +186,7 @@ def append_friends(root, callbacks, offers, inputs, pin):
     if prayer_targets != priests or recipe["repeat"]["kind"] != "once":
         raise ValueError("FRIENDS_SELECTED_RECIPE_DRIFT")
     track = "oteryn:quest-progress/questpc7/friends/program"
-    canonical = f"canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}"
+    canonical = f"canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}"
 
     def add(
         name,
@@ -486,7 +488,7 @@ def append_eligibility_starts(root, callbacks, offers, inputs, pin):
                     else wayland_menu
                 ),
                 "sources": [
-                    f"canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}",
+                    f"canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}",
                     f"{source_pin}:{source_path}:1-{len(inputs[source_path].splitlines())}:sha256:{hashlib.sha256(inputs[source_path]).hexdigest()}",
                 ],
             }
@@ -613,7 +615,7 @@ def append_tokens(root, callbacks, offers, inputs):
         (name.title(), item) for name, _, _, item in JORGE if item in GLOBAL_ITEM_REVISIONS
     )
     sources = [
-        f"canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}",
+        f"canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}",
         f"crystal:201189f871d23597b82caf88fd611454a2ddefb8:{source_path}:60-132:sha256:{digest}",
     ]
 

@@ -20,7 +20,10 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
     let mut out: Vec<_> = base
         .iter()
         .copied()
-        .filter(|c| c.id != wire::CAPABILITY_HOUSE_FURNITURE_WRAP_V1)
+        .filter(|c| {
+            c.id != wire::CAPABILITY_HOUSE_FURNITURE_WRAP_V1
+                && (available || c.id != wire::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1)
+        })
         .collect();
     if available {
         let at = out.partition_point(|c| c.id < wire::CAPABILITY_HOUSE_FURNITURE_WRAP_V1);
@@ -251,14 +254,43 @@ pub(super) async fn execute(
     {
         return refuse(wire::Refusal::Stale);
     }
-    let target = owner
-        .root
-        .house_furniture_kit_target(owner.character, request.item)
+    let house = {
+        let runtime = owner.runtime.lock().await;
+        let Ok(state) = runtime.house_actor_state(actor, admitted.game_session_id) else {
+            return refuse(wire::Refusal::NotInHouse);
+        };
+        HouseId::new(admitted.world_id, &state.house)?
+    };
+    let command_ref = crate::foundation::CommandRef::new(
+        admitted.game_session_id,
+        crate::foundation::CommandId::new(command).ok()?,
+    );
+    let target = match super::AdmissionRetryBudget::for_item_command(owner.root)
+        .retry_command_guard(async || {
+            owner
+                .root
+                .house_furniture_kit_target(owner.character, request.item)
+                .await
+        })
         .await
-        .ok()?;
-    let _lane = owner.spell_lane_permit().await?;
+    {
+        Ok(target) => target,
+        Err(_) => {
+            super::command_write::record_read_failed();
+            return refuse(wire::Refusal::Stale);
+        }
+    };
+    owner.mark_item_mutation(
+        command_ref,
+        super::session_ingress::ItemMutationReceipt::HouseWrap {
+            house: house.clone(),
+            fence,
+            request,
+        },
+    );
+    let _lane = owner.optional_spell_lane_permit().await?;
     let blocked_doors = owner.door.lock().await.blocking_cells().clone();
-    let (house, placement_blocked) = {
+    let (placement_blocked, actor_position) = {
         let runtime = owner.runtime.lock().await;
         let Some(index) =
             super::item_ref_admission::pinned_index(&runtime, owner.active_generation)
@@ -292,7 +324,8 @@ pub(super) async fn execute(
         let Ok(state) = runtime.house_actor_state(actor, admitted.game_session_id) else {
             return refuse(wire::Refusal::NotInHouse);
         };
-        if state.scope != fence.runtime_scope
+        if state.house != house.house_key()
+            || state.scope != fence.runtime_scope
             || state.generation != fence.scope_ownership_generation
             || state.lease.generation() != fence.character_lease_generation
             || state.lease.character_id().as_bytes() != fence.character_id.as_bytes()
@@ -303,26 +336,20 @@ pub(super) async fn execute(
             let Ok(floor) = request.position[2].try_into() else {
                 return refuse(wire::Refusal::Blocked);
             };
-            let cell = crate::foundation::MovementLocalPosition {
+            let cell = crate::foundation::LocalPosition {
                 x: request.position[0],
                 y: request.position[1],
                 floor,
             };
-            blocked_doors.contains(&crate::content::LogicalCell {
-                x: cell.x,
-                y: cell.y,
-                z: i32::from(cell.floor),
-            }) || runtime
-                .house_cell_occupied_except(
-                    actor,
-                    admitted.game_session_id,
-                    crate::foundation::LocalPosition {
-                        x: cell.x,
-                        y: cell.y,
-                        floor: cell.floor,
-                    },
-                )
-                .ok()?
+            state.position == cell
+                || blocked_doors.contains(&crate::content::LogicalCell {
+                    x: cell.x,
+                    y: cell.y,
+                    z: i32::from(cell.floor),
+                })
+                || runtime
+                    .house_cell_occupied_except(actor, admitted.game_session_id, cell)
+                    .ok()?
                 || owner.movement_cells().index().lookup(
                     owner.movement_cells().scope(),
                     crate::content::LogicalCell {
@@ -335,12 +362,16 @@ pub(super) async fn execute(
             false
         };
         (
-            HouseId::new(admitted.world_id, &state.house)?,
             placement_blocked,
+            [
+                state.position.x,
+                state.position.y,
+                i32::from(state.position.floor),
+            ],
         )
     };
     let native = owner.active_generation?.native_gameplay()?.clone();
-    let reply = owner
+    let outcome = owner
         .root
         .wrap_house_furniture(
             owner.holder,
@@ -349,6 +380,11 @@ pub(super) async fn execute(
                 house,
                 command,
                 request,
+                reach_origin: admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(wire::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1)
+                    .then_some(actor_position),
             },
             // The native owner checks the exact immutable receipt before it
             // validates a fresh conversion. A replay may legitimately find its
@@ -373,8 +409,19 @@ pub(super) async fn execute(
                 u8::try_from(capacity).ok()
             },
         )
-        .await
-        .ok()?;
+        .await;
+    let reply = match outcome {
+        Ok(reply) => reply,
+        Err(crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected) => {
+            // PostgreSQL confirmed rollback.
+            wire::Reply::Refused(wire::Refusal::Stale)
+        }
+        Err(crate::durability::DurabilityError::CommitOutcomeUnknown) => {
+            super::record_unresolved();
+            return None;
+        }
+        Err(_) => return None,
+    };
     // Keep durable replay and current authority outcomes intact. Only the
     // fresh pair rejected for our live placement check receives Blocked.
     Some(
@@ -386,7 +433,8 @@ pub(super) async fn execute(
     )
 }
 
-#[cfg(test)]
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use crate::content::native_gameplay::test_support::activated_with_loot_tables;

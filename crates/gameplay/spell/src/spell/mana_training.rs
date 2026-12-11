@@ -6,6 +6,7 @@ use crate::durability::character_build::{
     DurableBuildState, MAX_BUILD_PROGRESS,
 };
 
+use oteryn_gameplay_foundation::scheduled_events::{current_rates, scale_gain};
 use oteryn_gameplay_progression::hit_training::{HitTrainingCounters, SkillFamily};
 
 pub use crate::content::training_formula::{CompiledTrainingFormula, TrainingError};
@@ -48,7 +49,6 @@ pub enum TrainingStage {
     Durable(PreparedManaTraining),
 }
 fn mana_training_gain(paid: u32) -> u64 {
-    use oteryn_gameplay_foundation::scheduled_events::{current_rates, scale_gain};
     scale_gain(u64::from(paid), current_rates().skill)
 }
 
@@ -313,6 +313,46 @@ mod tests {
         };
         assert_eq!(checkpoint.request.after.magic(), (0, 60));
     }
+    #[test]
+    fn paid_cast_and_weapon_shot_bank_the_scheduled_magic_gain() {
+        use super::super::cast::{CharacterCastFacts, PlayerSpellState};
+        use oteryn_gameplay_foundation::scheduled_events::{content_schedule, test_clock};
+
+        const START: i64 = 1_788_494_400; // September 4, 04:00 UTC.
+        let formula = formula();
+        let mut before = PlayerSpellState::new(
+            CharacterCastFacts {
+                vocation: super::super::Vocation::Druid,
+                level: 10,
+                magic_level: 0,
+                max_health: 150,
+                max_mana: 55,
+                max_soul: 100,
+            },
+            0,
+            0,
+        )
+        .unwrap();
+        before.enable_owned_training(&seed(), &formula).unwrap();
+        let mut paid = before.clone();
+        paid.mana -= 20;
+        paid.revision += 1;
+        let anchor = paid.payment_anchor_from(&before).unwrap();
+        for (instant, expected) in [(START - 1, 20), (START, 40)] {
+            let _clock = test_clock::set(content_schedule().clone(), instant);
+            let cast = before
+                .prepare_paid_training(&paid, &anchor, &formula, occurrence(), 1)
+                .unwrap()
+                .qualified_preview(&paid)
+                .unwrap();
+            let shot = before.after_weapon_shot(20, 1).unwrap();
+            for after in [cast, shot] {
+                assert_eq!(after.vitals().mana, 35);
+                assert_eq!(after.training.unwrap().pending_mana(), expected);
+            }
+        }
+    }
+
     #[test]
     fn live_cost_does_not_write_until_advance_or_sixty_second_checkpoint() {
         let f = formula();
@@ -587,11 +627,11 @@ mod tests {
             .unwrap()
             .unwrap();
         state
-            .retain_training_checkpoint(RetainedTrainingCheckpoint {
-                fence: test_fence(),
-                prepared: prepared.clone(),
-                formula_digest: f.digest(),
-            })
+            .retain_training_checkpoint(RetainedTrainingCheckpoint::new(
+                test_fence(),
+                prepared.clone(),
+                f.digest(),
+            ))
             .unwrap();
         // Hits after it are kept, and the one that reaches a level is still due at once.
         assert_eq!(
@@ -667,11 +707,11 @@ mod tests {
             .unwrap()
             .unwrap();
         state
-            .retain_training_checkpoint(RetainedTrainingCheckpoint {
-                fence: test_fence(),
+            .retain_training_checkpoint(RetainedTrainingCheckpoint::new(
+                test_fence(),
                 prepared,
-                formula_digest: f.digest(),
-            })
+                f.digest(),
+            ))
             .unwrap();
         // Tries after the retained checkpoint that reach no level.
         assert!(
@@ -980,7 +1020,43 @@ pub struct RetainedTrainingCheckpoint {
     pub fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
     pub prepared: PreparedManaTraining,
     pub formula_digest: [u8; 32],
+    installation: TrainingInstallation,
 }
+
+#[derive(Debug, Clone)]
+struct TrainingInstallation(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl PartialEq for TrainingInstallation {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for TrainingInstallation {}
+
+impl RetainedTrainingCheckpoint {
+    pub fn new(
+        fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
+        prepared: PreparedManaTraining,
+        formula_digest: [u8; 32],
+    ) -> Self {
+        Self {
+            fence,
+            prepared,
+            formula_digest,
+            installation: TrainingInstallation(Default::default()),
+        }
+    }
+
+    /// This exact checkpoint was installed by an owner turn while another
+    /// reader retained it. Later checkpoints do not erase the acknowledgement.
+    pub fn was_installed(&self) -> bool {
+        self.installation
+            .0
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
 impl super::cast::PlayerSpellState {
     pub fn prepare_training_checkpoint(
         &self,
@@ -1004,6 +1080,9 @@ impl super::cast::PlayerSpellState {
         // The post-checkpoint hits bank on the retained copy; the caller may pass a clone.
         let mut prepared = prepared;
         if let Some(retained) = self.training_checkpoint.as_ref() {
+            if retained.prepared.request != prepared.request {
+                return Err(TrainingError::StaleReceipt);
+            }
             prepared.post_checkpoint = retained.prepared.post_checkpoint;
         }
         let next = prepared.after_with_post_checkpoint();
@@ -1015,7 +1094,12 @@ impl super::cast::PlayerSpellState {
         }
         self.training = Some(next);
         self.training_payment = None;
-        self.training_checkpoint = None;
+        if let Some(retained) = self.training_checkpoint.take() {
+            retained
+                .installation
+                .0
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
         Ok(())
     }
     /// DEATH-ML-LOSS-1 (A13 §4.6, CP D1433): a committed death lowered the durable build to
@@ -1286,6 +1370,8 @@ mod enchanting_tests {
     use super::super::cast::{CharacterCastFacts, PlayerSpellState};
     #[test]
     fn gem_enchanting_live_cost_scaled_and_refused_without_mutation() -> Result<(), &'static str> {
+        use oteryn_gameplay_foundation::scheduled_events::{content_schedule, test_clock};
+        let _clock = test_clock::set(content_schedule().clone(), 1_704_067_200);
         let mut state = PlayerSpellState::new(
             CharacterCastFacts {
                 vocation: super::super::Vocation::Druid,

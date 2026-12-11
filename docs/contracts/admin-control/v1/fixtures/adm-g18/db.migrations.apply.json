@@ -1,0 +1,168 @@
+{
+  "dry_run_request": {
+    "contract": "oteryn.admin-control.v1",
+    "request_id": "01a22207-b460-7000-8000-000000000005",
+    "admin_operation_id": "01a22207-b460-7000-8001-000000000005",
+    "operation": "db.migrations.apply",
+    "operation_version": 1,
+    "kind": "command",
+    "target": {
+      "world_id": null,
+      "node_id": null,
+      "character_id": null,
+      "account_ref": null
+    },
+    "params": {
+      "database_id": "game-eu1",
+      "maintenance_window_id": "eu1-weekly-20261128"
+    },
+    "dry_run": true,
+    "actor": {
+      "admin_id": "staff-recovery",
+      "roles": [
+        "operator"
+      ],
+      "permission": "game.db.admin",
+      "mfa_at": "2026-11-28T12:00:00Z",
+      "step_up_at": "2026-11-28T12:01:00Z",
+      "ip_hash": "conformance",
+      "session_ref": "restore-conformance"
+    },
+    "reason": {
+      "code": "RECOVERY_DRILL",
+      "text": "Apply the recovery drill plan.",
+      "ticket_ref": "recovery-drill-20261128"
+    },
+    "approvals": [],
+    "risk_class": "R4",
+    "issued_at": "2026-11-28T12:01:00Z",
+    "expires_at": "2026-11-28T12:06:00Z",
+    "nonce": "CQkJCQkJCQkJCQkJCQkJCQ",
+    "signer_key_id": "adm-g18-conformance-platform",
+    "signature": "9uLaAL2BdkXLS4p46ys0VpegnMSmfEq4yfOn0lqhXi_ROO9f5ymTKLOWNIcWlkkbE6pIkq696yU3CInj4CV4Cg"
+  },
+  "dry_run_response": {
+    "request_id": "01a22207-b460-7000-8000-000000000005",
+    "admin_operation_id": "01a22207-b460-7000-8001-000000000005",
+    "status": "succeeded",
+    "error": null,
+    "result": null,
+    "dry_run_preview": {
+      "effects": [
+        {
+          "aggregate": "database_schema",
+          "id": "game-eu1",
+          "before_revision": "3618",
+          "after_revision": "3624"
+        },
+        {
+          "aggregate": "database_migration",
+          "id": "3623",
+          "before_revision": null,
+          "after_revision": "c7a76d371dccb22f1088a064ad6c45ee670d72c976b5fff0acf31ffda4a4b025ead9ec4750da06eae801e4a44c4b24d9"
+        },
+        {
+          "aggregate": "database_migration",
+          "id": "3624",
+          "before_revision": null,
+          "after_revision": "b537c1fb262db60c70cf6df03acb9c2da30c74a8d4accef62614499b19ce7c83ee5cc4a4814e1ffefe630511a9e56252"
+        }
+      ],
+      "digest": "t2hxMq9Q82HV8THxUniyjojcXiPRQQLl0t0UViZgp1c"
+    },
+    "game_ledger_id": "01a22207-b848-7000-8002-000000000005",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:01:01Z",
+    "agent_id": "game-eu1-admin",
+    "agent_build": "adm-g18-conformance",
+    "signature": "Ntf0ikya76rwfq8_EOxE5XNL3KzgniV04cY54uhkoihoSYZYtvBFVPS6r975eFzhMtLdVE2Ax6zjh_6cHOTlCA"
+  },
+  "execute_request": {
+    "contract": "oteryn.admin-control.v1",
+    "request_id": "01a22208-a2a8-7000-8000-000000000006",
+    "admin_operation_id": "01a22208-a2a8-7000-8001-000000000006",
+    "operation": "db.migrations.apply",
+    "operation_version": 1,
+    "kind": "command",
+    "target": {
+      "world_id": null,
+      "node_id": null,
+      "character_id": null,
+      "account_ref": null
+    },
+    "params": {
+      "database_id": "game-eu1",
+      "maintenance_window_id": "eu1-weekly-20261128",
+      "preview_digest": "t2hxMq9Q82HV8THxUniyjojcXiPRQQLl0t0UViZgp1c"
+    },
+    "dry_run": false,
+    "actor": {
+      "admin_id": "staff-recovery",
+      "roles": [
+        "operator"
+      ],
+      "permission": "game.db.admin",
+      "mfa_at": "2026-11-28T12:00:00Z",
+      "step_up_at": "2026-11-28T12:01:00Z",
+      "ip_hash": "conformance",
+      "session_ref": "restore-conformance"
+    },
+    "reason": {
+      "code": "RECOVERY_DRILL",
+      "text": "Apply the recovery drill plan.",
+      "ticket_ref": "recovery-drill-20261128"
+    },
+    "approvals": [
+      {
+        "admin_id": "staff-approver",
+        "approved_at": "2026-11-28T12:02:00Z",
+        "approval_id": "drill-second-approval"
+      }
+    ],
+    "risk_class": "R4",
+    "issued_at": "2026-11-28T12:02:01Z",
+    "expires_at": "2026-11-28T12:06:00Z",
+    "nonce": "CgoKCgoKCgoKCgoKCgoKCg",
+    "signer_key_id": "adm-g18-conformance-platform",
+    "signature": "HBQBstpqfUgmSE7Qx-zsOHPSX14gPVnHrea9ad0XXogsoLm8Fjq8Eg6364Z513Iw2inM0hDgphHT3aZI4RusAQ"
+  },
+  "committed_response": {
+    "request_id": "01a22208-a2a8-7000-8000-000000000006",
+    "admin_operation_id": "01a22208-a2a8-7000-8001-000000000006",
+    "status": "succeeded",
+    "error": null,
+    "result": {
+      "migration_plan_digest": "e2dc86ae9f365ceb053610b785ab5df8190930079a4887db14c899cc6df3aa8e",
+      "applied_count": 2
+    },
+    "dry_run_preview": null,
+    "game_ledger_id": "01a22209-8920-7000-8002-000000000006",
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-28T12:03:00Z",
+    "agent_id": "game-eu1-admin",
+    "agent_build": "adm-g18-conformance",
+    "signature": "09oYGAzsob_gSuXj1NLeKaQXx3oS3H_POefzPW_WMytLjA9RgsjO2cLgWCIn6tDqLghugfXY850a0EI9IrsDAQ"
+  },
+  "invalid_params": [
+    {
+      "database_id": "postgres://db.invalid/game",
+      "maintenance_window_id": "eu1-weekly-20261128",
+      "preview_digest": "t2hxMq9Q82HV8THxUniyjojcXiPRQQLl0t0UViZgp1c"
+    },
+    {
+      "database_id": "game-eu1",
+      "maintenance_window_id": "eu1-weekly-20261128",
+      "preview_digest": "t2hxMq9Q82HV8THxUniyjojcXiPRQQLl0t0UViZgp1c",
+      "sql": "SELECT 1"
+    },
+    {
+      "database_id": "game-eu1",
+      "maintenance_window_id": "eu1-weekly-20261128",
+      "preview_digest": "t2hxMq9Q82HV8THxUniyjojcXiPRQQLl0t0UViZgp1B"
+    }
+  ]
+}

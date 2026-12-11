@@ -1,0 +1,28 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.hero_of_rathleton_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.hero_of_rathleton_quest",
+        "revision": "quest-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:6f875d72943e023fc154dc7da4de7582553055bb1ca61e320756cb20540d4530",
+      "native": {
+        "path": "content/quests/questpc7-world-callbacks.json",
+        "entry": "oteryn:quest-callback/questpc7-hero-reward"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/questpc7-hero-reward"
+      },
+      "pg_case": "questpc7_hero_full_native_investigation",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

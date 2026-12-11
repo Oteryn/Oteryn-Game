@@ -1,0 +1,12 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.chyllfroest_mini_world_change",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The Ursagrodon callback is a shared Tinder Box component. Its donor registration does not establish seasonal activation, access or population for the entire event, and the wiki supplies no matching donor bindings."
+    }
+  ]
+}

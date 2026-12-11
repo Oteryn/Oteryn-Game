@@ -77,6 +77,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     property_services::pvp_expert::CAPABILITY_PVP_EXPERT_V1,
     oteryn_protocol_oteryn::world_object::CAPABILITY_FIELD_RUNES_V1,
     oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
+    oteryn_protocol_oteryn::cyclopedia::CAPABILITY_SUBAREA_V1,
     // CL26s4: boss encounter prerequisite of boss rewards (224).
     property_services::character_info::CAPABILITY_CHARACTER_INFO_V1,
     oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_V1,
@@ -97,19 +98,23 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::item_forge::CAPABILITY_ITEM_FORGE_V1,
     oteryn_protocol_oteryn::depot_search::CAPABILITY_DEPOT_SEARCH_V1,
     oteryn_protocol_oteryn::store::CAPABILITY_STORE_V1,
+    oteryn_protocol_oteryn::fishing::CAPABILITY_FISHING_V1,
     hireling::CAPABILITY_HIRELING_V1,
     animus_mastery::CAPABILITY_ANIMUS_MASTERY_V1,
     arena::CAPABILITY_ARENA_V1,
+    oteryn_protocol_oteryn::coin_conversion::CAPABILITY_COIN_CONVERSION_V1,
     // CL26s3: native daily reward wall, query, and claim controls.
     oteryn_protocol_oteryn::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1,
     oteryn_protocol_oteryn::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_CARRIED_V1,
     oteryn_protocol_oteryn::daily_reward::CAPABILITY_DAILY_REWARD_V2,
     oteryn_protocol_oteryn::weapon_proficiency::CAPABILITY_WEAPON_PROFICIENCY_V1,
+    oteryn_protocol_oteryn::cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1,
     oteryn_protocol_oteryn::cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
     // CL26s4: personal boss reward commands.
     oteryn_protocol_oteryn::team_finder::CAPABILITY_TEAM_FINDER_LEADER_V1,
     property_services::house_wrap::CAPABILITY_HOUSE_FURNITURE_WRAP_V1,
     boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
+    oteryn_protocol_oteryn::boss_difficulty::CAPABILITY_BOSS_DIFFICULTY_V1,
     // CL26s2: native player typing command and CHAT delta support.
     oteryn_protocol_oteryn::browse_field::CAPABILITY_BROWSE_FIELD_V1,
     oteryn_protocol_oteryn::team_finder_members::CAPABILITY_TEAM_FINDER_MEMBERS_V1,
@@ -202,10 +207,84 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_SOCIAL_CHANNEL_V1,
     // CORPSE48: domain 11 shows up to 48 corpse entries (requires 4).
     oteryn_protocol_oteryn::item_view::CAPABILITY_CORPSE_CONTAINER_48_V1,
+    oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_GUILD_ACL_V1,
+    oteryn_protocol_oteryn::zones_nologout::CAPABILITY_SERVER_MESSAGE_CATEGORY_V1,
     // Party join and leave notices on domain 57 (576, requires 42 and 92).
     party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1,
+    quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1,
+    task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1,
+    oteryn_protocol_oteryn::appearance::familiar::CAPABILITY_FAMILIAR_APPEARANCE_V1,
+    daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1,
+    oteryn_protocol_oteryn::imbuement_details::CAPABILITY_IMBUEMENT_AFFORDABILITY_V1,
+    highscores_catalogue::CAPABILITY_BATTLEYE,
+    death_protection::CAPABILITY_DEATH_AND_BLESSINGS_V1,
+    property_services::player_report::CAPABILITY_RULE_VIOLATION_V1,
+    oteryn_protocol_oteryn::store::browse::CAPABILITY_HOME_V1,
+    oteryn_protocol_oteryn::store::CAPABILITY_NAME_INPUT_V1,
+    oteryn_protocol_oteryn::market_details::CAPABILITY_MARKET_CATALOGUE_PRESENTATION_V1,
+    oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
+    player_trade::CAPABILITY_PLAYER_TRADE_ARTWORK_V1,
+    stash::CAPABILITY_STASH_ACTIONS_V1,
+    party::CAPABILITY_PARTY_REVOKE_V1,
+    world_object::CAPABILITY_POTION_UTTERANCE_V1,
+    world_object::CAPABILITY_GAMEPLAY_OCCURRENCES_V1,
+    death_protection::CAPABILITY_COMBAT_OCCURRENCES_V1,
+    oteryn_protocol_oteryn::item_inscription::CAPABILITY_ITEM_INSCRIPTION_ATTRIBUTION_V1,
+    analyser_party::CAPABILITY_ANALYSER_PARTY_INTERVAL_V1,
+    analyser_party::CAPABILITY_ANALYSER_PARTY_VALUATION_V1,
+    analyser_catalogue::CAPABILITY_ANALYSER_NPC_PRICES_V1,
+    oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PLAYER_STATUS_V1,
+    oteryn_protocol_oteryn::container_batch::CAPABILITY_STASH_CONTAINER_V1,
+    oteryn_protocol_oteryn::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1,
+    cyclopedia_character::CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1,
+    property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
+    oteryn_protocol_oteryn::actor_spell::CAPABILITY_ACTOR_LIVE_STATE_V1,
+    oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_PAGES_V1,
+    oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1,
+    actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2,
+    property_services::charm_progression::catalogue::quick_loot::CAPABILITY,
+    cyclopedia_character::gallery::owned::CAPABILITY,
+    account_achievements::CAPABILITY_ACHIEVEMENT_COMPLETION_FILTER_V1,
+    animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1,
+    oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_AUCTION_ORDER_V1,
     oteryn_protocol_oteryn::presentation::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1,
+    oteryn_protocol_oteryn::cyclopedia::raid_warnings::CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1,
+    oteryn_protocol_oteryn::depot::CAPABILITY_CROSS_TOWN_DEPOT_V1,
     npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1,
+    property_services::house_podium::CAPABILITY_HOUSE_PODIUM_PROJECTION_V2,
+    oteryn_protocol_oteryn::highscores_loyalty::CAPABILITY_HIGHSCORES_LOYALTY_V2,
+    property_services::character_info::CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
+    vip::CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1,
+    property_services::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
+    oteryn_protocol_oteryn::forge_world_open::CAPABILITY_FORGE_WORLD_OPEN_V1,
+    death_protection::CAPABILITY_DEATH_OUTCOME_V1,
+    oteryn_protocol_oteryn::item_rotate::CAPABILITY_ITEM_ROTATE_V1,
+    oteryn_protocol_oteryn::container_tree::CAPABILITY_INBOX_CONTAINER_V1,
+    world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1,
+    property_services::guild_war::CAPABILITY_GUILD_WAR_ESCROW_V1,
+    actor_spell::CAPABILITY_SPELL_SELF_ORIGIN_V1,
+    spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1,
+    task_board::full::CAPABILITY_TASK_BOARD_MARKERS_V1,
+    atelier::v2::CAPABILITY_GEM_RESHAPE_CHOICE,
+    spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_TARGET_OR_DIRECTION_V1,
+    stash::CAPABILITY_STASH_STACK_MAXIMUM_V1,
+    oteryn_protocol_oteryn::weapon_proficiency_receipt::CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1,
+    property_services::house_wrap::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1,
+    cyclopedia_character::achievements::CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1,
+    premium_refusal::CAPABILITY_PREMIUM_REFUSAL_V1,
+    oteryn_protocol_oteryn::refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1,
+    task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1,
+    actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1,
+    oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1,
+    oteryn_protocol_oteryn::refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+    oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_RECEIPT_V1,
+    oteryn_protocol_oteryn::server_modal::CAPABILITY_BED_RECEIPT_V1,
+    quick_loot::CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1,
+    oteryn_protocol_oteryn::zones_nologout::CAPABILITY_LEADER_MONSTER_KILLED_V1,
+    property_services::guild_bank::CAPABILITY_GUILD_BANK_ENTRY_SOURCE_V1,
+    property_services::guild_war::CAPABILITY_GUILD_WAR_STAKES_V1,
+    oteryn_protocol_oteryn::depot_search::CAPABILITY_DEPOT_SEARCH_LOCATIONS_V1,
+    oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
@@ -224,6 +303,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
     CAPABILITY_CONTAINER_TREE_V1,
     quest_log::CAPABILITY_QUEST_LOG_V1,
+    quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1,
     CAPABILITY_ATTACK_V1,
     oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
     oteryn_protocol_oteryn::world_clock::CAPABILITY_WORLD_LIGHT_V1,
@@ -258,6 +338,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::house_transfer::CAPABILITY_HOUSE_TRANSFER_V1,
     property_services::pvp_expert::CAPABILITY_PVP_EXPERT_V1,
     oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
+    oteryn_protocol_oteryn::cyclopedia::CAPABILITY_SUBAREA_V1,
     oteryn_protocol_oteryn::house::CAPABILITY_GUILDHALL_V1,
     property_services::guild_war::CAPABILITY_GUILD_WAR_V1,
     property_services::mail::CAPABILITY_MAIL_V1 as u32,
@@ -277,6 +358,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2,
     oteryn_protocol_oteryn::daily_boost::CAPABILITY_DAILY_BOOST_V1,
     oteryn_protocol_oteryn::item_forge::CAPABILITY_ITEM_FORGE_V1,
+    oteryn_protocol_oteryn::forge_world_open::CAPABILITY_FORGE_WORLD_OPEN_V1,
     oteryn_protocol_oteryn::depot_search::CAPABILITY_DEPOT_SEARCH_V1,
     oteryn_protocol_oteryn::store::CAPABILITY_STORE_V1,
     hireling::CAPABILITY_HIRELING_V1,
@@ -287,6 +369,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::weapon_proficiency::CAPABILITY_WEAPON_PROFICIENCY_V1,
     oteryn_protocol_oteryn::cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1,
     oteryn_protocol_oteryn::cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+    boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
     oteryn_protocol_oteryn::boss_difficulty::CAPABILITY_BOSS_DIFFICULTY_V1,
     oteryn_protocol_oteryn::team_finder::CAPABILITY_TEAM_FINDER_LEADER_V1,
     boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
@@ -326,16 +409,49 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::support_intake::CAPABILITY_SUPPORT_INTAKE_V1,
     oteryn_protocol_oteryn::task_board::full::CAPABILITY_WEEKLY_RESULTS_V1,
     atelier::v2::CAPABILITY_GEM_ATELIER_V2,
+    atelier::v2::CAPABILITY_GEM_RESHAPE_CHOICE,
     // WU26 own sanction record, command 6240.
     oteryn_protocol_oteryn::sanction_record::CAPABILITY_SANCTION_RECORD_V1,
     highscores_catalogue::CAPABILITY,
+    highscores_catalogue::CAPABILITY_BATTLEYE,
     oteryn_protocol_oteryn::tutorial_vocation::CAPABILITY_TUTORIAL_VOCATION_V1,
     oteryn_protocol_oteryn::server_info::CAPABILITY_SERVER_INFO_V1,
     oteryn_protocol_oteryn::item_inscription::CAPABILITY_ITEM_INSCRIPTION_READ_V1,
+    oteryn_protocol_oteryn::item_inscription::CAPABILITY_ITEM_INSCRIPTION_ATTRIBUTION_V1,
     // chsw in-game Channel switch, commands 6247, 6248 and 6251.
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_CHANNEL_SWITCH_V1,
     // chsw Channel on Party, VIP and Guild rows (513).
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_SOCIAL_CHANNEL_V1,
+    animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1,
+    oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PLAYER_STATUS_V1,
+    oteryn_protocol_oteryn::container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1,
+    oteryn_protocol_oteryn::actor_spell::CAPABILITY_ACTOR_LIVE_STATE_V1,
+    analyser_party::CAPABILITY_ANALYSER_PARTY_INTERVAL_V1,
+    analyser_party::CAPABILITY_ANALYSER_PARTY_VALUATION_V1,
+    analyser_catalogue::CAPABILITY_ANALYSER_NPC_PRICES_V1,
+    oteryn_protocol_oteryn::store::browse::CAPABILITY_HOME_V1,
+    oteryn_protocol_oteryn::store::CAPABILITY_NAME_INPUT_V1,
+    property_services::player_report::CAPABILITY_RULE_VIOLATION_V1,
+    death_protection::CAPABILITY_DEATH_AND_BLESSINGS_V1,
+    stash::CAPABILITY_STASH_ACTIONS_V1,
+    death_protection::CAPABILITY_COMBAT_OCCURRENCES_V1,
+    oteryn_protocol_oteryn::container_batch::CAPABILITY_STASH_CONTAINER_V1,
+    oteryn_protocol_oteryn::imbuement_details::CAPABILITY_IMBUEMENT_AFFORDABILITY_V1,
+    daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1,
+    task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1,
+    oteryn_protocol_oteryn::appearance::familiar::CAPABILITY_FAMILIAR_APPEARANCE_V1,
+    oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_GUILD_ACL_V1,
+    oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_AUCTION_ORDER_V1,
+    property_services::house_podium::CAPABILITY_HOUSE_PODIUM_PROJECTION_V2,
+    oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_PAGES_V1,
+    oteryn_protocol_oteryn::item_rotate::CAPABILITY_ITEM_ROTATE_V1,
+    oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1,
+    property_services::house_wrap::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1,
+    property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
+    oteryn_protocol_oteryn::cyclopedia::raid_warnings::CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1,
+    oteryn_protocol_oteryn::container_tree::CAPABILITY_INBOX_CONTAINER_V1,
+    oteryn_protocol_oteryn::weapon_proficiency_receipt::CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1,
+    cyclopedia_character::achievements::CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1,
 ];
 
 pub(super) fn gated_routes() -> impl Iterator<Item = (u32, &'static [u32], &'static [u32])> {
@@ -343,6 +459,16 @@ pub(super) fn gated_routes() -> impl Iterator<Item = (u32, &'static [u32], &'sta
         .iter()
         .copied()
         .filter(|(capability, _, _)| CLIENT_GATED_CAPABILITIES.contains(capability))
+}
+
+// Capability 626 extends an existing map command with a single negotiated selector.
+pub(super) fn cyclopedia_raid_warning_query(capability: u32, kind: u32, payload: &[u8]) -> bool {
+    use oteryn_protocol_oteryn::cyclopedia::{COMMAND_TYPE_CYCLOPEDIA_QUERY, raid_warnings};
+
+    capability == raid_warnings::CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1
+        && CLIENT_GATED_CAPABILITIES.contains(&capability)
+        && kind == COMMAND_TYPE_CYCLOPEDIA_QUERY
+        && payload == raid_warnings::QUERY
 }
 
 pub(super) fn capability_of_domain(domain_id: u32) -> Option<u32> {
@@ -365,6 +491,9 @@ mod target_move_tests {
 }
 
 #[cfg(test)]
+mod player_report_tests;
+
+#[cfg(test)]
 mod creature_push_tests {
     use super::*;
 
@@ -380,6 +509,88 @@ mod creature_push_tests {
 #[cfg(test)]
 mod weapon_proficiency_tests {
     use super::*;
+
+    #[test]
+    fn proficiency_receipt_capability_is_advertised_and_owns_query()
+    -> Result<(), crate::tests::BoxError> {
+        use crate::tests::{admission_with, block_on, join_peer_with, spatial};
+        use oteryn_protocol_oteryn::weapon_proficiency_receipt::{
+            CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1 as CAPABILITY,
+            COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT as LOOKUP, Request, Submission,
+        };
+        use std::num::NonZeroU64;
+
+        assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&CAPABILITY));
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                block_on(async {
+                    let mut original_session = [0; 16];
+                    original_session[6] = 0x70;
+                    original_session[8] = 0x80;
+                    let request = Request {
+                        actor_placement: [42; 16],
+                        original_session: GameSessionId::decode(&original_session)?,
+                        original_command_id: NonZeroU64::MIN,
+                        submission: Submission::Modify,
+                    }
+                    .encode();
+                    for selected in [false, true] {
+                        let (client, mut server) = tokio::io::duplex(64 * 1024);
+                        let peer = tokio::spawn(async move {
+                            join_peer_with(
+                                &mut server,
+                                CLIENT_SUPPORTED_CAPABILITIES,
+                                if selected { &[448, CAPABILITY] } else { &[448] },
+                                &[],
+                                (1, spatial(0)),
+                                &[],
+                            )
+                            .await?;
+                            if selected {
+                                let frame = read_frame(&mut server).await?;
+                                let envelope =
+                                    oteryn_protocol_oteryn::decode_wire_envelope(&frame)?;
+                                let command = envelope.client_command(1)?;
+                                assert_eq!(command.command_type, LOOKUP);
+                                assert_eq!(command.payload, request);
+                                let reply = oteryn_protocol_oteryn::encode_command_result(
+                                    1,
+                                    41,
+                                    command.command_id,
+                                    CommandStatus::Accepted,
+                                    &[0],
+                                )?;
+                                write_frame(&mut server, &reply).await?;
+                            }
+                            Ok::<_, crate::tests::BoxError>(())
+                        });
+                        let mut session =
+                            Session::admit(client, admission_with(CLIENT_SUPPORTED_CAPABILITIES)?)
+                                .await?;
+                        assert!(matches!(
+                            session.gated_command(448, LOOKUP, &request).await,
+                            Err(SessionError::CapabilityNotSelected { capability: 448 })
+                        ));
+                        let result = session.gated_command(CAPABILITY, LOOKUP, &request).await;
+                        if selected {
+                            assert_eq!(result?.payload, [0]);
+                        } else {
+                            assert!(matches!(
+                                result,
+                                Err(SessionError::CapabilityNotSelected {
+                                    capability: CAPABILITY
+                                })
+                            ));
+                        }
+                        peer.await??;
+                    }
+                    Ok(())
+                })?
+            })?
+            .join()
+            .map_err(|_| "proficiency receipt capability test thread panicked")?
+    }
 
     #[test]
     fn proficiency_browse_is_advertised_and_routed_with_item_identity() {
@@ -422,88 +633,8 @@ mod hotkey_equip_tests {
 }
 
 #[cfg(test)]
-mod native_advertisement_tests {
-    use super::CLIENT_SUPPORTED_CAPABILITIES;
-    use oteryn_protocol_oteryn::{
-        ChannelId, CharacterId, ClientBootstrapValue, FoundationProtocolError, GameSessionId,
-        ServerAcceptedValue, WorldId, decode_wire_envelope, encode_client_bootstrap,
-        encode_server_accepted,
-    };
-
-    #[test]
-    fn native_advertisement_is_bootstrap_encodable_and_dependency_closed()
-    -> Result<(), FoundationProtocolError> {
-        assert!(
-            CLIENT_SUPPORTED_CAPABILITIES
-                .windows(2)
-                .all(|pair| pair[0] < pair[1]),
-            "native capabilities must be strictly ascending without duplicates"
-        );
-        let id = |last: u8| {
-            let mut bytes = [1; 16];
-            bytes[6] = 0x70;
-            bytes[8] = 0x80;
-            bytes[15] = last;
-            bytes
-        };
-        let bootstrap = encode_client_bootstrap(&ClientBootstrapValue {
-            schema_revision: 1,
-            character_id: CharacterId::decode(&id(1))?,
-            admission_material: b"native-advertisement-regression",
-            client_build_id: "native-advertisement-regression",
-            supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
-        })?;
-        assert_eq!(
-            decode_wire_envelope(&bootstrap)?
-                .client_bootstrap()?
-                .supported_capabilities,
-            CLIENT_SUPPORTED_CAPABILITIES
-        );
-        // The real acceptance encoder additionally checks registration and every
-        // transitive registry prerequisite when the full advertisement is selected.
-        encode_server_accepted(&ServerAcceptedValue {
-            game_session_id: GameSessionId::decode(&id(2))?,
-            world_id: WorldId::decode(&id(3))?,
-            channel_id: ChannelId::decode(&id(4))?,
-            connection_generation: 1,
-            current_server_sequence: 0,
-            next_command_id: 1,
-            schema_revision: 1,
-            selected_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
-        })?;
-        Ok(())
-    }
-
-    #[test]
-    fn srvcat_bootstrap_advertises_extensions_and_gates_world_queries()
-    -> Result<(), FoundationProtocolError> {
-        let mut id = [1u8; 16];
-        id[6] = 0x70;
-        id[8] = 0x80;
-        let bootstrap = encode_client_bootstrap(&ClientBootstrapValue {
-            schema_revision: 1,
-            character_id: CharacterId::decode(&id)?,
-            admission_material: b"srvcat-bootstrap-regression",
-            client_build_id: "srvcat-bootstrap-regression",
-            supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
-        })?;
-        let envelope = decode_wire_envelope(&bootstrap)?;
-        let supported = envelope.client_bootstrap()?.supported_capabilities;
-        for capability in [505, 506, 507] {
-            assert!(
-                supported.contains(&capability),
-                "native bootstrap omitted {capability}"
-            );
-        }
-        assert_eq!(
-            super::gated_routes()
-                .find(|(capability, _, _)| *capability == 507)
-                .map(|(_, commands, _)| commands),
-            Some(&[6244, 6245][..])
-        );
-        Ok(())
-    }
-}
+#[path = "capability_support_native_advertisement_tests.rs"]
+mod native_advertisement_tests;
 
 #[cfg(test)]
 mod house_furniture_tests {
@@ -536,11 +667,4 @@ fn battle_metadata_uses_existing_attack_capability() -> Result<(), &'static str>
 }
 
 #[cfg(test)]
-mod action_bar_cooldown_tests {
-    use super::*;
-    #[test]
-    fn action_bar_item_cooldown_query_is_supported_and_gated() {
-        assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&463));
-        assert!(gated_routes().any(|(id, commands, _)| id == 463 && commands.contains(&6147)));
-    }
-}
+mod action_bar_cooldown_tests;

@@ -14,6 +14,7 @@
 //! by this pure helper. A returned plan must be recomputed on the locked current state before
 //! the existing fenced transaction commits; it is neither a reservation nor a durable receipt.
 
+use crate::imbuement::{FEATHERWEIGHT_CATEGORY, ImbuementBonus, imbuement_bonus};
 use crate::item_transfer::{GAMEITEM01_STACK_QUANTITY_MAX, InventoryItem};
 use oteryn_gameplay_domain::domain::item_definition::TypedDefinitionRef;
 use serde_json::Value;
@@ -105,6 +106,33 @@ pub fn project_global_capacity_centi_oz(
     project_reference_capacity_centi_oz(level, vocation)?
         .checked_add(20_000)
         .ok_or(ReferenceCapacityRefusal::ArithmeticOverflow)
+}
+
+/// The tier and remaining lifetime come from the current main-backpack slot.
+/// Featherweight scales base capacity before the independent Wheel bonus.
+/// Item transfer and the negotiated capacity update share the wire ceiling.
+pub fn capacity_with_featherweight(
+    base: u64,
+    wheel: u64,
+    worn: Option<(u8, u32)>,
+) -> Result<u64, ReferenceCapacityRefusal> {
+    use ReferenceCapacityRefusal::{ArithmeticOverflow, InvalidReferenceData};
+    let bonus = if let Some((tier, 1..)) = worn {
+        let Some(ImbuementBonus::CapacityPercent(percent)) =
+            imbuement_bonus(FEATHERWEIGHT_CATEGORY, tier)
+        else {
+            return Err(InvalidReferenceData);
+        };
+        base.checked_mul(u64::from(percent))
+            .ok_or(ArithmeticOverflow)?
+            / 100
+    } else {
+        0
+    };
+    base.checked_add(wheel)
+        .and_then(|capacity| capacity.checked_add(bonus))
+        .map(|capacity| capacity.min(u64::from(u32::MAX)))
+        .ok_or(ArithmeticOverflow)
 }
 
 /// BAGS0-RL-02: one incoming container tree, root included; no truncation.

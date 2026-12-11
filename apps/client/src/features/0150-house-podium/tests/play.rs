@@ -238,7 +238,24 @@ fn cp01_house_podium_scenario() -> Result<(), Error> {
                     .await
                     .checked()?;
                     assert!(link.house_podium_panel().projection.contains("citizen"));
-                    assert!(link.house_podium_panel().projection.contains("facing 2"));
+                    assert!(link.house_podium_panel().projection.contains("facing south"));
+                    send(
+                        &link,
+                        &exchanges,
+                        Intent::Refresh,
+                        174,
+                        ITEM.to_vec(),
+                        CommandStatus::Rejected,
+                        vec![],
+                    )
+                    .await?;
+                    let panel = link.house_podium_panel();
+                    assert!(panel.projection.is_empty());
+                    assert!(panel.summary.is_empty());
+                    assert!(panel.loaded_item.is_empty());
+                    assert_eq!(panel.revision, None);
+                    assert_eq!(panel.flags, wire::DisplayFlags::default());
+                    assert!(panel.feedback.contains("No path to that tile"));
                     link.house_podium_edit(0, "00000000-0000-7000-8000-000000000002".into());
                     link.house_podium_request(Intent::Set);
                     assert!(!link.house_podium_panel().pending);
@@ -415,4 +432,109 @@ fn c0489_podium_set_carries_the_flags_only_when_selected() -> Result<(), Box<dyn
         assert_eq!(command.payload.len(), 34 + if flagged { 3 } else { 0 });
     }
     Ok(())
+}
+
+fn mount_projection(appearance: Option<wire::RenownAppearance>) -> Result<Vec<u8>, Error> {
+    wire::FullProjection::encode(Some(wire::FullProjection {
+        display: wire::Projection {
+            podium_kind: 1, display_kind: 2, direction: 2, revision: 7,
+            key: "oteryn:mount.widow_queen".into(),
+        },
+        flags: wire::DisplayFlags { show_platform: false, show_outfit: false, show_mount: true },
+        renown: appearance,
+    })).ok_or_else(|| "mount projection".into())
+}
+
+fn loaded_mount(
+    link: &PlayLink,
+    incoming: &mut tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
+    outbox: &crate::play::Outbox,
+) -> Result<(), Error> {
+    {
+        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+        mailbox.properties.house_podium.selected = true;
+        mailbox.properties.house_podium.flagged = true;
+        mailbox.properties.house_podium.full = true;
+    }
+    link.house_podium_edit(0, ID.into());
+    link.house_podium_open();
+    link.house_podium_request(Intent::Refresh);
+    let crate::combat_input::PlayCommand::Feature(query) = incoming.try_recv()? else {
+        return Err("podium query".into());
+    };
+    assert_eq!(query.kind, wire::COMMAND_QUERY);
+    outbox.properties_result(&query, &GatedCommandResult {
+        command_id: 1, server_sequence: 1, status: CommandStatus::Accepted,
+        payload: mount_projection(Some(wire::RenownAppearance {
+            outfit_sex: None, addons: 0, illuminated: true, mount_key: None,
+        }))?,
+    });
+    assert_eq!(link.house_podium_panel().appearance[2], "1");
+    Ok(())
+}
+
+fn check_blank_mount(command: crate::combat_input::PlayCommand) -> Result<(), Error> {
+    let crate::combat_input::PlayCommand::Feature(set) = command else {
+        return Err("podium SET".into());
+    };
+    assert_eq!((set.capability, set.kind), (150, wire::COMMAND_SET));
+    let (request, flags, appearance) = wire::SetRequest::decode_full(&set.payload)
+        .ok_or("a cleared loaded mount must send full SET")?;
+    assert_eq!((request.item, request.expected_revision, request.display_kind, request.direction),
+        (ITEM, 7, 2, 2));
+    assert_eq!(request.key, "oteryn:mount.widow_queen");
+    assert_eq!(flags, wire::DisplayFlags { show_platform: false, show_outfit: false, show_mount: true });
+    assert_eq!(appearance, wire::RenownAppearance {
+        outfit_sex: None, addons: 0, illuminated: false, mount_key: None,
+    });
+    Ok(())
+}
+
+#[test]
+fn podium_play_link_blank_lit_mount_sends_full_set() -> Result<(), Error> {
+    let (link, mut commands, outbox) = play_channel();
+    loaded_mount(&link, &mut commands, &outbox)?;
+    for index in 4..8 { link.house_podium_edit(index, String::new()); }
+    link.house_podium_request(Intent::Set);
+    check_blank_mount(commands.try_recv()?)
+}
+
+#[test]
+fn podium_direct_form_submit_blank_lit_mount_sends_full_set() -> Result<(), Error> {
+    use crate::play::feature_0115_mail::view::form::FeatureForm;
+    let (link, mut commands, outbox) = play_channel();
+    loaded_mount(&link, &mut commands, &outbox)?;
+    let form = FeatureForm::all().iter().copied().find(|form| form.title(&link) == "House podium")
+        .ok_or("podium form")?;
+    let mut draft = link.feature_form_view(form).fields;
+    draft[4..].fill(String::new());
+    link.feature_form_submit(form, 2, draft);
+    check_blank_mount(commands.try_recv()?)
+}
+
+#[test]
+fn podium_send_failure_keeps_loaded_baseline() -> Result<(), Error> {
+    let (mut link, mut commands, outbox) = play_channel();
+    loaded_mount(&link, &mut commands, &outbox)?;
+    for index in 4..8 { link.house_podium_edit(index, String::new()); }
+    commands.close();
+    link.house_podium_request(Intent::Set);
+    assert!(!link.house_podium_panel().pending);
+    assert_eq!(link.house_podium_panel().revision, Some(7));
+    assert_eq!(link.house_podium_panel().feedback, "The session has ended");
+    let (commands, mut incoming) = tokio::sync::mpsc::unbounded_channel();
+    link.commands = commands;
+    link.house_podium_request(Intent::Set);
+    check_blank_mount(incoming.try_recv()?)
+}
+
+#[cfg(bevy_shell)]
+impl crate::play::Outbox {
+    pub(crate) fn bevy_podium_formats(&self, selected: bool, full: bool, flagged: bool) {
+        let mut mailbox = crate::play::mailbox::lock(&self.0);
+        let podium = &mut mailbox.properties.house_podium;
+        podium.selected = selected;
+        podium.full = full;
+        podium.flagged = flagged;
+    }
 }

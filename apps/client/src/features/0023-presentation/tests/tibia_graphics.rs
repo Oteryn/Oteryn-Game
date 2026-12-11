@@ -118,6 +118,8 @@ fn spell_words_draw_the_tibia_game_font_without_a_length_cap() -> TestResult {
                     available: true,
                     cooldown_groups: vec![1],
                     rune_item: None,
+                    needs_direction: None,
+                    target_or_direction: None,
                 },
             ])
             .map_err(|error| format!("{error:?}"))?,

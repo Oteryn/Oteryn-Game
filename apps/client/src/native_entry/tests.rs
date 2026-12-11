@@ -33,6 +33,8 @@ fn env_preselected_character_controls_reentry() -> TestResult {
                                 "OTERYN_PLATFORM_URL" => &fixture.platform_url,
                                 "OTERYN_GATEWAY_URL" => &fixture.gateway_url,
                                 "OTERYN_OAUTH_CLIENT_ID" => &fixture.oauth_client_id,
+                                "OTERYN_WORLD" => &fixture.world_ref,
+                                "OTERYN_CHANNEL" => &fixture.channel_ref,
                                 "OTERYN_CHARACTER_ID" => preselect,
                                 "OTERYN_DEV_ROOT" => root,
                                 _ => return None,
@@ -133,6 +135,38 @@ fn temporarily_unavailable_entry_can_be_repeated_on_the_same_runtime() -> TestRe
 }
 
 #[test]
+fn premium_channel_trigger_reaches_the_native_login_error() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            let run = || -> TestResult {
+                let frame = oteryn_session::premium_refusal::encode_premium_refusal(
+                    PremiumTriggerKind::PremiumOnlyChannel,
+                );
+                let stack = Stack::start_with_frames(vec![], vec![frame])?;
+                let error = stack.entry(stack.config())?;
+                assert_eq!(
+                    error,
+                    GameplayEntryError::PremiumRequired {
+                        feature: Some(PremiumAdmissionFeature::PremiumOnlyChannel)
+                    }
+                );
+                assert_eq!(
+                    crate::native_login::error_text(error),
+                    "Premium is required to enter this channel."
+                );
+                assert_eq!(stack.admissions.load(Ordering::SeqCst), 1);
+                stack.finish();
+                Ok(())
+            };
+            run().map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "Premium admission test thread failed")?
+        .map_err(Into::into)
+}
+
+#[test]
 fn same_client_enters_again_after_server_drops_the_session() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -174,15 +208,15 @@ fn same_client_enters_again_after_server_drops_the_session() -> TestResult {
                     entry.leave_play();
                 }
                 assert_eq!(stack.admissions.load(Ordering::SeqCst), 2);
-                for target in [
-                    "GET /v1/client/directory",
-                    "POST /oauth/token",
-                    "POST /api/v1/game-auth/tickets",
-                    "POST /v1/login",
+                for (target, expected) in [
+                    ("GET /v1/client/directory", 4),
+                    ("POST /oauth/token", 2),
+                    ("POST /api/v1/game-auth/tickets", 2),
+                    ("POST /v1/login", 2),
                 ] {
                     assert_eq!(
                         super::test_support::count(&stack.requests(), target),
-                        2,
+                        expected,
                         "{target}"
                     );
                 }
@@ -220,7 +254,6 @@ fn an_unreachable_first_address_falls_through_to_the_next() -> TestResult {
 fn configured_character_is_only_a_preselect() -> TestResult {
     let stack = Stack::start(vec![1105])?;
     let mut config = stack.config();
-    config.world_ref.clear();
     config.character_id.clear();
     assert_eq!(
         stack.entry(config)?,
@@ -255,13 +288,17 @@ fn terminal_refusal_is_its_public_class_without_retry() -> TestResult {
         GameplayEntryError::Rejected(PublicClass::SessionUnavailable)
     );
     let requests = stack.requests();
-    for target in [
-        "GET /v1/client/directory",
-        "POST /oauth/token",
-        "POST /api/v1/game-auth/tickets",
-        "POST /v1/login",
+    for (target, expected) in [
+        ("GET /v1/client/directory", 2),
+        ("POST /oauth/token", 1),
+        ("POST /api/v1/game-auth/tickets", 1),
+        ("POST /v1/login", 1),
     ] {
-        assert_eq!(super::test_support::count(&requests, target), 1, "{target}");
+        assert_eq!(
+            super::test_support::count(&requests, target),
+            expected,
+            "{target}"
+        );
     }
     let token = requests
         .iter()
@@ -364,6 +401,7 @@ fn login_form_drives_existing_browser_gateway_and_admission() -> TestResult {
                 // The fixture browser follows the real loopback OAuth callback, without launching a desktop browser.
                 submitted.open_browser = config.open_browser;
                 submitted.select_character = config.select_character;
+                submitted.channel_ref = config.channel_ref;
                 submitted.retry_unit = config.retry_unit;
                 let mut entry = crate::reentry::Reentry::new(crate::ClientBootstrap::new()?);
                 assert!(entry.configure(submitted.clone()));
@@ -425,6 +463,7 @@ fn confirmed_gateway_update_refusal_reaches_the_login_form() -> TestResult {
                 let mut submitted = form.submit()?;
                 submitted.open_browser = config.open_browser;
                 submitted.select_character = config.select_character;
+                submitted.channel_ref = config.channel_ref;
                 submitted.retry_unit = config.retry_unit;
                 submitted.preference_path = config.preference_path;
                 submitted.device_sessions = config.device_sessions;
@@ -593,7 +632,7 @@ fn c2d_picker_cancel_persists_opt_out_after_lock_timeout() -> TestResult {
     let picker_config = config.clone();
     config.select_character = Arc::new(move |_, _, _| {
         assert!(cancel.send(()).is_ok());
-        assert!(picker_config.record_picker_opt_out().is_ok());
+        assert!(picker_config.record_picker_opt_out(|| ()).is_ok());
         SelectionAction::Cancel
     });
     assert_eq!(
@@ -612,4 +651,56 @@ fn c2d_picker_cancel_persists_opt_out_after_lock_timeout() -> TestResult {
     assert!(!MiscellaneousPreferences::read(&sidecar)?.remember_device);
     stack.finish();
     Ok(())
+}
+
+#[test]
+fn native_login_admits_before_stalled_world_information() -> TestResult {
+    use super::test_support::StalledWorldProbe;
+    use std::{sync::Arc, time::Duration};
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), String> {
+            let run = || -> TestResult {
+                let probe = Arc::new(StalledWorldProbe::default());
+                let stack = Stack::start_with_stalled_world_probe(Arc::clone(&probe))?;
+                let config = stack.config();
+                let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+                runtime.block_on(async {
+                    let (info, mut updates) = tokio::sync::watch::channel(None);
+                    let result = tokio::time::timeout(
+                        Duration::from_secs(5),
+                        enter_observed(&config, CancellationToken::new(), None, Some(info)),
+                    )
+                    .await?;
+                    assert!(
+                        result.is_ok(),
+                        "short-lived grant expired while World information stalled"
+                    );
+                    assert!(
+                        updates.borrow().is_none(),
+                        "admission waited for World information"
+                    );
+                    tokio::time::timeout(Duration::from_secs(1), probe.started.notified()).await?;
+                    assert_eq!(stack.admissions.load(Ordering::SeqCst), 1);
+                    probe.release.notify_one();
+                    let text = tokio::time::timeout(
+                        Duration::from_secs(1),
+                        updates.wait_for(Option::is_some),
+                    )
+                    .await??;
+                    assert!(
+                        text.as_deref()
+                            .is_some_and(|text| text.contains("Players online: 17"))
+                    );
+                    Ok::<_, Box<dyn std::error::Error>>(())
+                })??;
+                stack.finish();
+                Ok(())
+            };
+            run().map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "native World information test thread panicked")?
+        .map_err(Into::into)
 }

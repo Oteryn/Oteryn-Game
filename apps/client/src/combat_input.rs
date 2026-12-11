@@ -1,5 +1,6 @@
 //! Compatibility exports and the shell's chronological command vocabulary.
-use crate::input::StepDir;
+#[cfg(all(test, bevy_shell))]
+pub use crate::play::feature_0195_weapon_proficiency::input::ProficiencySubmission;
 pub use oteryn_client_runtime::combat::{CombatCommand, CombatReport, run_combat};
 use oteryn_client_runtime::world_interaction::{Selection, Target};
 
@@ -12,16 +13,52 @@ pub struct BarFallback {
     pub(crate) cursor: Option<(Target, Selection)>,
 }
 
+/// An NPC shop intent paired with the mailbox request that authorized it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingNpcCommand<T> {
+    pub(crate) request_id: u64,
+    pub(crate) intent: T,
+}
+
+impl<T> std::ops::Deref for PendingNpcCommand<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.intent
+    }
+}
+
+/// The reply belongs to the command carrying this token, even if the editor reads it later.
+#[derive(Debug, Clone, Default)]
+pub struct ChatCompletion(std::sync::Arc<std::sync::OnceLock<bool>>);
+
+impl PartialEq for ChatCompletion {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for ChatCompletion {}
+
+impl ChatCompletion {
+    #[cfg(bevy_shell)]
+    pub(crate) fn accepted(&self) -> Option<bool> {
+        self.0.get().copied()
+    }
+
+    pub(crate) fn finish(&self, accepted: bool) {
+        let _ = self.0.set(accepted);
+    }
+}
+
 /// What the shell asks of the session task.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayCommand {
-    HudStamina,
+    HudStamina(u64),
     SkillsCombat(oteryn_client_runtime::cyclopedia_character::CharacterTab),
-    BrowseFieldMove(oteryn_session::ItemMoveIntent),
     /// A depot request and, for a deposit in Manual Sort Mode, its box slot.
     Depot(oteryn_session::DepotIntent, Option<u32>),
     DepotContainer(oteryn_session::ItemHandle),
-    AccountAchievements(u32),
     Animus(Vec<u8>),
     /// Capability-16 query encoded by its feature controls.
     QuestLog(Vec<u8>),
@@ -30,16 +67,15 @@ pub enum PlayCommand {
     LoyaltySkills(Vec<u8>),
     Wheel(oteryn_client_runtime::wheel_allocation::WheelCommand),
     Feature(oteryn_client_runtime::raw_feature::FeatureCommand),
-    SupportDelivery(
-        oteryn_client_runtime::raw_feature::FeatureCommand,
-        std::path::PathBuf,
-    ),
+    #[cfg(all(test, bevy_shell))]
+    ProficiencySubmission(ProficiencySubmission),
     ServerMechanic(oteryn_client_runtime::server_mechanic::ServerMechanicCommand),
-    Step(StepDir),
+    /// A shell FIFO position reserved by the exchange registry.
+    RegisteredExchange {
+        epoch: u64,
+        serial: u64,
+    },
     TargetWalk(oteryn_session::ActorPosition),
-    MoveContainerContents(Vec<oteryn_client_runtime::inventory::MoveRequest>),
-    MoveItem(oteryn_client_runtime::inventory::MoveRequest),
-    MoveContents(Vec<oteryn_client_runtime::inventory::MoveRequest>),
     ContainerView(oteryn_client_runtime::container_tree::ContainerViewIntent),
     WorldContext(oteryn_client_runtime::world_interaction::Command),
     Combat(CombatCommand),
@@ -52,23 +88,26 @@ pub enum PlayCommand {
     /// Leave the game (capability 21 `LOGOUT_INTENT`).
     Logout,
     TaskBoard(oteryn_client_runtime::task_board::TaskBoardCommand),
-    Stash(oteryn_client_runtime::stash::StashCommand),
+    #[cfg(any(test, bevy_shell))]
+    StashPrices {
+        row: [u8; 16],
+        serial: u64,
+    },
     NpcTalk(oteryn_session::npc_service::NpcTalkIntent),
-    NpcTrade(oteryn_session::npc_service::NpcTradeIntent),
-    NpcShop(oteryn_client_runtime::npc_shop::NpcShopCommand),
+    NpcTrade(PendingNpcCommand<oteryn_session::npc_service::NpcTradeIntent>),
+    NpcShop(PendingNpcCommand<oteryn_client_runtime::npc_shop::NpcShopCommand>),
     PlayerTyping(oteryn_client_runtime::player_typing::PlayerTypingCommand),
     DailyReward(oteryn_client_runtime::daily_reward::DailyRewardCommand),
     BossRewards(oteryn_client_runtime::boss_rewards::BossRewardsCommand),
-    Imbue(oteryn_client_runtime::imbue::ImbueCommand),
     /// Capability-60 direct player-trade intent.
     PlayerTrade(oteryn_client_runtime::player_trade::PlayerTradeCommand),
     Vip(oteryn_client_runtime::vip::VipCommand),
     Guild(oteryn_client_runtime::guild::GuildCommand),
-    Party(oteryn_client_runtime::party::PartyCommand),
     Hireling(oteryn_client_runtime::hireling::HirelingCommand),
     Market(oteryn_client_runtime::market::MarketCommand),
     /// Dismiss the oldest retained line at the local Session owner, without a wire command.
     ChatClearOldest,
     ChatPublic(oteryn_session::ChatIntent),
+    ChatComposer(oteryn_session::ChatIntent, ChatCompletion),
     MovementSpeech(oteryn_session::ChatIntent),
 }

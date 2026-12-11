@@ -3,18 +3,15 @@ use oteryn_client_runtime::{
     guildhall as wire,
     raw_feature::{FeatureCommand, GatedCommandResult},
 };
-use oteryn_client_ui::guildhall::{Intent, Panel};
+use oteryn_client_ui::guildhall::Panel;
+use oteryn_session::{
+    CommandStatus,
+    refusal_detail::{RefusalDetail, split_command_refusal_detail},
+};
 
-pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureCommand, String> {
-    let Intent::Transfer = intent;
-    let request = wire::GuildhallLeadershipIntent {
-        guild: crate::play::feature_0115_mail::protocol::uuid(&panel.fields[0])?,
-        successor: crate::play::feature_0115_mail::protocol::uuid(&panel.fields[1])?,
-        expected_revision: panel.fields[2]
-            .trim()
-            .parse()
-            .map_err(|_| tr!("Enter a positive guild revision"))?,
-    };
+pub(in crate::play) fn command(
+    request: wire::GuildhallLeadershipIntent,
+) -> Result<FeatureCommand, String> {
     let payload = wire::encode_guildhall_leadership(request)
         .map_err(|_| tr!("Enter UUIDv7 identifiers and a positive guild revision"))?;
     Ok(FeatureCommand {
@@ -32,6 +29,17 @@ pub(in crate::play) fn apply(
         return;
     }
     panel.pending = false;
+    if matches!(
+        result.status,
+        CommandStatus::Rejected | CommandStatus::DuplicateReplay
+    ) && let Ok(([], Some(reason))) = split_command_refusal_detail(&result.payload)
+    {
+        if reason == RefusalDetail::AuthorityChanged {
+            panel.summary.clear();
+        }
+        panel.feedback = oteryn_client_ui::localization::tr(reason.reference_message()).into();
+        return;
+    }
     if !accepted(result) {
         panel.feedback = tr!("The server refused the request").into();
         return;

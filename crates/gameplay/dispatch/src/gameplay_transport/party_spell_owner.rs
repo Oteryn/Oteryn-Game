@@ -351,36 +351,39 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
     ) -> bool {
         // Lock order (§1.2): the lane before any Channel guard.
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
-        let mut runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
-        if runtime.assert_actor_spell_unreserved(actor).is_err()
-            || states.has_pending_spell_commit(actor, session)
-        {
-            return false;
-        }
+        let presence = {
+            let (runtime, states, _) = self.lock_spell_cast_owners(false).await;
+            if runtime.assert_actor_spell_unreserved(actor).is_err()
+                || states.has_pending_spell_commit(actor, session)
+            {
+                return false;
+            }
+            let Some(presence) = crate::durability::world_party::CurrentPartyPresence::qualify(
+                &runtime, actor, session,
+            ) else {
+                return false;
+            };
+            presence
+        };
         let Ok(view) = self
             .root
-            .refresh_current_world_party_presence(
-                &permit,
-                self.character,
-                self.holder,
-                &runtime,
-                actor,
-                session,
-            )
+            .refresh_sampled_world_party_presence(&permit, self.character, self.holder, &presence)
             .await
         else {
             return false;
         };
-        runtime.project_world_party(actor, session, view).is_ok()
+        let (mut runtime, states, _) = self.lock_spell_cast_owners(false).await;
+        presence.matches_current(&runtime)
+            && !states.has_pending_spell_commit(actor, session)
+            && runtime.project_world_party(actor, session, view).is_ok()
     }
     /// Idempotent source World deadline pass; no player command or invented caster identity.
     pub async fn drain_source_party_expiry(&self) -> Option<usize> {
         // Lock order (§1.2): the lane before any Channel guard.
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let runtime = self.runtime.lock().await;
         let binding = runtime.binding();
         runtime.owner_fence().ok()?;
@@ -399,7 +402,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
     /// Source absence hides presence, never removes an actor or infers a clear combat lock.
     pub async fn drain_source_party_offline_presence(&self) -> Option<usize> {
         // Lock order (§1.2): the lane before any Channel guard.
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let runtime = self.runtime.lock().await;
         let binding = runtime.binding();
         runtime.owner_fence().ok()?;
@@ -423,7 +426,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<(u64, oteryn_protocol_oteryn::actor_spell::ActorVitals)> {
         use crate::durability::{DurabilityError, spell_item_transaction as item_tx};
         // Lock order (§1.2): the lane before any Channel guard.
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let permit = &permit;
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
@@ -434,7 +437,17 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         states.get(&runtime, actor, session)?;
         // Legacy baseline has its own explicitly scoped solo behavior. This is the native source path.
         self.active_generation?.native_gameplay()?;
-        let pass = self.root.try_issue_semantic_pass().ok()?;
+        let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                None
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                None
+            }
+        })?;
         let mut context = (self, &*runtime, &mut *states);
         pass.run_with_context(&mut context, move |holder, deadline, ctx| {
             Box::pin(async move {

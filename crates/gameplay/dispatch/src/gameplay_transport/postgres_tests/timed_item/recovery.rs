@@ -29,12 +29,12 @@ pub(super) async fn exercise(
         transaction_id: crate::gameplay_transport::npc_trade_command::derived(
             b"oteryn:timed-command:v1",
             admitted.game_session_id,
-            7,
+            9,
         ),
         event_id: crate::gameplay_transport::npc_trade_command::derived(
             b"oteryn:timed-event:v1",
             admitted.game_session_id,
-            7,
+            9,
         ),
         content_digest: native.source_digest(),
         binding: Sha256::digest(payload).into(),

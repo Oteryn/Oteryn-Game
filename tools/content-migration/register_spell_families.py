@@ -706,14 +706,21 @@ def project_spell_catalog(root: Path, generated: dict[str, bytes]) -> None:
 
 
 def outputs(
-    root: Path = ROOT, *, include_prey: bool = True, hand_kind_capture_only: bool = False
+    root: Path = ROOT,
+    *,
+    include_prey: bool = True,
+    hand_kind_capture_only: bool = False,
+    finalise_items=None,
 ) -> dict[str, bytes]:
     from native_profile_composition import compact_native_profile_scope
     from qualification_inputs import appearance_input_scope
 
     with appearance_input_scope(), compact_native_profile_scope():
         return _outputs(
-            root, include_prey=include_prey, hand_kind_capture_only=hand_kind_capture_only
+            root,
+            include_prey=include_prey,
+            hand_kind_capture_only=hand_kind_capture_only,
+            finalise_items=finalise_items,
         )
 
 
@@ -721,18 +728,31 @@ def crystal_area_rune_bounds(generated):
     # Crystal 201189f8 data/scripts/runes/{avalanche,great_fireball}.lua:7-9
     # invoke the same register_spells.lua:636-644 helper as Light Stone Shower.
     catalog = json.loads(generated[spell_import.CATALOG])
-    formulas = [row for entry in catalog["bundles"] for row in entry["dependencies"]["formulas"]]
-    donor, = (row for row in formulas if row["identity"]["key"] ==
-              "candidate:formula/spell/rune/light_stone_shower_rune/combat-1")
+    formulas = [
+        row for entry in catalog["bundles"] for row in entry["dependencies"]["formulas"]
+    ]
+    (donor,) = (
+        row
+        for row in formulas
+        if row["identity"]["key"]
+        == "candidate:formula/spell/rune/light_stone_shower_rune/combat-1"
+    )
     for rune in ("avalanche_rune", "great_fireball_rune"):
-        formula, = (row for row in formulas if row["identity"]["key"] ==
-                    f"candidate:formula/spell/rune/{rune}/combat-1")
+        (formula,) = (
+            row
+            for row in formulas
+            if row["identity"]["key"] == f"candidate:formula/spell/rune/{rune}/combat-1"
+        )
         formula.update(minimum=donor["minimum"], maximum=donor["maximum"])
     return current_sources.with_catalog(generated, catalog)
 
 
 def _outputs(
-    root: Path = ROOT, *, include_prey: bool = True, hand_kind_capture_only: bool = False
+    root: Path = ROOT,
+    *,
+    include_prey: bool = True,
+    hand_kind_capture_only: bool = False,
+    finalise_items=None,
 ) -> dict[str, bytes]:
     """Prepare the entire registration before writing any file.
 
@@ -1387,8 +1407,6 @@ def _outputs(
         spell_import.canonical_bytes,
         extra_keys=qready2_native_profiles.keys(root),
     )
-    import qengine_reward_item_profiles
-
     quest_batch3_item_profiles.admit_recipes(
         root,
         generated,
@@ -1912,17 +1930,24 @@ def _outputs(
         spell_import.canonical_bytes,
     )
     import ordinary_corpse_profiles
+
     corpse_capacity_projections = quest_corpse_qualification.projected_source_capacities
     ordinary_corpse_profiles.admit(
-        root, generated, spell_import.PROVIDER_DESTINATIONS["item_profiles"],
-        NATIVE_MANIFEST, provider_order, spell_import.canonical_bytes,
-        corpse_capacity_projections)
+        root,
+        generated,
+        spell_import.PROVIDER_DESTINATIONS["item_profiles"],
+        NATIVE_MANIFEST,
+        provider_order,
+        spell_import.canonical_bytes,
+        corpse_capacity_projections,
+    )
     corpse_creatures = spell_import.PROVIDER_DESTINATIONS["creature_profiles"]
     corpse_document = json.loads(generated[corpse_creatures])
     ordinary_corpse_profiles.bind_creatures(root, corpse_document)
     generated[corpse_creatures] = spell_import.canonical_bytes(corpse_document)
     del corpse_document
     import ordinary_corpse_cohort
+
     creature_path = spell_import.PROVIDER_DESTINATIONS["creature_profiles"]
     item_path = spell_import.PROVIDER_DESTINATIONS["item_profiles"]
     creatures = json.loads(generated[creature_path])
@@ -1935,6 +1960,7 @@ def _outputs(
     import fourth_quarter_corpses
     import ordinary_corpse_slice2
     from bind_monster_source_definitions import bind_definitions
+
     creature_path = spell_import.PROVIDER_DESTINATIONS["creature_profiles"]
     creatures = json.loads(generated[creature_path])
     ordinary_corpse_slice2.bind_creatures(root, creatures)
@@ -1946,6 +1972,9 @@ def _outputs(
 
     cyclopedia_creatures.apply(root, generated)
     crystal_creature_parity.apply_native(root, generated)
+    from ctgap_creature_admission import apply_native as apply_ctgap_creatures
+
+    apply_ctgap_creatures(root, generated)
 
     generated = bind_definitions(root, generated)
     presentation_path = spell_import.PROVIDER_DESTINATIONS["presentation_profiles"]
@@ -2082,12 +2111,17 @@ def _outputs(
     # Loot admissions complete shared rows after the exact equipment sources.
     import loot_slice_one
 
-    ordinary_ids = set(ordinary_corpse_profiles.read(root, 'item-ids'))
-    ordinary_ids.update(map(int, ordinary_corpse_cohort.packet(root)['items']))
+    ordinary_ids = set(ordinary_corpse_profiles.read(root, "item-ids"))
+    ordinary_ids.update(map(int, ordinary_corpse_cohort.packet(root)["items"]))
     generated[item_path] = spell_import.canonical_bytes(items)
     loot_admissions = loot_slice_one.admit_native(
-        root, generated, item_path, starting_loadout_profiles.FRAGMENT,
-        provider_order, spell_import.canonical_bytes, ordinary_ids,
+        root,
+        generated,
+        item_path,
+        starting_loadout_profiles.FRAGMENT,
+        provider_order,
+        spell_import.canonical_bytes,
+        ordinary_ids,
     )
     items = json.loads(generated[item_path])
     import cloot2_item_admissions
@@ -2122,15 +2156,26 @@ def _outputs(
     # Share only native Items admitted by the pinned corpse and source
     # capture owners. Each ordinary overlay still checks the exact record.
     ordinary_ids.update(int(key.rsplit(".i", 1)[1]) for key in native_goal_corpse_keys)
-    ordinary_ids.update(int(key.rsplit(".i", 1)[1]) for key in quest_corpse_qualification.records)
-    qengine_packet = json.loads(generated[qengine_reward_item_profiles.PROOF])
-    ordinary_ids.update(int(row["production_binding"]["external_id"])
-                        for row in qengine_packet["records"])
-    ordinary_corpse_slice2.admit_items(
-        root, items, provider_order, ordinary_ids, corpse_capacity_projections, loot_admissions
+    ordinary_ids.update(
+        int(key.rsplit(".i", 1)[1]) for key in quest_corpse_qualification.records
     )
-    ordinary_ids.update(int(record['production_binding']['external_id'])
-                        for record in ordinary_corpse_slice2.capture(root)['records'])
+    qengine_packet = json.loads(generated[qengine_reward_item_profiles.PROOF])
+    ordinary_ids.update(
+        int(row["production_binding"]["external_id"])
+        for row in qengine_packet["records"]
+    )
+    ordinary_corpse_slice2.admit_items(
+        root,
+        items,
+        provider_order,
+        ordinary_ids,
+        corpse_capacity_projections,
+        loot_admissions,
+    )
+    ordinary_ids.update(
+        int(record["production_binding"]["external_id"])
+        for record in ordinary_corpse_slice2.capture(root)["records"]
+    )
     fourth_quarter_corpses.apply_items(
         root, items, provider_order, ordinary_ids, corpse_capacity_projections
     )
@@ -2172,6 +2217,10 @@ def _outputs(
     import native_item_consumer_facts
 
     native_item_consumer_facts.apply(root, items, loot_admissions)
+    item_detail_source_facts.apply_global_shield_defence(items, capture)
+    # Source owners qualify their donor weights before Global client weights
+    # take precedence in the published provider and its SRX-1 overlay.
+    apply_profile_weights(items["records"], root)
     # The complete source closure must fit native_gameplay's Item-profile input
     # bound. Only the final active serialization is compact;
     # record order/values are unchanged and donor captures stay readable.
@@ -2195,6 +2244,13 @@ def _outputs(
             for identifier in (49529, 49885, 49886, 49887)
         },
     )
+    # Add the closed, source-qualified portable cohort before the normal native
+    # provider encoding and before finalising the corresponding Reference rows.
+    import itemcap_portable_profiles
+
+    itemcap_portable_profiles.admit(
+        root, generated, item_path, provider_order, spell_import.canonical_bytes
+    )
     # SRX-1 keeps the historical single-line provider byte-identical. The loader
     # composes only the changed records from a separately pinned small supplement.
     import srx1_profile_updates
@@ -2206,6 +2262,7 @@ def _outputs(
         NATIVE_MANIFEST,
         provider_order,
         spell_import.canonical_bytes,
+        draft=finalise_items is not None,
     )
     native_manifest = json.loads(generated[NATIVE_MANIFEST])
     native_manifest["item_profiles"]["sha256"] = hashlib.sha256(
@@ -2217,6 +2274,16 @@ def _outputs(
     generated[NATIVE_MANIFEST] = spell_import.canonical_bytes(native_manifest)
     project_spell_catalog(root, generated)
 
+    if finalise_items is not None:
+        finalise_items(generated)
+        # The capture joins retained mechanics from the provider on disk.
+        # Seal that same receipt against the candidate that will be published.
+        qengine_proof = qengine_reward_item_profiles.capture(
+            root, profile_bytes=generated[item_path]
+        )
+        generated[qengine_reward_item_profiles.PROOF] = (
+            json.dumps(qengine_proof, ensure_ascii=False, indent=2) + "\n"
+        ).encode()
     pin_repository_inputs(root, generated)
     native_goal_loot_items.refresh_outfit_boss_loot(
         root,
@@ -2229,7 +2296,9 @@ def _outputs(
     shared_corpse_keys = quest_corpse_profiles.shared_ordinary_stages(root)
     if shared_corpse_keys:
         quest_corpse_profiles.validate_shared_stages(
-            json.loads(generated[item_path])["records"], quest_corpse_qualification, shared_corpse_keys
+            json.loads(generated[item_path])["records"],
+            quest_corpse_qualification,
+            shared_corpse_keys,
         )
 
     # The model bootstraps from this same fresh provider without recursively
@@ -2237,7 +2306,31 @@ def _outputs(
     if include_prey:
         import prey_difficulty
 
+        if finalise_items is not None:
+            prey_difficulty.regenerate(root, generated=generated)
         prey_difficulty.apply_native(root, generated, spell_import.canonical_bytes)
+
+    # The final Cyclopedia pass and later overlays must honor the closed owner decisions.
+    rocket = event_item_profiles.CLIENT_WEIGHT_OVERRIDE
+    gem = wheel_gem_item_profiles.CLIENT_WEIGHT_OVERRIDE
+    expected_weights = dict.fromkeys(event_item_profiles.CLIENT_WEIGHT_KEYS, rocket["client_weight"])
+    expected_weights[wheel_gem_item_profiles.CLIENT_WEIGHT_KEY] = gem["client_weight"]
+    final_manifest = json.loads(generated[NATIVE_MANIFEST])
+    for field in ("item_profiles", "item_profile_updates"):
+        provider = root / "content" / final_manifest[field]["path"]
+        path = provider.resolve().relative_to(root.resolve()).as_posix()
+        found = set()
+        for row in json.loads(generated[path])["records"]:
+            key = row["production_definition"]["production_key"]
+            if key not in expected_weights:
+                continue
+            found.add(key)
+            physical = row["semantics"]["physical"]
+            weight = physical.get("value", {}).get("weight")
+            if weight != {"state": "KNOWN", "value": expected_weights[key]}:
+                raise ValueError(f"FINAL_CLIENT_WEIGHT_OVERRIDE:{key}:{weight}")
+        if field == "item_profiles" and found != expected_weights.keys():
+            raise ValueError("FINAL_CLIENT_WEIGHT_OVERRIDE_MISSING")
 
     descriptors = spell_import.descriptors(root, generated)
     fragment = starting_loadout_profiles.FRAGMENT
@@ -2303,8 +2396,14 @@ def _outputs(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--finalise-items", action="store_true")
     args = parser.parse_args()
+    if args.finalise_items:
+        from world_project_v2_to_tree import main as finalise
+
+        return finalise(register_only=True)
     generated = outputs()
     if args.check:
         drift = [

@@ -2,6 +2,7 @@
 //! House movement retains native House custody and the existing STEP pacing.
 use super::*;
 use crate::gameplay_transport::appearance_change::observation::ObservationError;
+use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure, WriteState};
 mod map;
 mod reply;
 mod snapshot;
@@ -13,9 +14,9 @@ pub(super) struct State {
     spell_catalog: Option<super::spell_catalog::SessionCatalog>,
     actor: ExactActorRef,
     enabled: bool,
-    items: Option<SessionItemView>,
-    world_map: Option<SessionMapView>,
-    containers: Option<ContainerViewState>,
+    pub(super) items: Option<SessionItemView>,
+    pub(super) world_map: Option<SessionMapView>,
+    pub(super) containers: Option<ContainerViewState>,
     visibility: Option<SessionVisibility>,
     appearances: SessionAppearance,
     spatial_revision: u64,
@@ -34,34 +35,41 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn item_handles(
+        &self,
+    ) -> Option<&crate::gameplay_transport::item_view::ItemHandleTable> {
+        self.items.as_ref().map(SessionItemView::table)
+    }
+
+    pub(super) async fn replay_item<A: FreshAdmissionAuthority>(
+        &mut self,
+        authority: &A,
+        admitted: &mut AdmittedSession,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> ReceiptOutcome<Dispatch> {
+        routing::item_move::replay(
+            authority,
+            self.actor,
+            admitted,
+            command,
+            &mut self.items,
+            &mut self.containers,
+        )
+        .await
+    }
+
     pub(super) async fn route<A: FreshAdmissionAuthority>(
         &mut self,
         authority: &A,
         admitted: &mut AdmittedSession,
         command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-    ) -> Option<Dispatch> {
-        use oteryn_protocol_oteryn::{hireling, stash, world_object};
+    ) -> Result<Dispatch, ServeEnd> {
         if !admitted
             .continuity
             .selected_capabilities
             .command_selected(command.command_type)
         {
-            return Some(Dispatch::Unregistered);
-        }
-        if matches!(
-            command.command_type,
-            oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY
-                | oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_ANSWER
-        ) {
-            return Some(routing::server_modal::route(authority, admitted, command).await);
-        }
-        if routing::store::handles_command(command.command_type) {
-            self.stash_rows = None;
-            return Some(routing::store::route(authority, admitted, command).await);
-        }
-        if command.command_type == oteryn_protocol_oteryn::house_sale::COMMAND {
-            self.stash_rows = None;
-            return routing::house_sale::route(authority, admitted, command).await;
+            return Ok(Dispatch::Unregistered);
         }
         // Podiums use capability 150 independently of hirelings (Crystal game.cpp:4603-4636).
         if matches!(
@@ -69,23 +77,148 @@ impl State {
             oteryn_protocol_oteryn::house_podium::COMMAND_QUERY
                 | oteryn_protocol_oteryn::house_podium::COMMAND_SET
                 | oteryn_protocol_oteryn::house_podium::COMMAND_PROJECTION
+                | oteryn_protocol_oteryn::house_podium::preview::COMMAND_PREVIEW
         ) {
             self.stash_rows = None;
-            return routing::house_podium::route(authority, admitted, command).await;
+            return match routing::house_podium::route(authority, admitted, command).await {
+                Some(dispatch) => Ok(dispatch),
+                None if matches!(
+                    command.command_type,
+                    oteryn_protocol_oteryn::house_podium::COMMAND_SET
+                        | oteryn_protocol_oteryn::house_podium::preview::COMMAND_PREVIEW
+                ) =>
+                {
+                    Err(ServeEnd::Disconnected)
+                }
+                None => Ok(Dispatch::Interrupted(WriteState::ReceiptReadFailed(
+                    ReceiptReadFailure::Unavailable,
+                ))),
+            };
+        }
+        if (matches!(
+            command.command_type,
+            oteryn_protocol_oteryn::house_sale::COMMAND
+                | oteryn_protocol_oteryn::hireling::COMMAND_TYPE_HIRELING
+                | oteryn_protocol_oteryn::hireling::management::COMMAND_TYPE_HIRELING_MANAGEMENT
+                | oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT
+                | oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TRADE_INTENT
+                | oteryn_protocol_oteryn::npc_shop::COMMAND_TYPE_NPC_SHOP
+                | oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_INTENT
+                | oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_ROW_ACTION
+        ) || command.command_type == u32::from(oteryn_protocol_oteryn::mail::COMMAND_TYPE_MAIL))
+            && let Some(ledger) = authority.session_commands()
+        {
+            let ordinal = crate::foundation::CommandId::new(command.command_id)
+                .map_err(|_| ServeEnd::Disconnected)?;
+            ledger
+                .remember_use_wire(
+                    crate::foundation::CommandRef::new(admitted.game_session_id, ordinal),
+                    command.payload,
+                )
+                .ok_or(ServeEnd::Disconnected)?;
+        }
+        self.route_selected(authority, admitted, command).await
+    }
+
+    async fn route_selected<A: FreshAdmissionAuthority>(
+        &mut self,
+        authority: &A,
+        admitted: &mut AdmittedSession,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> Result<Dispatch, ServeEnd> {
+        use oteryn_protocol_oteryn::{hireling, stash, world_object};
+        // These legacy owners can lose a write acknowledgement or a later
+        // projection. An opaque failure cannot authorize a terminal refusal.
+        let unavailable = || {
+            Ok(Dispatch::Interrupted(
+                crate::gameplay_transport::current_write(),
+            ))
+        };
+        if matches!(
+            command.command_type,
+            oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY
+                | oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_ANSWER
+                | oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION
+        ) {
+            return Ok(routing::server_modal::route(authority, admitted, command).await);
+        }
+        if command.command_type == oteryn_protocol_oteryn::npc_shop::COMMAND_TYPE_NPC_SHOP
+            && crate::gameplay_transport::npc_shop::receipt_query_selected(
+                admitted.continuity.selected_capabilities,
+                command.payload,
+            )
+        {
+            self.stash_rows = None;
+            return routing::npc_shop::route(
+                authority,
+                self.actor,
+                admitted,
+                command,
+                &mut self.items,
+            )
+            .await
+            .map_or_else(unavailable, Ok);
+        }
+        if command.command_type == oteryn_protocol_oteryn::house::COMMAND_TYPE_HOUSE_QUERY
+            && oteryn_protocol_oteryn::house::decode_house_query(command.payload)
+                .is_ok_and(|query| query.acl.is_some())
+        {
+            return Ok(routing::house::route(authority, self.actor, admitted, command).await);
+        }
+        if routing::store::handles_command(command.command_type) {
+            self.stash_rows = None;
+            return Ok(routing::store::route(authority, admitted, command).await);
+        }
+        if matches!(
+            command.command_type,
+            oteryn_protocol_oteryn::house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT
+                | oteryn_protocol_oteryn::house_move_out::COMMAND_TYPE_HOUSE_MOVE_OUT_QUERY
+        ) {
+            self.stash_rows = None;
+            return routing::house_move_out::route(authority, admitted, command)
+                .await
+                .ok_or(ServeEnd::Disconnected);
+        }
+        if command.command_type == oteryn_protocol_oteryn::house_sale::COMMAND {
+            self.stash_rows = None;
+            return routing::house_sale::route(authority, admitted, command)
+                .await
+                .map_or_else(unavailable, Ok);
         }
         // W18 rotation has its own capability445 and current named-House owner,
         // independently of the hireling service. The registered route retains
         // command selection, exact DTO decoding and the owner generation fence.
         if command.command_type == oteryn_protocol_oteryn::house_rotation::COMMAND {
             self.stash_rows = None;
-            return routing::house_rotation::route(authority, admitted, command).await;
+            return routing::house_rotation::route(authority, admitted, command)
+                .await
+                .map_or_else(unavailable, Ok);
         }
         match command.command_type {
+            oteryn_protocol_oteryn::guild::COMMAND_TYPE_GUILD_QUERY => {
+                self.stash_rows = None;
+                return routing::guild::route(authority, admitted, command)
+                    .await
+                    .ok_or(ServeEnd::Disconnected);
+            }
+            oteryn_protocol_oteryn::house::COMMAND_TYPE_HOUSE_GUILD_ACL => {
+                self.stash_rows = None;
+                return Ok(routing::house::guild_acl(authority, self.actor, admitted, command).await);
+            }
+            oteryn_protocol_oteryn::house::COMMAND_TYPE_HOUSE_AUCTION_LIST => {
+                self.stash_rows = None;
+                return Ok(routing::house::auction_list(authority, self.actor, admitted, command).await);
+            }
+            oteryn_protocol_oteryn::weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT => {
+                return Ok(routing::weapon_proficiency_receipt::route(authority, admitted, command).await);
+            }
             oteryn_protocol_oteryn::actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING => {
-                return Some(
-                    routing::mana_shield_remaining::route(authority, *admitted, command.payload)
-                        .await,
-                );
+                return Ok(routing::mana_shield_remaining::route(
+                    authority,
+                    *admitted,
+                    command.payload,
+                )
+                .await);
             }
             oteryn_protocol_oteryn::target_move::COMMAND_TYPE_FOLLOW_STATE => {
                 let status = if command.payload.is_empty() {
@@ -94,21 +227,32 @@ impl State {
                     CommandStatus::Rejected
                 };
                 // The House step owner has no FOLLOW route.
-                return Some(Dispatch::Reply(status, Vec::new()));
+                return Ok(Dispatch::Reply(status, Vec::new()));
             }
             oteryn_protocol_oteryn::item_inscription::COMMAND_TYPE_ITEM_INSCRIPTION_READ
             | oteryn_protocol_oteryn::item_inscription::COMMAND_TYPE_ITEM_INSCRIPTION_ATTRIBUTION =>
             {
-                return Some(
-                    routing::item_inscription::route(authority, admitted, command, &self.items)
-                        .await,
-                );
+                return Ok(routing::item_inscription::route(
+                    authority,
+                    admitted,
+                    command,
+                    &self.items,
+                )
+                .await);
             }
             oteryn_protocol_oteryn::server_info::COMMAND_TYPE_SERVER_INFO_QUERY => {
-                return Some(routing::server_info::route(authority, admitted, command).await);
+                return Ok(routing::server_info::route(authority, admitted, command).await);
             }
             oteryn_protocol_oteryn::actor_motion::COMMAND_TYPE_MOUNT => {
-                return Some(routing::mount::route(authority, self.actor, admitted, command).await);
+                return Ok(routing::mount::route(authority, self.actor, admitted, command).await);
+            }
+            // Raid notices reach a House connection too, so their subscription and
+            // acknowledgement stay with the raid owner, independently of hirelings.
+            oteryn_protocol_oteryn::raid_schedule::COMMAND_TYPE_RAID_SUBSCRIBE
+            | oteryn_protocol_oteryn::raid_schedule::COMMAND_TYPE_RAID_NOTICE_ACK => {
+                return routing::raid_schedule::route(authority, admitted, command)
+                    .await
+                    .ok_or(ServeEnd::Disconnected);
             }
             _ => {}
         }
@@ -119,7 +263,8 @@ impl State {
             )
         {
             return routing::mail::route(authority, self.actor, admitted, command, &self.items)
-                .await;
+                .await
+                .map_or_else(unavailable, Ok);
         }
         // Ordinary item USE and container views keep their existing capability gates
         // in a House without requiring the independent hireling mechanic.
@@ -132,7 +277,7 @@ impl State {
                         | oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
                 ))
         {
-            return Some(Dispatch::Unregistered);
+            return Ok(Dispatch::Unregistered);
         }
         if !matches!(
             command.command_type,
@@ -160,7 +305,7 @@ impl State {
                 {
                     // Static beds have a base ordinal, not an inventory handle. Only
                     // the bed rule is admitted here; other House world USE stays closed.
-                    return Some(Dispatch::Use(
+                    return Ok(Dispatch::Use(
                         authority
                             .server_modal_offer_bed(*admitted, intent.target, None)
                             .await
@@ -186,15 +331,17 @@ impl State {
                                     Some(
                                         oteryn_protocol_oteryn::world_object::MapUseTarget::Object(
                                             _
+                                        ) | oteryn_protocol_oteryn::world_object::MapUseTarget::Item(
+                                            _
                                         )
                                     )
                                 )))
                         && intent.use_with_position.is_none()
                 });
                 if !plain {
-                    return Some(Dispatch::Use(UseOutcome::rejected()));
+                    return Ok(Dispatch::Use(UseOutcome::rejected()));
                 }
-                routing::use_item::route(
+                let result = routing::use_item::route(
                     authority,
                     self.actor,
                     admitted,
@@ -203,13 +350,18 @@ impl State {
                     &mut self.containers,
                     &self.visibility,
                 )
-                .await
+                .await;
+                Ok(result.unwrap_or_else(Dispatch::Interrupted))
             }
             hireling::COMMAND_TYPE_HIRELING => {
-                routing::hireling::route(authority, admitted, command).await
+                routing::hireling::route(authority, admitted, command)
+                    .await
+                    .map_or_else(unavailable, Ok)
             }
             hireling::management::COMMAND_TYPE_HIRELING_MANAGEMENT => {
-                routing::hireling_management::route(authority, admitted, command).await
+                routing::hireling_management::route(authority, admitted, command)
+                    .await
+                    .map_or_else(unavailable, Ok)
             }
             oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT => {
                 let mut buffered = None;
@@ -223,15 +375,17 @@ impl State {
                     &mut relocation,
                 )
                 .await
+                .map_or_else(unavailable, Ok)
             }
             // Existing native commands: NPC-TRADE-2, BAGS-WIRE-1 and NPC-TRADE-SELLALL-1.
             8 => {
                 routing::npc_trade::route(authority, self.actor, admitted, command, &mut self.items)
                     .await
+                    .map_or_else(unavailable, Ok)
             }
             oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT => {
                 let selected = admitted.continuity.selected_capabilities;
-                routing::item_move::route(
+                Ok(routing::item_move::route(
                     authority,
                     self.actor,
                     admitted,
@@ -240,45 +394,43 @@ impl State {
                     &mut self.containers,
                     selected,
                 )
-                .await
+                .await)
             }
-            21 => {
-                routing::container_view::route(
-                    authority,
-                    self.actor,
-                    admitted,
-                    command,
-                    &mut self.containers,
-                    &mut self.items,
-                )
-                .await
-            }
+            21 => routing::container_view::route(
+                authority,
+                self.actor,
+                admitted,
+                command,
+                &mut self.containers,
+                &mut self.items,
+            )
+            .await
+            .map_or_else(unavailable, Ok),
             97 => {
                 routing::npc_shop::route(authority, self.actor, admitted, command, &mut self.items)
                     .await
+                    .map_or_else(unavailable, Ok)
             }
-            stash::COMMAND_TYPE_STASH_INTENT => {
-                routing::stash::route(
-                    authority,
-                    self.actor,
-                    admitted,
-                    command,
-                    &self.items,
-                    &mut self.stash_rows,
-                )
-                .await
-            }
-            stash::COMMAND_TYPE_STASH_ROW_ACTION => {
-                routing::stash::row_action(
-                    authority,
-                    self.actor,
-                    admitted,
-                    command,
-                    self.stash_rows.as_deref(),
-                )
-                .await
-            }
-            _ => Some(Dispatch::Unregistered),
+            stash::COMMAND_TYPE_STASH_INTENT => routing::stash::route(
+                authority,
+                self.actor,
+                admitted,
+                command,
+                &self.items,
+                &mut self.stash_rows,
+            )
+            .await
+            .ok_or(ServeEnd::Disconnected),
+            stash::COMMAND_TYPE_STASH_ROW_ACTION => routing::stash::row_action(
+                authority,
+                self.actor,
+                admitted,
+                command,
+                self.stash_rows.as_deref(),
+            )
+            .await
+            .ok_or(ServeEnd::Disconnected),
+            _ => Ok(Dispatch::Unregistered),
         }
     }
 
@@ -296,6 +448,10 @@ impl State {
         if super::inventory_capacity::changes_carried_weight(&dispatch) {
             self.invalidate_capacity();
         }
+        let moved_to = match &dispatch {
+            Dispatch::Step(outcome, _) => outcome.moved_to,
+            _ => None,
+        };
         match dispatch {
             Dispatch::NoLogout | Dispatch::Logout(LogoutResult::InFight { .. }) => {
                 let text = if matches!(dispatch, Dispatch::NoLogout) {
@@ -367,39 +523,67 @@ impl State {
                 self.item_delta(stream, admitted, &delta).await?;
             }
             Dispatch::Stash(reply) => {
-                let revision = self
-                    .stash_revision
-                    .checked_add(1)
-                    .ok_or(ServeEnd::Disconnected)?;
-                let sequence = admitted
-                    .continuity
-                    .server_sequence
-                    .checked_add(1)
-                    .ok_or(ServeEnd::Disconnected)?;
-                let payload = oteryn_protocol_oteryn::stash::encode_stash_reply(&reply)
-                    .map_err(|_| ServeEnd::Disconnected)?;
-                let frame = encode_state_delta(
-                    admitted.continuity.connection_generation,
-                    sequence,
-                    oteryn_protocol_oteryn::stash::DOMAIN_STASH,
-                    self.stash_revision,
-                    revision,
-                    1,
-                    &payload,
-                )
-                .map_err(|_| ServeEnd::Disconnected)?;
-                self.stash_revision = revision;
-                admitted.continuity.server_sequence = sequence;
-                write_frame(stream, &frame)
-                    .await
-                    .map_err(|_| ServeEnd::Disconnected)?;
+                self.stash_delta(stream, admitted, &reply).await?;
                 if reply.outcome == oteryn_protocol_oteryn::stash::StashOutcome::Committed {
                     self.inventory(stream, authority, admitted).await?;
                 }
             }
             _ => {}
         }
-        self.spatial(stream, authority, admitted, false).await
+        let deadline = crate::gameplay_transport::operation_deadline(
+            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        );
+        crate::gameplay_transport::within_operation(
+            deadline,
+            self.spatial(stream, authority, admitted, false, moved_to),
+        )
+        .await
+        .map_err(|_| ServeEnd::Disconnected)?
+    }
+
+    pub(super) async fn replayed_stash<S: AsyncWrite + Unpin>(
+        &mut self,
+        stream: &mut S,
+        admitted: &mut AdmittedSession,
+        reply: &oteryn_protocol_oteryn::stash::StashReply,
+    ) -> Result<(), ServeEnd> {
+        self.stash_rows = None;
+        self.stash_delta(stream, admitted, reply).await
+    }
+
+    async fn stash_delta<S: AsyncWrite + Unpin>(
+        &mut self,
+        stream: &mut S,
+        admitted: &mut AdmittedSession,
+        reply: &oteryn_protocol_oteryn::stash::StashReply,
+    ) -> Result<(), ServeEnd> {
+        let revision = self
+            .stash_revision
+            .checked_add(1)
+            .ok_or(ServeEnd::Disconnected)?;
+        let sequence = admitted
+            .continuity
+            .server_sequence
+            .checked_add(1)
+            .ok_or(ServeEnd::Disconnected)?;
+        let payload = oteryn_protocol_oteryn::stash::encode_stash_reply(reply)
+            .map_err(|_| ServeEnd::Disconnected)?;
+        let frame = encode_state_delta(
+            admitted.continuity.connection_generation,
+            sequence,
+            oteryn_protocol_oteryn::stash::DOMAIN_STASH,
+            self.stash_revision,
+            revision,
+            1,
+            &payload,
+        )
+        .map_err(|_| ServeEnd::Disconnected)?;
+        self.stash_revision = revision;
+        admitted.continuity.server_sequence = sequence;
+        write_frame(stream, &frame)
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
+        Ok(())
     }
 
     async fn item_delta<S: AsyncWrite + Unpin>(
@@ -483,21 +667,48 @@ impl State {
         Ok(())
     }
 
-    async fn spatial<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+    pub(super) async fn spatial<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
         &mut self,
         stream: &mut S,
         authority: &A,
         admitted: &mut AdmittedSession,
         periodic: bool,
+        moved_to: Option<WorldSpatialObservation>,
     ) -> Result<(), ServeEnd> {
         if let Some(view) = self.visibility.as_mut() {
-            let entities = crate::gameplay_transport::entity_names::observe(
-                authority,
-                self.actor,
-                admitted.continuity.selected_capabilities,
-            )
-            .await
-            .ok_or(ServeEnd::Disconnected)?;
+            let selected = admitted.continuity.selected_capabilities;
+            let mut entities = if moved_to.is_some() {
+                // Publish the committed position with known names. The next
+                // visibility refresh can enrich any newly visible actors.
+                let names =
+                    oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2;
+                let mut channel = authority
+                    .observe_projected_entities(self.actor, selected.without_projection(names))
+                    .await
+                    .map_err(|_| ServeEnd::Disconnected)?;
+                if selected.contains(names) {
+                    view.defer_unnamed_actors(&mut channel);
+                }
+                channel
+            } else {
+                match crate::gameplay_transport::entity_names::observe_result(
+                    authority, self.actor, selected,
+                )
+                .await
+                {
+                    Ok(entities) => entities,
+                    Err(super::AdmissionRefusal::Unavailable) => return Ok(()),
+                    Err(_) => return Err(ServeEnd::Disconnected),
+                }
+            };
+            if let Some(observation) = moved_to {
+                let own = entities
+                    .entities
+                    .iter_mut()
+                    .find(|entry| entry.identity == entities.observer)
+                    .ok_or(ServeEnd::Disconnected)?;
+                own.position = observation.actor_position;
+            }
             let sequence = admitted.continuity.server_sequence;
             let projection = self
                 .appearances
@@ -510,14 +721,15 @@ impl State {
                     &entities,
                     self.items.as_mut(),
                     (sequence, self.spatial_revision),
-                    false,
+                    (moved_to.is_some(), periodic),
                 )
                 .await;
             let (_, revision) = match projection {
                 Ok(published) => published,
-                Err(ObservationError::HolderBusy | ObservationError::RespawnPending)
-                    if periodic =>
-                {
+                Err(ObservationError::HolderBusy | ObservationError::Changed { .. }) => {
+                    return Ok(());
+                }
+                Err(ObservationError::RespawnPending) if periodic => {
                     return Ok(());
                 }
                 Err(_) => return Err(ServeEnd::Disconnected),
@@ -582,6 +794,10 @@ impl State {
                 admitted.continuity.vitals_revision,
                 to,
                 &value,
+                admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(oteryn_protocol_oteryn::actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1),
             )
             .ok_or(ServeEnd::Disconnected)?;
             admitted.continuity.server_sequence = sequence;
@@ -627,7 +843,8 @@ impl State {
         {
             self.refresh_inventory(stream, authority, admitted).await?;
         }
-        self.spatial(stream, authority, admitted, true).await?;
+        self.spatial(stream, authority, admitted, true, None)
+            .await?;
         let Some(view) = self.visibility.as_ref() else {
             return Ok(());
         };

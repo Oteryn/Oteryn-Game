@@ -302,7 +302,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &SpellLanePermit,
         now_us: u64,
-    ) -> Result<bool, ()> {
+    ) -> Result<bool, super::source_death::KillDrainError> {
         let mut pending = {
             let mut runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.try_lock().map_err(|_| ())?;
@@ -310,7 +310,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(true);
             };
             if !registration.current_for(&runtime) {
-                return Err(());
+                return Err(super::source_death::KillDrainError::local(()));
             }
             if registration.next_due_us() > source_cutoff(&runtime, now_us)? {
                 return Ok(true);
@@ -352,8 +352,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &pending.callback,
                 &pending.prepared,
             )
-            .await
-            .map_err(|_| ())?;
+            .await?;
         self.states.loop_ground.invalidate();
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.try_lock().map_err(|_| ())?;
@@ -365,11 +364,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .as_ref()
                 .is_some_and(|current| Arc::ptr_eq(&current.callback, &pending.callback))
         {
-            return Err(());
+            return Err(super::source_death::KillDrainError::local(()));
         }
         if let Some((next_us, next_tick)) = pending.next_create {
             if outcome.removed || pending.callback.is_expiry() || registration.expiry.is_some() {
-                return Err(());
+                return Err(super::source_death::KillDrainError::local(()));
             }
             registration.expiry = Some(Arc::clone(&pending.callback));
             registration.next_us = next_us;
@@ -401,30 +400,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &SpellLanePermit,
         pending: &mut Pending,
-    ) -> Result<(), ()> {
+    ) -> Result<(), super::source_death::KillDrainError> {
         let plan = {
             let runtime = self.runtime.lock().await;
             if !pending.current_for(&runtime) {
-                return Err(());
+                return Err(super::source_death::KillDrainError::local(()));
             }
             self.prepare_source_names(&runtime, &["Goshnar's Spite"])?
         };
-        let read = self.read_source_names(permit, &plan).await?;
+        let read = self.read_source_names_durable(permit, &plan).await?;
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.try_lock().map_err(|_| ())?;
         let registration = states.spite_global.registration.as_mut().ok_or(())?;
         if !registration.current_for(&runtime) || !pending.current_for(&runtime) {
-            return Err(());
+            return Err(super::source_death::KillDrainError::local(()));
         }
         let current = registration.pending.as_mut().ok_or(())?;
         if !Arc::ptr_eq(&current.callback, &pending.callback) || current.expiry_target.is_some() {
-            return Err(());
+            return Err(super::source_death::KillDrainError::local(()));
         }
         let names = self.seal_source_names(&runtime, read)?;
         let named = super::source_names::creature_named(&names, "Goshnar's Spite")?;
         let target = if let Some(named) = named {
             if named.role != super::source_names::SourceNameRole::Creature {
-                return Err(());
+                return Err(super::source_death::KillDrainError::local(()));
             }
             let native = self
                 .active_generation
@@ -433,7 +432,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if super::soul_war_callbacks::source_actor(&runtime, native, named.actor).as_deref()
                 != Some("oteryn:creature.goshnar_s_spite")
             {
-                return Err(());
+                return Err(super::source_death::KillDrainError::local(()));
             }
             let snapshot = runtime
                 .companion_snapshot_including_dead(named.actor)

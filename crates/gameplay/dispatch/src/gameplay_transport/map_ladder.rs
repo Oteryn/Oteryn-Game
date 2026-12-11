@@ -98,7 +98,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         pos: crate::map::overlay::TilePos,
         target: crate::map::floor::LadderTarget,
     ) -> Option<UseOutcome> {
-        let Some(_permit) = self.spell_lane_permit().await else {
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
             return Some(UseOutcome::rejected());
         };
         if !self.refresh_pvp_locks(actor, command.game_session_id).await {

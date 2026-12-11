@@ -1,0 +1,14 @@
+{
+  "mechanic": "0011-world-interaction",
+  "kind": "handlers",
+  "id": "0011-world-interaction-command-15-retired",
+  "status": "retired",
+  "commands": [
+    15
+  ],
+  "entry_owner": "native",
+  "entry": "features/0082-creature-push/input.rs::PlayView::world_pointer_input",
+  "test": "features/0082-creature-push/tests/play.rs::cgap_0011_legacy_push_uses_creature_push",
+  "reason": "Live creature dragging uses capability 82 and command 98.",
+  "replacement": 82
+}

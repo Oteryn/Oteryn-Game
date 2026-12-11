@@ -5,22 +5,24 @@
 //!
 //! Each enabled stream has one task: it reads the durable cursor, requests the next page after
 //! it, checks the page and projects it with the cursor in one transaction
-//! ([`DurabilityRoot::apply_platform_stream_page`]). A full page is followed at once; a short one
-//! waits [`IDLE_POLL`]; a failure backs off like the Premium pull. All streams are off unless
-//! their variable is `true`, and an enabled stream needs its own identity.
+//! ([`DurabilityRoot::apply_platform_stream_page`]). A full page is followed at once. The
+//! revocation puller also follows short nonempty pages immediately until it reads an empty page.
+//! Failures back off like the Premium pull. All streams are off unless their variable is `true`,
+//! and an enabled stream needs its own identity.
 pub mod enforcement;
 pub mod profile_b;
 
-use crate::durability::DurabilityRoot;
 use crate::durability::platform_streams::{
     LoyaltySnapshot, PageCounts, PageOutcome, PlatformStream, SanctionDecision, SecurityRevocation,
-    StreamPage,
+    SecurityRevocationAck, StreamPage, security_revocation_cursor_position,
 };
+use crate::durability::{DurabilityError, DurabilityRoot};
 use crate::premium::client::{
     ClientConfigError, IDENTITY_VAR, PLATFORM_CA_VAR, PULL_TIMEOUT, PremiumClientConfig,
     PullFailure, URL_VAR, platform_http, post_json,
 };
 use oteryn_protocol_oteryn::sanction_record as wire;
+use rustls::pki_types::{CertificateDer, pem::PemObject};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
@@ -65,7 +67,7 @@ pub fn request_body(stream: PlatformStream, after: Option<&str>, limit: usize) -
         return None;
     }
     if stream == PlatformStream::SecurityRevocations {
-        if after.is_some_and(|cursor| !security_cursor(cursor)) {
+        if after.is_some_and(|cursor| security_revocation_cursor_position(cursor).is_none()) {
             return None;
         }
         #[derive(Serialize)]
@@ -159,12 +161,6 @@ struct SecurityItemJson {
     cause: i16,
     effective_at_ms: i64,
 }
-fn security_cursor(cursor: &str) -> bool {
-    cursor
-        .strip_prefix("v1:")
-        .and_then(|n| n.parse::<u64>().ok().map(|value| value.to_string() == n))
-        .unwrap_or(false)
-}
 fn uuid_v7(text: &str) -> Option<[u8; 16]> {
     let id = uuid(text)?;
     (id[6] >> 4 == 7 && id[8] & 0xc0 == 0x80).then_some(id)
@@ -184,11 +180,14 @@ pub fn decode_page(stream: PlatformStream, raw: &[u8], limit: usize) -> Option<P
                 || page
                     .next_cursor
                     .as_deref()
-                    .is_some_and(|cursor| !security_cursor(cursor))
+                    .is_some_and(|cursor| security_revocation_cursor_position(cursor).is_none())
             {
                 return None;
             }
             let count = page.items.len();
+            if (count == 0) != page.next_cursor.is_none() {
+                return None;
+            }
             let items = page
                 .items
                 .into_iter()
@@ -350,6 +349,37 @@ pub fn enabled(
     }
 }
 
+/// Identity paths for active Platform peers. Each client validates its own activation
+/// settings and required inputs when it starts. Premium has no separate activation flag.
+pub fn enabled_identity_paths(
+    lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> impl Iterator<Item = (&'static str, std::ffi::OsString)> {
+    use enforcement::transport::{READER_IDENTITY_VAR, RESULTS_IDENTITY_VAR};
+    use profile_b::transport::{
+        AUTHORITY_ENABLED_VAR, AUTHORITY_IDENTITY_VAR, CHANGES_ENABLED_VAR, CHANGES_IDENTITY_VAR,
+    };
+    [
+        (Some(SANCTIONS_ENABLED_VAR), SANCTION_IDENTITY_VAR),
+        (Some(LOYALTY_ENABLED_VAR), LOYALTY_IDENTITY_VAR),
+        (
+            Some(SECURITY_REVOCATIONS_ENABLED_VAR),
+            SECURITY_REVOCATION_IDENTITY_VAR,
+        ),
+        (None, IDENTITY_VAR),
+        (Some(enforcement::ENABLED_VAR), READER_IDENTITY_VAR),
+        (Some(enforcement::ENABLED_VAR), RESULTS_IDENTITY_VAR),
+        (Some(AUTHORITY_ENABLED_VAR), AUTHORITY_IDENTITY_VAR),
+        (Some(CHANGES_ENABLED_VAR), CHANGES_IDENTITY_VAR),
+    ]
+    .into_iter()
+    .filter_map(move |(flag, key)| {
+        if flag.is_some_and(|flag| !enabled(flag, lookup(flag)).unwrap_or(false)) {
+            return None;
+        }
+        lookup(key).map(|path| (key, path))
+    })
+}
+
 /// The base64 body of the first certificate (the leaf) of a PEM identity, whitespace removed.
 fn leaf_certificate(pem: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(pem).ok()?;
@@ -366,16 +396,44 @@ pub fn check_identities(
     identities: &[(&'static str, &[u8])],
     premium_identity: Option<&[u8]>,
 ) -> Result<(), ClientConfigError> {
-    let premium = premium_identity.and_then(leaf_certificate);
+    check_identity_leaves(
+        identities,
+        premium_identity.and_then(leaf_certificate).as_deref(),
+    )
+}
+
+fn check_identity_leaves(
+    identities: &[(&'static str, &[u8])],
+    premium_leaf: Option<&str>,
+) -> Result<(), ClientConfigError> {
     let mut seen = Vec::new();
     for &(var, pem) in identities {
         let leaf = leaf_certificate(pem).ok_or(ClientConfigError::Invalid(var))?;
-        if premium.as_ref() == Some(&leaf) || seen.contains(&leaf) {
+        if premium_leaf == Some(leaf.as_str()) || seen.contains(&leaf) {
             return Err(ClientConfigError::Invalid(var));
         }
         seen.push(leaf);
     }
     Ok(())
+}
+
+/// Prepare the optional Premium client and retain only its public certificate for separation.
+pub fn prepare_premium_snapshot(
+    lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Result<Option<(crate::premium::client::PremiumSnapshotClient, String)>, ClientConfigError> {
+    use crate::premium::client::PremiumSnapshotClient;
+    let Some(config) = PremiumClientConfig::from_vars(
+        lookup(URL_VAR),
+        lookup(IDENTITY_VAR),
+        lookup(PLATFORM_CA_VAR),
+    )?
+    else {
+        return Ok(None);
+    };
+    let client = PremiumSnapshotClient::new(&config)?;
+    let leaf =
+        leaf_certificate(&config.identity_pem).ok_or(ClientConfigError::Invalid(IDENTITY_VAR))?;
+    Ok(Some((client, leaf)))
 }
 
 /// One stream's puller.
@@ -384,6 +442,7 @@ pub struct StreamPuller {
     stream: PlatformStream,
     http: reqwest::Client,
     endpoint: reqwest::Url,
+    identity: (&'static str, CertificateDer<'static>),
 }
 
 impl StreamPuller {
@@ -409,11 +468,22 @@ impl StreamPuller {
         let endpoint = origin
             .join(path)
             .map_err(|_| ClientConfigError::Invalid(STREAMS_URL_VAR))?;
+        let identity = (
+            identity_var,
+            CertificateDer::from_pem_slice(&config.identity_pem)
+                .map_err(|_| ClientConfigError::Invalid(identity_var))?,
+        );
         Ok(Self {
             stream,
             http,
             endpoint,
+            identity,
         })
+    }
+
+    /// The public leaf from the PEM already used to prepare this stream's client.
+    pub fn prepared_identity(&self) -> (&'static str, &CertificateDer<'static>) {
+        (self.identity.0, &self.identity.1)
     }
 
     /// The pullers the environment enables; none when all variables are unset or `false`.
@@ -422,8 +492,52 @@ impl StreamPuller {
     pub fn from_env() -> Result<Vec<Self>, ClientConfigError> {
         Self::from_lookup(|key| std::env::var_os(key))
     }
-    fn from_lookup(
+    pub fn from_lookup(
         lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+    ) -> Result<Vec<Self>, ClientConfigError> {
+        Self::load(
+            &lookup,
+            None,
+            |_| Ok(()),
+            || match lookup(IDENTITY_VAR) {
+                Some(path) => crate::premium::client::read_platform_pem(
+                    Some(path),
+                    IDENTITY_VAR,
+                    oteryn_gameplay_node_files::secure_file::FileClass::Secret,
+                )
+                .map(|pem| leaf_certificate(&pem)),
+                None => Ok(None),
+            },
+        )
+    }
+
+    /// Keep mandatory security streams independent of unusable Loyalty configuration.
+    /// A valid Loyalty client still participates in all configured identity checks.
+    pub fn from_startup_lookup(
+        lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+        loyalty_unavailable: impl Fn(ClientConfigError),
+        premium_leaf: Option<&str>,
+    ) -> Result<Vec<Self>, ClientConfigError> {
+        Self::from_startup_lookup_with_native(lookup, loyalty_unavailable, premium_leaf, |_| Ok(()))
+    }
+
+    /// Check other prepared clients before evaluating the stream and Premium identity pairs.
+    pub fn from_startup_lookup_with_native(
+        lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+        loyalty_unavailable: impl Fn(ClientConfigError),
+        premium_leaf: Option<&str>,
+        check_native: impl FnOnce(&[Self]) -> Result<(), ClientConfigError>,
+    ) -> Result<Vec<Self>, ClientConfigError> {
+        Self::load(lookup, Some(&loyalty_unavailable), check_native, || {
+            Ok(premium_leaf)
+        })
+    }
+
+    fn load<P: AsRef<str>>(
+        lookup: impl Fn(&str) -> Option<std::ffi::OsString>,
+        loyalty_unavailable: Option<&dyn Fn(ClientConfigError)>,
+        check_native: impl FnOnce(&[Self]) -> Result<(), ClientConfigError>,
+        premium_leaf: impl FnOnce() -> Result<Option<P>, ClientConfigError>,
     ) -> Result<Vec<Self>, ClientConfigError> {
         let mut streams = Vec::new();
         for (stream, enable_var, identity_var) in [
@@ -443,48 +557,72 @@ impl StreamPuller {
                 LOYALTY_IDENTITY_VAR,
             ),
         ] {
-            if enabled(enable_var, lookup(enable_var))? {
-                streams.push((stream, identity_var));
+            match enabled(enable_var, lookup(enable_var)) {
+                Ok(true) => streams.push((stream, identity_var)),
+                Ok(false) => {}
+                Err(error)
+                    if stream == PlatformStream::Loyalty
+                        && let Some(unavailable) = loyalty_unavailable =>
+                {
+                    unavailable(error);
+                }
+                Err(error) => return Err(error),
             }
         }
         if streams.is_empty() {
             return Ok(Vec::new());
         }
         let read = |var: &'static str| {
-            lookup(var)
-                .and_then(|path| std::fs::read(path).ok())
-                .ok_or(ClientConfigError::Invalid(var))
+            crate::premium::client::read_platform_pem(
+                lookup(var),
+                var,
+                oteryn_gameplay_node_files::secure_file::FileClass::Secret,
+            )
         };
         let origin = lookup(STREAMS_URL_VAR)
             .and_then(|v| v.into_string().ok())
             .ok_or(ClientConfigError::Invalid(STREAMS_URL_VAR))?;
-        let platform_ca_pem = read(STREAMS_PLATFORM_CA_VAR)?;
-        let premium_identity = match lookup(IDENTITY_VAR) {
-            Some(_) => Some(read(IDENTITY_VAR)?),
-            None => None,
-        };
-        let identities = streams
-            .iter()
-            .map(|&(stream, var)| Ok((stream, var, read(var)?)))
-            .collect::<Result<Vec<_>, ClientConfigError>>()?;
-        check_identities(
-            &identities
-                .iter()
-                .map(|(_, var, pem)| (*var, pem.as_slice()))
-                .collect::<Vec<_>>(),
-            premium_identity.as_deref(),
+        let platform_ca_pem = crate::premium::client::read_platform_pem(
+            lookup(STREAMS_PLATFORM_CA_VAR),
+            STREAMS_PLATFORM_CA_VAR,
+            oteryn_gameplay_node_files::secure_file::FileClass::Trusted,
         )?;
-        identities
-            .into_iter()
-            .map(|(stream, var, identity_pem)| {
+        let premium_leaf = premium_leaf()?;
+        let mut identities = Vec::new();
+        let mut pullers = Vec::new();
+        for (stream, var) in streams {
+            let prepare = || {
                 let config = PremiumClientConfig {
                     origin: origin.clone(),
-                    identity_pem,
+                    identity_pem: read(var)?,
                     platform_ca_pem: platform_ca_pem.clone(),
                 };
-                Self::new(&config, stream, var)
-            })
-            .collect()
+                let puller = Self::new(&config, stream, var)?;
+                Ok((config.identity_pem, puller))
+            };
+            match prepare() {
+                Ok((identity, puller)) => {
+                    identities.push((var, identity));
+                    pullers.push(puller);
+                }
+                Err(error)
+                    if stream == PlatformStream::Loyalty
+                        && let Some(unavailable) = loyalty_unavailable =>
+                {
+                    unavailable(error);
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        check_native(&pullers)?;
+        check_identity_leaves(
+            &identities
+                .iter()
+                .map(|(var, pem)| (*var, pem.as_slice()))
+                .collect::<Vec<_>>(),
+            premium_leaf.as_ref().map(AsRef::as_ref),
+        )?;
+        Ok(pullers)
     }
 
     fn name(&self) -> &'static str {
@@ -499,9 +637,13 @@ impl StreamPuller {
 /// Why one pull did not advance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Failure {
-    Store,
+    NotIssued,
+    CursorRead,
     Pull(PullFailure),
     Malformed,
+    ApplyRejected,
+    Conflict,
+    IssuedUnknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -518,8 +660,9 @@ async fn pull_once(
     let after = root
         .platform_stream_cursor(puller.stream)
         .await
-        .map_err(|_| Failure::Store)?;
-    let body = request_body(puller.stream, after.as_deref(), PAGE_LIMIT).ok_or(Failure::Store)?;
+        .map_err(|_| Failure::CursorRead)?;
+    let body =
+        request_body(puller.stream, after.as_deref(), PAGE_LIMIT).ok_or(Failure::NotIssued)?;
     let raw = tokio::time::timeout(
         PULL_TIMEOUT,
         post_json(&puller.http, &puller.endpoint, body, MAX_PAGE_BYTES),
@@ -531,20 +674,10 @@ async fn pull_once(
     match root
         .apply_platform_stream_page(after, page.records, page.next_cursor)
         .await
-        .map_err(|_| Failure::Store)?
+        .map_err(classify_apply_failure)?
     {
         PageOutcome::Advanced(counts) => {
-            if puller.stream == PlatformStream::SecurityRevocations {
-                oteryn_error_codes::emit(
-                    "oteryn-game-server",
-                    &oteryn_error_codes::Line::new(
-                        oteryn_error_codes::Level::Info,
-                        "social",
-                        "security_revocation_stream_page",
-                    )
-                    .field("result", oteryn_error_codes::FieldValue::Token("applied")),
-                );
-            } else if counts != PageCounts::default() {
+            if counts != PageCounts::default() {
                 event(&format!(
                     "event=platform_stream_page stream={} applied={} replayed={} stale={} skipped={}",
                     puller.name(),
@@ -556,8 +689,83 @@ async fn pull_once(
             }
             Ok(if page.full { Step::More } else { Step::Wait })
         }
+        PageOutcome::SecurityRevocationsCommitted(ack) => {
+            oteryn_error_codes::emit(
+                "oteryn-game-server",
+                &oteryn_error_codes::Line::new(
+                    oteryn_error_codes::Level::Info,
+                    "social",
+                    "security_revocation_stream_page",
+                )
+                .field("result", oteryn_error_codes::FieldValue::Token("applied")),
+            );
+            oteryn_error_codes::emit("oteryn-game-server", &revocation_ack_line(&ack));
+            // The byte budget can shorten a nonempty page. Only empty proves catch-up.
+            Ok(if ack.caught_up() {
+                Step::Wait
+            } else {
+                Step::More
+            })
+        }
+        PageOutcome::SecurityRevocationConflict => Err(Failure::Conflict),
+        PageOutcome::SecurityRevocationNotIssued => Err(Failure::NotIssued),
+        PageOutcome::InvalidSecurityRevocationPage => Err(Failure::Malformed),
         PageOutcome::Superseded => Ok(Step::Wait),
     }
+}
+
+fn classify_apply_failure(error: DurabilityError) -> Failure {
+    match error {
+        DurabilityError::Unavailable
+        | DurabilityError::RootNotReady
+        | DurabilityError::HolderBusy(_) => Failure::NotIssued,
+        DurabilityError::CommitOutcomeUnknown | DurabilityError::RootTaskFailed => {
+            Failure::IssuedUnknown
+        }
+        _ => Failure::ApplyRejected,
+    }
+}
+
+fn revocation_ack_line(ack: &SecurityRevocationAck) -> oteryn_error_codes::Line<'_> {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+
+    Line::new(Level::Info, "social", "security_revocation_stream_ack")
+        .field(
+            "result",
+            FieldValue::Token(if ack.caught_up() {
+                "caught_up"
+            } else {
+                "committed"
+            }),
+        )
+        .field(
+            "cursor",
+            FieldValue::Token(ack.cursor.as_deref().unwrap_or("none")),
+        )
+        .field("page", FieldValue::U64(ack.page as u64))
+        .field("read_at_ms", FieldValue::U64(ack.read_at_ms as u64))
+        .field("applied", FieldValue::U64(ack.applied as u64))
+        .field("replayed", FieldValue::U64(ack.replayed as u64))
+        .field(
+            "lag_ms",
+            ack.lag_ms()
+                .map_or(FieldValue::Token("none"), |ms| FieldValue::U64(ms as u64)),
+        )
+}
+
+fn revocation_failure_line(failure: Failure) -> oteryn_error_codes::Line<'static> {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+
+    let result = match failure {
+        Failure::NotIssued => "not_issued",
+        Failure::CursorRead | Failure::Pull(_) => "read_failed",
+        Failure::Malformed => "invalid_page",
+        Failure::ApplyRejected => "apply_rejected",
+        Failure::Conflict => "idempotency_conflict",
+        Failure::IssuedUnknown => "issued_unknown",
+    };
+    Line::new(Level::Warn, "social", "security_revocation_stream_failed")
+        .field("result", FieldValue::Token(result))
 }
 
 async fn run(
@@ -586,12 +794,7 @@ async fn run(
                 if puller.stream == PlatformStream::SecurityRevocations {
                     oteryn_error_codes::emit(
                         "oteryn-game-server",
-                        &oteryn_error_codes::Line::new(
-                            oteryn_error_codes::Level::Warn,
-                            "social",
-                            "security_revocation_stream_failed",
-                        )
-                        .field("result", oteryn_error_codes::FieldValue::Token("failed")),
+                        &revocation_failure_line(failure),
                     );
                 } else {
                     event(&format!(
@@ -601,7 +804,7 @@ async fn run(
                 }
                 let retry_after = match failure {
                     Failure::Pull(pull) => pull.retry_after(),
-                    Failure::Store | Failure::Malformed => None,
+                    _ => None,
                 };
                 let delay = crate::premium::refresh::after_failure(
                     attempt,

@@ -5,12 +5,12 @@ use crate::play::{
     PlayLink,
     mailbox::{Mailbox, lock},
 };
-use oteryn_client_ui::imbue::{Intent, ItemHandle, open_key, request};
+use oteryn_client_ui::imbue::{Intent, ItemHandle, open_key};
 use oteryn_input_actions::NormalizedInputEvent;
 use tokio::sync::mpsc::UnboundedSender;
 
 impl PlayLink {
-    /// Select only a handle in the session's current carried inventory projection.
+    /// Select an item directly inside the main backpack.
     pub fn imbue_carried_item(&self, item: ItemHandle) -> bool {
         select_carried(&mut lock(&self.mailbox), &self.commands, item)
     }
@@ -63,12 +63,7 @@ pub(in crate::play) fn enqueue(
     commands: &UnboundedSender<PlayCommand>,
     intent: Intent,
 ) {
-    if let Some(command) = request(&mut mailbox.imbue, intent)
-        && commands.send(PlayCommand::Imbue(command)).is_err()
-    {
-        mailbox.imbue.pending = false;
-        mailbox.imbue.feedback = Some(tr!("The session has ended"));
-    }
+    super::protocol::register(mailbox, commands, intent);
 }
 
 pub(in crate::play) fn enqueue_details(
@@ -83,23 +78,22 @@ pub(in crate::play) fn enqueue_details(
     }
 }
 
-/// Includes equipment and only container views proven connected to carried inventory.
+/// Unequipped direct entries of the main backpack, the scope accepted by the shrine.
 pub(in crate::play) fn carried_items(
     mailbox: &Mailbox,
 ) -> Vec<oteryn_client_runtime::depot::ItemEntry> {
-    let items = &mailbox.depot.items;
-    let mut carried: Vec<_> = items
-        .inventory
-        .main_backpack
+    let inventory = &mailbox.depot.items.inventory;
+    inventory
+        .entries
         .iter()
-        .chain(&items.inventory.entries)
-        .chain(items.inventory.equipment.iter().map(|entry| &entry.item))
-        .chain(&items.views)
-        .cloned()
-        .collect();
-    carried.sort_by_key(|entry| entry.handle);
-    carried.dedup_by_key(|entry| entry.handle);
-    carried
+        .filter(|entry| {
+            !inventory
+                .equipment
+                .iter()
+                .any(|equipped| equipped.item.handle == entry.handle)
+        })
+        .copied()
+        .collect()
 }
 
 pub(in crate::play) fn select_carried(
@@ -128,6 +122,7 @@ pub enum ImbueViewAction {
     Slot(u8),
     Offer(usize),
     Request(Intent),
+    RequestProtection,
 }
 impl PlayLink {
     pub fn imbue_carried_items(&self) -> Vec<oteryn_client_runtime::depot::ItemEntry> {
@@ -140,11 +135,35 @@ impl PlayLink {
             return false;
         }
         match action {
-            ImbueViewAction::Close => mailbox.imbue.open = false,
+            ImbueViewAction::Close => {
+                mailbox.imbue.open = false;
+                if mailbox.connection.imbue_reservation.is_some() {
+                    let item = mailbox.imbue.item;
+                    mailbox.imbue.invalidate_item_scope();
+                    if let Some(item) = item {
+                        mailbox.imbue.select_item(item);
+                        mailbox.imbue.refresh_required = true;
+                    }
+                }
+            }
             ImbueViewAction::Item(item) => return select_carried(&mut mailbox, &self.commands, item),
             ImbueViewAction::Slot(slot) => return mailbox.imbue.select_slot(slot),
             ImbueViewAction::Offer(offer) => return mailbox.imbue.select_offer(offer),
             ImbueViewAction::Request(intent) => enqueue(&mut mailbox, &self.commands, intent),
+            ImbueViewAction::RequestProtection => {
+                if mailbox.world_input_blocked() || mailbox.connection.imbue_reservation.is_some() {
+                    return false;
+                }
+                let Some(command) = oteryn_client_ui::imbue::details::request_protection(&mut mailbox.imbue) else {
+                    return false;
+                };
+                if self.commands.send(PlayCommand::Feature(command)).is_err() {
+                    mailbox.imbue.pending = false;
+                    mailbox.imbue.protection_pending = None;
+                    mailbox.imbue.feedback = Some(tr!("The session has ended"));
+                    return false;
+                }
+            }
         }
         true
     }

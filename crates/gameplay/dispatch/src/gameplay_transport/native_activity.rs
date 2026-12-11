@@ -77,7 +77,7 @@ impl NativeActivityError {
             Self::Durable(stage, error) => (
                 stage,
                 match error {
-                    DurabilityError::RootUnavailable => "holder_unavailable",
+                    error if error.is_holder_unavailable() => "holder_unavailable",
                     DurabilityError::RootPassDeadlineExceeded => "pass_deadline",
                     DurabilityError::InvalidStoredState => "invalid_stored_state",
                     DurabilityError::CommitRejected => "commit_rejected",

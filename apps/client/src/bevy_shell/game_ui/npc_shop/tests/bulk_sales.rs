@@ -1,14 +1,21 @@
 #[test]
 fn sell_all_visits_owned_sell_quotes_without_row_selection() -> Result {
-    bulk_sale(false)
+    bulk_sale(false, false)
 }
 
 #[test]
 fn sell_all_skips_an_excluded_first_offer_and_finishes_the_queue() -> Result {
-    bulk_sale(true)
+    bulk_sale(true, false)
 }
 
-fn bulk_sale(exclude_first: bool) -> Result {
+/// The server refuses a type it will not buy (an equipped tiered or imbued item); the other
+/// owned types are still sold.
+#[test]
+fn sell_all_moves_past_a_type_the_server_refuses() -> Result {
+    bulk_sale(false, true)
+}
+
+fn bulk_sale(exclude_first: bool, reject_first: bool) -> Result {
     let (host, mut commands, outbox) = fixture()?;
     let link = &host.play.as_ref().ok_or("play")?.link;
     if exclude_first {
@@ -104,7 +111,15 @@ fn bulk_sale(exclude_first: bool) -> Result {
         .find_map(|(e, a)| matches!(a.kind, Kind::SellAll).then_some(e))
         .ok_or("sell all")?;
     app.world_mut().trigger(Activate { entity: button });
-    let first = u32::from(exclude_first);
+    if reject_first {
+        let PlayCommand::NpcShop(request) = commands.try_recv()? else {
+            return Err("sell all".into());
+        };
+        assert_eq!(request.0.offer_index, 0);
+        outbox.bevy_npc_sale_rejected();
+        app.update();
+    }
+    let first = u32::from(exclude_first || reject_first);
     for expected in [first, 2] {
         let PlayCommand::NpcShop(request) = commands.try_recv()? else {
             return Err("sell all".into());

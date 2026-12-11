@@ -1,10 +1,16 @@
 //! MARKET_V1 with depot-admitted trading and location-independent price statistics.
 use super::ComposedFreshAdmission;
 use super::connection::AdmittedSession;
+use crate::durability::market::{MARKET_REQUEST_BUDGET, MarketMutation, market_retryable};
 use crate::foundation::{CommandId, CommandRef, RuntimeScopeRefV1};
 use oteryn_protocol_oteryn::market::{self as wire, MarketReply, MarketRow};
 use oteryn_protocol_oteryn::market_details::Query;
 use std::num::NonZeroU32;
+use tokio::time::{Instant, timeout_at};
+
+// The existing retryable Market code. A personal page with its original
+// action and this code also carries the rows available while expiry continues.
+const BUSY: u8 = 15;
 #[path = "market/details.rs"]
 mod details;
 
@@ -51,12 +57,90 @@ fn marketable(
 ) -> bool {
     native.marketable_definition(key, revision)
 }
+struct Admission<'g> {
+    native: &'g crate::content::native_gameplay::NativeGameplayState,
+    town: Option<u16>,
+    artwork_digest: Option<[u8; 32]>,
+}
+
+fn prove<'g>(
+    owner: &ComposedFreshAdmission<'g, '_, '_>,
+    admitted: AdmittedSession,
+    statistics: bool,
+    premium_account: Option<[u8; 16]>,
+) -> Result<Admission<'g>, u8> {
+    let actor = admitted.runtime_actor.ok_or(9_u8)?;
+    let session = admitted.game_session_id;
+    let fence = admitted.item_fence.ok_or(9_u8)?;
+    let mut runtime = owner.runtime.try_lock().map_err(|_| BUSY)?;
+    // Never wait on a second lock while borrowing the Channel runtime.
+    let states = owner.states.spell_states.try_lock().map_err(|_| BUSY)?;
+    let binding = runtime.binding();
+    if runtime.owner_fence().is_err()
+        || binding.runtime_scope() != fence.runtime_scope
+        || binding.scope_generation() != fence.scope_ownership_generation
+        || !runtime.bound_attacker_lease(actor, session).is_ok_and(|lease| {
+            lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                && lease.generation() == fence.character_lease_generation
+        })
+        || runtime.player_control_facts(actor, session).map_or(true, |facts| facts.control_loss.is_some())
+        || !states.current_cooldown_transport(actor, session, admitted.continuity.connection_generation)
+        || !matches!(owner.activity_runtimes.pending_switch(admitted), Ok(None))
+        || owner.states.player_trades.open(session)
+    {
+        return Err(9);
+    }
+    if let Some(account) = premium_account
+        && (owner.session_account(session) != Some(account)
+            || !owner.premium_coordinator.is_some_and(|coordinator|
+                coordinator.market_premium_current(account)))
+    {
+        return Err(12);
+    }
+    if states.has_pending_spell_commit(actor, session)
+        || runtime.assert_actor_spell_unreserved(actor).is_err()
+    {
+        return Err(BUSY);
+    }
+    let native = super::equipment_move::native_for_move(
+        &runtime, owner.active_generation, states.is_dead(actor), false,
+    ).ok_or(9_u8)?;
+    let town = if statistics {
+        None
+    } else {
+        Some(super::bundle_map_position(&mut runtime, owner.movement_cells(), actor)
+            .as_ref()
+            .and_then(super::depot::locker)
+            .ok_or(11_u8)?)
+    };
+    let digest = runtime.content_pin().client_artifact_digest();
+    let artwork_digest = owner.active_generation
+        .filter(|generation| generation.identity().client_artifact_digest() == digest)
+        .map(|_| digest);
+    Ok(Admission { native, town, artwork_digest })
+}
+
+pub(super) fn encode_mutation_reply(
+    selected: super::capabilities::SelectedCapabilities,
+    reply: &MarketReply,
+) -> Option<Vec<u8>> {
+    // All mutation codes belong to MARKET_V1. Catalogue presentation is
+    // separately negotiated and does not change the mutation reply format.
+    if !selected.contains(wire::CAPABILITY_MARKET_V1)
+        || !selected.contains(oteryn_protocol_oteryn::depot::CAPABILITY_DEPOT_V1)
+    {
+        return None;
+    }
+    wire::encode_reply(reply).ok()
+}
+
 pub(super) async fn execute(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     id: u64,
     payload: &[u8],
 ) -> Option<Vec<u8>> {
+    let end = Instant::now() + MARKET_REQUEST_BUDGET;
     let presentation = admitted.continuity.selected_capabilities.contains(
         oteryn_protocol_oteryn::market_details::CAPABILITY_MARKET_CATALOGUE_PRESENTATION_V1,
     );
@@ -76,8 +160,9 @@ pub(super) async fn execute(
     } else {
         None
     };
+    let details = query.is_some();
     let refusal = |code| {
-        if query.is_some() {
+        if details {
             oteryn_protocol_oteryn::market_details::encode_reply(
                 &oteryn_protocol_oteryn::market_details::Reply::Refused { code },
             )
@@ -134,127 +219,148 @@ pub(super) async fn execute(
         return refusal(9);
     }
     let statistics = matches!(query, Some(Query::Statistics { .. }));
-    let actor = admitted.runtime_actor?;
-    let _permit = owner.spell_lane_permit().await?;
-    let (town, mut definition, native) = {
-        let mut runtime = owner.runtime.lock().await;
-        let states = owner.states.spell_states.lock().await;
-        let Some(native) = super::equipment_move::native_for_move(
-            &runtime,
-            owner.active_generation,
-            states.is_dead(actor),
-            states.has_pending_spell_commit(actor, admitted.game_session_id),
-        ) else {
-            return refusal(9);
-        };
-        let town = if statistics {
-            None
-        } else {
-            super::bundle_map_position(&mut runtime, owner.movement_cells(), actor)
-                .as_ref()
-                .and_then(super::depot::locker)
-        };
-        let index = native.item_index()?;
-        let definition = NonZeroU32::new(request.definition)
-            .and_then(|r| super::item_look::typed_definition(index, r));
-        (town, definition, native)
+    let Admission { native, town, .. } = match prove(owner, admitted, statistics, None) {
+        Ok(proof) => proof,
+        Err(code) => return refusal(code),
     };
-    if !statistics && town.is_none() {
-        return refusal(11);
-    }
+    let reprove = |premium_account| {
+        let current = prove(owner, admitted, statistics, premium_account)?;
+        if town != current.town {
+            return Err(11);
+        }
+        Ok(current)
+    };
+    let index = native.item_index()?;
+    let mut definition = NonZeroU32::new(request.definition)
+        .and_then(|reference| super::item_look::typed_definition(index, reference));
     if matches!(request.action, 2 | 5 | 6)
-        && !definition
-            .as_ref()
-            .is_some_and(|d| marketable(native, &d.production_key, &d.revision_ref))
+        && !definition.as_ref().is_some_and(|d| marketable(native, &d.production_key, &d.revision_ref))
     {
         return refusal(14);
     }
+    let read_failure = |error| refusal(if market_retryable(&error) { BUSY } else { 9 });
     if let Some(query) = query {
-        return details::project(owner, fence, native, town, query, definition, presentation).await;
-    }
-    let Some(town) = town else {
-        return refusal(11);
-    };
-    if matches!(request.action, 5 | 6)
-        && !owner
-            .session_premium_gate(admitted.game_session_id)
-            .await
-            .premium_current()
-    {
-        return refusal(12);
+        let (key, page, catalogue) = match &query {
+            Query::Statistics { .. } => (Some(definition?.production_key), None, Vec::new()),
+            Query::Book { page, .. } => (Some(definition?.production_key), Some(*page), Vec::new()),
+            Query::Catalogue { .. } => (
+                None,
+                None,
+                native.market_references().into_iter()
+                    .filter_map(|reference| index.definition_at(reference))
+                    .filter(|(key, revision)| marketable(native, key, revision))
+                    .map(|(key, revision)| (key.to_owned(), revision.to_owned()))
+                    .collect(),
+            ),
+        };
+        let projection = match owner.root.market_projection_by(
+            owner.character, owner.holder, fence, key, (town, page, catalogue), end,
+        ).await {
+            Ok(projection) => projection,
+            Err(error) => return read_failure(error),
+        };
+        let current = match reprove(None) {
+            Ok(current) => current,
+            Err(code) => return refusal(code),
+        };
+        let artwork_digest = if presentation { current.artwork_digest } else { None };
+        return details::project(current.native, query, projection, artwork_digest);
     }
     if request.action >= 5 && crate::durability::bank::fee_payer_is_junior(fence.character_id) {
         return refusal(13);
     }
-    if owner
-        .root
-        .advance_market(owner.character, owner.holder, admitted.world_id)
-        .await
-        .is_err()
-    {
-        // The requested trade has not started; background market work can retry later.
-        return refusal(9);
-    }
-    if request.action == 8 {
-        let offers = owner
-            .root
-            .query_market(owner.character, owner.holder, fence, request, String::new())
-            .await
-            .ok()?;
-        let Some((offer, _)) = offers.first() else {
-            return refusal(6);
-        };
-        let index = native.item_index()?;
-        let Some(reference) = index.definition_ref(
-            offer.definition.family(),
-            offer.definition.key(),
-            offer.definition.revision(),
-        ) else {
-            return refusal(14);
-        };
-        if !marketable(native, offer.definition.key(), offer.definition.revision()) {
-            return refusal(14);
+    if matches!(request.action, 5..=8) {
+        // This is world maintenance. The character mutation re-proves its
+        // admission inside its own transaction after waiting for SQL locks.
+        if let Err(error) = owner.root.advance_market_by(
+            owner.character, owner.holder, admitted.world_id, end,
+        ).await {
+            return read_failure(error);
         }
-        definition = super::item_look::typed_definition(index, reference);
-    }
-    if request.action >= 5 {
+        let premium_account = if matches!(request.action, 5 | 6) {
+            let Some(account) = owner.session_account(admitted.game_session_id) else {
+                return refusal(12);
+            };
+            let Some(coordinator) = owner.premium_coordinator else {
+                return refusal(12);
+            };
+            match timeout_at(end, coordinator.market_premium_gate(account)).await {
+                Ok(Ok(true)) => {}
+                Ok(Ok(false)) => return refusal(12),
+                Ok(Err(error)) => return read_failure(error),
+                Err(_) => return refusal(BUSY),
+            }
+            Some(account)
+        } else {
+            None
+        };
+        if request.action == 8 {
+            let offers = match owner.root.query_market_by(
+                owner.character, owner.holder, fence, request, String::new(), (end, &|| true),
+            ).await {
+                Ok(page) => page.offers,
+                Err(error) => return read_failure(error),
+            };
+            let Some((offer, _)) = offers.first() else {
+                return refusal(6);
+            };
+            let Some(reference) = index.definition_ref(
+                offer.definition.family(), offer.definition.key(), offer.definition.revision(),
+            ) else {
+                return refusal(14);
+            };
+            if !marketable(native, offer.definition.key(), offer.definition.revision()) {
+                return refusal(14);
+            }
+            definition = super::item_look::typed_definition(index, reference);
+        }
         let command = CommandRef::new(admitted.game_session_id, CommandId::new(id).ok()?);
-        let reply = owner
-            .root
-            .commit_market(
-                owner.character,
-                owner.holder,
-                fence,
-                command,
-                request,
-                definition,
-                town,
-            )
-            .await
-            .ok()?;
-        if reply.code == 1 && matches!(request.action, 5 | 6) {
-            owner
-                .root
-                .advance_market(owner.character, owner.holder, admitted.world_id)
-                .await
-                .ok()?;
-        }
-        return wire::encode_reply(&reply).ok();
-    }
-    let offers = owner
-        .root
-        .query_market(
-            owner.character,
-            owner.holder,
-            fence,
+        let mutation = MarketMutation {
+            command,
             request,
-            definition
-                .as_ref()
-                .map(|d| d.production_key.clone())
-                .unwrap_or_default(),
-        )
-        .await
-        .ok()?;
+            definition,
+            town: town?,
+        };
+        owner
+            .states
+            .command_ingress
+            .retain_committed_receipt(&admitted, mutation.receipt_key(fence).ok()?);
+        let reply = match owner
+            .root
+            .commit_market_checked(owner.character, owner.holder, fence, mutation, end, &|| {
+                // The entitlement is now in memory. Check it together with
+                // the account binding while re-proving the runtime admission.
+                reprove(premium_account).err()
+            },
+        ).await {
+            Ok(reply) => reply,
+            Err(error) if market_retryable(&error) => return refusal(BUSY),
+            // Preserve command replay when the mutation cannot supply a receipt.
+            Err(_) => return None,
+        };
+        if reply.code == 1 && matches!(request.action, 5 | 6) {
+            // Placement has committed. Matching can also resume on the World
+            // scheduler, so its availability cannot invalidate this receipt.
+            let _ = owner.root.advance_market_by(
+                owner.character, owner.holder, admitted.world_id, end,
+            ).await;
+        }
+        return encode_mutation_reply(admitted.continuity.selected_capabilities, &reply);
+    }
+    let page = match owner.root.query_market_by(
+        owner.character,
+        owner.holder,
+        fence,
+        request,
+        definition.map(|d| d.production_key).unwrap_or_default(),
+        (end, &|| reprove(None).is_ok()),
+    ).await {
+        Ok(page) => page,
+        Err(error) => return read_failure(error),
+    };
+    if let Err(code) = reprove(None) {
+        return refusal(code);
+    }
     let index = native.item_index()?;
     let mut rows = Vec::new();
     if request.action == 1 {
@@ -284,7 +390,7 @@ pub(super) async fn execute(
             }
         }
     } else {
-        for (offer, filled) in offers {
+        for (offer, filled) in page.offers {
             let definition = &offer.definition;
             let Some(reference) =
                 index.definition_ref(definition.family(), definition.key(), definition.revision())
@@ -312,7 +418,7 @@ pub(super) async fn execute(
     }
     wire::encode_reply(&MarketReply {
         action: request.action,
-        code: 1,
+        code: if page.settlement_pending { BUSY } else { 1 },
         offer: [0; 16],
         rows,
     })

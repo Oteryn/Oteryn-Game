@@ -1,0 +1,85 @@
+{
+  "boss": false,
+  "infobox": {
+    "isarenaboss": "no",
+    "implemented": "8.61",
+    "creatureclass": "Special",
+    "primarytype": "Event Creatures",
+    "secondarytype": "Demons",
+    "status": "event"
+  },
+  "archived_place": "Vengoth.",
+  "abilities": [
+    {
+      "name": "Melee",
+      "kind": "melee",
+      "wiki_ability": "{{Melee|?}}",
+      "authored": true
+    },
+    {
+      "name": "Healing",
+      "kind": "spell",
+      "wiki_ability": "{{Healing|range=?}}",
+      "center": "caster",
+      "authored": true
+    }
+  ],
+  "loot": [
+    {
+      "name": "Tentacle Piece",
+      "item_id": 11666,
+      "item_key": "oteryn:item.tibia.i11666",
+      "materializable": false,
+      "sample": {
+        "version_label": "8.6",
+        "kills": 13,
+        "drops": 10,
+        "minimum_count": 1,
+        "maximum_count": 1,
+        "estimated_probability_ppm": 769231
+      }
+    }
+  ],
+  "fallbacks": [
+    "creature/stats/experience",
+    "creature/stats/speed",
+    "creature/stats/armor",
+    "creature/stats/defense",
+    "creature/stats/critical_chance_percent",
+    "creature/resistances",
+    "creature/damage_reflection",
+    "creature/healing_from_damage",
+    "creature/immunities/damage_types",
+    "creature/immunities/conditions",
+    "creature/flags/attackable",
+    "creature/flags/health_hidden",
+    "creature/summoning/convinceable",
+    "creature/summoning/is_familiar",
+    "behavior/movement/can_walk",
+    "behavior/movement/pass_through",
+    "behavior/movement/pushable",
+    "behavior/movement/push_items",
+    "behavior/movement/push_creatures",
+    "behavior/movement/field_permissions/energy",
+    "behavior/movement/field_permissions/fire",
+    "behavior/movement/field_permissions/poison",
+    "behavior/targeting/hostile",
+    "behavior/targeting/can_target",
+    "behavior/targeting/sense_invisible",
+    "behavior/targeting/target_distance_tiles",
+    "behavior/targeting/static_attack_chance_percent",
+    "behavior/targeting/flee_health",
+    "behavior/event_bindings",
+    "presentation/appearance/selection",
+    "presentation/appearance/palette_bindings",
+    "presentation/appearance/attachment_bindings",
+    "presentation/appearance/visual_effect_bindings",
+    "presentation/audio"
+  ],
+  "client_identity": "absent_from_creature_and_boss_tables",
+  "tibiadata": {
+    "race_slug": "spawnofdevovorga",
+    "detail_http_status": 502,
+    "listed": false
+  }
+}

@@ -289,7 +289,10 @@ async fn buy(
                 }
                 continue;
             }
-            let window = npc::decode_npc_trade_window(&delta.payload)
+            let window = qualification_npc_trade_window(
+                &delta.payload,
+                client.selected_capabilities(),
+            )
                 .map_err(|e| format!("step 1 trade frame: {e:?}"))?;
             let (offer_index, offer) = window
                 .offers

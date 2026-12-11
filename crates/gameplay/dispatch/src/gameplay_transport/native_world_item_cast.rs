@@ -294,9 +294,10 @@ pub(super) async fn prepare(
     )?;
     let address = SpellGroundTarget::for_native_tile_read(room, runtime, cell(target))
         .map_err(|_| SpellCastDisposition::NotAvailable)?;
-    let current = item_tx::read_spell_tile_in_transaction(tx, authority, &address)
-        .await
-        .map_err(|_| SpellCastDisposition::NotAvailable)?;
+    let (current, corpse_origins) =
+        item_tx::read_utility_rune_tile_in_transaction(tx, authority, &address)
+            .await
+            .map_err(|_| SpellCastDisposition::NotAvailable)?;
     if let Some(selected) = rune.and_then(|r| r.target_item)
         && !current.items.first().is_some_and(|row| {
             row.item_instance_id == selected.item_instance
@@ -311,9 +312,13 @@ pub(super) async fn prepare(
         ..Default::default()
     };
     for row in current.items.iter().take(500) {
-        let tags = item_tx::current_tile_protection_tags_in_transaction(tx, authority, row)
-            .await
-            .map_err(|_| SpellCastDisposition::NotAvailable)?;
+        let tags = if corpse_origins.contains(&row.item_instance_id) {
+            (false, false)
+        } else {
+            item_tx::current_tile_protection_tags_in_transaction(tx, authority, row)
+                .await
+                .map_err(|_| SpellCastDisposition::NotAvailable)?
+        };
         let (fact, field) = item_fact(content, row, tags)?;
         if facts.first_magic_field.is_none() && field {
             facts.first_magic_field = Some(fact.clone());
@@ -497,6 +502,7 @@ pub(super) async fn prepare(
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let players = vec![(b.actor, b.session, before.clone())];
     Ok(PreparedNativeCombatCast {
+        shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
         item_spell_leech: (0, 0),
@@ -846,6 +852,7 @@ async fn prepare_barrier(
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let players = vec![(b.actor, b.session, before.clone())];
     Ok(PreparedNativeCombatCast {
+        shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
         item_spell_leech: (0, 0),
@@ -1135,6 +1142,7 @@ async fn prepare_carried(
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let players = vec![(b.actor, b.session, before.clone())];
     Ok(PreparedNativeCombatCast {
+        shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
         item_spell_leech: (0, 0),
@@ -1243,7 +1251,7 @@ pub(super) async fn carried_target_is_current(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use crate::bestiary_postgres_harness::{self as harness, TestResult, debug, id};
     use crate::durability::admission_journal::party_target_binding::read_connection_generation_for_share_in_transaction;

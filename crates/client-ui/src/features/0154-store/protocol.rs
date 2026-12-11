@@ -1,8 +1,10 @@
 use super::{StorePage, StorePanel};
+use oteryn_client_runtime::cui3::refusal_detail::{RefusalDetail, split_command_refusal_detail};
 use oteryn_client_runtime::cui3::store::{self, *};
 use oteryn_client_runtime::server_mechanic::{
     CommandStatus, ServerMechanicCommand, ServerMechanicResponse,
 };
+use oteryn_client_runtime::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION;
 
 pub fn command(command_type: u32, payload: Vec<u8>) -> Option<ServerMechanicCommand> {
     if matches!(
@@ -107,6 +109,13 @@ pub fn purchase(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
             name: Some(panel.hireling_name.clone()),
             sex: Some(panel.hireling_sex),
         }),
+        "store:hireling:25438"
+            if panel.hireling_id.is_none()
+                && panel.hireling_name.is_empty()
+                && panel.hireling_modal_input_selected =>
+        {
+            None
+        }
         "store:hireling:25438" | "store:hireling:25437" => (panel.hireling_id.is_some()
             || offer.offer_key == "store:hireling:25438")
             .then(|| StoreHirelingCustomization {
@@ -117,12 +126,14 @@ pub fn purchase(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
             }),
         _ => None,
     };
+    let requested_name = super::service_requests::requested_name(panel, &offer.offer_key)?;
     let quote = StorePurchaseRequest {
         purchase_request_id: panel.purchase_request_id,
         offer_key: offer.offer_key,
         catalog_revision: revision,
         price: offer.price,
         currency: offer.currency,
+        requested_name,
     };
     let payload = match customization {
         Some(c) => store::encode_hireling_purchase_request(&quote, &c),
@@ -180,6 +191,14 @@ pub fn request(
     }
     panel.pending = true;
     panel.pending_action = command.command_type;
+    if matches!(
+        command.command_type,
+        COMMAND_TYPE_STORE_PURCHASE
+            | store::cosmetic_tokens::PURCHASE
+            | COMMAND_TYPE_HIRELING_STORE_SELECTION
+    ) {
+        panel.purchase = None;
+    }
     panel.inbox_query_pending = if command.command_type != COMMAND_TYPE_STORE_INBOX_CLAIM {
         None
     } else if command.payload == STORE_INBOX_QUERY {
@@ -190,7 +209,36 @@ pub fn request(
     panel.feedback = None;
     Some(command)
 }
+pub(super) fn store_refusal(result: &ServerMechanicResponse) -> Option<RefusalDetail> {
+    if !matches!(
+        result.status,
+        CommandStatus::Rejected | CommandStatus::DuplicateReplay
+    ) {
+        return None;
+    }
+    match split_command_refusal_detail(&result.payload).ok()? {
+        ([], detail) => detail,
+        _ => None,
+    }
+}
+
 pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
+    apply_result_with_modal_input(panel, result, false);
+}
+
+pub fn apply_result_with_modal_input(
+    panel: &mut StorePanel,
+    result: &ServerMechanicResponse,
+    modal_input: bool,
+) {
+    if super::extensions::apply(panel, result) {
+        if panel.pending_action == store::COMMAND_TYPE_NAME_INPUT
+            && store_refusal(result) == Some(RefusalDetail::InvalidRequest)
+        {
+            panel.feedback = Some("The Store name request was invalid".into());
+        }
+        return;
+    }
     if panel.pending_action == store::browse::COMMAND_TYPE {
         super::browser::apply_browse(panel, result);
         return;
@@ -199,20 +247,133 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     panel.pending = false;
     let coin_history = std::mem::take(&mut panel.coin_history.pending);
     let inbox_query = std::mem::take(&mut panel.inbox_query_pending);
-    if !matches!(
-        result.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
+    if panel.pending_action == store::cosmetic_tokens::BALANCE {
+        panel.cosmetic_tokens = None;
+    }
+    if matches!(
+        panel.pending_action,
+        COMMAND_TYPE_STORE_PURCHASE | store::cosmetic_tokens::PURCHASE
     ) {
-        panel.feedback = Some(lfmt!("Server refused store action: {:?}", result.status));
+        let code = store::decode_purchase_result_selected(
+            panel.paid_awaiting_delivery_supported,
+            &result.payload,
+        )
+        .map(|purchase| purchase.code);
+        match code {
+            Ok(StorePurchaseCode::PaidAwaitingDelivery) => {
+                panel.feedback = Some(
+                    super::view::purchase_notice(StorePurchaseCode::PaidAwaitingDelivery).into(),
+                );
+                return;
+            }
+            Ok(StorePurchaseCode::OfferUnavailable)
+                if panel.paid_awaiting_delivery_supported
+                    && result.status == CommandStatus::Rejected =>
+            {
+                panel.confirmed_purchase = None;
+                panel.feedback = Some(
+                    "This purchase can no longer be completed. Check your Store purchase history."
+                        .into(),
+                );
+                return;
+            }
+            _ => {}
+        }
+    }
+    if panel.pending_action
+        == oteryn_client_runtime::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION
+        && panel.paid_awaiting_delivery_supported
+        && result.status == CommandStatus::Rejected
+        && store::decode_purchase_result(&result.payload)
+            .is_ok_and(|purchase| purchase.code == StorePurchaseCode::OfferUnavailable)
+    {
+        panel.confirmed_purchase = None;
+        panel.feedback = Some("You do not own a Hireling for this purchase.".into());
+        return;
+    }
+    let detail = store_refusal(result);
+    let feedback = match (panel.pending_action, detail) {
+        (COMMAND_TYPE_STORE_CATALOGUE_PAGE, Some(RefusalDetail::InvalidCursor)) => {
+            if let Some(page) = &mut panel.catalogue {
+                page.next_page_cursor.clear();
+            }
+            Some("The Store catalogue changed. Reopen the first page.")
+        }
+        (COMMAND_TYPE_STORE_CATALOGUE_PAGE, Some(RefusalDetail::CatalogueUnavailable)) => {
+            Some("The Store catalogue is currently unavailable")
+        }
+        (COMMAND_TYPE_STORE_INBOX_CLAIM, Some(RefusalDetail::Unavailable))
+            if inbox_query.is_none() =>
+        {
+            Some(
+                "The claim result is unavailable. Check your inventory and refresh the Store Inbox before trying again.",
+            )
+        }
+        (_, Some(RefusalDetail::Unavailable)) => Some(tr!(
+            "The Store is temporarily unavailable. Try again shortly."
+        )),
+        (_, Some(RefusalDetail::InvalidRequest)) => Some("The Store request was invalid"),
+        (_, Some(RefusalDetail::AuthorityChanged)) => {
+            Some("You no longer have control for this Store action")
+        }
+        _ => None,
+    };
+    if let Some(feedback) = feedback {
+        panel.feedback = Some(feedback.into());
+        return;
+    }
+    if detail.is_some()
+        || !matches!(
+            result.status,
+            CommandStatus::Accepted | CommandStatus::DuplicateReplay
+        )
+    {
+        if let Some(notice) = action_refusal(panel.pending_action, result.status) {
+            panel.feedback = Some(notice.into());
+            return;
+        }
+        panel.feedback = Some(match panel.pending_action {
+            COMMAND_TYPE_STORE_CATALOGUE_PAGE => "Could not load the Store catalogue. Try refreshing it.".into(),
+            COMMAND_TYPE_STORE_HISTORY_PAGE if coin_history => "Could not load coin history. Try refreshing it.".into(),
+            COMMAND_TYPE_STORE_HISTORY_PAGE => "Could not load Store purchase history. Try refreshing it.".into(),
+            COMMAND_TYPE_STORE_INBOX_CLAIM if inbox_query.is_some() => "Could not load the Store Inbox. Try refreshing it.".into(),
+            COMMAND_TYPE_STORE_INBOX_CLAIM if result.status == CommandStatus::DuplicateOutcomeExpired => {
+                "The claim result has expired. Check your inventory and refresh the Store Inbox before trying again.".into()
+            }
+            COMMAND_TYPE_STORE_INBOX_CLAIM => "The server refused the claim. Refresh the Store Inbox before trying again.".into(),
+            COMMAND_TYPE_STORE_PURCHASE | store::cosmetic_tokens::PURCHASE if result.status == CommandStatus::DuplicateOutcomeExpired => {
+                "The purchase result has expired. Check your purchase history before trying again.".into()
+            }
+            COMMAND_TYPE_STORE_PURCHASE | store::cosmetic_tokens::PURCHASE => {
+                "The server refused the purchase. You can retry the same confirmation.".into()
+            }
+            _ => lfmt!("Server refused store action: {:?}", result.status),
+        });
         return;
     }
     if panel.pending_action
         == oteryn_client_runtime::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION
     {
+        if result.status == CommandStatus::DuplicateReplay && result.payload.is_empty() {
+            panel.hireling_modal_id = None;
+            panel.feedback =
+                action_refusal(panel.pending_action, CommandStatus::DuplicateOutcomeExpired)
+                    .map(str::to_owned);
+            return;
+        }
         panel.feedback = Some(
-            match oteryn_client_runtime::server_modal::Reply::decode(&result.payload) {
-                Ok(oteryn_client_runtime::server_modal::Reply::Dialog(dialog)) => {
+            match crate::server_modal_input::decode_reply(
+                modal_input || panel.hireling_modal_input_selected,
+                &result.payload,
+            ) {
+                Ok((oteryn_client_runtime::server_modal::Reply::Dialog(dialog), _)) => {
                     panel.hireling_modal_id = Some(dialog.id);
+                    panel.hireling_modal_unsubmitted = panel.paid_awaiting_delivery_supported
+                        && dialog.cancel_button == Some(2)
+                        && matches!(
+                            dialog.buttons.as_slice(),
+                            [(oteryn_client_runtime::server_modal::HIRELING_STORE_UNSUBMITTED_SELECT, _), (2, _)]
+                        );
                     dialog.message
                 }
                 _ => tr!("The server returned invalid store data").into(),
@@ -225,8 +386,14 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
             .map(|balance| panel.cosmetic_tokens = Some(balance)),
         COMMAND_TYPE_STORE_CATALOGUE_PAGE => {
             store::decode_catalogue_page(&result.payload).map(|v| {
-                panel.selected_offer = 0;
-                panel.catalogue = Some(v);
+                if panel.catalogue_category == super::browser::BLESSINGS_CATEGORY
+                    && panel.browser.category == super::browser::BLESSINGS_CATEGORY
+                {
+                    super::browser::apply_blessings(panel, v);
+                } else {
+                    panel.selected_offer = 0;
+                    panel.catalogue = Some(v);
+                }
             })
         }
         COMMAND_TYPE_STORE_HISTORY_PAGE if coin_history => {
@@ -269,6 +436,30 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     panel.feedback = decoded
         .err()
         .map(|_| tr!("The server returned invalid store data").into());
+}
+
+fn action_refusal(action: u32, status: CommandStatus) -> Option<&'static str> {
+    Some(match (action, status) {
+        (store::cosmetic_tokens::BALANCE, CommandStatus::Rejected) => {
+            "The server refused the Cosmetic Token balance request. Use Refresh token balance to try again."
+        }
+        (store::cosmetic_tokens::BALANCE, CommandStatus::DuplicateOutcomeExpired) => {
+            "The Cosmetic Token balance reply expired. Use Refresh token balance to try again."
+        }
+        (store::cosmetic_tokens::PURCHASE, CommandStatus::Rejected) => {
+            "The server refused the Cosmetic Token purchase. Use Retry purchase to try again."
+        }
+        (store::cosmetic_tokens::PURCHASE, CommandStatus::DuplicateOutcomeExpired) => {
+            "The Cosmetic Token purchase receipt expired. Use Retry purchase to check the original purchase."
+        }
+        (COMMAND_TYPE_HIRELING_STORE_SELECTION, CommandStatus::Rejected) => {
+            "The server refused the Hireling selection. Use Retry purchase to request the selection again."
+        }
+        (COMMAND_TYPE_HIRELING_STORE_SELECTION, CommandStatus::DuplicateOutcomeExpired) => {
+            "The Hireling selection reply expired. Use Retry purchase to request the selection again."
+        }
+        _ => return None,
+    })
 }
 
 pub fn browse_request(
@@ -347,6 +538,41 @@ pub fn confirmation_quote(panel: &StorePanel) -> Option<StoreCataloguePage> {
 mod tests {
     use super::*;
     #[test]
+    fn store_failed_token_balance_refresh_clears_spendable_balance() -> Result<(), &'static str> {
+        for (status, payload) in [
+            (CommandStatus::Rejected, Vec::new()),
+            (CommandStatus::Accepted, vec![1]),
+        ] {
+            let mut panel = StorePanel {
+                selected: true,
+                token_supported: true,
+                cosmetic_tokens: Some(870),
+                ..Default::default()
+            };
+            crate::store_cosmetic_tokens::request(
+                &mut panel,
+                store::cosmetic_tokens::BALANCE,
+                Vec::new(),
+            )
+            .ok_or("token balance request")?;
+            apply_result(
+                &mut panel,
+                &ServerMechanicResponse {
+                    command_id: 1,
+                    server_sequence: 1,
+                    status,
+                    payload,
+                },
+            );
+            assert!(!panel.pending);
+            assert!(panel.feedback.is_some());
+            assert_eq!(panel.cosmetic_tokens, None);
+            assert!(!super::super::panel_text(&panel).contains("Cosmetic Tokens (this character)"));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn store_hireling_without_identity_requests_server_choice_before_purchase() {
         let mut id = [1; 16];
         id[6] = 0x70;
@@ -408,6 +634,80 @@ mod tests {
             assert!(purchase(&mut panel).is_none());
         }
     }
+    #[test]
+    fn native_hireling_rename_opens_the_name_prompt() -> Result<(), Box<dyn std::error::Error>> {
+        use oteryn_client_runtime::server_modal::{Dialog, input};
+
+        let mut id = [1; 16];
+        id[6] = 0x70;
+        id[8] = 0x80;
+        let mut panel = StorePanel {
+            selected: true,
+            hireling_modal_selected: true,
+            hireling_modal_input_selected: true,
+            purchase_confirmed: true,
+            purchase_request_id: id,
+            catalogue: Some(StoreCataloguePage {
+                catalog_revision: "revision".into(),
+                offers: vec![StoreOffer {
+                    offer_key: "store:hireling:25438".into(),
+                    title: "Rename Hireling".into(),
+                    price: 120,
+                    currency: "TIBIA_COIN".into(),
+                }],
+                next_page_cursor: String::new(),
+                total_coins: 1000,
+                transferable_coins: 0,
+            }),
+            ..Default::default()
+        };
+        let dialog = Dialog {
+            id: 42,
+            title: "Rename a Hireling".into(),
+            message: "Enter the new name.".into(),
+            choices: Vec::new(),
+            buttons: vec![(1, "Continue".into()), (2, "Cancel".into())],
+            default_button: None,
+            cancel_button: Some(2),
+            image: None,
+        };
+        let payload = input::encode_dialog_with_input(
+            &dialog,
+            Some(&input::DialogInput {
+                kind: input::InputKind::Text,
+                minimum: 3,
+                maximum: 18,
+                initial: None,
+            }),
+        )
+        .map_err(|_| "encode name prompt")?;
+        let command = purchase(&mut panel);
+        // Feed the reply independently so the regression reports both broken halves.
+        panel.pending = true;
+        panel.pending_action = COMMAND_TYPE_HIRELING_STORE_SELECTION;
+        apply_result(
+            &mut panel,
+            &ServerMechanicResponse {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload,
+            },
+        );
+        assert_eq!(
+            (
+                command.as_ref().map(|c| c.command_type),
+                panel.hireling_modal_id
+            ),
+            (Some(COMMAND_TYPE_HIRELING_STORE_SELECTION), Some(dialog.id)),
+        );
+        let (_, customization) =
+            store::decode_purchase_request_with_hireling(&command.ok_or("rename command")?.payload)
+                .map_err(|_| "decode rename request")?;
+        assert_eq!(customization, None);
+        Ok(())
+    }
+
     #[test]
     fn gap_store_hireling_fields_follow_offer_kind() {
         let mut id = [1; 16];
@@ -577,6 +877,9 @@ mod tests {
                 payload: vec![],
             },
         );
-        assert!(p.feedback.unwrap().contains("refused"));
+        assert_eq!(
+            p.feedback.as_deref(),
+            Some("Could not load the Store catalogue. Try refreshing it.")
+        );
     }
 }

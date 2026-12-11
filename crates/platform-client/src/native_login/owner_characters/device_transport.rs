@@ -93,6 +93,13 @@ impl NativeLoginClient {
                 .await
                 .map_err(|_| PlatformClientError::Request)?;
             let status = response.status();
+            if suffix == "/revoke"
+                && matches!(status, StatusCode::UNAUTHORIZED | StatusCode::NOT_FOUND)
+            {
+                // This credential can no longer authorize device use. The
+                // revoke-only caller treats this status as an acknowledgment.
+                return Err(PlatformClientError::HttpStatus(status.as_u16()).into());
+            }
             let bytes = read_bounded(response, 16_384).await?;
             if status != StatusCode::OK {
                 return Err(NativeLoginError::DeviceRefused(DeviceRefusal::decode(
@@ -216,7 +223,7 @@ impl NativeLoginClient {
         credential: &DeviceCredential,
         cancel: CancellationToken,
     ) -> Result<(), NativeLoginError> {
-        let bytes = self
+        let bytes = match self
             .device_post(
                 "/revoke",
                 format!("OterynDevice {}", credential.expose()),
@@ -226,7 +233,14 @@ impl NativeLoginClient {
                 },
                 cancel,
             )
-            .await?;
+            .await
+        {
+            Ok(bytes) => bytes,
+            Err(NativeLoginError::Platform(PlatformClientError::HttpStatus(401 | 404))) => {
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        };
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Revoked {

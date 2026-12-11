@@ -1077,13 +1077,12 @@ impl PreparedCurrentSourceStep<'_> {
 pub async fn collect_current_source_step<'room>(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+    step: &crate::durability::spell_item_transaction::PlayerStepRead,
     root: &crate::durability::DurabilityRoot,
     recovery: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
     node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
     fence: &crate::durability::item_transfer::CurrentCharacterItemFence,
     room: &'room crate::content::QualifiedNativeEntryRoom,
-    runtime: &ChannelRuntimeV1,
-    objects: &crate::world_runtime::LocalObjectRuntime,
     content: &crate::content::native_gameplay::NativeGameplayState,
     actor: ExactActorRef,
     session: GameSessionId,
@@ -1091,7 +1090,6 @@ pub async fn collect_current_source_step<'room>(
     direction: CardinalStep,
 ) -> Result<PreparedCurrentSourceStep<'room>, MovementError> {
     let cells = room.movement_cells();
-    qualify_origin(runtime, cells, actor, session, expected, direction)?;
     let mut tiles = std::collections::BTreeMap::new();
     for _ in 0..128 {
         let requested = std::cell::Cell::new(None);
@@ -1121,24 +1119,13 @@ pub async fn collect_current_source_step<'room>(
         let Some(position) = requested.get() else {
             return Err(result.err().unwrap_or(MovementError::NotQualified));
         };
-        let target = crate::native_world_items::SpellGroundTarget::for_native_tile_read(
-            room, runtime, position,
-        )
-        .map_err(|_| MovementError::NotQualified)?;
-        let read = crate::durability::spell_item_transaction::read_player_step_tile_in_transaction(
-            tx,
-            permit,
-            root,
-            recovery,
-            node,
-            fence,
-            runtime.content_pin().server_artifact_digest(),
-            &target,
-            runtime,
-            actor,
-        )
-        .await
-        .map_err(|_| MovementError::NotQualified)?;
+        let target = step
+            .target(room, position)
+            .map_err(|_| MovementError::NotQualified)?;
+        let read = step
+            .read_tile(tx, permit, root, recovery, node, fence, &target)
+            .await
+            .map_err(|_| MovementError::NotQualified)?;
         let logical = LogicalCell {
             x: position.x,
             y: position.y,
@@ -1154,13 +1141,10 @@ pub async fn collect_current_source_step<'room>(
                 None
             }
             _ => Some(
-                crate::native_world_read::qualified_source_step_probe_in_transaction(
-                    tx, &read, room, runtime, objects, position,
-                )
-                .await
-                .map_err(|_| MovementError::NotQualified)?
-                .qualified_tile()
-                .clone(),
+                step.source_tile(tx, room, position, &read)
+                    .await
+                    .map_err(|_| MovementError::NotQualified)?
+                    .into_owned(),
             ),
         };
         let solid = tile.as_ref().is_some_and(|t| t.flags().block_solid)
@@ -1179,7 +1163,7 @@ pub async fn collect_current_source_step<'room>(
                     &item.definition.revision_ref,
                 )
                 .ok_or(MovementError::NotQualified)?;
-            if policy.source_digest() != runtime.content_pin().server_artifact_digest() {
+            if policy.source_digest() != step.content_digest() {
                 return Err(MovementError::NotQualified);
             }
             if policy
@@ -1201,27 +1185,63 @@ pub async fn collect_current_source_step<'room>(
     Err(MovementError::CapacityExceeded)
 }
 
-pub async fn bind_current_source_step<'owner>(
-    tx: &'owner mut sqlx::Transaction<'_, sqlx::Postgres>,
-    runtime: &ChannelRuntimeV1,
-    prepared: PreparedCurrentSourceStep<'owner>,
-) -> Result<SourceStepProof<'owner>, MovementError> {
-    let current: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(|_| MovementError::NotQualified)?;
-    if current != prepared.transaction_id {
-        return Err(MovementError::NotQualified);
+/// Holds the actual transaction used to qualify a source STEP. Its SQL
+/// identity check finishes before the caller re-enters the live Channel turn.
+pub struct CurrentStepTransaction<'turn, 'room, 'connection> {
+    tx: &'turn mut crate::durability::item_mint_audit::Type2Transaction<'connection>,
+    prepared: Option<PreparedCurrentSourceStep<'room>>,
+}
+
+impl<'turn, 'room, 'connection> CurrentStepTransaction<'turn, 'room, 'connection> {
+    pub async fn bind(
+        tx: &'turn mut crate::durability::item_mint_audit::Type2Transaction<'connection>,
+        prepared: Option<PreparedCurrentSourceStep<'room>>,
+    ) -> Result<Self, MovementError> {
+        if let Some(prepared) = &prepared {
+            let current: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
+                .fetch_one(&mut ***tx)
+                .await
+                .map_err(|_| MovementError::NotQualified)?;
+            if current != prepared.transaction_id {
+                return Err(MovementError::NotQualified);
+            }
+        }
+        Ok(Self { tx, prepared })
     }
-    prepared.validate_current(runtime)?;
-    Ok(SourceStepProof {
-        cells: prepared.cells,
-        actor: prepared.actor,
-        session: prepared.session,
-        expected: prepared.expected,
-        direction: prepared.direction,
-        destination: prepared.destination,
-        current_tiles: Some(prepared.tiles),
-        _transaction: std::marker::PhantomData,
-    })
+
+    pub fn transaction(
+        &mut self,
+    ) -> &mut crate::durability::item_mint_audit::Type2Transaction<'connection> {
+        self.tx
+    }
+
+    pub fn transaction_ref(
+        &self,
+    ) -> &crate::durability::item_mint_audit::Type2Transaction<'connection> {
+        self.tx
+    }
+
+    pub fn prepared(&self) -> Option<&PreparedCurrentSourceStep<'room>> {
+        self.prepared.as_ref()
+    }
+
+    pub fn take_proof(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+    ) -> Result<Option<SourceStepProof<'_>>, MovementError> {
+        let Some(prepared) = self.prepared.take() else {
+            return Ok(None);
+        };
+        prepared.validate_current(runtime)?;
+        Ok(Some(SourceStepProof {
+            cells: prepared.cells,
+            actor: prepared.actor,
+            session: prepared.session,
+            expected: prepared.expected,
+            direction: prepared.direction,
+            destination: prepared.destination,
+            current_tiles: Some(prepared.tiles),
+            _transaction: std::marker::PhantomData,
+        }))
+    }
 }

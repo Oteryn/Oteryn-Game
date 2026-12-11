@@ -356,6 +356,7 @@ fn boss_rewards_key_browses_the_typed_death_and_shows_the_server_rows() -> TestR
         }
     );
     outbox.bevy_boss_rewards_result(&BossRewardsResponse {
+        item_names: Default::default(),
         status: CommandStatus::Accepted,
         reply: Some(BossRewardsReply::Browse(boss_rewards::BrowseReply {
             status: boss_rewards::BossRewardStatus::Ok,
@@ -391,6 +392,7 @@ fn boss_rewards_key_browses_the_typed_death_and_shows_the_server_rows() -> TestR
     };
     assert_eq!((take.death, take.ordinal), ([9; 16], 4));
     outbox.bevy_boss_rewards_result(&BossRewardsResponse {
+        item_names: Default::default(),
         status: CommandStatus::Accepted,
         reply: Some(BossRewardsReply::Collect(boss_rewards::CollectReply {
             status: boss_rewards::BossRewardStatus::Ok,
@@ -404,6 +406,22 @@ fn boss_rewards_key_browses_the_typed_death_and_shows_the_server_rows() -> TestR
         return Err("boss reward collect all missing".into());
     };
     assert_eq!(all.death, None);
+    outbox.bevy_boss_rewards_result(&BossRewardsResponse {
+        item_names: Default::default(),
+        status: CommandStatus::Accepted,
+        reply: Some(BossRewardsReply::Collect(boss_rewards::CollectReply {
+            status: boss_rewards::BossRewardStatus::Ok,
+            moved: 2,
+            remaining: 0,
+        })),
+    });
+    app.update();
+    assert!(
+        app.world_mut()
+            .query_filtered::<&Text, With<Summary>>()
+            .iter(app.world())
+            .any(|text| text.0.contains("Moved 2. 0 remaining."))
+    );
     Ok(())
 }
 
@@ -444,6 +462,7 @@ fn boss_rewards_collect_removes_the_collected_rows_from_the_form() -> TestResult
         return Err("boss reward browse missing".into());
     };
     outbox.bevy_boss_rewards_result(&BossRewardsResponse {
+        item_names: [(700, "Silver sword".into())].into(),
         status: CommandStatus::Accepted,
         reply: Some(BossRewardsReply::Browse(boss_rewards::BrowseReply {
             status: boss_rewards::BossRewardStatus::Ok,
@@ -458,13 +477,14 @@ fn boss_rewards_collect_removes_the_collected_rows_from_the_form() -> TestResult
         })),
     });
     app.update();
-    assert!(summary(&mut app).contains("#4: item 700 x3"));
+    assert!(summary(&mut app).contains("#4: Silver sword x3"));
     click(&mut app, Some(1))?;
     let PlayCommand::BossRewards(BossRewardsCommand::Take(take)) = commands.try_recv()? else {
         return Err("boss reward take missing".into());
     };
     assert_eq!((take.death, take.ordinal), ([9; 16], 4));
     outbox.bevy_boss_rewards_result(&BossRewardsResponse {
+        item_names: Default::default(),
         status: CommandStatus::Accepted,
         reply: Some(BossRewardsReply::Collect(boss_rewards::CollectReply {
             status: boss_rewards::BossRewardStatus::Ok,
@@ -475,10 +495,11 @@ fn boss_rewards_collect_removes_the_collected_rows_from_the_form() -> TestResult
     app.update();
     let shown = summary(&mut app);
     assert!(
-        !shown.contains("#4: item 700 x3"),
+        !shown.contains("#4: Silver sword x3"),
         "the collected reward is still listed: {shown}"
     );
     assert!(shown.contains("Enter the server death id, then browse"));
+    assert!(shown.contains("Moved 1. 0 remaining."), "{shown}");
     Ok(())
 }
 
@@ -682,6 +703,15 @@ fn world_click(
 /// Summon sends it. Escape and a right-click leave the pick and bring the form back.
 #[test]
 fn banker_summon_uses_the_adjacent_tile_the_player_picked() -> TestResult {
+    banker_summon_with_map_pick(false)
+}
+
+#[test]
+fn banker_map_pick_from_management_restores_both_forms() -> TestResult {
+    banker_summon_with_map_pick(true)
+}
+
+fn banker_summon_with_map_pick(management: bool) -> TestResult {
     use oteryn_client_runtime::hireling::{
         CommandStatus, HirelingCommand, HirelingResponse, hireling::Request,
     };
@@ -689,11 +719,32 @@ fn banker_summon_uses_the_adjacent_tile_the_player_picked() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     let pointer = with_world_route(&mut app)?;
     outbox.bevy_hireling_selected();
+    if management {
+        outbox.bevy_hireling_management_selected();
+    }
     press(
         &mut app,
         11,
         Modifiers::one(Modifier::Control).with(Modifier::Shift),
     )?;
+    if management {
+        assert!(form_open(&app, "Hireling management")?);
+        let PlayCommand::Feature(list) = commands.try_recv()? else {
+            return Err("hireling management list query missing".into());
+        };
+        assert_eq!(list.capability, 250);
+        outbox.bevy_hireling_management_result(&oteryn_session::GatedCommandResult {
+            command_id: 1,
+            status: CommandStatus::Accepted,
+            server_sequence: 1,
+            payload: oteryn_client_ui::hireling_management::wire::Reply::State(vec![])
+                .encode()
+                .ok_or("empty hireling list")?,
+        });
+        app.update();
+        click(&mut app, Some(12))?;
+        app.update();
+    }
     assert!(form_open(&app, "Banker Hireling")?);
     assert!(matches!(
         commands.try_recv()?,
@@ -720,10 +771,22 @@ fn banker_summon_uses_the_adjacent_tile_the_player_picked() -> TestResult {
     };
     assert!(refused(&mut app));
 
+    if management {
+        click(&mut app, Some(3))?;
+        app.update();
+        world_click(&mut app, pointer, (101, 100), MouseButton::Left)?;
+        assert!(
+            has_text(&mut app, "Banker Hireling"),
+            "map click never completed the pick"
+        );
+        assert!(form_open(&app, "Hireling management")?);
+    }
+
     // Escape and a right-click leave the pick; the form comes back each time.
     click(&mut app, Some(3))?;
     app.update();
     assert!(!has_text(&mut app, "Banker Hireling"));
+    assert!(!form_open(&app, "Hireling management")?);
     press(
         &mut app,
         oteryn_input_actions::KeyCode::ESCAPE.get(),
@@ -731,23 +794,29 @@ fn banker_summon_uses_the_adjacent_tile_the_player_picked() -> TestResult {
     )?;
     app.update();
     assert!(has_text(&mut app, "Banker Hireling"));
+    assert_eq!(form_open(&app, "Hireling management")?, management);
     click(&mut app, Some(3))?;
     app.update();
     assert!(!has_text(&mut app, "Banker Hireling"));
+    assert!(!form_open(&app, "Hireling management")?);
     world_click(&mut app, pointer, (101, 100), MouseButton::Right)?;
     assert!(has_text(&mut app, "Banker Hireling"));
+    assert_eq!(form_open(&app, "Hireling management")?, management);
     assert!(commands.try_recv().is_err());
 
     // A tile that is not next to the player keeps the pick armed and the form hidden.
     click(&mut app, Some(3))?;
     app.update();
     assert!(!has_text(&mut app, "Banker Hireling"));
+    assert!(!form_open(&app, "Hireling management")?);
     world_click(&mut app, pointer, (103, 100), MouseButton::Left)?;
     assert!(!has_text(&mut app, "Banker Hireling"));
+    assert!(!form_open(&app, "Hireling management")?);
     assert!(commands.try_recv().is_err());
 
     world_click(&mut app, pointer, (101, 100), MouseButton::Left)?;
     assert!(has_text(&mut app, "Banker Hireling"));
+    assert_eq!(form_open(&app, "Hireling management")?, management);
     assert!(!refused(&mut app));
     click(&mut app, Some(0))?;
     assert_eq!(
@@ -910,3 +979,6 @@ fn has_summary(app: &mut App, value: &str) -> bool {
         .iter(app.world())
         .any(|text| text.0.contains(value))
 }
+
+#[path = "lane03_tests.rs"]
+mod lane03_tests;

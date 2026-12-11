@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.grimvale_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The Ancient Feud shortcut branch reads AncientFeudShortcut at actions_ancient_feud_entrances.lua:14 before choosing any destination. The donor storage declarations and callbacks provide the test, but no verified setter or acquisition rule for that track was identified. The wiki route does not establish how to bind it to the held source progress operand."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The Ancient Feud shortcut branch reads AncientFeudShortcut at actions_ancient_feud_entrances.lua:14 before choosing any destination. The donor storage declarations and callbacks provide the test, but no verified setter or acquisition rule for that track was identified. The wiki route does not establish how to bind it to the held source progress operand."
+    }
+  ]
+}

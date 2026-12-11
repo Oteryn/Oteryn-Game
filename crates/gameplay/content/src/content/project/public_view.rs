@@ -64,9 +64,10 @@ fn wire_source_text(text: &str) -> bool {
 
 fn project_creature_fields(profile: &ProjectV2CreatureAuthoring, data: &mut Value) -> bool {
     let mut complete = true;
-    if let Some(details) = &profile.details {
-        if wire_source_text(&details.display_name) {
-            data["name"] = json!(details.display_name);
+    // The v1 creature payload exposes the display name. The authored plural is unsupported.
+    if let Some(ProjectV2CreatureDetails { display_name, .. }) = profile.details.as_deref() {
+        if wire_source_text(display_name) {
+            data["name"] = json!(display_name);
         } else {
             complete = false;
         }
@@ -167,7 +168,7 @@ impl PublicContentView {
         self.catalog_input(source_revision, generated_at, false)
     }
 
-    /// Emit the opt-in profile for offline compatibility under export contract §15.
+    /// Emit the opt-in profile for offline compatibility under export contract §16.
     pub fn preproduction_input(&self, source_revision: &str, generated_at: &str) -> Value {
         self.catalog_input(source_revision, generated_at, true)
     }
@@ -1429,6 +1430,18 @@ mod tests {
                     "declaration.Npc.fields[].field_path=\"oteryn:source.npc.display_name\""));
                 assert!(first.field_inventory.contains(
                     "declaration.Npc.fields[].field_path=\"oteryn:source.npc.crystal_source\""));
+                assert!(
+                    first
+                        .field_inventory
+                        .contains("profile.Creature.profile.details.plural")
+                );
+                let albino_dragon = first
+                    .entities
+                    .iter()
+                    .find(|row| row["content_key"] == "oteryn:creature.albino_dragon")
+                    .ok_or("Albino Dragon missing from the public projection")?;
+                assert_eq!(albino_dragon["data"]["name"], "albino dragon");
+                assert!(albino_dragon["data"].get("plural").is_none());
                 let expected: BTreeMap<String, String> = serde_json::from_str(include_str!(
                     "../../../../../../tools/game-platform-catalog/fixtures/public-view-fields.json"
                 ))?;

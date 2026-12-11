@@ -1,0 +1,51 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.the_ice_islands_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.u8_0.the_ice_islands.formorgar_glacier_chest",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/u8_0/the_ice_islands/formorgar_glacier_chest"
+      },
+      "recipe_digest": "sha256:3585afc0eec160db5e42b9f54ba74a459fe40d4c7d08e25b0f268cca7750c8fd",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.quest.u8_0.the_ice_islands.formorgar_glacier_chest"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.u8_0.the_ice_islands.formorgar_glacier_chest"
+      },
+      "pg_case": "quest_catalogue_chests_qchk6_the_ice_islands_use_replay_and_refusal",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.u8_0.the_ice_islands.formorgar_glacier_skeleton",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/u8_0/the_ice_islands/formorgar_glacier_skeleton"
+      },
+      "recipe_digest": "sha256:3585afc0eec160db5e42b9f54ba74a459fe40d4c7d08e25b0f268cca7750c8fd",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.quest.u8_0.the_ice_islands.formorgar_glacier_skeleton"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.u8_0.the_ice_islands.formorgar_glacier_skeleton"
+      },
+      "pg_case": "quest_catalogue_chests_qchk6_the_ice_islands_use_replay_and_refusal",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

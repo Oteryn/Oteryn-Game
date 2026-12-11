@@ -518,3 +518,57 @@ fn dismiss_screen_messages_clears_projected_speech() -> Result<(), Box<dyn std::
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn audit_lane02_potion_use_draws_speech_in_the_world()
+-> Result<(), Box<dyn std::error::Error>> {
+    use super::{HostOwner, SpeechBubbles, WorldViewport, project};
+    use crate::play::{PlayView, play_channel};
+    use bevy::{asset::AssetPlugin, prelude::*, window::PrimaryWindow};
+    use oteryn_renderer::TileCoord;
+
+    let mut owner = HostOwner::new(None)?;
+    let (link, _, outbox) = play_channel();
+    owner.play = Some(crate::bevy_shell::owner::ActivePlay {
+        view: PlayView::new(TileCoord::new(100, 100), 7, &[])?,
+        link,
+    });
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .insert_non_send(owner)
+        .init_resource::<Time>()
+        .init_resource::<WorldViewport>()
+        .init_resource::<SpeechBubbles>()
+        .add_systems(Startup, crate::bevy_shell::ui::setup)
+        .add_systems(Update, project);
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    app.update();
+    outbox
+        .bevy_potion_receipt(ActorPosition {
+            x: 100,
+            y: 100,
+            floor: 7,
+        })
+        .await?;
+    app.update();
+    assert!(
+        app.world_mut()
+            .query::<&Text2d>()
+            .iter(app.world())
+            .any(|text| text.0 == "Aaaah..."),
+        "the committed use receipt should draw local speech"
+    );
+    let owner = app.world().non_send::<HostOwner>();
+    assert!(
+        owner
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .take_window_notices()
+            .is_empty()
+    );
+    Ok(())
+}

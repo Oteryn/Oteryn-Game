@@ -192,6 +192,30 @@ mod tests {
     use oteryn_gameplay_quests::quest::task_board::full::BountyTask;
 
     #[test]
+    fn task_board_preserves_pre_winter_dust_from_a_saved_offer() -> Result<(), serde_json::Error> {
+        let mut board = TaskBoardData::default();
+        board.bounty.state = BountyStatus::Active;
+        board.bounty.active = Some(BountyTask {
+            content_generation: None,
+            rarity_bonus_raised_grade: None,
+            elite: true,
+            dust: 40,
+            race: "oteryn:creature.rat".to_owned(),
+            required: 3,
+            current: 2,
+            experience: 48_000,
+            points: 24,
+            grade: 3,
+            difficulty: 0,
+            slot: 0,
+        });
+        let reloaded = serde_json::from_slice(&serde_json::to_vec(&board)?)?;
+        let snapshot = BountyTalismanSnapshot::from_board(&reloaded, &BTreeMap::new(), false);
+        assert_eq!(snapshot.completion_dust("oteryn:creature.rat"), 40);
+        Ok(())
+    }
+
+    #[test]
     fn talisman_requires_equipped_extra_slot_and_active_matching_bounty() -> Result<(), &'static str>
     {
         let mut board = TaskBoardData::default();
@@ -208,6 +232,8 @@ mod tests {
         );
         board.bounty.state = BountyStatus::Active;
         board.bounty.active = Some(BountyTask {
+            content_generation: None,
+            rarity_bonus_raised_grade: None,
             elite: false,
             dust: 0,
             race: "oteryn:creature.rat".to_owned(),

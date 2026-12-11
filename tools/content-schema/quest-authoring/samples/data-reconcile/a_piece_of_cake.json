@@ -1,0 +1,1039 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.a_piece_of_cake",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "crystalserver:interaction/a_piece_of_cake/actions_cake_bite",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/otherwise/1/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/otherwise/1/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/otherwise/1/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/otherwise/1/otherwise/0/otherwise/0/otherwise/2/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2",
+              "/unresolved/3",
+              "/unresolved/4",
+              "/unresolved/5",
+              "/unresolved/6",
+              "/unresolved/7"
+            ],
+            "semantics": {
+              "stage": 2,
+              "floor_z": 7,
+              "edible_item_ids": [
+                12085,
+                12086
+              ],
+              "maximum_bites_per_player_per_window": 12,
+              "bite_cooldown_seconds": 90,
+              "bites_required_per_layer": 1116,
+              "window_seconds": 1800,
+              "player_storage": {
+                "BitesThisWindow": 43231,
+                "LastBiteAt": 43232,
+                "BitesWindowStart": 43233
+              },
+              "operation": "Reject unless the world is in stage 2. Open a window if inactive, resetting layer progress and storing the start and end timestamps. Require an item on the eating floor. When the stored player window differs from the global one, synchronize its start time and reset the player bite count to zero. Reject players whose positive last-bite timestamp is less than 90 seconds old, players with at least 12 bites in the window, and nonedible items. On success write the current bite time and increment the player count. Increment world layer progress from a default of zero, store the removed tile coordinates and ID under removedTile:<progress>, remove one item, and save the progress. Broadcast progress every 100 bites and at or above the goal, capping the displayed numerator at the goal."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 30
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 38
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 43
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 47
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 48
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 50
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 52
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 54
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 55
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 60
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 61
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 42
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 52
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 68
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 110
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 112
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 113
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 114
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 128
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 144
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 364
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 508
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 539
+              }
+            ]
+          },
+          {
+            "interaction_id": "crystalserver:interaction/a_piece_of_cake/movements_cake_base_isle",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/otherwise/1/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "step_item_ids": [
+                12090,
+                12091,
+                12092,
+                12093,
+                12094,
+                12095
+              ],
+              "operation": "On player step-in, grant Cake Conqueror if absent. Return unless world stage is 3. In stage 3, grant I Did My Part if absent. If the current errand is not armed and fewer than five cities were visited, set stepIsleArmed true and save the errand in the player a_piece_of_cake KV scope under brutusErrand. The helper resets an errand that is missing or belongs to a different run."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_cake_base_isle.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_cake_base_isle.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_cake_base_isle.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_cake_base_isle.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_cake_base_isle.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_cake_base_isle.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_cake_base_isle.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_cake_base_isle.lua",
+                "line": 27
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_cake_base_isle.lua",
+                "line": 37
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 74
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 77
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 90
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 95
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 514
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 539
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/a_piece_of_cake/movements_cake_base_isle.lua",
+              "line": 11
+            }
+          },
+          {
+            "interaction_id": "crystalserver:interaction/a_piece_of_cake/movements_extraction_spot",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "city_by_action_id": {
+                "43910": "Carlin",
+                "43911": "Thais",
+                "43912": "Edron",
+                "43913": "Darashia",
+                "43914": "Liberty Bay"
+              },
+              "monster_name": "Cake Golem",
+              "maximum_visits": 5,
+              "golem_lure_goal": 200,
+              "operation": "Return when the item action ID has no configured city. A Cake Golem routes to the lure helper. In stage 1 below the goal, that helper increments the world lure count, removes the golem, broadcasts every 20 lures or at the goal and checks whether both collection goals permit stage 2. A player in stage 3 routes to the errand helper, which registers a new city only while armed and below five visits. On success it appends the city, clears the armed flag and saves the errand."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 31
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 35
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 40
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 42
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 46
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 51
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 53
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 56
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 61
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 68
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 70
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 80
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 85
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 86
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 90
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 91
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 193
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 374
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 380
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 522
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+              "line": 79
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+        "line": 6
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "crystalserver:interaction/a_piece_of_cake/actions_cake_bite",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/otherwise/1/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/otherwise/1/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/otherwise/1/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/otherwise/1/otherwise/0/otherwise/0/otherwise/2/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2",
+              "/unresolved/3",
+              "/unresolved/4",
+              "/unresolved/5",
+              "/unresolved/6",
+              "/unresolved/7"
+            ],
+            "semantics": {
+              "stage": 2,
+              "floor_z": 7,
+              "edible_item_ids": [
+                12085,
+                12086
+              ],
+              "maximum_bites_per_player_per_window": 12,
+              "bite_cooldown_seconds": 90,
+              "bites_required_per_layer": 1116,
+              "window_seconds": 1800,
+              "player_storage": {
+                "BitesThisWindow": 43231,
+                "LastBiteAt": 43232,
+                "BitesWindowStart": 43233
+              },
+              "operation": "Reject unless the world is in stage 2. Open a window if inactive, resetting layer progress and storing the start and end timestamps. Require an item on the eating floor. When the stored player window differs from the global one, synchronize its start time and reset the player bite count to zero. Reject players whose positive last-bite timestamp is less than 90 seconds old, players with at least 12 bites in the window, and nonedible items. On success write the current bite time and increment the player count. Increment world layer progress from a default of zero, store the removed tile coordinates and ID under removedTile:<progress>, remove one item, and save the progress. Broadcast progress every 100 bites and at or above the goal, capping the displayed numerator at the goal."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 30
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 38
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 43
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 47
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 48
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 50
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 52
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 54
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 55
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 60
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+                "line": 61
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 42
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 52
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 68
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 110
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 112
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 113
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 114
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 128
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 144
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 364
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 508
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 539
+              }
+            ]
+          },
+          {
+            "interaction_id": "crystalserver:interaction/a_piece_of_cake/movements_cake_base_isle",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/otherwise/1/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "step_item_ids": [
+                12090,
+                12091,
+                12092,
+                12093,
+                12094,
+                12095
+              ],
+              "operation": "On player step-in, grant Cake Conqueror if absent. Return unless world stage is 3. In stage 3, grant I Did My Part if absent. If the current errand is not armed and fewer than five cities were visited, set stepIsleArmed true and save the errand in the player a_piece_of_cake KV scope under brutusErrand. The helper resets an errand that is missing or belongs to a different run."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_cake_base_isle.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_cake_base_isle.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_cake_base_isle.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_cake_base_isle.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_cake_base_isle.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_cake_base_isle.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_cake_base_isle.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_cake_base_isle.lua",
+                "line": 27
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_cake_base_isle.lua",
+                "line": 37
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 74
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 77
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 90
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 95
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 514
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 539
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/a_piece_of_cake/movements_cake_base_isle.lua",
+              "line": 11
+            }
+          },
+          {
+            "interaction_id": "crystalserver:interaction/a_piece_of_cake/movements_extraction_spot",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "city_by_action_id": {
+                "43910": "Carlin",
+                "43911": "Thais",
+                "43912": "Edron",
+                "43913": "Darashia",
+                "43914": "Liberty Bay"
+              },
+              "monster_name": "Cake Golem",
+              "maximum_visits": 5,
+              "golem_lure_goal": 200,
+              "operation": "Return when the item action ID has no configured city. A Cake Golem routes to the lure helper. In stage 1 below the goal, that helper increments the world lure count, removes the golem, broadcasts every 20 lures or at the goal and checks whether both collection goals permit stage 2. A player in stage 3 routes to the errand helper, which registers a new city only while armed and below five visits. On success it appends the city, clears the armed flag and saves the errand."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 31
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 35
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 40
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 42
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 46
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 51
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 53
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 56
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 61
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 68
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 70
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 80
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 85
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 86
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 90
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+                "line": 91
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 193
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 374
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 380
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/lib/a_piece_of_cake_config.lua",
+                "line": 522
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/a_piece_of_cake/movements_extraction_spot.lua",
+              "line": 79
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/a_piece_of_cake/actions_cake_bite.lua",
+        "line": 6
+      }
+    }
+  ],
+  "unresolved": []
+}

@@ -111,6 +111,23 @@ pub(super) mod postgres_tests;
         self.commit()
         self.assertIsNone(self.select(base))
 
+    def test_admin_contract_change_selects_agent_postgres_library(self):
+        admin = "oteryn-admin-agent"
+        contracts = "oteryn-admin-contracts"
+        for package, directory in ((admin, "agent"), (contracts, "contracts")):
+            root = self.root / "crates/admin" / directory
+            self.metadata["workspace_members"].append(package)
+            # Even a change to an admin package with no agent dependency edge
+            # must select the agent's PostgreSQL cases.
+            self.metadata["packages"].append({
+                "id": package, "name": package, "manifest_path": str(root / "Cargo.toml"),
+                "dependencies": [], "targets": [{"src_path": str(root / "src/lib.rs")}],
+            })
+        base = self.commit()
+        self.write("crates/admin/contracts/src/lib.rs", "pub fn changed() {}\n")
+        self.commit()
+        self.assertEqual(self.select(base), [admin, contracts])
+
     def test_existing_cfg_test_scenarios_and_fixtures_select_only_dispatch(self):
         self.write("tools/ci/pg_test_durations.json", '{"special_potions::scenario": 42}\n')
         base = self.commit()

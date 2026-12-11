@@ -2917,7 +2917,7 @@
                     }
                   },
                   "defense": 60,
-                  "display_name": "Eradicator2",
+                  "display_name": "Eradicator",
                   "flags": {
                     "attackable": true,
                     "health_hidden": false,
@@ -3677,7 +3677,7 @@
                 }
               },
               "defense": 60,
-              "display_name": "Eradicator2",
+              "display_name": "Eradicator",
               "flags": {
                 "attackable": true,
                 "health_hidden": false,
@@ -3768,6 +3768,7 @@
           "revision": "definition-r1"
         }
       },
+      "registration_name": "Eradicator2",
       "source_item_abilities": [
         {
           "data": {
@@ -26682,7 +26683,7 @@
               }
             },
             "defense": 60,
-            "display_name": "Eradicator2",
+            "display_name": "Eradicator",
             "flags": {
               "attackable": true,
               "health_hidden": false,
@@ -48392,7 +48393,7 @@
     }
   ],
   "schema": "OTERYN_NATIVE_MONSTER_CALLBACKS/v1",
-  "source_definitions_sha256": "e7a29ed5a7646a7285149fd8836259542ad488465e6c0225976656789873915e",
+  "source_definitions_sha256": "7514075fe60b6efeae2f884f661670d79d0037dbd58e7785c379b501d779f8ec",
   "source_events": [
     {
       "name": "OutburstCharge",

@@ -26,6 +26,7 @@ impl DurabilityRoot {
              WHERE g.environment=$1 AND g.character_id=encode($2,'hex')::uuid \
                AND g.activation_sha256=$3 AND r.roster_sha256=$4 \
                AND g.group_id=CASE r.role WHEN 'GM' THEN 4 WHEN 'SENIOR_GM' THEN 5 WHEN 'ADMIN' THEN 6 END \
+               AND game_adm_g10_native_principal_allowed(g.environment,g.principal,g.character_id,$3,$4) \
              ORDER BY g.group_id DESC LIMIT 1 FOR SHARE OF g,h",
         )
         .bind(trust.environment())
@@ -35,6 +36,37 @@ impl DurabilityRoot {
         .fetch_optional(tx)
         .await?;
         u8::try_from(group.unwrap_or(0)).map_err(|_| DurabilityError::InvalidStoredState)
+    }
+
+    /// An acknowledged session flag can conceal a recipient across nodes. Local
+    /// staff trust is still required when granting the sender a visibility exemption.
+    pub(crate) async fn staff_ghost_in_transaction(
+        tx: &mut PgConnection,
+        character: crate::domain::CharacterId,
+        session: &[u8],
+    ) -> Result<bool, DurabilityError> {
+        let ghost = sqlx::query_scalar(
+            "SELECT EXISTS(
+                SELECT 1 FROM game_staff_actor_flags f
+                JOIN game_staff_character_groups g
+                  ON g.environment=f.environment AND g.character_id=f.character_id
+                JOIN game_staff_control_heads h
+                  ON h.environment=g.environment AND h.activation_sha256=g.activation_sha256
+                JOIN game_staff_rosters r
+                  ON r.environment=g.environment AND r.activation_sha256=g.activation_sha256
+                 AND r.principal=g.principal
+                WHERE f.character_id=encode($1,'hex')::uuid
+                  AND f.game_session_id=encode($2,'hex')::uuid AND f.ghost
+                  AND g.group_id=CASE r.role WHEN 'GM' THEN 4 WHEN 'SENIOR_GM' THEN 5 WHEN 'ADMIN' THEN 6 END
+                  AND game_adm_g10_native_principal_allowed(g.environment,g.principal,g.character_id,
+                                                           g.activation_sha256,r.roster_sha256)
+            )",
+        )
+        .bind(character.as_bytes().as_slice())
+        .bind(session)
+        .fetch_one(tx)
+        .await?;
+        Ok(ghost)
     }
 
     pub async fn staff_live_status(
@@ -66,7 +98,7 @@ impl DurabilityRoot {
         wait: bool,
     ) -> Result<StaffLiveStatus, DurabilityError> {
         self.with_staff_fence(authority, node, fence, wait, |tx, fence, environment, activation| Box::pin(async move {
-            let row = sqlx::query("SELECT EXISTS(SELECT 1 FROM game_staff_bans b JOIN game_character_roots c ON c.account_id=b.account_id WHERE c.character_id=encode($1,'hex')::uuid AND ($3::text IS NULL OR b.environment=$3) AND b.lifted_at_ms IS NULL AND b.starts_at_ms<=floor(extract(epoch FROM clock_timestamp())*1000)::bigint AND b.ends_at_ms>floor(extract(epoch FROM clock_timestamp())*1000)::bigint) AS banned, EXISTS(SELECT 1 FROM game_staff_disconnects d WHERE ($3::text IS NULL OR d.environment=$3) AND (d.game_session_id=encode($2,'hex')::uuid OR EXISTS(SELECT 1 FROM game_activity_runtime_returns a WHERE a.destination_game_session_id=encode($2,'hex')::uuid AND a.source_game_session_id=d.game_session_id))) OR game_security_session_revoked(encode($2,'hex')::uuid) AS kicked, EXISTS(SELECT 1 FROM game_staff_actor_flags f WHERE f.game_session_id=encode($2,'hex')::uuid AND f.character_id=encode($1,'hex')::uuid AND ($3::text IS NULL OR f.environment=$3) AND f.ghost) AS ghost, EXISTS(SELECT 1 FROM game_staff_actor_flags f WHERE f.game_session_id=encode($2,'hex')::uuid AND f.character_id=encode($1,'hex')::uuid AND ($3::text IS NULL OR f.environment=$3) AND f.invisible) AS invisible, COALESCE((SELECT g.group_id FROM game_staff_character_groups g JOIN game_staff_control_heads h ON h.environment=g.environment AND h.activation_sha256=g.activation_sha256 WHERE g.character_id=encode($1,'hex')::uuid AND ($3::text IS NULL OR g.environment=$3) AND $4::text IS NOT NULL AND g.activation_sha256=$4 ORDER BY g.group_id DESC LIMIT 1),0)::smallint AS staff_group")
+            let row = sqlx::query("SELECT game_admin_enforcement_banned((SELECT account_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid),encode($1,'hex')::uuid) OR EXISTS(SELECT 1 FROM game_staff_bans b JOIN game_character_roots c ON c.account_id=b.account_id WHERE c.character_id=encode($1,'hex')::uuid AND ($3::text IS NULL OR b.environment=$3) AND b.lifted_at_ms IS NULL AND b.starts_at_ms<=floor(extract(epoch FROM clock_timestamp())*1000)::bigint AND b.ends_at_ms>floor(extract(epoch FROM clock_timestamp())*1000)::bigint) AS banned, EXISTS(SELECT 1 FROM game_staff_disconnects d WHERE ($3::text IS NULL OR d.environment=$3) AND (d.game_session_id=encode($2,'hex')::uuid OR EXISTS(SELECT 1 FROM game_activity_runtime_returns a WHERE a.destination_game_session_id=encode($2,'hex')::uuid AND a.source_game_session_id=d.game_session_id))) OR game_security_session_revoked(encode($2,'hex')::uuid) AS kicked, EXISTS(SELECT 1 FROM game_staff_actor_flags f WHERE f.game_session_id=encode($2,'hex')::uuid AND f.character_id=encode($1,'hex')::uuid AND ($3::text IS NULL OR f.environment=$3) AND f.ghost) AS ghost, EXISTS(SELECT 1 FROM game_staff_actor_flags f WHERE f.game_session_id=encode($2,'hex')::uuid AND f.character_id=encode($1,'hex')::uuid AND ($3::text IS NULL OR f.environment=$3) AND f.invisible) AS invisible, COALESCE((SELECT g.group_id FROM game_staff_character_groups g JOIN game_staff_control_heads h ON h.environment=g.environment AND h.activation_sha256=g.activation_sha256 JOIN game_staff_rosters sr ON sr.environment=g.environment AND sr.activation_sha256=g.activation_sha256 AND sr.principal=g.principal WHERE g.character_id=encode($1,'hex')::uuid AND ($3::text IS NULL OR g.environment=$3) AND $4::text IS NOT NULL AND g.activation_sha256=$4 AND game_adm_g10_native_principal_allowed(g.environment,g.principal,g.character_id,$4,sr.roster_sha256) ORDER BY g.group_id DESC LIMIT 1),0)::smallint AS staff_group")
                 .bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice())
                 .bind(environment).bind(activation).fetch_one(tx).await?;
             let group = u8::try_from(row.try_get::<i16,_>("staff_group")?).map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -98,7 +130,7 @@ impl DurabilityRoot {
             .map(|trust| trust.current_roster().to_owned());
         self.with_staff_tools_fence(authority,node,fence,move |tx,fence,environment,activation| Box::pin(async move {
             let (Some(environment),Some(activation),Some(roster))=(environment,activation,roster) else { return Ok(false); };
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_staff_character_groups g JOIN game_staff_control_heads h ON h.environment=g.environment JOIN game_staff_rosters r ON r.environment=g.environment AND r.activation_sha256=g.activation_sha256 AND r.principal=g.principal WHERE g.environment=$1 AND g.character_id=encode($2,'hex')::uuid AND g.principal=$3 AND g.activation_sha256=$4 AND h.activation_sha256=$4 AND r.roster_sha256=$5 AND g.group_id>=$6 AND g.group_id=CASE r.role WHEN 'GM' THEN 4 WHEN 'SENIOR_GM' THEN 5 WHEN 'ADMIN' THEN 6 END)")
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_staff_character_groups g JOIN game_staff_control_heads h ON h.environment=g.environment JOIN game_staff_rosters r ON r.environment=g.environment AND r.activation_sha256=g.activation_sha256 AND r.principal=g.principal WHERE g.environment=$1 AND g.character_id=encode($2,'hex')::uuid AND g.principal=$3 AND g.activation_sha256=$4 AND h.activation_sha256=$4 AND r.roster_sha256=$5 AND g.group_id>=$6 AND g.group_id=CASE r.role WHEN 'GM' THEN 4 WHEN 'SENIOR_GM' THEN 5 WHEN 'ADMIN' THEN 6 END AND game_adm_g10_native_principal_allowed(g.environment,g.principal,g.character_id,$4,$5))")
                 .bind(environment).bind(fence.character_id.as_bytes().as_slice()).bind(principal).bind(activation).bind(roster)
                 .bind(i16::from(minimum_group)).fetch_one(tx).await.map_err(Into::into)
         })).await
@@ -137,7 +169,7 @@ impl DurabilityRoot {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
-            let banned = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_staff_bans WHERE account_id=encode($1,'hex')::uuid AND ($2::text IS NULL OR environment=$2) AND lifted_at_ms IS NULL AND starts_at_ms<=floor(extract(epoch FROM clock_timestamp())*1000)::bigint AND ends_at_ms>floor(extract(epoch FROM clock_timestamp())*1000)::bigint)")
+            let banned = sqlx::query_scalar("SELECT game_admin_enforcement_banned(encode($1,'hex')::uuid,NULL) OR EXISTS(SELECT 1 FROM game_staff_bans WHERE account_id=encode($1,'hex')::uuid AND ($2::text IS NULL OR environment=$2) AND lifted_at_ms IS NULL AND starts_at_ms<=floor(extract(epoch FROM clock_timestamp())*1000)::bigint AND ends_at_ms>floor(extract(epoch FROM clock_timestamp())*1000)::bigint)")
                 .bind(account.as_bytes().as_slice()).bind(environment).fetch_one(&mut *tx).await?;
             commit_semantic_read(tx, deadline).await?;
             Ok(banned)

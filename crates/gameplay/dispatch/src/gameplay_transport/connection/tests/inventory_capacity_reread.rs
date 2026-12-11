@@ -75,20 +75,31 @@ impl FreshAdmissionAuthority for RereadAuthority {
         _: ExactActorRef,
         _: UseCommand,
         _: Request,
-    ) -> Option<ItemMoveOutcome> {
-        Some(ItemMoveOutcome::Moved)
+    ) -> Result<
+        crate::gameplay_transport::ReceiptOutcome<ItemMoveOutcome>,
+        crate::durability::HolderBusy,
+    > {
+        Ok(crate::gameplay_transport::ReceiptOutcome::Committed(
+            ItemMoveOutcome::Moved,
+        ))
     }
 
     async fn committed_equipment_move(
         &self,
         _: ExactActorRef,
         _: UseCommand,
-    ) -> Option<EquipmentMoveReplay> {
-        Some(EquipmentMoveReplay::Absent)
+    ) -> crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>
+    {
+        crate::gameplay_transport::ReceiptOutcome::not_issued()
     }
 
-    async fn committed_loop_move(&self, _: ExactActorRef, _: UseCommand) -> Option<LoopMoveReplay> {
-        Some(LoopMoveReplay::Absent)
+    async fn committed_loop_move(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+    ) -> crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>
+    {
+        crate::gameplay_transport::ReceiptOutcome::not_issued()
     }
 
     async fn stash(

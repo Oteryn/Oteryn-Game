@@ -1,0 +1,381 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "oteryn:creature.furious_morshabaal",
+        "revision": "definition-r1"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "oteryn:behavior.furious_morshabaal",
+        "revision": "definition-r1"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "oteryn:presentation.furious_morshabaal",
+        "revision": "definition-r1"
+      },
+      "display_name": "Furious Morshabaal",
+      "inspection": {
+        "description": "Furious Morshabaal"
+      },
+      "stats": {
+        "max_health": 1000000,
+        "initial_health": 1000000,
+        "experience": 0,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "resistances": [
+        {"damage_type": "energy", "reduction_percent": {"numerator": 50, "denominator": 1}}
+      ],
+      "immunities": {
+        "conditions": [
+          "paralyze"
+        ],
+        "damage_types": []
+      },
+      "damage_reflection": [],
+      "healing_from_damage": []
+    },
+    "behavior": {
+      "identity": {
+        "key": "oteryn:behavior.furious_morshabaal",
+        "revision": "definition-r1"
+      },
+      "movement": {
+        "pushable": false,
+        "push_items": true,
+        "field_permissions": {
+          "energy": true,
+          "fire": true,
+          "poison": true
+        },
+        "can_walk": true,
+        "pass_through": false,
+        "push_creatures": false
+      },
+      "targeting": {
+        "sense_invisible": true,
+        "hostile": true,
+        "can_target": true,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "flee_health": 0
+      },
+      "attacks": [
+        {"ability": {"family": "Ability", "key": "oteryn:ability.creature.furious_morshabaal.ability-1", "revision": "definition-r1"}, "interval_ms": 2000, "chance_percent": 100}
+      ],
+      "event_bindings": [],
+      "defenses": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "oteryn:presentation.furious_morshabaal",
+        "revision": "definition-r1"
+      },
+      "appearance": {
+        "selection": "invisible",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {"identity": {"key": "oteryn:ability.creature.furious_morshabaal.ability-1", "revision": "definition-r1"}, "kind": "melee", "range_tiles": 1, "needs_target": true, "needs_direction": false, "effects": [{"family": "Effect", "key": "oteryn:effect.creature.furious_morshabaal.ability-1", "revision": "definition-r1"}]}
+    ],
+    "effects": [
+      {"identity": {"key": "oteryn:effect.creature.furious_morshabaal.ability-1", "revision": "definition-r1"}, "operation": "damage", "damage_type": "physical", "mitigated_by": ["armor", "shield"], "formula": {"family": "Formula", "key": "oteryn:formula.creature.furious_morshabaal.ability-1", "revision": "definition-r1"}}
+    ],
+    "formulas": [
+      {"identity": {"key": "oteryn:formula.creature.furious_morshabaal.ability-1", "revision": "definition-r1"}, "kind": "range", "magnitude": {"minimum": 0, "maximum": 0}}
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "observations": {
+    "client_staticdata": {
+      "match": "absent"
+    },
+    "race_id": 2120,
+    "boss": true,
+    "abilities": [
+      {"name": "Melee", "source_line": 15},
+      {"name": "Reflect Damage", "source_line": 16, "stated_amount": "8300%", "scope": "unspecified"},
+      {"name": "Great Energy Beam", "source_line": 17, "stated_amount": "5500+"},
+      {"name": "Musical Beam", "source_line": 19, "stated_amount": "?"},
+      {"name": "Death Bomb", "source_line": 21, "stated_amount": "?"},
+      {"name": "Fire Explosion", "source_line": 23, "stated_amount": "?"},
+      {"name": "Fire Ball", "source_line": 25, "stated_amount": "1500+"},
+      {"name": "Ice Chain (damage increases for each player hit)", "source_line": 27, "stated_amount": "1500~30000+"}
+    ],
+    "loot_status": "no_loot",
+    "crystal_donor": {
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "path": "data-global/monster",
+      "same_creature_match": false
+    },
+    "completion": {
+      "defaulted_fields": 31,
+      "executable_abilities": [
+        "Melee"
+      ],
+      "evidence_only_abilities": [
+        "Reflect Damage",
+        "Great Energy Beam",
+        "Musical Beam",
+        "Death Bomb",
+        "Fire Explosion",
+        "Fire Ball",
+        "Ice Chain (damage increases for each player hit)"
+      ],
+      "admission_qualified": false
+    }
+  },
+  "fandom_fields": {
+    "name": {
+      "value": "Furious Morshabaal",
+      "line": 2
+    },
+    "actualname": {
+      "value": "Furious Morshabaal",
+      "line": 3
+    },
+    "race_id": {
+      "value": "2120",
+      "line": 52
+    },
+    "implemented": {
+      "value": "12.85.11485",
+      "line": 51
+    },
+    "creatureclass": {
+      "value": "Demons",
+      "line": 10
+    },
+    "primarytype": {
+      "value": "Demon Lords",
+      "line": 11
+    },
+    "spawntype": {
+      "value": "Raid",
+      "line": 12
+    },
+    "isboss": {
+      "value": "yes",
+      "line": 13
+    },
+    "location": {
+      "value": "Morshabaal appears inside a teleporter that spawns at the stone circle in the northwest of [[Edron]], {{Mapper Coords|129.94|123.213|7|3|text=here}}. Only characters of level 150 or higher can enter",
+      "line": 53
+    },
+    "hp": {
+      "value": "1000000",
+      "line": 4
+    },
+    "exp": {
+      "value": "?",
+      "line": 5
+    },
+    "armor": {
+      "value": "?",
+      "line": 6
+    },
+    "summon": {
+      "value": "--",
+      "line": 7
+    },
+    "convince": {
+      "value": "--",
+      "line": 8
+    },
+    "illusionable": {
+      "value": "no",
+      "line": 9
+    },
+    "pushable": {
+      "value": "no",
+      "line": 32
+    },
+    "pushobjects": {
+      "value": "yes",
+      "line": 33
+    },
+    "walksaround": {
+      "value": "--",
+      "line": 34
+    },
+    "walksthrough": {
+      "value": "Energy, Fire, Poison",
+      "line": 35
+    },
+    "paraimmune": {
+      "value": "yes",
+      "line": 36
+    },
+    "senseinvis": {
+      "value": "yes",
+      "line": 37
+    },
+    "usedelements": {
+      "value": "Death, Physical, Ice, Fire, Earth",
+      "line": 30
+    },
+    "maxdmg": {
+      "value": "30000+",
+      "line": 31
+    },
+    "abilities": {
+      "value": "{{Ability List\n| {{Melee|}}\n |{{Ability|Reflect Damage|8300%|?}} \n |{{Ability|Great Energy Beam|5500+|?\n  |scene={{Scene|spell=8sqmbeam|effect=Chain Effect (Grey)|caster=Furious Morshabaal|background=lava_ground|look_direction=east}}}} \n |{{Ability|Musical Beam|?|?\n  |scene={{Scene|spell=8sqmbeam|effect=Red Notes Effect|caster=Furious Morshabaal|background=lava_ground|look_direction=east}}}}\n |{{Ability|Death Bomb|?|?\n  |scene={{Scene|spell=2sqmballself|effect=Death Effect|effect_on_caster=yes|caster=Furious Morshabaal|background=lava_ground|edge_size=32}}}}\n |{{Ability|Fire Explosion|?|fire\n  |scene={{Scene|spell=6sqmballself|effect=Fire Effect|caster=Furious Morshabaal|background=lava_ground}}}}\n |{{Ability|Fire Ball|1500+|?\n  |scene={{Scene|spell=3sqmballtarget|effect=Purple Teleport Effect|missile=Death Missile (Large)|missile_direction=south-east|missile_distance=3/3|caster=Furious Morshabaal|background=lava_ground}}}}\n |{{Ability|Ice Chain (damage increases for each player hit)|1500~30000+|Ice\n  |scene={{Scene|spell=chainadjacent|effect=Ice Explosion Effect|caster=Furious Morshabaal|sprite_1=Target Dummy (Object)|background=lava_ground}}}}\n}}",
+      "line": 14
+    },
+    "loot": {
+      "value": "{{Loot Table}}",
+      "line": 54
+    },
+    "physicalDmgMod": {
+      "value": "50%?",
+      "line": 38
+    },
+    "earthDmgMod": {
+      "value": "50%?",
+      "line": 39
+    },
+    "fireDmgMod": {
+      "value": "50%?",
+      "line": 40
+    },
+    "deathDmgMod": {
+      "value": "50%?",
+      "line": 41
+    },
+    "energyDmgMod": {
+      "value": "50%",
+      "line": 42
+    },
+    "holyDmgMod": {
+      "value": "50%?",
+      "line": 43
+    },
+    "iceDmgMod": {
+      "value": "50%?",
+      "line": 44
+    },
+    "hpDrainDmgMod": {
+      "value": "50%?",
+      "line": 45
+    },
+    "drownDmgMod": {
+      "value": "50%?",
+      "line": 46
+    },
+    "healMod": {
+      "value": "100%?",
+      "line": 47
+    }
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Furious Morshabaal", "page_id": 96361, "revision_id": 1135962, "content_sha256": "3b874de889eca096ab674015eafa9ca0fa686875c0078d75dc423d0b044e765e"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/display_name"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 52, "source_field": "race_id", "kind": "field", "status": "metadata_only", "resolution": "Wiki race ID 2120. The current client has no matching row."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 13, "source_field": "isboss", "kind": "field", "status": "metadata_only", "resolution": "Wiki boss classification. Reward system eligibility is a separate field."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 3, "source_field": "actualname", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 51, "source_field": "implemented", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 10, "source_field": "creatureclass", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 11, "source_field": "primarytype", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 12, "source_field": "spawntype", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 53, "source_field": "location", "kind": "field", "status": "metadata_only", "resolution": "Retained in fandom_fields."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 3, "source_field": "actualname", "kind": "field", "status": "mapped", "resolution": "Archived actualname with its explicit article when present.", "destination": "/monster/creature/inspection/description"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 4, "source_field": "hp", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/stats/max_health"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 9, "source_field": "illusionable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/flags/illusionable"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 7, "source_field": "summon", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/summonable"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 8, "source_field": "convince", "kind": "field", "status": "mapped", "resolution": "Explicit unavailable marker.", "destination": "/monster/creature/summoning/convinceable"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 42, "source_field": "energyDmgMod", "kind": "field", "status": "mapped", "resolution": "Reduction equals 100 minus the stated incoming percentage.", "destination": "/monster/creature/resistances/0"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 36, "source_field": "paraimmune", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/creature/immunities/conditions/0"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 32, "source_field": "pushable", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/movement/pushable"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 33, "source_field": "pushobjects", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/movement/push_items"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 37, "source_field": "senseinvis", "kind": "field", "status": "mapped", "resolution": "Transcribed from the infobox.", "destination": "/monster/behavior/targeting/sense_invisible"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 35, "source_field": "walksthrough", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/energy"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 35, "source_field": "walksthrough", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/fire"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 35, "source_field": "walksthrough", "kind": "field", "status": "mapped", "resolution": "Archive explicitly lists this field as walked through or avoided.", "destination": "/monster/behavior/movement/field_permissions/poison"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 14, "source_field": "abilities", "kind": "field", "status": "metadata_only", "resolution": "Raw clauses retain stated scene geometry, summons and uncertain qualifiers."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 54, "source_field": "loot", "kind": "field", "status": "metadata_only", "resolution": "Source explicitly reports no loot. Empty Loot Table uses the template no-loot text."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 50, "source_field": "initial_health", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The Wiki HP is a single full-health observation, so initialize at the authored maximum.", "destination": "/monster/creature/stats/initial_health"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 4, "source_field": "hp", "kind": "field", "status": "mapped", "resolution": "The authored initial HP is derived from the stated full health.", "destination": "/monster/creature/stats/initial_health"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "experience", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing experience uses the pinned converter fallback.", "destination": "/monster/creature/stats/experience"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "speed", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing speed uses the pinned converter fallback.", "destination": "/monster/creature/stats/speed"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "armor", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing armor uses the pinned converter fallback.", "destination": "/monster/creature/stats/armor"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "defense", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing defense uses the pinned converter fallback.", "destination": "/monster/creature/stats/defense"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 920, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing critical_chance_percent uses the pinned converter fallback.", "destination": "/monster/creature/stats/critical_chance_percent"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter starts with an empty reflection list and requires typed entries to add reflection.", "destination": "/monster/creature/damage_reflection"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter starts with no healing-from-damage responses.", "destination": "/monster/creature/healing_from_damage"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 802, "source_field": "damage_types", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. There is no separate explicit damage-immunity table. Exact 0% damage taken is represented by 100% reduction.", "destination": "/monster/creature/immunities/damage_types"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing attackable takes the converter default.", "destination": "/monster/creature/flags/attackable"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "health_hidden", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing health_hidden takes the converter default.", "destination": "/monster/creature/flags/health_hidden"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 927, "source_field": "is_familiar", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing is_familiar takes the converter default.", "destination": "/monster/creature/summoning/is_familiar"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "can_walk", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing can_walk takes the converter default.", "destination": "/monster/behavior/movement/can_walk"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing pass_through takes the converter default.", "destination": "/monster/behavior/movement/pass_through"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "push_creatures", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing push_creatures takes the converter default.", "destination": "/monster/behavior/movement/push_creatures"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "hostile", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing hostile takes the converter default.", "destination": "/monster/behavior/targeting/hostile"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing can_target takes the converter default.", "destination": "/monster/behavior/targeting/can_target"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing target_distance_tiles takes the converter default.", "destination": "/monster/behavior/targeting/target_distance_tiles"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Missing static_attack_chance_percent takes the converter default.", "destination": "/monster/behavior/targeting/static_attack_chance_percent"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "flee_health", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Absent numeric flee threshold uses runHealth 0. Qualitative red-health observations remain in fandom_fields.", "destination": "/monster/behavior/targeting/flee_health"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter starts with no registered event bindings.", "destination": "/monster/behavior/event_bindings"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1132, "source_field": "selection", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No usable look ID. D24 uses the invisible carrier when outfit fields are absent.", "destination": "/monster/presentation/appearance/selection"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1142, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No evidence of extra appearance bindings.", "destination": "/monster/presentation/appearance/visual_effect_bindings"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1142, "source_field": "level", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No emitted light is stated.", "destination": "/monster/presentation/light/level"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1142, "source_field": "event_bindings", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter starts with no bound audio events.", "destination": "/monster/presentation/audio/event_bindings"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2649, "source_field": "magnitude", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Unspecified or unbounded melee damage uses the converter minDamage and maxDamage defaults of zero.", "destination": "/dependencies/formulas/0/magnitude"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2649, "source_field": "0", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Native melee is a one-tile targeted physical hit.", "destination": "/dependencies/abilities/0"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2649, "source_field": "mitigated_by", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Native melee checks armor and shield.", "destination": "/dependencies/effects/0/mitigated_by"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "chance_percent", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. Melee is normalized to 100% chance.", "destination": "/monster/behavior/attacks/0/chance_percent"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 15, "source_field": "abilities.line.15.1", "kind": "field", "status": "mapped", "resolution": "Typed operation and combat element from the named attack or spell.", "destination": "/dependencies/effects/0"},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 838, "source_field": "interval_ms", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. The converter uses 2000 ms when no cast interval is given.", "destination": "/monster/behavior/attacks/0/interval_ms"},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 16, "source_field": "abilities.line.16.2", "kind": "field", "status": "approved_omission", "resolution": "Source observation retained. D44 leaves mechanics without exact bounds, scheduling capacity, or sufficient typed effect parameters out of the executable projection."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 173, "source_field": "abilities.line.16.2", "kind": "field", "status": "metadata_only", "resolution": "D44 precedent for source-evidenced spell mechanics omitted from executable authoring."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 17, "source_field": "abilities.line.17.3", "kind": "field", "status": "approved_omission", "resolution": "Source observation retained. D44 leaves mechanics without exact bounds, scheduling capacity, or sufficient typed effect parameters out of the executable projection."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 173, "source_field": "abilities.line.17.3", "kind": "field", "status": "metadata_only", "resolution": "D44 precedent for source-evidenced spell mechanics omitted from executable authoring."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 19, "source_field": "abilities.line.19.4", "kind": "field", "status": "approved_omission", "resolution": "Source observation retained. D44 leaves mechanics without exact bounds, scheduling capacity, or sufficient typed effect parameters out of the executable projection."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 173, "source_field": "abilities.line.19.4", "kind": "field", "status": "metadata_only", "resolution": "D44 precedent for source-evidenced spell mechanics omitted from executable authoring."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 21, "source_field": "abilities.line.21.5", "kind": "field", "status": "approved_omission", "resolution": "Source observation retained. D44 leaves mechanics without exact bounds, scheduling capacity, or sufficient typed effect parameters out of the executable projection."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 173, "source_field": "abilities.line.21.5", "kind": "field", "status": "metadata_only", "resolution": "D44 precedent for source-evidenced spell mechanics omitted from executable authoring."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 23, "source_field": "abilities.line.23.6", "kind": "field", "status": "approved_omission", "resolution": "Source observation retained. D44 leaves mechanics without exact bounds, scheduling capacity, or sufficient typed effect parameters out of the executable projection."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 173, "source_field": "abilities.line.23.6", "kind": "field", "status": "metadata_only", "resolution": "D44 precedent for source-evidenced spell mechanics omitted from executable authoring."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 25, "source_field": "abilities.line.25.7", "kind": "field", "status": "approved_omission", "resolution": "Source observation retained. D44 leaves mechanics without exact bounds, scheduling capacity, or sufficient typed effect parameters out of the executable projection."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 173, "source_field": "abilities.line.25.7", "kind": "field", "status": "metadata_only", "resolution": "D44 precedent for source-evidenced spell mechanics omitted from executable authoring."},
+      {"source_index": 0, "source_file": "Furious Morshabaal", "source_line": 27, "source_field": "abilities.line.27.8", "kind": "field", "status": "approved_omission", "resolution": "Source observation retained. D44 leaves mechanics without exact bounds, scheduling capacity, or sufficient typed effect parameters out of the executable projection."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 173, "source_field": "abilities.line.27.8", "kind": "field", "status": "metadata_only", "resolution": "D44 precedent for source-evidenced spell mechanics omitted from executable authoring."},
+      {"source_index": 1, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "defenses", "kind": "field", "status": "mapped", "resolution": "Authoring default or derivation. No executable entries in this group. Source clauses remain in the disposition ledger.", "destination": "/monster/behavior/defenses"}
+    ]
+  },
+  "catalog": {
+    "definitions": [],
+    "assets": []
+  }
+}

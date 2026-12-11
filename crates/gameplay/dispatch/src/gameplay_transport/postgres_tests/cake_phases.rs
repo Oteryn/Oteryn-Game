@@ -91,6 +91,35 @@ fn run_case(achievement: bool) -> TestResult {
                 let command=UseCommand{game_session_id:deps.admitted.game_session_id,command_id:1,item_fence:Some(fence)};
                 assert!(!world.enterable(crate::map::overlay::TilePos{x:33303,y:32070,floor:-7}));
                 assert_eq!(owner.use_world_object(deps.actor,command,one.clone()).await.disposition,UseDisposition::Committed);
+                let original = fence;
+        super::set_receipt_replay_generation(&h.pool, original, original.connection_generation.get() + 1).await?;
+        let blocker = super::lock_character_root(&h.pool).await?;
+                let replay = owner.use_cake_world_object(deps.actor,command,&one).await;
+                let replayed_bite = {
+                    use crate::durability::{cake_event::CakeBite, terrain_tool::{MapMutation, TerrainScope}};
+                    let permit = owner.optional_spell_lane_permit().await.ok_or("cake lane")?;
+                    owner.root.bite_world_cake(&permit, &authority, owner.holder, fence, CakeBite {
+                        command: crate::foundation::CommandRef::new(command.game_session_id, crate::foundation::CommandId::new(command.command_id).map_err(debug)?),
+                        intent: oteryn_protocol_oteryn::world_object::encode_use_intent(&one).map_err(debug)?,
+                        scope: TerrainScope {
+                            map_revision: crate::map::overlay::map_revision(map.overlay.base()),
+                            content_generation: native.source_digest(),
+                            reset_epoch: 1,
+                        },
+                        mutation: MapMutation {
+                            placement: one.placement.clone(),
+                            expected_revision: one.expected_revision.try_into()?,
+                            before: 12085,
+                            after: 0,
+                            decay: Vec::new(),
+                        },
+                        floor: 7,
+                    }).await
+                };
+                blocker.rollback().await?;
+        super::set_receipt_replay_generation(&h.pool, original, original.connection_generation.get()).await?;
+                assert_eq!(replay.ok_or("committed cake receipt")?.disposition,UseDisposition::Committed,"same command replays with the Character root locked");
+                assert_eq!(replayed_bite?.0, UseDisposition::Committed);
                 assert_eq!(owner.use_world_object(deps.actor,command,one).await.disposition,UseDisposition::Committed,"same command replays before resolving the now-hidden source");
                 tokio::time::sleep(std::time::Duration::from_millis(210)).await;
                 assert_eq!(owner.use_world_object(deps.actor,UseCommand{command_id:2,..command},two).await.disposition,UseDisposition::NotPossible,"90-second cooldown is world-owner time");
@@ -105,6 +134,12 @@ fn run_case(achievement: bool) -> TestResult {
                 let decoded=oteryn_protocol_oteryn::world_map::decode_world_map_snapshot(&snapshot.payload).map_err(debug)?;
                 let eaten=decoded.tiles.iter().find(|tile|tile.position.x==33303&&tile.position.y==32070).ok_or("eaten tile")?;
                 assert_eq!(eaten.items.len(),1,"native client sees ground after the source cake is eaten");
+                super::receipt_all_use_fixtures::fail_route_receipt_reads(&h).await?;
+                let refusal = owner
+                    .use_cake_world_object(deps.actor, UseCommand { command_id: 3, ..command }, &target(second)?)
+                    .await
+                    .ok_or("cake receipt read refusal")?;
+                assert_eq!(refusal.disposition, UseDisposition::Rejected);
             }
             h.cleanup().await?;
             eprintln!("W05D_CAKE_PHASE_POSTGRES_COMPLETED native_bite_world_receipt_replay_cooldown_collision_projection elapsed={:?}",started.elapsed());

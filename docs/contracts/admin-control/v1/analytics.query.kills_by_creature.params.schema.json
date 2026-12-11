@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "KillsByCreatureParams",
+  "type": "object",
+  "properties": {
+    "from": {
+      "type": "string"
+    },
+    "grain": {
+      "$ref": "#/$defs/KillGrain"
+    },
+    "params": {
+      "$ref": "#/$defs/KillsByCreatureFilters"
+    },
+    "query_id": {
+      "$ref": "#/$defs/KillsByCreatureId"
+    },
+    "to": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "query_id",
+    "params",
+    "from",
+    "to",
+    "grain"
+  ],
+  "$defs": {
+    "CreatureTypeId": {
+      "type": "string",
+      "maxLength": 255,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9:._/-]+$"
+    },
+    "KillGrain": {
+      "type": "string",
+      "enum": [
+        "day"
+      ]
+    },
+    "KillsByCreatureFilters": {
+      "type": "object",
+      "properties": {
+        "creature_type_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CreatureTypeId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "KillsByCreatureId": {
+      "type": "string",
+      "enum": [
+        "kills_by_creature"
+      ]
+    }
+  }
+}

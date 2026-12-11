@@ -143,6 +143,36 @@ impl DurabilityRoot {
             .await?
     }
 
+    /// Retrieve a registration only while its generation is the active reconciled generation.
+    pub async fn read_current_premium_store_registration(
+        &self,
+        operation: [u8; 16],
+    ) -> Result<Option<(String, String, i64)>, StoreDurabilityError> {
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let registration = sqlx::query_as(
+                        "SELECT encode(p.binding_digest,'hex'),p.recovery_generation::text,p.decided_at
+                         FROM game_store_premium_registrations p
+                         JOIN (
+                             SELECT recovery_generation,reconciled_at
+                             FROM game_character_recovery_admissions
+                             ORDER BY recovery_generation DESC LIMIT 1
+                         ) current_admission USING(recovery_generation)
+                         WHERE p.operation_id=encode($1,'hex')::uuid
+                           AND current_admission.reconciled_at IS NOT NULL",
+                    )
+                    .bind(operation.as_slice())
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok(registration))
+                })
+            })
+            .await?
+    }
+
     /// Read committed delivery evidence even after the outbox was acknowledged.
     pub async fn read_retained_store_delivery(
         &self,
@@ -198,6 +228,34 @@ impl DurabilityRoot {
                 })
             })
             .await?
+    }
+
+    /// Resolve a freshly discovered claim against its exact Game delivery.
+    /// Registration is left to the retrieval transaction or the outbox worker.
+    pub async fn read_store_claim_item(
+        &self,
+        account: [u8; 16],
+        character: [u8; 16],
+        world: [u8; 16],
+        entitlement: String,
+        delivery: [u8; 16],
+        operation: [u8; 16],
+    ) -> Result<Option<[u8; 16]>, StoreDurabilityError> {
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            let item: Option<sqlx::types::Uuid> = sqlx::query_scalar(
+                "SELECT r.item_instance_id FROM store_delivery_receipts r
+                 LEFT JOIN game_store_claim_operations c ON c.delivery_operation_id=r.operation_id
+                 WHERE r.operation_id=encode($1,'hex')::uuid AND r.account_id=encode($2,'hex')::uuid
+                   AND r.character_id=encode($3,'hex')::uuid AND r.world_id=encode($4,'hex')::uuid
+                   AND r.fulfilment_unit_id=$5 AND r.item_instance_id IS NOT NULL
+                   AND (c.claim_operation_id IS NULL OR c.claim_operation_id=encode($6,'hex')::uuid)",
+            ).bind(delivery.as_slice()).bind(account.as_slice()).bind(character.as_slice())
+                .bind(world.as_slice()).bind(entitlement).bind(operation.as_slice())
+                .fetch_optional(&mut *tx).await?;
+            commit_semantic_read(tx, deadline).await?;
+            Ok(item.map(|item| *item.as_bytes()))
+        })).await.map_err(Into::into)
     }
 
     /// Find the exact Player-bound Store item named by the entitlement.

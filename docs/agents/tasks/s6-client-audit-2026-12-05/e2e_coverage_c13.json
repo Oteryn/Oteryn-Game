@@ -1,0 +1,73 @@
+[
+ {
+  "id": "L11-155",
+  "test": "oteryn_client::play::tests::feature_0031_tutorial_notices::notices_present_once_and_only_persistent_warning_replays_after_reconnect",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Protocol-encoded transient notice and persistent countdown traverse the play reducer across a fresh connection."
+ },
+ {
+  "id": "L12-179",
+  "result": "blocked",
+  "note": "no production-entry test: Cancel assertions omit the open draft and dialog state"
+ },
+ {
+  "id": "L12-188",
+  "test": "oteryn_client::bevy_shell::game_ui::hud::status_icons::tests::activity_scope_handoff_clears_delayed_supplemental_status",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The HUD projection is driven before and after the owning play generation closes."
+ },
+ {
+  "id": "L12-197",
+  "test": "oteryn_client::bevy_shell::game_ui::feature_dialogs::banner_queue::tests::banner_and_notice_queue_expires_transients_without_reconnect_duplicates",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Real banner feed/project systems cross expiry boundaries and disconnect cleanup."
+ },
+ {
+  "id": "L12-199",
+  "test": null,
+  "result": "blocked",
+  "note": "hollow test installed its own post-refusal outfit panel"
+ },
+ {
+  "id": "L13-246",
+  "test": "oteryn_client::play::tests::feature_0006_world_spatial_entities::creature_light_updates_are_addressed_but_delayed_stale_frame_overwrites_newer_light_observed_defect_l13_246",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Build-gate-safe assertion records that an unsequenced delayed presentation overwrites the newer creature light."
+ },
+ {
+  "id": "L13-264",
+  "test": "oteryn_client::play::tests::feature_0199_cyclopedia_character::donor_offence_sentinels_have_one_label_and_unit",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Command 388 and its encoded combat reply traverse the real cyclopedia adapter."
+ },
+ {
+  "id": "L13-265",
+  "test": "oteryn_client::play::tests::feature_0199_cyclopedia_character::donor_defence_sentinels_have_one_label_and_unit",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Command 388 and its encoded combat reply traverse the real cyclopedia adapter."
+ },
+ {
+  "id": "L13-266",
+  "test": "oteryn_client::play::tests::feature_0199_cyclopedia_character::donor_miscellaneous_sentinels_have_one_label_and_unit",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Command 388 and its encoded combat reply traverse the real cyclopedia adapter."
+ },
+ {
+  "id": "L13-291",
+  "test": "oteryn_client::bevy_shell::game_ui::feature_dialogs::tests::crystal_fyi_origins_present_exactly_once_in_foreground",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. A real encoded server dialog is decoded and projected by the feature-dialog builder."
+ },
+ {
+  "id": "L13-295",
+  "test": "oteryn_client::bevy_shell::game_ui::feature_dialogs::tests::crystal_forced_dialogs_preserve_exact_content_and_terminal_control",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. A real encoded forced server dialog is decoded and projected with its exact terminal control."
+ },
+ {
+  "id": "L01-001",
+  "test": null,
+  "result": "uncovered",
+  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
+ }
+]

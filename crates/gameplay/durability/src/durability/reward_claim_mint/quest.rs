@@ -537,6 +537,12 @@ pub(crate) async fn apply(
     } else {
         callback
     };
+    if callback.npc == "oteryn:npc.frosty"
+        && callback.mount.is_some()
+        && !super::super::world_event::winterlight_active(tx, fence.runtime_scope.world_id()).await?
+    {
+        return Ok(Err(QuestRefusal::StageMismatch));
+    }
     // Crystal places Gnomally's equipment while the payment still occupies its slots.
     // A missing payment rolls the mint back in this same fenced transaction.
     let equipment_exchange = callback.npc == "oteryn:npc.gnomally" && callback.give.is_some();
@@ -559,6 +565,16 @@ pub(crate) async fn apply(
         return Ok(Err(QuestRefusal::StageMismatch));
     }
     let mut grant_keys = Vec::new();
+    if let Some(mount) = &callback.mount {
+        let Some(_) = super::super::quest_mount_rewards::grant_mount(
+            tx, fence, request, &callback.key, mount, admission.native,
+        )
+        .await?
+        else {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        };
+        grant_keys.push(oteryn_gameplay_quests::quest::reward_callbacks::mount_grant_key(mount));
+    }
     for reward in callback.cosmetic_targets() {
         let occurrence = serde_json::to_vec(&(
             command.game_session_id().as_bytes(),
@@ -596,6 +612,17 @@ pub(crate) async fn apply(
         match mint_npc(tx, tuple, node, fence, command, callback, reward, admission).await? {
             Ok(transaction) => Some(transaction),
             Err(reason) if equipment_exchange => return Ok(Err(reason)),
+            Err(reason @ (QuestRefusal::RewardInventoryFull | QuestRefusal::RewardTooHeavy))
+                if admission.carried_use.is_none()
+                    && callback.world_claim.is_none()
+                    && catalogue.authored_bindings().is_some_and(|bindings| {
+                        bindings
+                            .reward_callbacks()
+                            .any(|authored| authored.key == callback.key)
+                    }) =>
+            {
+                return Ok(Err(reason));
+            }
             Err(_) => return Ok(Err(QuestRefusal::StageMismatch)),
         }
     } else {
@@ -689,7 +716,7 @@ pub(crate) async fn apply(
     }
     let retained = admission
         .carried_use
-        .filter(|_| callback.survey.is_some() && callback.take.is_empty());
+        .filter(|_| callback.retains_carried_source());
     sqlx::query("INSERT INTO game_quest_reward_sources(character_id,cause_id,cause_ordinal,transition_key,plan,mint_transaction_id,grant_keys,retained_detector,detector_intent) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4,$5,CASE WHEN $6::bytea IS NULL THEN NULL ELSE encode($6,'hex')::uuid END,$7,$8,$9)")
         .bind(fence.character_id.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(&request.transition_key).bind(plan).bind(minted.map(|i|i.to_vec())).bind(grant_keys)
         .bind(retained.map(|tool| sqlx::types::Uuid::from_bytes(tool.source)))

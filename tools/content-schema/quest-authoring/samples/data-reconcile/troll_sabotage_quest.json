@@ -1,0 +1,410 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.troll_sabotage_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction": "canary:interaction/troll_sabotage/movements_teleport",
+            "operands": [
+              {
+                "target": "canary:interaction/troll_sabotage/movements_teleport#rule:0:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "callback_actor_missing",
+                  "argument": 1,
+                  "argument_type": "Creature",
+                  "binding_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "src/lua/creature/movement.cpp",
+                    "line": 862
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/troll_sabotage/movements_teleport.lua",
+                  "line": 61
+                }
+              },
+              {
+                "target": "canary:interaction/troll_sabotage/movements_teleport#rule:1:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "position_equals",
+                  "operand": "callback.entered_position",
+                  "position": [
+                    33231,
+                    31765,
+                    2
+                  ],
+                  "binding_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "src/lua/creature/movement.cpp",
+                    "line": 862
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/troll_sabotage/movements_teleport.lua",
+                  "line": 64
+                }
+              },
+              {
+                "target": "canary:interaction/troll_sabotage/movements_teleport#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "set_storage_to_server_unix_time_plus_seconds",
+                  "progress": "Storage.Quest.U8_2.TrollSabotageQuest.JumpTimer",
+                  "seconds": 1,
+                  "receiver": "callback.creature"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/troll_sabotage/movements_teleport.lua",
+                  "line": 65
+                }
+              },
+              {
+                "target": "canary:interaction/troll_sabotage/movements_teleport#unresolved:1",
+                "value": {
+                  "kind": "effect",
+                  "operation": "check_helm_and_route",
+                  "slot": "head",
+                  "eligible_item_ids": [
+                    5460,
+                    11585,
+                    13995
+                  ],
+                  "return_to": "callback.origin_position",
+                  "nonmatching_equipped_item": "no teleport",
+                  "destinations_by_entered_position": {
+                    "33234,31748,7": [
+                      33247,
+                      31771,
+                      8
+                    ],
+                    "33234,31749,7": [
+                      33247,
+                      31771,
+                      8
+                    ],
+                    "33241,31772,8": [
+                      33228,
+                      31771,
+                      9
+                    ]
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/troll_sabotage/movements_teleport.lua",
+                  "line": 69
+                }
+              },
+              {
+                "target": "canary:interaction/troll_sabotage/movements_teleport#unresolved:2",
+                "value": {
+                  "kind": "effect",
+                  "operation": "check_boots_and_route",
+                  "slot": "feet",
+                  "eligible_item_ids": [
+                    3079
+                  ],
+                  "return_to": "callback.origin_position",
+                  "nonmatching_equipped_item": "no teleport",
+                  "destinations_by_entered_position": {
+                    "33231,31762,2": [
+                      33231,
+                      31759,
+                      2
+                    ],
+                    "33231,31760,2": [
+                      33231,
+                      31763,
+                      2
+                    ]
+                  },
+                  "timed_entry": [
+                    33231,
+                    31762,
+                    2
+                  ],
+                  "timer_condition": "reject when JumpTimer < current Unix time"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/troll_sabotage/movements_teleport.lua",
+                  "line": 72
+                }
+              },
+              {
+                "target": "canary:interaction/troll_sabotage/movements_teleport#unresolved:3",
+                "value": {
+                  "kind": "effect",
+                  "operation": "dispatch_by_entered_position",
+                  "helmet_positions": [
+                    [
+                      33234,
+                      31748,
+                      7
+                    ],
+                    [
+                      33234,
+                      31749,
+                      7
+                    ],
+                    [
+                      33241,
+                      31772,
+                      8
+                    ]
+                  ],
+                  "boots_positions": [
+                    [
+                      33231,
+                      31762,
+                      2
+                    ],
+                    [
+                      33231,
+                      31760,
+                      2
+                    ]
+                  ],
+                  "binding_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "src/lua/creature/movement.cpp",
+                    "line": 862
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/troll_sabotage/movements_teleport.lua",
+                  "line": 67
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/troll_sabotage/movements_teleport.lua",
+        "line": 61
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "operands": [
+          {
+            "target": "canary:interaction/troll_sabotage/movements_teleport#rule:0:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "callback_actor_missing",
+              "argument": 1,
+              "argument_type": "Creature",
+              "binding_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "src/lua/creature/movement.cpp",
+                "line": 862
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/troll_sabotage/movements_teleport.lua",
+              "line": 61
+            }
+          },
+          {
+            "target": "canary:interaction/troll_sabotage/movements_teleport#rule:1:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "position_equals",
+              "operand": "callback.entered_position",
+              "position": [
+                33231,
+                31765,
+                2
+              ],
+              "binding_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "src/lua/creature/movement.cpp",
+                "line": 862
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/troll_sabotage/movements_teleport.lua",
+              "line": 64
+            }
+          },
+          {
+            "target": "canary:interaction/troll_sabotage/movements_teleport#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "set_storage_to_server_unix_time_plus_seconds",
+              "progress": "Storage.Quest.U8_2.TrollSabotageQuest.JumpTimer",
+              "seconds": 1,
+              "receiver": "callback.creature"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/troll_sabotage/movements_teleport.lua",
+              "line": 65
+            }
+          },
+          {
+            "target": "canary:interaction/troll_sabotage/movements_teleport#unresolved:1",
+            "value": {
+              "kind": "effect",
+              "operation": "check_helm_and_route",
+              "slot": "head",
+              "eligible_item_ids": [
+                5460,
+                11585,
+                13995
+              ],
+              "return_to": "callback.origin_position",
+              "nonmatching_equipped_item": "no teleport",
+              "destinations_by_entered_position": {
+                "33234,31748,7": [
+                  33247,
+                  31771,
+                  8
+                ],
+                "33234,31749,7": [
+                  33247,
+                  31771,
+                  8
+                ],
+                "33241,31772,8": [
+                  33228,
+                  31771,
+                  9
+                ]
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/troll_sabotage/movements_teleport.lua",
+              "line": 69
+            }
+          },
+          {
+            "target": "canary:interaction/troll_sabotage/movements_teleport#unresolved:2",
+            "value": {
+              "kind": "effect",
+              "operation": "check_boots_and_route",
+              "slot": "feet",
+              "eligible_item_ids": [
+                3079
+              ],
+              "return_to": "callback.origin_position",
+              "nonmatching_equipped_item": "no teleport",
+              "destinations_by_entered_position": {
+                "33231,31762,2": [
+                  33231,
+                  31759,
+                  2
+                ],
+                "33231,31760,2": [
+                  33231,
+                  31763,
+                  2
+                ]
+              },
+              "timed_entry": [
+                33231,
+                31762,
+                2
+              ],
+              "timer_condition": "reject when JumpTimer < current Unix time"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/troll_sabotage/movements_teleport.lua",
+              "line": 72
+            }
+          },
+          {
+            "target": "canary:interaction/troll_sabotage/movements_teleport#unresolved:3",
+            "value": {
+              "kind": "effect",
+              "operation": "dispatch_by_entered_position",
+              "helmet_positions": [
+                [
+                  33234,
+                  31748,
+                  7
+                ],
+                [
+                  33234,
+                  31749,
+                  7
+                ],
+                [
+                  33241,
+                  31772,
+                  8
+                ]
+              ],
+              "boots_positions": [
+                [
+                  33231,
+                  31762,
+                  2
+                ],
+                [
+                  33231,
+                  31760,
+                  2
+                ]
+              ],
+              "binding_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "src/lua/creature/movement.cpp",
+                "line": 862
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/troll_sabotage/movements_teleport.lua",
+              "line": 67
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/troll_sabotage/movements_teleport.lua",
+        "line": 61
+      }
+    }
+  ],
+  "unresolved": []
+}

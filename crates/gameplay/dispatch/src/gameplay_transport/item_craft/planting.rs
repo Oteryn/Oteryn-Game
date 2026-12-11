@@ -21,7 +21,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(None);
         };
-        let permit = self.spell_lane_permit().await.ok_or(())?;
+        let outcome = |disposition| {
+            Some(UseOutcome {
+                disposition,
+                ..UseOutcome::rejected()
+            })
+        };
+        let permit = match self.spell_lane_permit().await {
+            Ok(permit) => permit,
+            Err(crate::durability::DurabilityError::HolderBusy(busy)) => {
+                crate::gameplay_transport::park_command(busy);
+                return Ok(None);
+            }
+            Err(_) => return Ok(outcome(UseDisposition::Rejected)),
+        };
         let mut request = ConsumeTransformRequest {
             command: CommandRef::new(
                 command.game_session_id,
@@ -32,13 +45,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             intent: oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
                 .map_err(|_| ())?,
         };
-        let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
-        let outcome = |disposition| {
-            Some(UseOutcome {
-                disposition,
-                ..UseOutcome::rejected()
-            })
-        };
+        let weights = NativeItemWeights(native).for_admission(self);
         {
             let states = self.states.spell_states.lock().await;
             if let Some(memo) = states.pending_item_effects.iter().find(|memo| {
@@ -51,7 +58,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         // An exact historical use is answered before its consumed seed/pot handles resolve.
-        if let Some(result) = self
+        match self
             .root
             .consume_transform_detailed(
                 &permit,
@@ -64,28 +71,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 true,
             )
             .await
-            .map_err(|_| ())?
         {
-            if result
-                .recipe
-                .as_deref()
-                .is_some_and(|recipe| recipe.starts_with("oteryn:planting."))
-            {
-                return Ok(outcome(result.disposition));
+            Err(_) => return Ok(outcome(UseDisposition::Rejected)),
+            Ok(Some(result)) => {
+                if result
+                    .recipe
+                    .as_deref()
+                    .is_some_and(|recipe| recipe.starts_with("oteryn:planting."))
+                {
+                    return Ok(outcome(result.disposition));
+                }
+                return self
+                    .finish_novelty_item(actor, &request, result)
+                    .await
+                    .map(Some);
             }
-            return self
-                .finish_novelty_item(actor, &request, result)
-                .await
-                .map(Some);
+            Ok(None) => {}
         }
         let Some(ItemKey::Instance(seed)) = source else {
             return Ok(None);
         };
-        let inventory = self
+        let inventory = match self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
             .await
-            .map_err(|_| ())?;
+        {
+            Ok(inventory) => inventory,
+            Err(_) => return Ok(outcome(UseDisposition::Rejected)),
+        };
         let entries = inventory
             .backpack
             .iter()
@@ -145,20 +158,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         request.source = pot;
         request.target = Some(seed);
-        self.root
-            .consume_transform_detailed(
-                &permit,
-                self.character,
-                self.holder,
-                fence,
-                request,
-                native,
-                &weights,
-                false,
-            )
-            .await
-            .map(|result| result.and_then(|result| outcome(result.disposition)))
-            .map_err(|_| ())
+        let owns_receipt = self.bind_use_receipt_owner(
+            command,
+            Some(super::super::session_ingress::UseReceipt::Planting(
+                request.intent.clone(),
+            )),
+        );
+        let result = self.transform_use_result(
+            command,
+            self.root
+                .consume_transform_detailed(
+                    &permit,
+                    self.character,
+                    self.holder,
+                    fence,
+                    request,
+                    native,
+                    &weights,
+                    false,
+                )
+                .await,
+        )?;
+        if result.is_none() && owns_receipt {
+            self.mark_use_receipt(command, None);
+        }
+        Ok(result.and_then(|result| outcome(result.disposition)))
     }
 }
 
@@ -191,13 +215,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(seed) = request.target else {
             return Ok(None);
         };
-        let Some(source) = self
+        let source = match self
             .root
             .read_ground_action_source(self.character, fence, request.source)
             .await
-            .map_err(|_| ())?
-        else {
-            return Ok(outcome(UseDisposition::StaleState));
+        {
+            Ok(Some(source)) => source,
+            Ok(None) => return Ok(outcome(UseDisposition::StaleState)),
+            Err(_) => return Ok(outcome(UseDisposition::Rejected)),
         };
         if !matches!(
             source.definition().production_key.as_str(),
@@ -234,29 +259,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             // Donor POFF remains captured in the receipt. Capability23 has no live
             // consumer; it must not reserve or enqueue an undrainable presentation.
-            GroundActionContext::from_native_owner(
+            match GroundActionContext::from_native_owner(
                 room,
                 &runtime,
                 actor,
                 command.game_session_id,
                 source,
-            )
-            .map_err(|_| ())?
+            ) {
+                Ok(context) => context,
+                Err("ground action source is not adjacent in current scope") => {
+                    return Ok(outcome(UseDisposition::TooFar));
+                }
+                Err(_) => return Ok(outcome(UseDisposition::Rejected)),
+            }
         };
+        self.mark_use_receipt(
+            command,
+            Some(super::super::session_ingress::UseReceipt::Planting(
+                request.intent.clone(),
+            )),
+        );
         let receipt = self
-            .root
-            .consume_transform_on_ground(
-                permit,
-                self.character,
-                self.holder,
-                fence,
-                request.clone(),
-                native,
-                &NativeItemWeights(native).with_wheel(self.premium_coordinator),
-                &context,
-            )
-            .await
-            .map_err(|_| ())?
+            .transform_use_result(
+                command,
+                self.root
+                    .consume_transform_on_ground(
+                        permit,
+                        self.character,
+                        self.holder,
+                        fence,
+                        request.clone(),
+                        native,
+                        &NativeItemWeights(native).for_admission(self),
+                        &context,
+                    )
+                    .await,
+            )?
             .ok_or(())?;
         if receipt.disposition == UseDisposition::Committed {
             self.states.loop_ground.invalidate();

@@ -1,0 +1,51 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.dragon_tower_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.u7_1.dragon_tower.rewards.backpack1",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/u7_1/dragon_tower/rewards/backpack1"
+      },
+      "recipe_digest": "sha256:020b74ce6c6e858f8a4e63ed8455ca92753e42b17b275798dd9bb9fb32217e80",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.quest.u7_1.dragon_tower.rewards.backpack1"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.u7_1.dragon_tower.rewards.backpack1"
+      },
+      "pg_case": "r4_c03_dragon_tower_quest_claim_use_refusal_and_replay",
+      "commit": "PENDING_PG"
+    },
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.u7_1.dragon_tower.rewards.backpack2",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/u7_1/dragon_tower/rewards/backpack2"
+      },
+      "recipe_digest": "sha256:020b74ce6c6e858f8a4e63ed8455ca92753e42b17b275798dd9bb9fb32217e80",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.quest.u7_1.dragon_tower.rewards.backpack2"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.u7_1.dragon_tower.rewards.backpack2"
+      },
+      "pg_case": "r4_c03_dragon_tower_quest_claim_use_refusal_and_replay",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

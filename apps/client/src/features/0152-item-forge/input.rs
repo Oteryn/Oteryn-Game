@@ -21,15 +21,24 @@ impl PlayLink {
         if !oteryn_client_ui::item_forge::open_key(events) {
             return false;
         }
+        let mut mailbox = lock(&self.mailbox);
+        if let Some(command) = open(&mut mailbox)
+            && self.commands.send(PlayCommand::Feature(command)).is_err()
         {
-            let mut mailbox = lock(&self.mailbox);
-            if !mailbox.item_forge.operation.requires_pair() && mailbox.item_forge.retry.is_none() {
-                mailbox.item_forge.operation =
-                    oteryn_client_runtime::cui3::item_forge::Operation::Fusion;
-            }
-            controller::activate(&mut mailbox, &self.commands, controller::Action::Refresh);
+            mailbox.item_forge.preview.pending = None;
+            mailbox.item_forge.feedback = Some(tr!("The session has ended").into());
         }
-        lock(&self.mailbox).item_forge.open = true;
         true
     }
+}
+
+pub(super) fn open(
+    mailbox: &mut crate::play::mailbox::Mailbox,
+) -> Option<oteryn_client_runtime::raw_feature::FeatureCommand> {
+    let panel = &mut mailbox.item_forge;
+    if !panel.operation.requires_pair() && panel.retry.is_none() {
+        panel.operation = oteryn_client_runtime::cui3::item_forge::Operation::Fusion;
+    }
+    panel.open = true;
+    controller::preview_command(panel, controller::Action::Refresh)
 }

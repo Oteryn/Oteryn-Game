@@ -302,6 +302,45 @@ impl ChannelRuntimeV1 {
     ) -> Result<bool, CarrierError> {
         self.position_occupied_excluding(Some(actor), destination)
     }
+    /// Crystal Monster::isPushable checks the exact monster's base speed and authored policy.
+    pub fn monster_is_pushable(
+        &self,
+        native: &oteryn_gameplay_content::content::native_gameplay::NativeGameplayState,
+        actor: ExactActorRef,
+    ) -> bool {
+        native.source_digest() == self.content_pin().server_artifact_digest()
+            && self.companion_snapshot(actor).is_ok_and(|snapshot| {
+                snapshot.state.policy.base_speed != 0
+                    && super::native_callback_placement::native_source_monster_movement(
+                        native,
+                        &snapshot.state.policy,
+                    )
+                    .is_some_and(|movement| movement.pushable)
+            })
+    }
+
+    pub fn kill_blocking_monster(
+        &mut self,
+        pusher: ExactActorRef,
+        target: ExactActorRef,
+        now: u64,
+    ) -> Result<bool, CarrierError> {
+        let creature = self.companion_snapshot(target)?;
+        let mut occurrence = b"monster-push:".to_vec();
+        occurrence.extend_from_slice(&pusher.placement_identity());
+        occurrence.extend_from_slice(&creature.position_revision.to_be_bytes());
+        let damage = self.borrow_exact_actor_commit_at_us(now).commit_damage(
+            target,
+            OwnerDamageCommand {
+                target: creature.state.policy.definition_key.as_bytes(),
+                occurrence: &occurrence,
+                binding: &occurrence,
+                damage: creature.health,
+            },
+        )?;
+        Ok(damage.applied && damage.health_after == 0)
+    }
+
     /// Walkthrough applies only to committed players at the step destination.
     pub fn player_step_occupied(
         &self,
@@ -315,6 +354,7 @@ impl ChannelRuntimeV1 {
             self.pinned_position_context(),
             true,
             Some(&can_walk_through),
+            Some(actor),
         )
     }
 
@@ -337,7 +377,48 @@ impl ChannelRuntimeV1 {
         context: PreProductionPositionContext,
         require_position: bool,
     ) -> Result<bool, CarrierError> {
-        self.position_occupied_with_walkthrough(actor, destination, context, require_position, None)
+        self.position_occupied_with_walkthrough(
+            actor,
+            destination,
+            context,
+            require_position,
+            None,
+            actor,
+        )
+    }
+
+    /// Check the physical Channel owner for a usable House exit cell.
+    pub fn house_exit_cell_clear(&self, position: LocalPosition) -> Result<bool, CarrierError> {
+        self.house_exit_cell_clear_except(position, None)
+    }
+
+    pub(super) fn house_exit_cell_clear_except(
+        &self,
+        position: LocalPosition,
+        reserved_by: Option<ExactActorRef>,
+    ) -> Result<bool, CarrierError> {
+        let context = self.pinned_position_context();
+        if self.carrier.slots.iter().any(|slot| {
+            matches!(slot, Slot::Occupied { committed: false, position: Some(held), .. }
+                if held.context == context && held.position == position)
+        }) {
+            return Ok(false);
+        }
+        // A House resident has no Channel position to exclude. Ignore only
+        // its own exit reservation while rechecking this Channel cell.
+        self.position_occupied_with_walkthrough(
+            None,
+            MovementLocalPosition {
+                x: position.x,
+                y: position.y,
+                floor: position.floor,
+            },
+            context,
+            false,
+            None,
+            reserved_by,
+        )
+        .map(|occupied| !occupied)
     }
 
     fn position_occupied_with_walkthrough(
@@ -347,6 +428,7 @@ impl ChannelRuntimeV1 {
         context: PreProductionPositionContext,
         require_position: bool,
         can_walk_through: Option<&dyn Fn(ExactActorRef, Option<GameSessionId>) -> bool>,
+        except_house_exit: Option<ExactActorRef>,
     ) -> Result<bool, CarrierError> {
         let source_index = actor
             .map(|actor| {
@@ -362,7 +444,17 @@ impl ChannelRuntimeV1 {
                 }
             })
             .transpose()?;
-        if source_index.is_some_and(|index| matches!(&self.carrier.slots[index], Slot::Occupied { lifecycle, .. } if lifecycle.staff_ghost))
+        if self.carrier.house_exit_reserves(
+            LocalPosition {
+                x: destination.x,
+                y: destination.y,
+                floor: destination.floor,
+            },
+            except_house_exit.map(|actor| actor.0),
+        ) {
+            return Ok(true);
+        }
+        if source_index.is_some_and(|index| matches!(&self.carrier.slots[index], Slot::Occupied { position: Some(_), lifecycle, .. } if lifecycle.staff_ghost))
         {
             return Ok(false);
         }
@@ -758,13 +850,19 @@ impl ChannelRuntimeV1 {
         &mut self,
         actor: ExactActorRef,
     ) -> Result<FirstEntryPosition, CarrierError> {
+        self.initialize_first_entry_position_at(actor, self.content.entry_start())
+    }
+
+    pub(super) fn initialize_first_entry_position_at(
+        &mut self,
+        actor: ExactActorRef,
+        position: LocalPosition,
+    ) -> Result<FirstEntryPosition, CarrierError> {
         let context = self.pinned_position_context();
-        match self.carrier.initialize_position(
-            &self.continuity,
-            actor.0,
-            context,
-            self.content.entry_start(),
-        ) {
+        match self
+            .carrier
+            .initialize_position(&self.continuity, actor.0, context, position)
+        {
             Ok(snapshot) => Ok(FirstEntryPosition::Initialized(MovementPositionSnapshot(
                 snapshot,
             ))),
@@ -866,6 +964,9 @@ impl ChannelActorCarrier {
             ..
         } = &self.slots[index]
         {
+            if self.house_exit_reserves(next, Some(expected.actor_ref)) {
+                return Err(CarrierError::PositionSnapshotMismatch);
+            }
             self.validate_position_context(expected.version.context)?;
             if *generation != expected.actor_ref.actor_local_generation.0
                 || position.actor_local_id != expected.actor_ref.actor_local_id
@@ -929,6 +1030,21 @@ impl ChannelActorCarrier {
     /// Private preproduction-only initial binding; existing actor admission
     /// cannot silently invent a position or a Content activation context.
     pub fn initialize_position(
+        &mut self,
+        continuity: &NamespaceContinuityGuard,
+        actor_ref: ActorRef,
+        context: PreProductionPositionContext,
+        position: LocalPosition,
+    ) -> Result<PositionSnapshot, CarrierError> {
+        if self.house_exit_reserves(position, Some(actor_ref)) {
+            return Err(CarrierError::PositionSnapshotMismatch);
+        }
+        self.initialize_house_origin(continuity, actor_ref, context, position)
+    }
+
+    /// House recovery can seed the saved origin before taking House custody
+    /// in the same runtime turn. Its saved origin is not a Channel placement.
+    pub(super) fn initialize_house_origin(
         &mut self,
         continuity: &NamespaceContinuityGuard,
         actor_ref: ActorRef,
@@ -1108,6 +1224,9 @@ impl ChannelActorCarrier {
     ) -> Result<PositionSnapshot, CarrierError> {
         let index = self.validate_ref(continuity, expected.actor_ref)?;
         self.assert_slot_spell_unreserved(index)?;
+        if self.house_exit_reserves(next_position, Some(expected.actor_ref)) {
+            return Err(CarrierError::PositionSnapshotMismatch);
+        }
         // W17: the physical arena boundary prevents carrying a Drome exemption into
         // ordinary combat. Administrative return remains inside its original hall cell.
         if let Slot::Occupied { spell_combat, .. } = &self.slots[index]

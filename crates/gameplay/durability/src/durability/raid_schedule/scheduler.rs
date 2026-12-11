@@ -1,8 +1,8 @@
 //! Composition of the existing schedule planner with current node, World reset,
 //! admission and channel-target facts. It creates no actors or protocol messages.
 use super::{
-    CalendarRaidScheduleCandidate, LuaRaidScheduleCandidate, ProductionKey, RaidSchedule, WorldId,
-    calendar, lua, storage,
+    CalendarRaidCadence, CalendarRaidScheduleCandidate, LuaRaidScheduleCandidate, ProductionKey,
+    RaidSchedule, WorldId, calendar, lua, storage,
 };
 use crate::durability::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use crate::durability::db::{
@@ -85,7 +85,10 @@ impl DurabilityRoot {
                     .window
                     .validate()
                     .map_err(|_| DurabilityError::InvalidStoredState)?;
-                if calendar.interval_ms == 0 {
+                if matches!(
+                    calendar.cadence,
+                    CalendarRaidCadence::Interval { interval_ms: 0, .. }
+                ) {
                     return Err(DurabilityError::InvalidStoredState);
                 }
             }
@@ -155,6 +158,15 @@ impl DurabilityRoot {
                 if (legacy && legacy_running)
                     || (!legacy && !candidate.eligible)
                 { continue; }
+                let save_slot = if let Some(CalendarRaidScheduleCandidate {
+                    window, cadence: CalendarRaidCadence::PostSave,
+                }) = &candidate.calendar_window {
+                    let clock = calendar::clock(&mut tx, request.world, request.now_ms).await?;
+                    let Some(save_slot) = clock.activated_save_start_ms else { continue; };
+                    if !window.contains(clock.save_month, clock.save_month_day)
+                        .map_err(|_| DurabilityError::InvalidStoredState)? { continue; }
+                    Some(save_slot)
+                } else { None };
                 super::lock(&mut tx, &recovery, request.world, &candidate.key).await
                     .map_err(|_| DurabilityError::Unavailable)?;
                 let mut before = match storage::load(&mut tx, request.world, &candidate.key).await
@@ -234,15 +246,25 @@ impl DurabilityRoot {
                         now_ms: request.now_ms, selected,
                         firing_id: candidate.firing_id, bundle_digest: request.bundle_digest,
                     }
-                } else if let Some(window) = &candidate.calendar_window {
+                } else if let Some(save_slot) = save_slot {
+                    // The last firing survives reset and restart. Even a second activation
+                    // on the same source date cannot admit another raid for this save.
+                    RaidAction::ResolvedCheck {
+                        now_ms: request.now_ms,
+                        selected: before.last_fired_at_ms.is_none_or(|last| last < save_slot),
+                        firing_id: candidate.firing_id, bundle_digest: request.bundle_digest,
+                    }
+                } else if let Some(CalendarRaidScheduleCandidate {
+                    window, cadence: CalendarRaidCadence::Interval { interval_ms, repeat },
+                }) = &candidate.calendar_window {
                     let clock = calendar::clock(&mut tx, request.world, request.now_ms).await?;
                     // Startup-activated repeating cycles belong to the committed reset date,
                     // so a delayed reset cannot start the next month's source early.
-                    let (month,day) = if window.repeat { (clock.epoch_month,clock.epoch_month_day) } else { (clock.month,clock.month_day) };
-                    let in_window = window.window.contains(month,day)
+                    let (month,day) = if *repeat { (clock.epoch_month,clock.epoch_month_day) } else { (clock.month,clock.month_day) };
+                    let in_window = window.contains(month,day)
                         .map_err(|_| DurabilityError::InvalidStoredState)?;
                     let interval_due = before.last_fired_at_ms.is_none_or(|last|
-                        request.now_ms.saturating_sub(last) >= i64::from(window.interval_ms));
+                        request.now_ms.saturating_sub(last) >= i64::from(*interval_ms));
                     // Crystal globalevents_cake_raids.lua:9-29 registers 24
                     // absolute daily slots: save06:00 + offset4, hourly modulo1440.
                     // Its config:388-405 requires stage1 at the actual firing.
@@ -253,7 +275,7 @@ impl DurabilityRoot {
                             && before.last_fired_at_ms.is_none_or(|last| last < clock.minute_started_at_ms)
                             && phase.is_some_and(|progress| progress.phase_one_active())
                     } else { interval_due };
-                    let persistent_fired = !window.repeat && candidate.definition.despawn_after_ms.is_none()
+                    let persistent_fired = !repeat && candidate.definition.despawn_after_ms.is_none()
                         && before.latest_firing.as_ref().is_some_and(|f| f.reset_epoch == request.reset_epoch);
                     RaidAction::ResolvedCheck {
                         now_ms: request.now_ms, selected: in_window && interval_due && !persistent_fired,

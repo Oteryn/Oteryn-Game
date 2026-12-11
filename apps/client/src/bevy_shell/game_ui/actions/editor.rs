@@ -1,6 +1,7 @@
 //! Assignment edits call the retained local owners; no native platform dialog is opened.
 use super::*;
 use crate::bevy_shell::game_ui::modal::ModalGuard;
+use crate::play::feature_local_spell_action_bar::view::SlotSnapshot;
 use crate::play::{BarAction, ItemUseMode, PassiveAbility};
 use bevy::{
     input_focus::{
@@ -19,6 +20,8 @@ use assign::REFUSED;
 use assign::{add_to_multi, apply, toggle_multi};
 #[cfg(test)]
 mod equip_tests;
+#[cfg(test)]
+mod gift_of_life_tests;
 #[cfg(test)]
 mod tests;
 
@@ -71,9 +74,11 @@ enum Edit {
     Instinct,
     Harmony,
     Serene,
+    GiftOfLife,
     AimTarget,
     AimFacing,
     AimCursor,
+    AimSelfOrigin,
     Multi,
     Key,
     Clear,
@@ -85,7 +90,7 @@ struct Pending {
     anchor: Entity,
     action: Edit,
     fields: Vec<(Entity, usize)>,
-    assignment: String,
+    assignment: SlotSnapshot,
 }
 fn editing(text: &EditableText) -> bool {
     text.pending_paste.is_some()
@@ -205,6 +210,7 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         commands.entity(frame).add_child(field);
         commands.entity(panel).add_children(&[label, frame]);
         if index == 0 {
+            catalog::spawn_parameter_field(&mut commands, panel, &skins);
             let choices = commands
                 .spawn((
                     catalog::CatalogRoot,
@@ -266,6 +272,10 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         (Edit::Harmony, "Harmony"),
         (Edit::Serene, "Serene"),
         (
+            Edit::GiftOfLife,
+            oteryn_client_ui::localization::tr("Gift of Life"),
+        ),
+        (
             Edit::Special(crate::play::SpecialAction::ToggleChat),
             crate::play::SpecialAction::ToggleChat.label(),
         ),
@@ -284,6 +294,10 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         (Edit::AimTarget, "Towards target"),
         (Edit::AimFacing, "Facing"),
         (Edit::AimCursor, "Towards cursor"),
+        (
+            Edit::AimSelfOrigin,
+            crate::play::SpellAim::SelfOrigin.option().label(),
+        ),
         (Edit::Multi, "Multiaction"),
         (Edit::Key, "Bind key"),
         (Edit::Clear, "Clear"),
@@ -386,7 +400,7 @@ fn activate(
     }
     state.pending = None;
     if fields.iter().any(|(_, _, text)| editing(text)) {
-        let Some(assignment) = play.link.spell_slot_labels().get(slot).cloned() else {
+        let Some(assignment) = play.link.slot_snapshot(slot) else {
             return;
         };
         state.pending = Some(Pending {
@@ -445,7 +459,7 @@ pub(super) fn project(
     if state.rendered != state.selected {
         state.pending = None;
         if let Some((slot, _)) = state.selected {
-            let mut values: [String; 6] = Default::default();
+            let mut values: [String; catalog::PARAMETER_FIELD + 1] = Default::default();
             if let Some(binding) = slot_binding(slot) {
                 let chat_on = owner
                     .play
@@ -488,20 +502,11 @@ pub(super) fn project(
                     focus.set(entity, FocusCause::Navigated);
                 }
             }
-            let object = matches!(
-                owner.settings.preferences.bar_actions.0.get(&slot),
-                Some(BarAction::Use { .. } | BarAction::Equip { .. })
-            );
             let description = owner
                 .play
                 .as_ref()
                 .and_then(|play| play.link.spell_slot_tooltips().get(slot).cloned())
                 .unwrap_or_default();
-            let description = if object {
-                "Object appearance unavailable.".into()
-            } else {
-                description
-            };
             for mut text in &mut descriptions {
                 text.0 = format!("Slot {}\n{}", slot + 1, description);
             }
@@ -560,7 +565,7 @@ fn finish(
         return;
     };
     if play.link.server_modal_active()
-        || play.link.spell_slot_labels().get(pending.selected.0) != Some(&pending.assignment)
+        || play.link.slot_snapshot(pending.selected.0).as_ref() != Some(&pending.assignment)
     {
         return;
     }

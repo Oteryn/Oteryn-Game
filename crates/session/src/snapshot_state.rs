@@ -50,6 +50,7 @@ impl SnapshotState {
             state.open_container = item_selected.then(OpenContainer::default);
         }
         let domains = decode_snapshot_body(body)?;
+        let mut trade_update = None;
         for domain in &domains {
             match (domain.domain_id, domain.snapshot_type) {
                 (
@@ -237,7 +238,28 @@ impl SnapshotState {
                                         .find(|(id, _)| *id == domain_id)
                                         .map(|(_, revision)| *revision)
                                 }),
+                                selected_capabilities.contains(
+                                    &spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1,
+                                ),
+                                selected_capabilities.contains(
+                                    &spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_TARGET_OR_DIRECTION_V1,
+                                ),
                             )?;
+                        }
+                        if domain_id == quick_loot::STATE_DOMAIN_QUICK_LOOT {
+                            if !selected_capabilities
+                                .contains(&quick_loot::CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1)
+                            {
+                                return Err(SessionError::UnselectedDomain { domain_id });
+                            }
+                            if snapshot_type != quick_loot::SNAPSHOT_TYPE_QUICK_LOOT_FILTERS_V1 {
+                                return Err(SessionError::UnregisteredSnapshotType {
+                                    domain_id,
+                                    snapshot_type,
+                                });
+                            }
+                            quick_loot::decode_quick_loot_filter_snapshot(domain.payload)
+                                .map_err(|_| SessionError::SessionUnusable)?;
                         }
                         if matches!(
                             domain_id,
@@ -251,18 +273,32 @@ impl SnapshotState {
                             });
                         }
                         if domain_id == npc_service::STATE_DOMAIN_NPC_TRADE_WINDOW {
-                            npc_service::decode_npc_trade_window_for(
+                            npc_service::decode_npc_trade_window_selected(
                                 domain.payload,
                                 selected_capabilities.contains(&501),
+                                selected_capabilities.contains(
+                                    &oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1,
+                                ),
                             )
                             .map_err(|_| SessionError::SessionUnusable)?;
                         }
                         if domain_id == player_trade::STATE_DOMAIN_PLAYER_TRADE {
-                            player_trade::decode_state_for(
+                            let value = player_trade_transport::decode_trade_state(
                                 domain.payload,
-                                selected_capabilities.contains(&501),
-                            )
-                            .map_err(|_| SessionError::SessionUnusable)?;
+                                selected_capabilities,
+                            )?;
+                            if let Some(previous) = previous {
+                                trade_update = Some(SessionEvent::PlayerTrade(AppliedDelta {
+                                    server_sequence: sequence,
+                                    base_revision: previous
+                                        .gated_revisions
+                                        .iter()
+                                        .find(|(id, _)| *id == domain_id)
+                                        .map_or(0, |(_, revision)| *revision),
+                                    new_revision: domain.revision,
+                                    value,
+                                }));
+                            }
                         }
                         state.gated_revisions.retain(|(id, _)| *id != domain_id);
                         state.gated_revisions.push((domain_id, domain.revision));
@@ -365,6 +401,7 @@ impl SnapshotState {
         if previous.is_some() && !domains.iter().any(|domain| domain.domain_id == 57) {
             state.events.clear();
         }
+        state.events.extend(trade_update);
         if previous.is_none() || domains.iter().any(|domain| domain.domain_id == 17) {
             state.map_header = map_transport::validate_join(
                 selected_capabilities,

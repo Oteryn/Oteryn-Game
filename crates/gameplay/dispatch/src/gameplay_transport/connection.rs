@@ -4,11 +4,18 @@
 
 pub(super) mod appearance_change;
 mod authority;
+#[cfg(test)]
+pub(super) use authority::HOUSE_MOVE_PROBE_BUSY;
+
+pub use super::item_look::LookReply;
 pub use authority::{AchievementNoticeObservation, DepotObservation, FreshAdmissionAuthority};
 mod gameplay_idle;
+pub(super) mod join_recovery;
 pub use gameplay_idle::{GameplayIdlePolicy, GameplayIdleState};
+use join_recovery::{UnpublishedJoin, join_published, join_requires_recovery};
 mod moved_step;
 mod routing;
+pub(super) use routing::receipt::{original_wire, probed_wire};
 #[cfg(test)]
 pub(super) async fn test_analyser_route(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
@@ -32,6 +39,20 @@ pub(super) async fn test_analyser_route(
 }
 
 #[cfg(test)]
+pub(super) async fn test_npc_shop_route(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> Option<(crate::foundation::CommandStatus, Vec<u8>)> {
+    let actor = admitted.runtime_actor?;
+    match routing::npc_shop::route(owner, actor, admitted, command, &mut None).await? {
+        routing::Dispatch::NpcShop(status, payload, _, _)
+        | routing::Dispatch::Reply(status, payload) => Some((status, payload)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
 pub(super) async fn test_use_frame(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -46,19 +67,171 @@ pub(super) async fn test_use_frame(
         return None;
     }
     let actor = admitted.runtime_actor?;
-    match routing::use_item::route(owner, actor, admitted, command, items, &mut None, &None).await?
-    {
-        routing::Dispatch::Use(outcome) => Some(outcome),
+    match routing::use_item::route(owner, actor, admitted, command, items, &mut None, &None).await {
+        Ok(routing::Dispatch::Use(outcome)) => Some(outcome),
         _ => None,
     }
 }
 
-mod serve;
-use crate::combat_pickup::GroundPickupError;
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+pub(super) async fn test_use_container_frame<A: FreshAdmissionAuthority>(
+    authority: &A,
+    admitted: &mut AdmittedSession,
+    frame: &[u8],
+    items: &mut Option<SessionItemView>,
+    views: &mut Option<ContainerViewState>,
+) -> Option<(OpenDecision, Option<super::item_view::ItemViewDelta>)> {
+    let command = crate::foundation::decode_wire_envelope(frame)
+        .ok()?
+        .client_command(admitted.continuity.connection_generation)
+        .ok()?;
+    let actor = admitted.runtime_actor?;
+    match routing::use_item::route(authority, actor, admitted, command, items, views, &None).await {
+        Ok(Dispatch::UseItem(decision, delta)) => Some((decision, delta)),
+        _ => None,
+    }
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+pub(super) async fn test_move_with_container_views<A: FreshAdmissionAuthority>(
+    authority: &A,
+    admitted: &mut AdmittedSession,
+    items: &mut SessionItemView,
+    views: &mut ContainerViewState,
+    direction: StepDirection,
+) -> Option<()> {
+    let actor = admitted.runtime_actor?;
+    let moved = regression_routed_step(authority, *admitted, actor, direction)
+        .await
+        .ok()?
+        .moved_to?;
+    let generation = admitted.continuity.connection_generation;
+    let mut appearances = SessionAppearance::new(admitted.continuity.selected_capabilities);
+    moved_step_frames(
+        &mut tokio::io::sink(),
+        authority,
+        actor,
+        admitted,
+        None,
+        Some(items),
+        Some(views),
+        None,
+        generation,
+        &mut 0,
+        &mut 1,
+        &mut appearances,
+        moved,
+    )
+    .await
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+pub(super) async fn test_container_seek_frame<A: FreshAdmissionAuthority>(
+    authority: &A,
+    admitted: &mut AdmittedSession,
+    frame: &[u8],
+    items: SessionItemView,
+    views: ContainerViewState,
+) -> Option<crate::foundation::CommandStatus> {
+    let command = crate::foundation::decode_wire_envelope(frame)
+        .ok()?
+        .client_command(admitted.continuity.connection_generation)
+        .ok()?;
+    let actor = admitted.runtime_actor?;
+    match routing::container_view::route(
+        authority,
+        actor,
+        admitted,
+        command,
+        &mut Some(views),
+        &mut Some(items),
+    )
+    .await?
+    {
+        Dispatch::Reply(status, _) => Some(status),
+        Dispatch::ContainerPage(..) => Some(crate::foundation::CommandStatus::Accepted),
+        _ => None,
+    }
+}
+
+pub(super) mod serve;
+use crate::gameplay_transport::item_move::CorpsePickupError;
 use routing::Dispatch;
+pub(super) use serve::discarded_guard_refusal;
 #[cfg(test)]
-pub(in crate::gameplay_transport) use serve::regression_routed_step;
-use serve::serve_admitted_actor;
+pub(in crate::gameplay_transport) use serve::regression_routed_step_with_wait;
+pub(crate) use serve::reject_unavailable_use;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ParkWake {
+    Paced,
+    Turn,
+    Expired,
+}
+
+impl ParkWake {
+    /// Start the execution budget at dequeue. A holder retry keeps its queue cutoff.
+    fn command_timing(
+        self,
+        received_at: tokio::time::Instant,
+        retry_until: tokio::time::Instant,
+        budget: std::time::Duration,
+    ) -> (tokio::time::Instant, tokio::time::Instant) {
+        let now = tokio::time::Instant::now();
+        match self {
+            Self::Paced => (now, now + budget),
+            Self::Turn => (now, retry_until),
+            Self::Expired => (received_at, retry_until),
+        }
+    }
+}
+
+const PARK_RESERVE: std::time::Duration = std::time::Duration::from_millis(250);
+
+async fn wait_parked(
+    root: Option<&crate::durability::DurabilityRoot>,
+    waiter: Option<&crate::durability::HolderWaiter>,
+    earliest: tokio::time::Instant,
+    deadline: tokio::time::Instant,
+) -> ParkWake {
+    wait_parked_until(root, waiter, earliest, deadline - PARK_RESERVE).await
+}
+
+async fn wait_parked_until(
+    root: Option<&crate::durability::DurabilityRoot>,
+    waiter: Option<&crate::durability::HolderWaiter>,
+    earliest: tokio::time::Instant,
+    expires: tokio::time::Instant,
+) -> ParkWake {
+    let latest = (earliest + super::RECONCILE_BACKOFF).min(expires);
+    if let (Some(root), Some(waiter)) = (root, waiter) {
+        if !root.wait_parked_turn(waiter, earliest, latest).await {
+            let _ = tokio::time::timeout_at(latest, root.await_ready()).await;
+            tokio::time::sleep_until(earliest.min(latest)).await;
+        }
+    } else {
+        tokio::time::sleep_until(earliest.min(expires)).await;
+    }
+    if tokio::time::Instant::now() < expires {
+        ParkWake::Turn
+    } else {
+        ParkWake::Expired
+    }
+}
+
+/// Drive the actual STEP router with a production admission snapshot in dispatch regressions.
+#[cfg(test)]
+pub(in crate::gameplay_transport) async fn regression_routed_step<A: FreshAdmissionAuthority>(
+    authority: &A,
+    admitted: AdmittedSession,
+    actor: ExactActorRef,
+    direction: StepDirection,
+) -> Result<StepOutcome, &'static str> {
+    regression_routed_step_with_wait(authority, admitted, actor, direction)
+        .await
+        .map(|(outcome, _)| outcome)
+}
+
 #[path = "newhaven_travel_transport.rs"]
 mod newhaven_travel_transport;
 #[path = "server_save_countdown_transport.rs"]
@@ -73,9 +246,11 @@ use crate::durability::item_transfer::{
 use crate::foundation::{
     AuthenticatedTransportRefV1, ChannelId, CharacterId, ExactActorRef, FoundationProtocolError,
     GameSessionId, MessageType, ServerResumeAcceptedValue, WorldId, decode_wire_envelope,
-    encode_protocol_error, encode_protocol_error_with_trace, encode_server_accepted,
-    encode_server_accepted_with_trace, encode_server_resume_accepted,
+    encode_protocol_error, encode_protocol_error_with_trace,
 };
+#[cfg(test)]
+pub(super) use zones_nologout_transport::emit_notification as emit_test_server_notification;
+pub(super) mod fast_reconnect_exchange;
 mod item_use_view_refresh;
 pub(in crate::gameplay_transport) use item_use_view_refresh::refresh_newhaven_inventory;
 
@@ -139,7 +314,7 @@ fn enable_connection_trace() {
 use super::actor_spell::{
     ActorVitals, DELTA_TYPE_ACTOR_VITALS_V1, SNAPSHOT_TYPE_ACTOR_VITALS_V1,
     STATE_DOMAIN_ACTOR_VITALS, SpellCastDisposition, SpellCastIntent, SpellCastOutcome,
-    decode_spell_cast_intent, encode_actor_vitals, encode_spell_cast_result,
+    encode_actor_vitals, encode_spell_cast_result,
 };
 use super::attack::{COMBAT_REFRESH, CombatContinuity};
 use super::capabilities::{
@@ -154,8 +329,8 @@ use super::highscores::HighscoresReply;
 use super::input_gate::InputPermit;
 use super::item_look::LookWindow;
 use super::item_move::{
-    self, EquipmentMove, EquipmentMoveRefusal, EquipmentMoveReplay, EquipmentMoveResult,
-    ItemMoveStep, LoopMove, LoopMoveRefusal, LoopMoveReplay, LoopMoveResult,
+    self, EquipmentMove, EquipmentMoveRefusal, EquipmentMoveResult, ItemMoveStep, LoopMove,
+    LoopMoveRefusal, LoopMoveResult,
 };
 use super::item_view::{
     CloseTrigger, InventoryItems, ItemKey, ItemTargetObservation, ItemViewContinuity,
@@ -164,7 +339,7 @@ use super::item_view::{
 pub use super::logout::LogoutReply;
 use super::npc_command::{NpcContinuity, NpcTalkOutcome, NpcUpdate};
 use super::npc_trade_command::NpcTradeStep;
-use super::tcp_tls::{FrameReader, read_frame, write_frame};
+use super::tcp_tls::{FrameReader, read_frame, write_frame, write_frame_with_progress};
 use super::world_map::{MapUpdate, MapViewError, SessionMapView};
 use super::world_spatial::{
     CAPABILITY_WORLD_SPATIAL_ENTITIES, COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, ChannelEntities,
@@ -514,9 +689,9 @@ pub enum FirstEntryOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdmissionRefusal {
     ChannelSwitch(oteryn_protocol_oteryn::channel_switch::SwitchStatus),
-    /// PREMCHAN: authenticated destination entry requires current Premium. Uses the existing
-    /// silent rejection path; no new public error code is allocated.
-    PremiumRequired,
+    /// PREMCHAN: authenticated destination entry requires current Premium. Clients that select
+    /// the Premium refusal capability receive the trigger in the terminal refusal.
+    PremiumRequired(oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind),
     /// The material or current owner facts do not admit this attempt.
     Rejected,
     /// The owning authority could not decide; nothing was admitted.
@@ -541,8 +716,7 @@ const ADMISSION_REFUSAL_WRITE_BOUND: std::time::Duration = std::time::Duration::
 pub(super) fn admission_refused_event(refusal: AdmissionRefusal) -> Option<&'static str> {
     match refusal {
         AdmissionRefusal::Unavailable => Some("event=admission_refused kind=unavailable"),
-        // PREMCHAN: a Premium refusal takes the silent rejection path.
-        AdmissionRefusal::Rejected | AdmissionRefusal::PremiumRequired => {
+        AdmissionRefusal::Rejected | AdmissionRefusal::PremiumRequired(_) => {
             Some("event=admission_refused kind=rejected")
         }
         _ => None,
@@ -551,7 +725,7 @@ pub(super) fn admission_refused_event(refusal: AdmissionRefusal) -> Option<&'sta
 
 pub(super) fn report_admission_refusal(refusal: AdmissionRefusal) {
     let (kind, reason) = match refusal {
-        AdmissionRefusal::PremiumRequired | AdmissionRefusal::Rejected => ("rejected", None),
+        AdmissionRefusal::PremiumRequired(_) | AdmissionRefusal::Rejected => ("rejected", None),
         AdmissionRefusal::ChannelSwitch(status) => {
             use oteryn_protocol_oteryn::channel_switch::SwitchLock;
             (
@@ -635,6 +809,17 @@ impl StepOutcome {
 struct BufferedStep {
     frame: Vec<u8>,
     due: tokio::time::Instant,
+    received_at: tokio::time::Instant,
+    /// The holder queue cutoff. A pacing wake starts a new holder window.
+    deadline: tokio::time::Instant,
+    /// The existing durability holder queue position retained while this command is parked.
+    holder_waiter: Option<crate::durability::HolderWaiter>,
+    write: super::WriteState,
+    admission: Box<serve::FrameAdmission>,
+    paced: bool,
+    /// The buffered frame is a STEP whose ingress reservation must be released on EOF.
+    /// This is independent of `paced`: holder parking did not consume a pacing turn.
+    eof_recovery: bool,
 }
 
 /// SPEED-1: frames read while a step waits in the buffer are held, in order, until its result;
@@ -831,6 +1016,7 @@ pub use test_support::serve_connection;
     clippy::result_large_err,
     reason = "one terminal end per connection; boxing would only add an allocation"
 )]
+#[cfg(test)]
 pub async fn admit_frame<S, A, I>(
     stream: &mut S,
     frame: &[u8],
@@ -838,7 +1024,55 @@ pub async fn admit_frame<S, A, I>(
     identifiers: &I,
 ) -> Result<AdmittedSession, ConnectionEnd>
 where
-    S: AsyncWrite + Unpin,
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+    I: ConnectionIdentifiers,
+{
+    let deadline =
+        tokio::time::Instant::now() + crate::durability::DurabilityRoot::MAX_BOOT_PASS_DEADLINE;
+    admit_frame_inner(stream, frame, authority, identifiers, deadline).await
+}
+
+#[allow(
+    clippy::result_large_err,
+    reason = "the terminal outcome carries the existing admitted connection for loss recovery"
+)]
+pub(super) async fn admit_frame_by<S, A, I>(
+    stream: &mut S,
+    frame: &[u8],
+    authority: &A,
+    identifiers: &I,
+    deadline: tokio::time::Instant,
+) -> Result<AdmittedSession, ConnectionEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+    I: ConnectionIdentifiers,
+{
+    // The listener nests this deadline scope inside connection tracing.
+    let admission = Box::pin(admit_frame_inner(
+        stream,
+        frame,
+        authority,
+        identifiers,
+        deadline,
+    ));
+    crate::durability::with_holder_deadline(deadline, admission).await
+}
+
+#[allow(
+    clippy::result_large_err,
+    reason = "the terminal outcome carries the existing admitted connection for loss recovery"
+)]
+async fn admit_frame_inner<S, A, I>(
+    stream: &mut S,
+    frame: &[u8],
+    authority: &A,
+    identifiers: &I,
+    deadline: tokio::time::Instant,
+) -> Result<AdmittedSession, ConnectionEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
     I: ConnectionIdentifiers,
 {
@@ -857,35 +1091,74 @@ where
             let Some(transport) = identifiers.transport_ref() else {
                 return Err(ConnectionEnd::ResumeUnavailable);
             };
-            let resumed = authority
-                .resume(ResumeAttempt {
-                    game_session_id: resume.game_session_id,
-                    recovery_material: resume.reconnect_material,
-                    transport,
-                    last_applied_server_sequence: resume.last_applied_server_sequence,
-                    supported_capabilities: resume.supported_capabilities,
+            let attempt = ResumeAttempt {
+                game_session_id: resume.game_session_id,
+                recovery_material: resume.reconnect_material,
+                transport,
+                last_applied_server_sequence: resume.last_applied_server_sequence,
+                supported_capabilities: resume.supported_capabilities,
+            };
+            let game_proof = super::game_reconnect_key::is_game_proof(resume.reconnect_material);
+            let (resumed, fast_proof) = if game_proof {
+                let mut progress = fast_reconnect_exchange::Progress::default();
+                join_stage(
+                    Some(deadline),
+                    Box::pin(fast_reconnect_exchange::resume(
+                        stream,
+                        authority,
+                        attempt,
+                        deadline,
+                        &mut progress,
+                    )),
+                )
+                .await
+                .map(|(result, proof)| {
+                    // Decision A: the owner's leaf waits end at or after the join deadline with
+                    // `Unavailable`; the peer still learns the exchange state it reached.
+                    let expired = matches!(result, Err(AdmissionRefusal::Unavailable))
+                        && tokio::time::Instant::now() >= deadline;
+                    (
+                        if expired {
+                            Err(progress.timed_out())
+                        } else {
+                            result
+                        },
+                        proof,
+                    )
                 })
-                .await;
+                .unwrap_or_else(|| (Err(progress.timed_out()), None))
+            } else {
+                (
+                    join_stage(Some(deadline), Box::pin(authority.resume(attempt)))
+                        .await
+                        .unwrap_or(Err(AdmissionRefusal::Unavailable)),
+                    None,
+                )
+            };
+            if resumed.is_err()
+                && let Some(committed) = join_recovery::committed_join()
+            {
+                return Err(join_unavailable(stream, committed, 0).await);
+            }
             let resumed = match resumed {
                 Ok(resumed) => resumed,
-                // ADMIT0 §4: the owner reached this only after authenticating the recovery
-                // credential, so the typed refusal may be revealed. One frame, then close.
-                Err(AdmissionRefusal::RecoveryCapabilityRequired) => {
-                    let _ = tokio::time::timeout(
-                        ADMISSION_REFUSAL_WRITE_BOUND,
-                        send_error(
-                            stream,
-                            FoundationProtocolError::RecoveryCapabilityRequired,
-                            0,
-                        ),
-                    )
-                    .await;
-                    return Err(ConnectionEnd::AdmissionRefused(
-                        AdmissionRefusal::RecoveryCapabilityRequired,
-                    ));
-                }
-                // Every other refusal stays silent: nothing about the session is revealed.
                 Err(refusal) => {
+                    let code = match refusal {
+                        AdmissionRefusal::Classified(code) if game_proof => Some(code),
+                        AdmissionRefusal::RecoveryCapabilityRequired => {
+                            Some(FoundationProtocolError::RecoveryCapabilityRequired)
+                        }
+                        _ => None,
+                    };
+                    if let Some(code) = code {
+                        let _ = bounded_leaf_wait(
+                            None,
+                            ADMISSION_REFUSAL_WRITE_BOUND,
+                            send_error(stream, code, 0),
+                        )
+                        .await;
+                        return Err(ConnectionEnd::AdmissionRefused(refusal));
+                    }
                     report_admission_refusal(refusal);
                     return Err(ConnectionEnd::ResumeUnavailable);
                 }
@@ -901,28 +1174,56 @@ where
             }
             // A real activity receipt/current owner supplies the exact scope;
             // no House acknowledgement or unsolicited command result is used.
-            let Ok(activity_scope) = authority.activity_scope_snapshot(resumed).await else {
+            let Ok(activity_scope) = crate::durability::with_holder_deadline(
+                deadline,
+                authority.activity_scope_snapshot(resumed),
+            )
+            .await
+            else {
                 super::operator_event(&format!(
                     "event=resume_bootstrap_failed phase=activity_scope code={}",
                     FoundationProtocolError::SessionJoinUnavailable.code()
                 ));
                 return Err(join_unavailable(stream, resumed, 0).await);
             };
-            let Ok(accepted) = encode_server_resume_accepted(&ServerResumeAcceptedValue {
-                game_session_id: resumed.game_session_id,
-                connection_generation: continuity.connection_generation,
-                current_server_sequence: continuity.server_sequence,
-                next_command_id: continuity.next_command_id,
-                schema_revision: SERVER_SCHEMA_REVISION,
-                selected_capabilities: continuity.selected_capabilities.as_slice(),
-            }) else {
+            let proof = if game_proof {
+                let Some(confirmation) = &fast_proof else {
+                    return Err(join_unavailable(stream, resumed, 0).await);
+                };
+                Some(confirmation.material.clone())
+            } else {
+                let Some(proof) = optional_reconnect_proof(authority, resumed, deadline).await
+                else {
+                    return Err(join_unavailable(stream, resumed, 0).await);
+                };
+                proof
+            };
+            let Ok(accepted) =
+                oteryn_protocol_oteryn::encode_server_resume_accepted_with_reconnect_material(
+                    &ServerResumeAcceptedValue {
+                        game_session_id: resumed.game_session_id,
+                        connection_generation: continuity.connection_generation,
+                        current_server_sequence: continuity.server_sequence,
+                        next_command_id: continuity.next_command_id,
+                        schema_revision: SERVER_SCHEMA_REVISION,
+                        selected_capabilities: continuity.selected_capabilities.as_slice(),
+                    },
+                    proof.as_deref(),
+                )
+            else {
                 return Err(join_unavailable(stream, resumed, 0).await);
             };
-            write_frame(stream, &accepted)
-                .await
-                .map_err(|_| ConnectionEnd::AdmittedThenDisconnected(resumed))?;
+            write_join_frame(stream, &accepted, resumed, 0).await?;
+            if let Some(confirmation) = fast_proof {
+                fast_reconnect_exchange::retain_acceptance(confirmation, resumed, accepted);
+            }
             let generation = continuity.connection_generation;
-            let Ok(house_ack) = authority.house_scope_ack(resumed).await else {
+            let Ok(house_ack) = crate::durability::with_holder_deadline(
+                deadline,
+                authority.house_scope_ack(resumed),
+            )
+            .await
+            else {
                 return Err(join_unavailable(stream, resumed, generation).await);
             };
             if let Some((command, payload)) = house_ack {
@@ -944,9 +1245,7 @@ where
                 }) else {
                     return Err(join_unavailable(stream, resumed, generation).await);
                 };
-                write_frame(stream, &ack)
-                    .await
-                    .map_err(|_| ConnectionEnd::AdmittedThenDisconnected(resumed))?;
+                write_join_frame(stream, &ack, resumed, generation).await?;
                 let mut resumed = resumed;
                 resumed.continuity.server_sequence += 1;
                 return Ok(resumed);
@@ -979,13 +1278,17 @@ where
     };
     // CAP-NEG-1: the client's supported capabilities the server offers, with their `requires`.
     // WEATHER-1: capability 26 is offered only while the authority holds a weather source.
-    let Some(selected) =
-        fresh_capability_selection(authority, bootstrap.supported_capabilities).await
+    let Some(Some(selected)) = join_stage(
+        Some(deadline),
+        fresh_capability_selection(authority, bootstrap.supported_capabilities),
+    )
+    .await
     else {
         return Err(ConnectionEnd::AdmissionRefused(
             AdmissionRefusal::Unavailable,
         ));
     };
+    join_recovery::retain_fresh_selection(selected);
     if selected.contains(oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1) {
         enable_connection_trace();
     }
@@ -998,16 +1301,37 @@ where
         transport,
         supported_capabilities: bootstrap.supported_capabilities,
     };
-    let mut admitted = match authority.admit(attempt).await {
+    let outcome = join_stage(Some(deadline), Box::pin(authority.admit(attempt)))
+        .await
+        .unwrap_or(Err(AdmissionRefusal::Unavailable));
+    let mut admitted = match outcome {
         Ok(admitted) => admitted,
         Err(refusal) => {
+            if let Some(committed) = join_recovery::committed_join() {
+                return Err(join_unavailable(stream, committed, 0).await);
+            }
             report_admission_refusal(refusal);
             if let AdmissionRefusal::Classified(error) = refusal {
                 // N8: exactly one ProtocolError at generation 0, then close. A slow or
                 // failed peer write changes nothing: the refusal already stands.
-                let _ = tokio::time::timeout(
+                let _ = bounded_leaf_wait(
+                    None,
                     ADMISSION_REFUSAL_WRITE_BOUND,
                     send_error(stream, error, 0),
+                )
+                .await;
+            }
+            if let AdmissionRefusal::PremiumRequired(trigger) = refusal
+                && selected.contains(
+                    oteryn_protocol_oteryn::premium_refusal::CAPABILITY_PREMIUM_REFUSAL_V1,
+                )
+            {
+                let frame =
+                    oteryn_protocol_oteryn::premium_refusal::encode_premium_refusal(trigger);
+                let _ = bounded_leaf_wait(
+                    None,
+                    ADMISSION_REFUSAL_WRITE_BOUND,
+                    write_frame(stream, &frame),
                 )
                 .await;
             }
@@ -1015,7 +1339,8 @@ where
                 && status.lock == oteryn_protocol_oteryn::channel_switch::SwitchLock::ChannelFull
             {
                 let frame = oteryn_protocol_oteryn::admission_queue::encode_channel_full();
-                let _ = tokio::time::timeout(
+                let _ = bounded_leaf_wait(
+                    None,
                     ADMISSION_REFUSAL_WRITE_BOUND,
                     write_frame(stream, &frame),
                 )
@@ -1025,7 +1350,8 @@ where
                 && let Ok(frame) =
                     oteryn_protocol_oteryn::admission_queue::encode_queue_refusal(queue)
             {
-                let _ = tokio::time::timeout(
+                let _ = bounded_leaf_wait(
+                    None,
                     ADMISSION_REFUSAL_WRITE_BOUND,
                     write_frame(stream, &frame),
                 )
@@ -1034,6 +1360,9 @@ where
             return Err(ConnectionEnd::AdmissionRefused(refusal));
         }
     };
+    if join_requires_recovery() {
+        return Err(join_unavailable(stream, admitted, 0).await);
+    }
     admitted.continuity.selected_capabilities = selected;
     // ACHIEVEMENT-0 §5: a session that selected capability 8 starts domain 13 at revision 0.
     admitted.continuity.achievement_notice_revision = selected
@@ -1049,23 +1378,27 @@ where
         schema_revision: SERVER_SCHEMA_REVISION,
         selected_capabilities: selected.as_slice(),
     };
-    let Ok(accepted) = (match connection_trace().filter(|_| {
-        selected.contains(oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1)
-    }) {
-        Some(trace) => encode_server_accepted_with_trace(&accepted_value, &trace),
-        None => encode_server_accepted(&accepted_value),
-    }) else {
+    let Some(proof) = optional_reconnect_proof(authority, admitted, deadline).await else {
         return Err(join_unavailable(stream, admitted, 0).await);
     };
-    let accepted = if let Some(document) = authority.client_bulletin().await {
-        oteryn_protocol_oteryn::bulletin::append_to_acceptance(&accepted, &document)
-            .unwrap_or(accepted)
-    } else {
-        accepted
+    let trace = connection_trace().filter(|_| {
+        selected.contains(oteryn_protocol_oteryn::connection_trace::CAPABILITY_CONNECTION_TRACE_V1)
+    });
+    let Ok(accepted) = oteryn_protocol_oteryn::encode_server_accepted_with_reconnect_material(
+        &accepted_value,
+        trace.as_ref(),
+        proof.as_deref(),
+    ) else {
+        return Err(join_unavailable(stream, admitted, 0).await);
     };
-    write_frame(stream, &accepted)
-        .await
-        .map_err(|_| ConnectionEnd::AdmittedThenDisconnected(admitted))?;
+    let accepted =
+        if let Some(Some(document)) = join_optional_stage(authority.client_bulletin()).await {
+            oteryn_protocol_oteryn::bulletin::append_to_acceptance(&accepted, &document)
+                .unwrap_or(accepted)
+        } else {
+            accepted
+        };
+    write_join_frame(stream, &accepted, admitted, 0).await?;
     Ok(admitted)
 }
 
@@ -1141,8 +1474,7 @@ where
         }
         Ok(_) => FoundationProtocolError::UnknownMessageType,
     };
-    let _ = send_error(stream, error, admitted.continuity.connection_generation).await;
-    ConnectionEnd::AdmittedThenClosed(admitted, error)
+    close_admitted(stream, admitted, error).await
 }
 
 /// ARCH-PROGRESSION-SOURCE-0 §1.5: an admitted session that is not playable but holds a runtime
@@ -1297,19 +1629,66 @@ fn world_weather_delta(
     Some((delta_sequence, frame, new_revision))
 }
 
-pub async fn serve_admitted<S, A>(
+#[cfg(any(test, feature = "test-support"))]
+pub fn serve_admitted<'a, S, A>(
+    stream: &'a mut S,
+    admitted: AdmittedSession,
+    authority: &'a A,
+    policy: LivenessPolicy,
+) -> std::pin::Pin<Box<impl Future<Output = ConnectionEnd> + 'a>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    Box::pin(serve_admitted_by(stream, admitted, authority, policy, None))
+}
+
+#[cfg(test)]
+fn start_test_authority_ready<A: FreshAdmissionAuthority>(
+    authority: &A,
+) -> std::pin::Pin<Box<impl Future<Output = ()>>> {
+    // Construct the readiness coroutine outside the serving future's stack frame.
+    Box::pin(super::monk_save::postgres_tests::maintain_authority_ready(
+        authority,
+    ))
+}
+
+pub(super) async fn serve_admitted_by<S, A>(
     stream: &mut S,
     admitted: AdmittedSession,
     authority: &A,
     policy: LivenessPolicy,
+    deadline: Option<tokio::time::Instant>,
 ) -> ConnectionEnd
 where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
     #[cfg(test)]
-    super::monk_save::postgres_tests::maintain_authority_ready(authority).await;
-    let end = Box::pin(serve_admitted_actor(stream, admitted, authority, policy)).await;
+    {
+        // Deadline fixtures may deliberately hold the root until serving ends.
+        let ready = start_test_authority_ready(authority);
+        if let Some(deadline) = deadline {
+            let _ = tokio::time::timeout_at(deadline, ready).await;
+        } else {
+            ready.await;
+        }
+    }
+    super::listener::transport_owner(admitted);
+    let end = serve::start_admitted_actor(stream, admitted, authority, policy, deadline).await;
+    #[cfg(test)]
+    if let Ok(probe) = super::store::STORE_LOOKUP_PROBE.try_with(std::sync::Arc::clone) {
+        // Let the EOF fixture return its pass before teardown checks readiness.
+        probe.actor_ended.notify_one();
+        probe.continue_teardown.notified().await;
+    }
+    if deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
+        && join_recovery::JOIN_RECOVERY
+            .try_with(|join| !join.published())
+            .unwrap_or(false)
+    {
+        return end;
+    }
     let ended = match end {
         ConnectionEnd::AdmittedThenClosed(current, _)
         | ConnectionEnd::AdmittedThenDisconnected(current)
@@ -1318,6 +1697,9 @@ where
         _ => admitted,
     };
     let ended = authority.current_activity_connection(ended);
+    super::listener::transport_owner(ended);
+    #[cfg(test)]
+    super::listener::reconnect_checkpoint(super::listener::ReconnectCheckpoint::ServeEnded).await;
     let (actor, session) = (ended.runtime_actor, ended.game_session_id);
     // CHASE-1 (`RANGED0-RL-03`): the ended connection drives no more chase, so its waiting
     // search leaves the Channel's ordering now rather than holding a place through the grace.
@@ -1330,7 +1712,7 @@ where
             .await;
     }
     #[cfg(test)]
-    super::monk_save::postgres_tests::maintain_authority_ready(authority).await;
+    start_test_authority_ready(authority).await;
     end
 }
 
@@ -1341,7 +1723,7 @@ where
 /// gets `Rejected`, the one refusal it can decode, for any of them. So does a session without
 /// capability 11 for the dispositions 11 to 17 (WORLD-INTERACTION-0 §10.1), and a session without
 /// capability 22 for the dispositions 18 and 19 (RUNE-USE-0 §4).
-fn negotiated_use_disposition(
+pub(super) fn negotiated_use_disposition(
     capabilities: UseCapabilities,
     disposition: UseDisposition,
     gate_message_id: Option<u8>,
@@ -1382,10 +1764,20 @@ fn negotiated_use_disposition(
 /// The capabilities that widen the USE result: 15 `ITEM_USE_V1`, 11 `WORLD_INTERACTION_V1` and 22
 /// `RUNE_USE_V1`.
 #[derive(Debug, Clone, Copy)]
-struct UseCapabilities {
-    item_use: bool,
-    world_interaction: bool,
-    rune_use: bool,
+pub(super) struct UseCapabilities {
+    pub(super) item_use: bool,
+    pub(super) world_interaction: bool,
+    pub(super) rune_use: bool,
+}
+
+pub(super) fn vitals_delta_publishable(
+    value: &ActorVitals,
+    death_occurrence_selected: bool,
+) -> bool {
+    !death_occurrence_selected
+        || value.health != 0
+        || value.max_health == 0
+        || value.death_occurrence_id.is_some()
 }
 
 fn vitals_delta(
@@ -1394,12 +1786,17 @@ fn vitals_delta(
     from: u64,
     to: u64,
     value: &ActorVitals,
+    death_occurrence_selected: bool,
 ) -> Option<(u64, Vec<u8>)> {
     let delta_sequence = sequence.checked_add(1)?;
     if from == 0 || to <= from {
         return None;
     }
-    let payload = encode_actor_vitals(value).ok()?;
+    let payload = oteryn_protocol_oteryn::actor_spell::encode_actor_vitals_delta(
+        value,
+        death_occurrence_selected,
+    )
+    .ok()?;
     let delta = encode_state_delta(
         generation,
         delta_sequence,
@@ -1489,11 +1886,12 @@ async fn world_map_frames<A: FreshAdmissionAuthority>(
     view: &mut SessionMapView,
     items: &mut SessionItemView,
 ) -> Option<Option<(u64, Vec<Vec<u8>>)>> {
-    match authority.observe_world_map(actor, view, items).await? {
-        Ok(None) => Some(None),
+    let open = items.open_map_corpse();
+    let (mut sequence, mut frames) = match authority.observe_world_map(actor, view, items).await? {
+        Ok(None) => return Some(None),
         Ok(Some(MapUpdate::Delta(delta))) => {
             let (sequence, frame) = item_view_delta(generation, sequence, &delta)?;
-            Some(Some((sequence, vec![frame])))
+            (sequence, vec![frame])
         }
         Ok(Some(MapUpdate::Snapshot(snapshot))) => {
             // Admission reserves snapshot ID 1. Sequence boundaries also identify the
@@ -1511,10 +1909,19 @@ async fn world_map_frames<A: FreshAdmissionAuthority>(
                 }],
             )
             .ok()?;
-            Some(Some((target, frames)))
+            (target, frames)
         }
-        Err(_) => None,
+        Err(_) => return None,
+    };
+    if let Some(corpse) = open
+        && items.open_map_corpse().is_none()
+        && let Some(delta) = items.close(&CloseTrigger::Decayed { corpse }).ok()?
+    {
+        let (next, frame) = item_view_delta(generation, sequence, &delta)?;
+        sequence = next;
+        frames.push(frame);
     }
+    Some(Some((sequence, frames)))
 }
 
 /// The whole-domain 16 delta to `domain.to` at the sequence after `sequence`; `None` on an
@@ -1608,6 +2015,8 @@ fn npc_update_frames<A: FreshAdmissionAuthority>(
     if let Some(window) = &update.window {
         let details =
             selected.contains(oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
+        let packed_quotes = selected
+            .contains(oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1);
         let window = if details {
             authority
                 .npc_quote_window(game_session_id, window)
@@ -1624,8 +2033,12 @@ fn npc_update_frames<A: FreshAdmissionAuthority>(
             window_revision,
             to,
             DELTA_TYPE_NPC_TRADE_WINDOW_V1,
-            &oteryn_protocol_oteryn::npc_service::encode_npc_trade_window_for(&window, details)
-                .ok()?,
+            &oteryn_protocol_oteryn::npc_service::encode_npc_trade_window_selected(
+                &window,
+                details,
+                packed_quotes,
+            )
+            .ok()?,
         )
         .ok()?;
         (next, window_revision) = (delta_sequence, to);
@@ -1677,16 +2090,170 @@ async fn close_admitted<S: AsyncWrite + Unpin>(
     admitted: AdmittedSession,
     error: FoundationProtocolError,
 ) -> ConnectionEnd {
-    let _ = send_error(stream, error, admitted.continuity.connection_generation).await;
+    super::listener::transport_owner(admitted);
+    super::tcp_tls::record_protocol_failure(&error);
+    let _ = bounded_leaf_wait(
+        None,
+        ADMISSION_REFUSAL_WRITE_BOUND,
+        send_error(stream, error, admitted.continuity.connection_generation),
+    )
+    .await;
     ConnectionEnd::AdmittedThenClosed(admitted, error)
+}
+
+#[allow(
+    clippy::result_large_err,
+    reason = "the terminal outcome carries the existing admitted connection for loss recovery"
+)]
+async fn write_join_frame<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    frame: &[u8],
+    admitted: AdmittedSession,
+    generation: u64,
+) -> Result<(), ConnectionEnd> {
+    let mut started = false;
+    match bounded_leaf_wait(
+        None,
+        ADMISSION_REFUSAL_WRITE_BOUND,
+        write_frame_with_progress(stream, frame, &mut started),
+    )
+    .await
+    {
+        Some(Ok(())) => Ok(()),
+        Some(Err(_)) => Err(ConnectionEnd::AdmittedThenDisconnected(admitted)),
+        None => {
+            super::tcp_tls::record_write_timeout();
+            if started {
+                Err(ConnectionEnd::AdmittedThenDisconnected(admitted))
+            } else {
+                Err(join_unavailable(stream, admitted, generation).await)
+            }
+        }
+    }
+}
+
+// A signing or proof-write fault is optional. Re-prove controller authority
+// before falling back after an issuance error or timeout.
+async fn optional_reconnect_proof(
+    authority: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    deadline: tokio::time::Instant,
+) -> Option<Option<Vec<u8>>> {
+    let now = tokio::time::Instant::now();
+    let allowance =
+        (deadline.saturating_duration_since(now) / 8).min(std::time::Duration::from_millis(200));
+    if let Ok(Ok(proof)) = tokio::time::timeout_at(
+        now + allowance,
+        crate::durability::with_holder_deadline(
+            now + allowance,
+            authority.issue_reconnect_proof(admitted),
+        ),
+    )
+    .await
+    {
+        return Some(proof);
+    }
+    join_stage(
+        Some(deadline),
+        Box::pin(authority.reconnect_controller_current(admitted)),
+    )
+    .await?
+    .then_some(None)
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static STALL_OPTIONAL_JOIN_STAGE: ();
+    pub(super) static OMIT_OPTIONAL_JOIN_ENRICHMENT: ();
+}
+
+/// Reserve the greater part of the remaining shared budget for required
+/// admission work. Unlike required stages, this best-effort enrichment keeps
+/// its own small total cap. A ready optional observation still gets an immediate poll.
+pub(super) async fn join_optional_stage<T>(stage: impl Future<Output = T>) -> Option<T> {
+    #[cfg(test)]
+    if OMIT_OPTIONAL_JOIN_ENRICHMENT.try_with(|()| ()).is_ok() {
+        return None;
+    }
+    let Some(deadline) = crate::durability::holder_deadline() else {
+        return Some(stage.await);
+    };
+    let now = tokio::time::Instant::now();
+    let allowance =
+        (deadline.saturating_duration_since(now) / 8).min(std::time::Duration::from_millis(200));
+    #[cfg(test)]
+    if STALL_OPTIONAL_JOIN_STAGE.try_with(|()| ()).is_ok() {
+        return tokio::time::timeout_at(
+            now + allowance,
+            crate::durability::with_holder_deadline(now + allowance, std::future::pending::<T>()),
+        )
+        .await
+        .ok();
+    }
+    tokio::time::timeout_at(
+        now + allowance,
+        crate::durability::with_holder_deadline(now + allowance, stage),
+    )
+    .await
+    .ok()
+}
+
+pub(super) async fn join_stage<T>(
+    deadline: Option<tokio::time::Instant>,
+    stage: impl Future<Output = T>,
+) -> Option<T> {
+    if let Some(deadline) = deadline {
+        // The join deadline bounds holder waits only; a stage that starts after it
+        // still runs and is refused only if it has to wait for the holder.
+        Some(crate::durability::with_holder_deadline(deadline, stage).await)
+    } else {
+        Some(stage.await)
+    }
+}
+
+/// Selects the leaf deadline required by decision A: a join may extend an
+/// existing wait bound, but an expired join can never shorten that bound.
+pub(super) fn join_leaf_deadline(leaf_bound: std::time::Duration) -> Option<tokio::time::Instant> {
+    crate::durability::holder_deadline()
+        .map(|join| join.max(tokio::time::Instant::now() + leaf_bound))
+}
+
+/// Bounds a wait that already had `leaf_bound` before decision A: outside a join it keeps that
+/// bound; inside one (task-local or the explicit `join`) it takes the later of the two.
+pub(super) async fn bounded_leaf_wait<T>(
+    join: Option<tokio::time::Instant>,
+    leaf_bound: std::time::Duration,
+    wait: impl Future<Output = T>,
+) -> Option<T> {
+    let floor = tokio::time::Instant::now() + leaf_bound;
+    let deadline = join
+        .or_else(crate::durability::holder_deadline)
+        .map_or(floor, |join| join.max(floor));
+    tokio::time::timeout_at(deadline, wait).await.ok()
+}
+
+/// Bounds one join-path leaf wait while leaving the same wait unbounded outside a join.
+pub(super) async fn join_leaf_wait<T>(
+    leaf_bound: std::time::Duration,
+    wait: impl Future<Output = T>,
+) -> Option<T> {
+    match join_leaf_deadline(leaf_bound) {
+        Some(deadline) => tokio::time::timeout_at(deadline, wait).await.ok(),
+        None => Some(wait.await),
+    }
 }
 
 /// FND-04C §4.1 (owner 2026-11-10): an admitted or resumed session whose join could not be
 /// prepared or sent reports `SESSION_JOIN_UNAVAILABLE` once before the transport closes, at
 /// `generation` (0 before the client was told it was admitted). A slow or failed write changes
 /// nothing: the end stays the same.
-async fn send_join_unavailable<S: AsyncWrite + Unpin>(stream: &mut S, generation: u64) {
-    let _ = tokio::time::timeout(
+async fn send_join_unavailable<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    generation: u64,
+    join: Option<tokio::time::Instant>,
+) {
+    if bounded_leaf_wait(
+        join,
         ADMISSION_REFUSAL_WRITE_BOUND,
         send_error(
             stream,
@@ -1694,17 +2261,34 @@ async fn send_join_unavailable<S: AsyncWrite + Unpin>(stream: &mut S, generation
             generation,
         ),
     )
-    .await;
+    .await
+    .is_none()
+    {
+        super::tcp_tls::record_write_timeout();
+    }
 }
 
 /// `AdmittedThenDisconnected` after [`send_join_unavailable`].
-async fn join_unavailable<S: AsyncWrite + Unpin>(
+fn join_unavailable<S: AsyncWrite + Unpin>(
     stream: &mut S,
     admitted: AdmittedSession,
     generation: u64,
-) -> ConnectionEnd {
-    send_join_unavailable(stream, generation).await;
-    ConnectionEnd::AdmittedThenDisconnected(admitted)
+) -> std::pin::Pin<Box<impl Future<Output = ConnectionEnd>>> {
+    join_unavailable_by(stream, admitted, generation, None)
+}
+
+/// [`join_unavailable`] for a caller outside the task-local join scope that holds the join
+/// deadline itself.
+fn join_unavailable_by<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    admitted: AdmittedSession,
+    generation: u64,
+    join: Option<tokio::time::Instant>,
+) -> std::pin::Pin<Box<impl Future<Output = ConnectionEnd>>> {
+    Box::pin(async move {
+        send_join_unavailable(stream, generation, join).await;
+        ConnectionEnd::AdmittedThenDisconnected(admitted)
+    })
 }
 
 async fn reject<S: AsyncWrite + Unpin>(
@@ -1729,7 +2313,7 @@ async fn send_error<S: AsyncWrite + Unpin>(
     write_frame(stream, &frame).await
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod tests;
 
@@ -1742,7 +2326,7 @@ pub(in crate::gameplay_transport) use visibility_tests::{
     prime_player_status_clock, regression_player_status,
 };
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_look_dispatch_tests.rs"]
 mod item_look_dispatch_tests;
 

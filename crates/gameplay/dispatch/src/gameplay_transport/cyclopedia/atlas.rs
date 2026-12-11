@@ -140,7 +140,7 @@ fn project(table: &oteryn_world_bundle::subarea::Table, request: Request) -> Opt
         runs,
     }))
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     #[test]

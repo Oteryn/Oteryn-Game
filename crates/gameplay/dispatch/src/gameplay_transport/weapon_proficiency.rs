@@ -13,8 +13,8 @@ use crate::durability::character_proficiency::{
     ProficiencyDefinitions, ResolvedProficiencyDefinition,
 };
 use oteryn_gameplay_content::content::{
-    ImportedShapingUnit, ImportedWeaponProficiencyData, ProjectV2ExactRatio,
-    ProjectV2ProficiencyPerk, ProjectV2ProficiencyThresholdClass,
+    ImportedShapingUnit, ImportedWeaponProficiencyBinding, ImportedWeaponProficiencyData,
+    ProjectV2ExactRatio, ProjectV2ProficiencyPerk, ProjectV2ProficiencyThresholdClass,
     import_committed_weapon_proficiency_data,
 };
 use oteryn_gameplay_domain::domain::weapon_proficiency::{
@@ -27,6 +27,7 @@ use sha2::{Digest, Sha256};
 mod cast_perks;
 #[path = "weapon_proficiency_shaping.rs"]
 mod shaping;
+use super::timed_item_clock::ClockCheckpointError;
 pub use shaping::ProductionProficiencyShaping;
 
 impl super::ComposedFreshAdmission<'_, '_, '_> {
@@ -35,12 +36,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session: crate::foundation::GameSessionId,
         equipment: &crate::durability::character_equipment::EquipmentSnapshot,
-    ) -> Result<(), ()> {
+    ) -> Result<(), ClockCheckpointError> {
         let Some(catalogue) = &self.proficiency_catalogue else {
             return Ok(());
         };
-        let character =
-            crate::domain::CharacterId::from_bytes(equipment.character).map_err(|_| ())?;
+        let character = crate::domain::CharacterId::from_bytes(equipment.character)
+            .map_err(|_| ClockCheckpointError::rejected("proficiency character"))?;
         let (tracks, _) = self
             .root
             .read_character_proficiency_with_definitions(
@@ -50,8 +51,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 Arc::clone(catalogue) as Arc<dyn ProficiencyDefinitions>,
             )
             .await
-            .map_err(|_| ())?;
-        let mut states = self.states.proficiencies.lock().map_err(|_| ())?;
+            .map_err(ClockCheckpointError::Proficiency)?;
+        let mut states = self
+            .states
+            .proficiencies
+            .lock()
+            .map_err(|_| ClockCheckpointError::rejected("proficiency owner"))?;
         let owner = states.entry(session).or_default();
         for stored in tracks {
             if let Some(track) = catalogue.live_track(&stored) {
@@ -203,6 +208,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
 #[derive(Debug)]
 pub struct ProductionProficiencyCatalogue {
     data: Arc<ImportedWeaponProficiencyData>,
+    bindings: Arc<BTreeMap<String, ImportedWeaponProficiencyBinding>>,
     digest: [u8; 32],
     content_revision: String,
 }
@@ -218,14 +224,13 @@ impl ProductionProficiencyCatalogue {
             PROFICIENCY_CATALOGUE_PAGE_SIZE, ProficiencyCatalogueEntry, ProficiencyCatalogueLevel,
             ProficiencyCataloguePage,
         };
-        let total = u32::try_from(self.data.bindings().len()).ok()?;
+        let total = u32::try_from(self.bindings.len()).ok()?;
         if offset > total {
             return None;
         }
         let mut entries = Vec::new();
         for (key, binding) in self
-            .data
-            .bindings()
+            .bindings
             .iter()
             .skip(usize::try_from(offset).ok()?)
             .take(PROFICIENCY_CATALOGUE_PAGE_SIZE)
@@ -278,12 +283,13 @@ impl ProductionProficiencyCatalogue {
     pub(super) fn for_content(&self, content_revision: &str) -> Arc<Self> {
         Arc::new(Self {
             data: Arc::clone(&self.data),
+            bindings: Arc::clone(&self.bindings),
             digest: self.digest,
             content_revision: content_revision.to_owned(),
         })
     }
     pub(super) fn weapon_keys(&self) -> impl Iterator<Item = &str> {
-        self.data.bindings().keys().map(String::as_str)
+        self.bindings.keys().map(String::as_str)
     }
     pub(super) fn empty_track(&self, item_key: &str) -> Option<LiveProficiencyTrack> {
         let shape = self.resolved(item_key)?.shape;
@@ -300,16 +306,18 @@ impl ProductionProficiencyCatalogue {
     }
     pub fn embedded() -> Option<Arc<Self>> {
         let data = import_committed_weapon_proficiency_data().ok()?;
+        let bindings = data.effective_bindings().ok()?;
         let encoded = serde_json::to_vec(&data).ok()?;
         Some(Arc::new(Self {
             data: Arc::new(data),
+            bindings: Arc::new(bindings),
             digest: Sha256::digest(encoded).into(),
             content_revision: "weapon-proficiency-progression-r1".to_owned(),
         }))
     }
 
     fn resolved(&self, item_key: &str) -> Option<ResolvedProficiencyDefinition> {
-        let binding = self.data.bindings().get(item_key)?;
+        let binding = self.bindings.get(item_key)?;
         let definition = self.data.definitions().get(&binding.profile_binding.key)?;
         let threshold = match binding.threshold_class {
             ProjectV2ProficiencyThresholdClass::Standard => ProficiencyThresholdClass::Standard,
@@ -386,6 +394,7 @@ impl ProductionProficiencyCatalogue {
             ..Default::default()
         };
         let mut replaced = Vec::new();
+        let mut shaped_bestiary_class = None;
         for (slot, row) in (1..).zip(modifications) {
             let Some(row) = row else { continue };
             if !proficiency_modification_active(resolved.shape, progress, selections, slot, row) {
@@ -412,6 +421,12 @@ impl ProductionProficiencyCatalogue {
             let target = match identity {
                 "alpha_strike_damage" => AttackFraction::Alpha,
                 "omega_strike_damage" => AttackFraction::Omega,
+                "boss_damage" => AttackFraction::Boss,
+                _ if identity.starts_with("bestiary_class_damage:") => identity
+                    .strip_prefix("bestiary_class_damage:")
+                    .and_then(|suffix| suffix.split(':').next())
+                    .and_then(|id| id.parse().ok())
+                    .map(AttackFraction::Bestiary)?,
                 _ => continue,
             };
             if unit != ImportedShapingUnit::Percent {
@@ -422,6 +437,9 @@ impl ProductionProficiencyCatalogue {
                 denominator: value.denominator.checked_mul(100)?,
             };
             effects.add_fraction(fraction, target)?;
+            if let AttackFraction::Bestiary(class_id) = target {
+                shaped_bestiary_class = Some(class_id);
+            }
         }
         for selected in resolved
             .shape
@@ -461,8 +479,20 @@ impl ProductionProficiencyCatalogue {
                 ProjectV2ProficiencyPerk::OmegaStrikeDamage { value } => {
                     effects.add_fraction(*value, AttackFraction::Omega)?;
                 }
+                ProjectV2ProficiencyPerk::BestiaryClassDamage {
+                    bestiary_class_id,
+                    value,
+                    ..
+                } => effects.add_fraction(*value, AttackFraction::Bestiary(*bestiary_class_id))?,
+                ProjectV2ProficiencyPerk::BossDamage { value } => {
+                    effects.add_fraction(*value, AttackFraction::Boss)?;
+                }
                 _ => {}
             }
+        }
+        // Crystal applies shaped class selections after the ordinary tree.
+        if let Some(class_id) = shaped_bestiary_class {
+            effects.bestiary_class_id = class_id;
         }
         Some(effects)
     }
@@ -515,7 +545,7 @@ impl ProficiencyDefinitions for ProductionProficiencyCatalogue {
     }
 
     fn active_weapon_count(&self) -> usize {
-        self.data.bindings().len()
+        self.bindings.len()
     }
 
     fn resolve_weapon(&self, item_key: &str) -> Option<ResolvedProficiencyDefinition> {
@@ -535,7 +565,7 @@ impl ProficiencyDefinitions for ProductionProficiencyCatalogue {
 }
 
 /// Exact aggregate of selected perks read by the existing combat/stat stages.
-/// Fractions use one denominator and are truncated once after summation.
+/// Fractions use one denominator and are summed before rounding each damage component.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ProficiencyAttackEffects {
     pub flat_attack: i64,
@@ -546,12 +576,17 @@ pub struct ProficiencyAttackEffects {
     pub denominator: i64,
     pub alpha_numerator: i64,
     pub omega_numerator: i64,
+    pub bestiary_class_id: u16,
+    pub bestiary_numerator: i64,
+    pub boss_numerator: i64,
 }
 
 #[derive(Debug, Clone, Copy)]
 enum AttackFraction {
     Alpha,
     Omega,
+    Bestiary(u16),
+    Boss,
 }
 
 fn proficiency_defense_points(value: ProjectV2ExactRatio) -> Option<i32> {
@@ -572,6 +607,8 @@ impl ProficiencyAttackEffects {
         self.damage_numerator = self.damage_numerator.checked_mul(denominator)?;
         self.alpha_numerator = self.alpha_numerator.checked_mul(denominator)?;
         self.omega_numerator = self.omega_numerator.checked_mul(denominator)?;
+        self.bestiary_numerator = self.bestiary_numerator.checked_mul(denominator)?;
+        self.boss_numerator = self.boss_numerator.checked_mul(denominator)?;
         let scaled = value.numerator.checked_mul(self.denominator)?;
         match target {
             AttackFraction::Alpha => {
@@ -579,6 +616,14 @@ impl ProficiencyAttackEffects {
             }
             AttackFraction::Omega => {
                 self.omega_numerator = self.omega_numerator.checked_add(scaled)?
+            }
+            AttackFraction::Bestiary(class_id) => {
+                // Crystal sums the percentages and uses the last selected class.
+                self.bestiary_class_id = class_id;
+                self.bestiary_numerator = self.bestiary_numerator.checked_add(scaled)?;
+            }
+            AttackFraction::Boss => {
+                self.boss_numerator = self.boss_numerator.checked_add(scaled)?
             }
         }
         self.denominator = common;
@@ -594,11 +639,13 @@ impl ProficiencyAttackEffects {
         if base_damage <= 0 || target_max_health == 0 {
             return base_damage;
         }
+        let scaled_health = u128::from(target_health) * 100;
+        let max_health = u128::from(target_max_health);
         let mut numerator = self.damage_numerator;
-        if u128::from(target_health) >= u128::from(target_max_health) * 95 / 100 {
+        if scaled_health > max_health * 95 {
             numerator = numerator.saturating_add(self.alpha_numerator);
         }
-        if u128::from(target_health) * 100 <= u128::from(target_max_health) * 30 {
+        if scaled_health < max_health * 30 {
             numerator = numerator.saturating_add(self.omega_numerator);
         }
         base_damage
@@ -606,11 +653,38 @@ impl ProficiencyAttackEffects {
             .max(0)
     }
 
+    pub(super) fn apply_target_percent(
+        self,
+        base_damage: i64,
+        target_health: u64,
+        target_max_health: u64,
+        bestiary_class_id: Option<u16>,
+        boss_or_forged: bool,
+    ) -> i64 {
+        if base_damage <= 0 || self.denominator <= 0 || target_max_health == 0 {
+            return base_damage;
+        }
+        // Crystal applies ceil to negative damage after blocking (game.cpp:7285).
+        let add_bonus = |value: i64, numerator: i64| {
+            value.saturating_add(value.saturating_mul(numerator) / self.denominator)
+        };
+        let mut damage = base_damage;
+        if bestiary_class_id == Some(self.bestiary_class_id) && self.bestiary_class_id != 0 {
+            damage = add_bonus(damage, self.bestiary_numerator);
+        }
+        if boss_or_forged {
+            damage = add_bonus(damage, self.boss_numerator);
+        }
+        self.apply_percent(damage, target_health, target_max_health)
+    }
+
     fn valid(self) -> bool {
         self.denominator > 0
             && self.damage_numerator >= 0
             && self.alpha_numerator >= 0
             && self.omega_numerator >= 0
+            && self.bestiary_numerator >= 0
+            && self.boss_numerator >= 0
     }
 }
 
@@ -737,12 +811,12 @@ impl WeaponProficiencyDispatch {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used, reason = "test fixtures require valid tracks")]
 #[path = "weapon_proficiency_refresh_tests.rs"]
 mod refresh_tests;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
@@ -767,6 +841,7 @@ mod tests {
                 // This attack-only fixture selects no mitigation proficiency.
                 defense: 0,
                 weapon_shield_modifier: 0,
+                ..Default::default()
             },
         }
     }
@@ -775,7 +850,7 @@ mod tests {
     fn selected_source_defense_perks_reach_mitigation_projection_and_clear() {
         let catalogue = ProductionProficiencyCatalogue::embedded().expect("committed catalogue");
         let mut seen = [false; 2];
-        for binding in catalogue.data.bindings().values() {
+        for binding in catalogue.bindings.values() {
             let resolved = catalogue
                 .resolved(&binding.item.key)
                 .expect("source binding");
@@ -825,7 +900,7 @@ mod tests {
     #[test]
     fn production_catalogue_resolves_promoted_weapon_for_durable_writer() {
         let catalogue = ProductionProficiencyCatalogue::embedded().expect("committed catalogue");
-        let binding = catalogue.data.bindings().values().next().expect("binding");
+        let binding = catalogue.bindings.values().next().expect("binding");
         let resolved = catalogue
             .resolve_weapon(&binding.item.key)
             .expect("promoted definition");
@@ -837,6 +912,39 @@ mod tests {
                 &resolved.definition_revision,
             ),
             Some(resolved.shape)
+        );
+    }
+
+    #[test]
+    fn ink_sword_gains_proficiency_credit() {
+        use crate::domain::weapon_proficiency::{
+            CreatureDifficulty, CreatureInfluence, creature_points,
+        };
+
+        const INK_SWORD: &str = "oteryn:item.tibia.i51666";
+        let catalogue = ProductionProficiencyCatalogue::embedded().expect("committed catalogue");
+        let mut owner = WeaponProficiencyDispatch::default();
+        let track = catalogue.empty_track(INK_SWORD);
+        let death = KillDispatch {
+            death_occurrence: [1; 16],
+            death_at_ms: 1,
+            creature_is_summon: false,
+            points: creature_points(CreatureDifficulty::Trivial, CreatureInfluence::Stacks(0)).ok(),
+            contributor: ProficiencyKillContributor {
+                character_in_channel: true,
+                last_damage_at_ms: 1,
+                equipped_weapon_item_key: Some(INK_SWORD),
+                weapon_has_promoted_proficiency: track.is_some(),
+            },
+        };
+        if let Some(track) = track {
+            owner.install_track(INK_SWORD, track);
+        }
+        assert_eq!(owner.dispatch_kill(death), Some(30));
+        assert_eq!(owner.dispatch_kill(death), None);
+        assert_eq!(
+            owner.track(INK_SWORD).expect("Ink Sword track").progress,
+            30
         );
     }
 
@@ -980,8 +1088,75 @@ mod tests {
         let mut owner = WeaponProficiencyDispatch::default();
         owner.install_track("weapon", track());
         assert_eq!(owner.dispatch_attack("weapon", 100, 96, 100), 117);
-        assert_eq!(owner.dispatch_attack("weapon", 100, 95, 100), 117);
+        assert_eq!(owner.dispatch_attack("weapon", 100, 95, 100), 107);
         assert_eq!(owner.dispatch_attack("weapon", 100, 29, 100), 127);
-        assert_eq!(owner.dispatch_attack("weapon", 100, 30, 100), 127);
+        assert_eq!(owner.dispatch_attack("weapon", 100, 30, 100), 107);
+        assert_eq!(owner.dispatch_attack("weapon", 100, 95, 101), 107);
+        assert_eq!(owner.dispatch_attack("weapon", 100, 96, 101), 117);
+        assert_eq!(owner.dispatch_attack("weapon", 100, 30, 101), 127);
+    }
+
+    #[test]
+    fn real_attack_dispatch_floors_each_strike_component() {
+        let mut track = track();
+        track.effects.damage_numerator = 0;
+        track.effects.flat_attack = 0;
+        let mut owner = WeaponProficiencyDispatch::default();
+        owner.install_track("weapon", track);
+        let components =
+            |health| [9, 19].map(|damage| owner.dispatch_attack("weapon", damage, health, 100));
+        assert_eq!(components(96), [9, 20]);
+        assert_eq!(components(95), [9, 19]);
+        assert_eq!(components(29), [10, 22]);
+        assert_eq!(components(30), [9, 19]);
+    }
+
+    #[test]
+    fn bestiary_and_boss_damage_only_apply_to_matching_targets() {
+        let catalogue = ProductionProficiencyCatalogue::embedded().expect("catalogue");
+        let effects = |key: &str, level: usize, perk| {
+            let mut track = catalogue.empty_track(key).expect("track");
+            track.progress = track.shape.track_shape().final_progress();
+            track.selections[level] = Some(perk);
+            catalogue.refresh_effects(key, &mut track).expect("effects");
+            track.effects
+        };
+        let bestiary = effects("oteryn:item.tibia.i7408", 3, 0);
+        assert_eq!(bestiary.bestiary_class_id, 6);
+        assert_eq!(
+            bestiary.apply_target_percent(101, 100, 100, Some(6), false),
+            103
+        );
+        assert_eq!(
+            bestiary.apply_target_percent(101, 100, 100, Some(5), false),
+            101
+        );
+        let boss = effects("oteryn:item.tibia.i27449", 2, 0);
+        assert_eq!(boss.apply_target_percent(101, 100, 100, None, true), 104);
+        assert_eq!(boss.apply_target_percent(101, 100, 100, None, false), 101);
+    }
+
+    #[test]
+    fn multiple_bestiary_selections_accumulate_on_crystals_last_class() {
+        let catalogue = ProductionProficiencyCatalogue::embedded().expect("catalogue");
+        let key = "oteryn:item.tibia.i47371";
+        let mut track = catalogue.empty_track(key).expect("track");
+        track.progress = track.shape.track_shape().final_progress();
+        track.selections[2] = Some(1);
+        track.selections[4] = Some(2);
+
+        catalogue.refresh_effects(key, &mut track).expect("effects");
+        assert_eq!(
+            track
+                .effects
+                .apply_target_percent(101, 100, 100, Some(2), false),
+            101
+        );
+        assert_eq!(
+            track
+                .effects
+                .apply_target_percent(101, 100, 100, Some(5), false),
+            107
+        );
     }
 }

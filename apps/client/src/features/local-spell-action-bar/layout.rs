@@ -3,7 +3,7 @@
 use super::assignments::BarActions;
 #[cfg(bevy_shell)]
 use crate::play::feature_0287_actor_spell_catalog::view::ArchiveBindings;
-use crate::play::{PlayLink, mailbox::lock};
+use crate::play::{PlayLink, SettingsState, mailbox::{Mailbox, lock}};
 use serde::{Deserialize, Serialize};
 
 pub const ROW_SLOTS: usize = 50;
@@ -118,9 +118,17 @@ pub enum BarGesture {
         slot: usize,
     },
 }
+fn visible_layout(mailbox: &Mailbox) -> BarLayout {
+    let mut layout = mailbox.bar_actions.layout.clone();
+    for (index, row) in layout.rows.iter_mut().enumerate() {
+        row.enabled = mailbox.local_preferences.action_bar.row_enabled(index, row.enabled);
+    }
+    layout
+}
+
 impl PlayLink {
     pub fn bar_layout(&self) -> BarLayout {
-        lock(&self.mailbox).bar_actions.layout.clone()
+        visible_layout(&lock(&self.mailbox))
     }
     /// Read the action bar and its persisted spell identities under one mailbox lock.
     #[cfg(bevy_shell)]
@@ -135,7 +143,7 @@ impl PlayLink {
     ) -> R {
         let mailbox = lock(&self.mailbox);
         read(
-            &mailbox.bar_actions.layout,
+            &visible_layout(&mailbox),
             &mailbox.bar_actions.saved,
             &mailbox.spell_bar.bar,
             &mailbox.spellbook_details.archive,
@@ -146,14 +154,12 @@ impl PlayLink {
         if let BarGesture::Cast { slot } = gesture {
             let allowed = {
                 let mailbox = lock(&self.mailbox);
-                mailbox
-                    .bar_actions
-                    .layout
-                    .rows
-                    .get(slot / ROW_SLOTS)
-                    .is_some_and(|row| {
-                        row.enabled && row.locked && slot % ROW_SLOTS < usize::from(row.count)
-                    })
+                let index = slot / ROW_SLOTS;
+                mailbox.bar_actions.layout.rows.get(index).is_some_and(|row| {
+                    mailbox.local_preferences.action_bar.row_enabled(index, row.enabled)
+                        && row.locked
+                        && slot % ROW_SLOTS < usize::from(row.count)
+                })
             };
             if !allowed {
                 return false;
@@ -211,6 +217,7 @@ impl PlayLink {
             };
             return super::assignments::set_action(&mut mailbox, slot, action);
         }
+        let preferences = mailbox.local_preferences.action_bar;
         match gesture {
             BarGesture::Configure {
                 bar,
@@ -221,13 +228,17 @@ impl PlayLink {
                 let Some(row) = mailbox.bar_actions.layout.rows.get_mut(bar) else {
                     return false;
                 };
-                *row = RowLayout {
-                    dock,
-                    enabled,
-                    locked,
-                    offset: row.offset,
-                    count: row.count,
-                };
+                // A lock change can echo the projected visibility. Persist only an actual
+                // visibility edit so the three-row view cannot overwrite the saved choice.
+                let visibility_changed = enabled != preferences.row_enabled(bar, row.enabled);
+                if visibility_changed {
+                    row.enabled = enabled;
+                }
+                row.dock = dock;
+                row.locked = locked;
+                if visibility_changed {
+                    mailbox.local_preferences.action_bar.clear_row_override(bar);
+                }
             }
             BarGesture::Count { bar, count } => {
                 if !(1..=50).contains(&count) {
@@ -247,14 +258,12 @@ impl PlayLink {
             }
             BarGesture::Swap { from, to } => {
                 if [from, to].iter().any(|slot| {
-                    mailbox
-                        .bar_actions
-                        .layout
-                        .rows
-                        .get(slot / ROW_SLOTS)
-                        .is_none_or(|row| {
-                            !row.enabled || row.locked || slot % ROW_SLOTS >= usize::from(row.count)
-                        })
+                    let index = slot / ROW_SLOTS;
+                    mailbox.bar_actions.layout.rows.get(index).is_none_or(|row| {
+                        !preferences.row_enabled(index, row.enabled)
+                            || row.locked
+                            || slot % ROW_SLOTS >= usize::from(row.count)
+                    })
                 }) {
                     return false;
                 }
@@ -277,5 +286,40 @@ impl PlayLink {
         }
         mailbox.bar_actions.edited();
         true
+    }
+}
+
+impl SettingsState {
+    pub fn sync_bar_actions(&mut self, link: &PlayLink) {
+        let mut mailbox = lock(&link.mailbox);
+        let live_preferences = mailbox.local_preferences.action_bar;
+        let state = &mut mailbox.bar_actions;
+        state.reserved = super::hotkeys::reservations(&self.preferences);
+        if state.dirty && state.edit > self.bar_actions_edit {
+            let edit = state.edit;
+            let mut preferences = self.preferences.clone();
+            preferences.bar_actions = state.saved.clone();
+            preferences.bar_layout = state.layout.clone();
+            if live_preferences.three_rows && preferences.action_bar.three_rows {
+                for (saved, live) in preferences
+                    .action_bar
+                    .three_row_overrides_cleared
+                    .iter_mut()
+                    .zip(live_preferences.three_row_overrides_cleared)
+                {
+                    *saved |= live;
+                }
+            }
+            preferences.action_keys = state.keys.clone();
+            state.dirty = false;
+            drop(mailbox);
+            self.apply(preferences);
+            self.bar_actions_edit = edit;
+        } else {
+            state.dirty = false;
+            state.saved.clone_from(&self.preferences.bar_actions);
+            state.layout.clone_from(&self.preferences.bar_layout);
+            state.keys.clone_from(&self.preferences.action_keys);
+        }
     }
 }

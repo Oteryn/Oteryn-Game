@@ -70,7 +70,7 @@ pub(super) fn render(
     skin: &Skins,
     widgets: &mut Widgets,
     key: Key,
-    model: &Panel,
+    (model, view): (&Panel, &crate::play::PlayView),
     selection: bool,
     (selected_index, outfit): (usize, bool),
 ) {
@@ -228,6 +228,108 @@ pub(super) fn render(
     {
         text(commands, skin, scroll, "Select an item to inspect");
     }
+    if model.selected
+        && let Some(requests) = &model.permission_requests
+    {
+        if requests.is_empty() {
+            text(commands, skin, scroll, "No pending inspection requests");
+        }
+        for &target in requests {
+            let name = peer_name(view, target);
+            let row = commands
+                .spawn(Node {
+                    align_items: AlignItems::Center,
+                    column_gap: px(8.),
+                    flex_shrink: 0.,
+                    ..default()
+                })
+                .id();
+            commands.entity(scroll).add_child(row);
+            text(
+                commands,
+                skin,
+                row,
+                format!("Inspection request from {name}"),
+            );
+            button(
+                commands,
+                skin,
+                row,
+                Control {
+                    key,
+                    kind: Kind::Grant(target),
+                },
+                "Grant",
+                !model.pending,
+                60.,
+            );
+            let deny = button_shell(commands, skin, row, "Deny / Revoke", !model.pending, 110.);
+            commands.entity(deny).observe(
+                move |event: On<Activate>,
+                      guard: ModalGuard,
+                      owner: NonSend<HostOwner>,
+                      state: Res<State>| {
+                    if guard.allows(event.entity)
+                        && current(&owner, &state, key)
+                        && let Some(play) = &owner.play
+                    {
+                        let panel = play.link.inspection_panel();
+                        if !panel.pending
+                            && panel
+                                .permission_requests
+                                .as_ref()
+                                .is_some_and(|requests| requests.contains(&target))
+                        {
+                            play.link.inspect(Request::Permission {
+                                action: 3,
+                                target: Some(target),
+                            });
+                        }
+                    }
+                },
+            );
+        }
+    }
+    if model.selected && model.allow_inspection {
+        text(
+            commands,
+            skin,
+            scroll,
+            "Disable Allow Everyone to Inspect My Character in Options to make individual revocations take effect.",
+        );
+    }
+    if model.selected && !model.pending {
+        for &target in &model.confirmed_grants {
+            let name = peer_name(view, target);
+            let row = commands
+                .spawn(Node {
+                    align_items: AlignItems::Center,
+                    column_gap: px(8.),
+                    flex_shrink: 0.,
+                    ..default()
+                })
+                .id();
+            commands.entity(scroll).add_child(row);
+            text(commands, skin, row, format!("Inspection access for {name}"));
+            let revoke = button_shell(commands, skin, row, "Revoke access", true, 110.);
+            commands.entity(revoke).observe(
+                move |event: On<Activate>,
+                      guard: ModalGuard,
+                      owner: NonSend<HostOwner>,
+                      state: Res<State>| {
+                    if guard.allows(event.entity)
+                        && current(&owner, &state, key)
+                        && let Some(play) = &owner.play
+                    {
+                        play.link.inspect(Request::Permission {
+                            action: 3,
+                            target: Some(target),
+                        });
+                    }
+                },
+            );
+        }
+    }
     if !model.feedback.is_empty() {
         text(commands, skin, content, &model.feedback);
     }
@@ -268,6 +370,34 @@ pub(super) fn render(
         commands.entity(button).add_child(caption);
         commands.entity(footer).add_child(button);
     }
+    if ask_target(model).is_some() {
+        button(
+            commands,
+            skin,
+            footer,
+            Control {
+                key,
+                kind: Kind::Ask,
+            },
+            "Ask",
+            true,
+            60.,
+        );
+    }
+    if model.selected {
+        button(
+            commands,
+            skin,
+            footer,
+            Control {
+                key,
+                kind: Kind::Requests,
+            },
+            "Requests",
+            !model.pending,
+            78.,
+        );
+    }
     for (kind, label, enabled, width) in [
         (
             Kind::Inspect,
@@ -278,7 +408,7 @@ pub(super) fn render(
         (
             Kind::Refresh,
             "Refresh",
-            model.selected && !model.pending && model.last_request.is_some_and(read_request),
+            model.selected && !model.pending && refresh_request(model).is_some(),
             72.,
         ),
         (
@@ -317,22 +447,58 @@ pub(super) fn render(
         (Kind::Copy, "Copy", copy_text(model).is_some(), 60.),
         (Kind::Close, "Close", true, 60.),
     ] {
-        let button = commands
-            .spawn((
-                Control { key, kind },
-                source::button(skin.buttons.clone(), width),
-            ))
-            .observe(activate)
-            .id();
-        if !enabled {
-            commands
-                .entity(button)
-                .insert(bevy::ui::InteractionDisabled);
-        }
-        let label = commands
-            .spawn(source::button_caption(label, skin.font.clone()))
-            .id();
-        commands.entity(button).add_child(label);
-        commands.entity(footer).add_child(button);
+        button(
+            commands,
+            skin,
+            footer,
+            Control { key, kind },
+            label,
+            enabled,
+            width,
+        );
     }
+}
+
+fn peer_name(view: &crate::play::PlayView, target: EntityRef) -> String {
+    view.inspection_requester_name(target).map_or_else(
+        || format!("Player {:032x}", u128::from_be_bytes(target.identity)),
+        str::to_owned,
+    )
+}
+
+fn button(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    control: Control,
+    label: &str,
+    enabled: bool,
+    width: f32,
+) {
+    let button = button_shell(commands, skin, parent, label, enabled, width);
+    commands.entity(button).insert(control).observe(activate);
+}
+
+fn button_shell(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    label: &str,
+    enabled: bool,
+    width: f32,
+) -> Entity {
+    let button = commands
+        .spawn(source::button(skin.buttons.clone(), width))
+        .id();
+    if !enabled {
+        commands
+            .entity(button)
+            .insert(bevy::ui::InteractionDisabled);
+    }
+    let label = commands
+        .spawn(source::button_caption(label, skin.font.clone()))
+        .id();
+    commands.entity(button).add_child(label);
+    commands.entity(parent).add_child(button);
+    button
 }

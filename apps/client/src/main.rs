@@ -23,16 +23,15 @@ fn installation_check() -> Option<std::process::ExitCode> {
     }
 }
 
-/// Holds `Global\OterynClient-<SID>` for the process lifetime and refuses to start while an
-/// install or uninstall holds the transaction mutex (CLIENT-INSTALLER-0 §2.1), then runs the
-/// Bevy desktop host over the shared client owners.
-#[cfg(windows)]
+/// Acquires the platform instance guard, then runs the Bevy desktop host.
+#[cfg(any(windows, all(target_os = "linux", feature = "bevy-shell")))]
 fn main() -> std::process::ExitCode {
     #[cfg(windows)]
     if let Some(result) = oteryn_client::updater::login_update_requested() {
         return result;
     }
     oteryn_client::crash_report::install_hook();
+    #[cfg(windows)]
     let _instance = match oteryn_client::win_mutex::acquire_client_instance() {
         Ok(instance) => instance,
         Err(error) => {
@@ -43,6 +42,14 @@ fn main() -> std::process::ExitCode {
     if let Some(result) = installation_check() {
         return result;
     }
+    #[cfg(target_os = "linux")]
+    let _instance = match oteryn_client::linux_instance::acquire_client_instance() {
+        Ok(instance) => instance,
+        Err(error) => {
+            leprintln!("Oteryn: {error}", error = error);
+            return std::process::ExitCode::from(3);
+        }
+    };
     if std::env::args().any(|arg| arg == "--watch") {
         return match oteryn_client::cast_watch::run() {
             Ok(()) => std::process::ExitCode::SUCCESS,
@@ -66,7 +73,7 @@ fn main() -> std::process::ExitCode {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, all(target_os = "linux", feature = "bevy-shell"))))]
 fn main() -> std::process::ExitCode {
     oteryn_client::crash_report::install_hook();
     if let Some(result) = installation_check() {
@@ -124,7 +131,7 @@ fn main() -> std::process::ExitCode {
     report_native_entry(result, std::io::stdout(), std::io::stderr())
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, all(target_os = "linux", feature = "bevy-shell"))))]
 fn report_native_entry(
     result: Result<(String, String), oteryn_client::GameplayEntryError>,
     mut stdout: impl std::io::Write,
@@ -145,7 +152,10 @@ fn report_native_entry(
     }
 }
 
-#[cfg(all(test, not(windows)))]
+#[cfg(all(
+    test,
+    not(any(windows, all(target_os = "linux", feature = "bevy-shell")))
+))]
 mod tests {
     use super::report_native_entry;
     use oteryn_client::GameplayEntryError;

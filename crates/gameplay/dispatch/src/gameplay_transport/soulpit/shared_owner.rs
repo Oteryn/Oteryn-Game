@@ -91,7 +91,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         let view = self.runtime_view(registered);
         let generation = crate::foundation::ScopeOwnershipGeneration::new(registered.generation)
             .map_err(|_| super::runtime::SoulpitRuntimeError::InvalidScope)?;
-        let Some(permit) = view.spell_lane_permit().await else {
+        let Some(permit) = view.optional_spell_lane_permit().await else {
             #[cfg(test)]
             eprintln!("SRX3_SOULPIT READ_REFUSAL stage=lane");
             return Err(super::runtime::SoulpitRuntimeError::AdapterUnavailable);

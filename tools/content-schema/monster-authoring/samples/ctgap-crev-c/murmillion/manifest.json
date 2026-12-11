@@ -1,0 +1,899 @@
+{
+  "sources": [
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Murmillion",
+      "page_id": 94633,
+      "revision_id": 926509,
+      "content_sha256": "9fc8160e6157b3fa9ee120d9b445a7f6b29ec92f6168cff1c0434822a1987978"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Tibiadrome",
+      "page_id": 94629,
+      "revision_id": 1142538,
+      "content_sha256": "d9d25cd05b079d62864ae16ef747c0e88538a1c0f67008c4b44210f2923ddcef"
+    },
+    {
+      "repository": "https://github.com/Oteryn/Oteryn-Game",
+      "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"
+    }
+  ],
+  "entries": [
+    {
+      "source_index": 1,
+      "source_file": "Tibiadrome",
+      "source_line": 194,
+      "source_field": "Event or encounter timing",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Tibiadrome. Two-week rotations starting at server save every other Wednesday."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 43,
+      "source_field": "Infobox Creature.location",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states [[Tibiadrome]]."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 2,
+      "source_field": "Infobox Creature.name",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Murmillion."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 4,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states murmillion."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 6,
+      "source_field": "Infobox Creature.implemented",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states 12.70.10953."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 16,
+      "source_field": "Infobox Creature.isboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states no."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 4,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states murmillion.",
+      "destination": "/monster/creature/display_name"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 1,
+      "source_field": "Infobox Creature.race_id",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No verified race ID in the matched client tables or source page."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 3,
+      "source_field": "Infobox Creature.article",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source gives this name article.",
+      "destination": "/monster/creature/name_forms/article"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 5,
+      "source_field": "Infobox Creature.plural",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states murmillions.",
+      "destination": "/monster/creature/name_forms/plural"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 7,
+      "source_field": "Infobox Creature.hp",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 1100.",
+      "destination": "/monster/creature/stats/max_health"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 8,
+      "source_field": "Infobox Creature.exp",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 0.",
+      "destination": "/monster/creature/stats/experience"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 42,
+      "source_field": "Infobox Creature.speed",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No confirmed speed."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 9,
+      "source_field": "Infobox Creature.armor",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No confirmed armor."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 1,
+      "source_field": "Infobox Creature.mitigation",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No confirmed mitigation percentage."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 12,
+      "source_field": "Infobox Creature.illusionable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states no.",
+      "destination": "/monster/creature/flags/illusionable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 24,
+      "source_field": "Infobox Creature.senseinvis",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states yes.",
+      "destination": "/monster/behavior/targeting/sense_invisible"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 19,
+      "source_field": "Infobox Creature.pushable",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No confirmed boolean value."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 20,
+      "source_field": "Infobox Creature.pushobjects",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No confirmed item-pushing flag."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 41,
+      "source_field": "Infobox Creature.runsat",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No confirmed flee health."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 21,
+      "source_field": "Infobox Creature.walksaround",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states None."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 22,
+      "source_field": "Infobox Creature.walksthrough",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Energy, Fire, Poison."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 22,
+      "source_field": "Infobox Creature.walksthrough",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki lists this field under walksthrough.",
+      "destination": "/monster/behavior/movement/field_permissions/energy"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 22,
+      "source_field": "Infobox Creature.walksthrough",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki lists this field under walksthrough.",
+      "destination": "/monster/behavior/movement/field_permissions/fire"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 22,
+      "source_field": "Infobox Creature.walksthrough",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki lists this field under walksthrough.",
+      "destination": "/monster/behavior/movement/field_permissions/poison"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 10,
+      "source_field": "Infobox Creature.summon",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states --.",
+      "destination": "/monster/creature/summoning/summonable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 11,
+      "source_field": "Infobox Creature.convince",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states --.",
+      "destination": "/monster/creature/summoning/convinceable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 27,
+      "source_field": "Infobox Creature.physicalDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 33,
+      "source_field": "Infobox Creature.earthDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 30,
+      "source_field": "Infobox Creature.fireDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 29,
+      "source_field": "Infobox Creature.deathDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 31,
+      "source_field": "Infobox Creature.energyDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 28,
+      "source_field": "Infobox Creature.holyDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 32,
+      "source_field": "Infobox Creature.iceDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 35,
+      "source_field": "Infobox Creature.hpDrainDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 34,
+      "source_field": "Infobox Creature.drownDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 24,
+      "source_field": "Infobox Creature.senseinvis",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The repository converter links vision of invisible targets to invisible condition immunity.",
+      "destination": "/monster/creature/immunities/conditions/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 25,
+      "source_field": "Infobox Creature.paraimmune",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states paralysis immunity.",
+      "destination": "/monster/creature/immunities/conditions/1"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 1,
+      "source_field": "Infobox Creature.looktype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No numeric outfit or object look type proved."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 17,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '{{Ability List|}}'. The page gives no named abilities here. An empty wiki list does not establish the full attack set."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 37,
+      "source_field": "Infobox Creature.notes",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Physical melee. Timing is supplied by repository defaults.",
+      "destination": "/monster/behavior/attacks/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 37,
+      "source_field": "Infobox Creature.notes",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Physical melee. Uses its stated geometry where available and the converter fallback otherwise.",
+      "destination": "/dependencies/abilities/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 37,
+      "source_field": "Infobox Creature.notes",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Physical melee. Effect and element are stated or follow the named Wiki ability template.",
+      "destination": "/dependencies/effects/0"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 842,
+      "source_field": "interval_ms",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository schedule fallback.",
+      "destination": "/monster/behavior/attacks/0/interval_ms"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 838,
+      "source_field": "chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository schedule fallback.",
+      "destination": "/monster/behavior/attacks/0/chance_percent"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2662,
+      "source_field": "geometry",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository melee uses adjacent tile targeting with no direction.",
+      "destination": "/dependencies/abilities/0"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2658,
+      "source_field": "mitigated_by",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository physical damage mitigation mapping.",
+      "destination": "/dependencies/effects/0/mitigated_by"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2657,
+      "source_field": "magnitude",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. The converter uses zero for omitted damage or healing bounds.",
+      "destination": "/dependencies/formulas/0/magnitude"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 37,
+      "source_field": "Infobox Creature.notes",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Paralyze. Timing is supplied by repository defaults.",
+      "destination": "/monster/behavior/attacks/1"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 37,
+      "source_field": "Infobox Creature.notes",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Paralyze. Uses its stated geometry where available and the converter fallback otherwise.",
+      "destination": "/dependencies/abilities/1"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 37,
+      "source_field": "Infobox Creature.notes",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Paralyze. Effect and element are stated or follow the named Wiki ability template.",
+      "destination": "/dependencies/effects/1"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 842,
+      "source_field": "interval_ms",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository schedule fallback.",
+      "destination": "/monster/behavior/attacks/1/interval_ms"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 838,
+      "source_field": "chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository schedule fallback.",
+      "destination": "/monster/behavior/attacks/1/chance_percent"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2694,
+      "source_field": "range_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Uses the stated setting when the Wiki provides it. Omitted source settings follow the converter.",
+      "destination": "/dependencies/abilities/1/range_tiles"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2274,
+      "source_field": "needs_target",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Uses the stated setting when the Wiki provides it. Omitted source settings follow the converter.",
+      "destination": "/dependencies/abilities/1/needs_target"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2274,
+      "source_field": "needs_direction",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Unstated directional geometry defaults to false.",
+      "destination": "/dependencies/abilities/1/needs_direction"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2705,
+      "source_field": "duration_ms",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for an unstated fixed condition duration.",
+      "destination": "/dependencies/effects/1/duration_ms"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 45,
+      "source_field": "Infobox Creature.loot",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "The Wiki table lists no standard loot."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Murmillion",
+      "source_line": 4,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Inspection is derived from the selected name and the Wiki article, following the Dark Merudri authoring rule.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 38,
+      "source_field": "description",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki authoring convention concatenates article and actual name.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 921,
+      "source_field": "speed",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated speed.",
+      "destination": "/monster/creature/stats/speed"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "armor",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated armor.",
+      "destination": "/monster/creature/stats/armor"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "defense",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated defense.",
+      "destination": "/monster/creature/stats/defense"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 923,
+      "source_field": "critical_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated critical_chance_percent.",
+      "destination": "/monster/creature/stats/critical_chance_percent"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 50,
+      "source_field": "initial_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The wiki-authored creature starts at the adopted maximum HP. Initial HP is a derivation.",
+      "destination": "/monster/creature/stats/initial_health"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 925,
+      "source_field": "attackable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated attackable.",
+      "destination": "/monster/creature/flags/attackable"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 926,
+      "source_field": "health_hidden",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated health_hidden.",
+      "destination": "/monster/creature/flags/health_hidden"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 928,
+      "source_field": "is_familiar",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated is_familiar.",
+      "destination": "/monster/creature/summoning/is_familiar"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "can_walk",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated can_walk.",
+      "destination": "/monster/behavior/movement/can_walk"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "pass_through",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated pass_through.",
+      "destination": "/monster/behavior/movement/pass_through"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "pushable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated pushable.",
+      "destination": "/monster/behavior/movement/pushable"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_items",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated push_items.",
+      "destination": "/monster/behavior/movement/push_items"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_creatures",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated push_creatures.",
+      "destination": "/monster/behavior/movement/push_creatures"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "hostile",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated hostile.",
+      "destination": "/monster/behavior/targeting/hostile"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "can_target",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated can_target.",
+      "destination": "/monster/behavior/targeting/can_target"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1053,
+      "source_field": "target_distance_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated target_distance_tiles.",
+      "destination": "/monster/behavior/targeting/target_distance_tiles"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1054,
+      "source_field": "static_attack_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated static_attack_chance_percent.",
+      "destination": "/monster/behavior/targeting/static_attack_chance_percent"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1055,
+      "source_field": "flee_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated flee_health.",
+      "destination": "/monster/behavior/targeting/flee_health"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "damage_reflection",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved modifiers of this kind.",
+      "destination": "/monster/creature/damage_reflection"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "healing_from_damage",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved modifiers of this kind.",
+      "destination": "/monster/creature/healing_from_damage"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "resistances",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved modifiers of this kind.",
+      "destination": "/monster/creature/resistances"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "damage_types",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No confirmed immunities in this group.",
+      "destination": "/monster/creature/immunities/damage_types"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "defenses",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No additional source-qualified entries. Encounter bindings are outside this authoring scope.",
+      "destination": "/monster/behavior/defenses"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No additional source-qualified entries. Encounter bindings are outside this authoring scope.",
+      "destination": "/monster/behavior/event_bindings"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1143,
+      "source_field": "selection",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback when no look type/asset is available. A captured appearance is still needed.",
+      "destination": "/monster/presentation/appearance/selection"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1144,
+      "source_field": "palette_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved appearance components.",
+      "destination": "/monster/presentation/appearance/palette_bindings"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "attachment_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved appearance components.",
+      "destination": "/monster/presentation/appearance/attachment_bindings"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "visual_effect_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved appearance components.",
+      "destination": "/monster/presentation/appearance/visual_effect_bindings"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "level",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository fallback for no confirmed light level.",
+      "destination": "/monster/presentation/light/level"
+    },
+    {
+      "source_index": 2,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository fallback for no confirmed audio bindings.",
+      "destination": "/monster/presentation/audio/event_bindings"
+    }
+  ]
+}

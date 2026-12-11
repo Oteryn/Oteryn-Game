@@ -1,15 +1,23 @@
+use oteryn_client_runtime::raw_feature::loop_training::{
+    OfflineTrainingSkill, OfflineTrainingSkills,
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Intent {
     Offline,
     Start,
     Status,
     Stop,
+    CompareSkills,
+    ChooseSkill(OfflineTrainingSkill),
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Panel {
     pub offline_confirmed: bool,
     pub batch_summary: String,
     pub selected: bool,
+    pub choice_selected: bool,
+    pub skills: Option<OfflineTrainingSkills>,
     pub open: bool,
     pub pending: bool,
     pub pending_kind: u32,

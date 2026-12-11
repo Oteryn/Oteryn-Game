@@ -1,0 +1,137 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.elementalist_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "coverage_check": "questlog/manifest.json#/source_checks/npc_only_quests/6",
+            "semantics": {
+              "outfit_ids": [
+                432,
+                433
+              ],
+              "base": {
+                "item_id": 12601,
+                "consume": 20,
+                "required_topic": 4,
+                "outfit_state_after": 2
+              },
+              "add_ons": [
+                {
+                  "addon": 1,
+                  "keywords": [
+                    "cap",
+                    "mage"
+                  ],
+                  "item_id": 12599,
+                  "consume": 1
+                },
+                {
+                  "addon": 2,
+                  "keywords": [
+                    "staff",
+                    "spike"
+                  ],
+                  "item_id": 12803,
+                  "consume": 1
+                }
+              ],
+              "operation": "The sample keywords select topic 1 at Outfit < 1 or topic 3 at Outfit == 1. The first yes at topic 1 advances to 2 and the next sets Outfit and Questline to 1, then clears the topic. A yes at topic 3 advances to 4. A yes at topic 4 with the required samples grants the base outfit. Addons need Outfit == 2 and the corresponding addon storage below 1, consume their item, and set that storage to 1."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/broken_servant_sentry.lua",
+                "line": 58
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/broken_servant_sentry.lua",
+                "line": 61
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/broken_servant_sentry.lua",
+                "line": 66
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/broken_servant_sentry.lua",
+                "line": 71
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/broken_servant_sentry.lua",
+                "line": 81
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/broken_servant_sentry.lua",
+                "line": 86
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/broken_servant_sentry.lua",
+                "line": 95
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/broken_servant_sentry.lua",
+                "line": 98
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/broken_servant_sentry.lua",
+                "line": 101
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/broken_servant_sentry.lua",
+                "line": 104
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/broken_servant_sentry.lua",
+                "line": 107
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/broken_servant_sentry.lua",
+                "line": 112
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/broken_servant_sentry.lua",
+                "line": 114
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/npc/broken_servant_sentry.lua",
+        "line": 57
+      }
+    }
+  ],
+  "unresolved": []
+}

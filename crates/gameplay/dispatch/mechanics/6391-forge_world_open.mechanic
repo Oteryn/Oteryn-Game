@@ -1,0 +1,7 @@
+name=forge_world_open
+commands=6391
+transport=forge_world_open
+composed=forge_world_open
+authority=forge_world_open
+[route]
+Box::pin(routing::forge_world_open::route(authority, session.admitted, command.payload)).await

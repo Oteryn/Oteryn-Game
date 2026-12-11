@@ -48,6 +48,8 @@ pub struct ChannelSessionStates {
     pub command_ingress: super::session_ingress::SessionCommands,
     /// The releases holding each write fence of the slot (CHARM-DESC-FENCE-LEASE step c).
     pub fence_holders: FenceHolders,
+    pub(super) game_reconnect_key:
+        Option<std::sync::Arc<super::game_reconnect_key::GameReconnectKey>>,
     /// IDLEKICK: operator thresholds, shared by every connection served by this owner.
     pub gameplay_idle_policy: super::connection::GameplayIdlePolicy,
     /// RAIDS-GLOBAL: copies of the idle owner's facts, removed with the session.
@@ -105,6 +107,7 @@ pub struct ChannelSessionStates {
         Vec<crate::durability::reward_claim_mint::quest_creature::QuestParticipantReservation>,
     >,
     pub(super) quest_callbacks: super::quest_callbacks::PendingCallbacks,
+    pub(super) reconnect_preparing: std::sync::Mutex<std::collections::HashSet<GameSessionId>>,
     pub(super) resting_areas: super::resting_area::RestingAreaSessions,
     /// P1-a: only reconnect requires the successful revocation-stream read floor.
     pub(super) security_revocation_stream_enabled: bool,
@@ -122,13 +125,21 @@ pub struct ChannelSessionStates {
     /// `runtime`, never before, like `door`.
     pub spell_states: Mutex<actor_spell::ChannelSpellStates>,
     /// NX-1: current-session staff flags and uncertain world-effect receipts.
+    /// Already translated steps whose callbacks still need their owner turn.
+    pub(super) step_publications: super::paced_movement::StepPublications,
     pub(super) staff_world: super::staff_tools::WorldTools,
     pub(super) task_board_catalogue: std::sync::Mutex<Option<super::task_board::CachedCatalogue>>,
     /// Per-owner simulation clock control for native timer scenarios, never SQL time.
     #[cfg(test)]
-    pub(super) test_owner_time: std::sync::atomic::AtomicU64,
+    pub(super) test_owner_time: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// Advance the test clock once STEP has sampled its preflight time.
+    #[cfg(test)]
+    pub(super) test_step_commit_time: std::sync::atomic::AtomicU64,
     #[cfg(test)]
     pub(super) test_daily_boost_parked_trade: std::sync::atomic::AtomicBool,
+    /// Signals the vitals test just before its other spell writer work.
+    #[cfg(test)]
+    pub(super) test_vitals_momentum_checked: tokio::sync::Notify,
     pub(super) tibiadrome: super::tibiadrome::Drome,
     pub(super) timed_items: super::timed_item::TimedRuntime,
     /// PAR-P12a: Characters whose level, tracked kill or boss kill may have changed a title
@@ -211,6 +222,7 @@ impl ChannelSessionStates {
             casts: self.casts.clone(),
             analyser: std::sync::Arc::clone(&self.analyser),
             boss_activity_handoff: self.boss_activity_handoff.clone(),
+            game_reconnect_key: self.game_reconnect_key.clone(),
             gameplay_idle_policy: self.gameplay_idle_policy,
             input_gate: std::sync::Arc::clone(&self.input_gate),
             server_messages: std::sync::Arc::clone(&self.server_messages),
@@ -225,6 +237,7 @@ impl ChannelSessionStates {
         self.dawnport_departures.forget(session);
         self.analyser.forget(session);
         self.fence_holders.forget(session);
+        self.step_publications.forget_session(session);
         self.appearance_commands.forget(session);
         self.chat.forget(session);
         self.command_ingress.forget(session);
@@ -257,7 +270,7 @@ impl ChannelSessionStates {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
@@ -313,7 +326,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod revocation_policy_tests {
     use super::ChannelSessionStates;
 
@@ -332,7 +345,7 @@ mod revocation_policy_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod enforcement_policy_tests {
     use super::ChannelSessionStates;
     #[test]

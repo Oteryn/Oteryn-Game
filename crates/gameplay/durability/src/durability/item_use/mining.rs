@@ -24,7 +24,7 @@ impl DurabilityRoot {
         if !matches!(request.kind, ItemUseKind::PickRefine { .. }) {
             return Err(ItemUseError::InvalidInput);
         }
-        self.commit_use(authority, node, fence, request, Some(content))
+        self.commit_use(authority, node, fence, request, super::ItemUseContext::Weighted(content))
             .await
     }
 

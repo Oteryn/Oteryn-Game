@@ -1,0 +1,40 @@
+{
+  "envelope": {
+    "action": {
+      "arguments": {
+        "expected_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "nodespec_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "verb": "apply-nodespec"
+    },
+    "command_id": "test-apply-nodespec",
+    "contract": "oteryn.admin-host-lifecycle.v1",
+    "controls": {
+      "approvals": [
+        {
+          "admin_id": "admin-b",
+          "approval_id": "approval-test",
+          "approved_at": 1699999999
+        }
+      ],
+      "preview_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "reason": "test-only fixture",
+      "requester": "admin-a",
+      "step_up_at": 1699999999,
+      "target_confirmation": "node-test"
+    },
+    "delegation": null,
+    "dry_run": false,
+    "environment": "production",
+    "expires_at": 1700000120,
+    "host_id": "host-test",
+    "node_id": "node-test",
+    "not_before": 1700000000,
+    "seq": 8,
+    "signature": "Xw7xOTFPLUMEZNkyzjDc83q1E1yJ2oA2HMxUCYz7JZVLl-srMHW8YA1cMxW1OngPxNSll1BlQFrg5ZShPCfLCg",
+    "signer_key_id": "test-ops"
+  },
+  "expected": "valid",
+  "last_seq": 7,
+  "now": 1700000000
+}

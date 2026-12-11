@@ -230,6 +230,13 @@ Of the state candidate §3.2.1 options, WHEEL-0 uses the declared-compatible map
 without a re-stamp write) and reset-with-refund (at the next admitted session); the explicit
 source-to-destination migration is not used.
 
+**Winter Update 2026 exception** (owner decision, 2026-12-03). The release that combines
+[#3635](https://github.com/Oteryn/Oteryn-Game/pull/3635) and
+[#3636](https://github.com/Oteryn/Oteryn-Game/pull/3636) keeps each saved point allocation
+at its existing Wheel revision and slot indices. Slot topology and capacities stay the same.
+The new conviction effects apply to those allocations when read. Existing equipment gem
+vessels follow the separate eight-vessel migration. This exception applies to this release only.
+
 ### 5.2 Effects (W-FX-1)
 
 - **Dedication:** max health, max mana, capacity and, for the slices the ruleset gives it, resistance

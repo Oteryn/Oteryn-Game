@@ -35,6 +35,39 @@ class AuthoredPlacements(unittest.TestCase):
             self.assertEqual(provenance[0]['origin'], 'oteryn')
             self.assertEqual(provenance[0]['basis'], 'CHOSEN_OTERYN_APPROXIMATION')
 
+    def test_original_placement_requires_the_pinned_original_quest_recipe(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            key, scope = self.fixture(root)
+            row = scope["authored_placements"][key]
+            path = root / "content/quests/original-definitions/example.json"
+            path.parent.mkdir(parents=True)
+            definition = {
+                "classification": "ORIGINAL_OTERYN",
+                "display_name": row["recipe_title"],
+                "recipe": {"stages": [{"kind": "talk", "targets": ["Lai"]}]},
+            }
+
+            def write():
+                raw = json.dumps({"records": [{"definition": definition}]}).encode()
+                path.write_bytes(raw)
+                row["recipe_sha256"] = hashlib.sha256(raw).hexdigest()
+
+            row.update(basis="ORIGINAL_OTERYN", recipe_path=path.relative_to(root).as_posix())
+            write()
+            actual = producer.apply_authored_placements({}, scope, {key}, root)
+            proof, = producer.provenance(actual[key], actual[key]["placements"][0])
+            self.assertEqual(proof["basis"], "ORIGINAL_OTERYN")
+            definition["classification"] = "CHOSEN_OTERYN_APPROXIMATION"
+            write()
+            with self.assertRaisesRegex(ValueError, "not a recipe talk target"):
+                producer.apply_authored_placements({}, scope, {key}, root)
+            outside = root / "outside.json"
+            outside.write_bytes(path.read_bytes())
+            row["recipe_path"] = outside.relative_to(root).as_posix()
+            with self.assertRaisesRegex(ValueError, "requires an original Quest definition"):
+                producer.apply_authored_placements({}, scope, {key}, root)
+
     def test_refuses_unadmitted_unpinned_unrelated_or_unbounded_cells(self):
         for case in range(12):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:

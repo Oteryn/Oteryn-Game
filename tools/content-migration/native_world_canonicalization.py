@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import stat
 import subprocess
 import tempfile
@@ -75,6 +76,82 @@ def install_trade_successors(repo_root: Path, package: Path) -> None:
     install_crystal_npc_trade(repo_root, package)
 
 
+def install_creature_display_names(package: Path) -> None:
+    # CTGAP-WIKICRE. Crystal's blood_brothers_quest/armenius.lua registration
+    # and the Wiki actualname agree. Keep the existing Canary file binding.
+    path = package / "definitions/declarations.json"
+    declarations = json.loads(path.read_bytes())
+    for row in declarations["authoring_profiles"]:
+        if row["target"]["key"] != "oteryn:creature.armenius_creature":
+            continue
+        details = row["data"]["profile"]["details"]
+        if details["display_name"] == "Armenius":
+            return
+        if details["display_name"] != "Armenius (Creature)":
+            raise ValueError("Armenius display-name predecessor drift")
+        details["display_name"] = "Armenius"
+        path.write_text(
+            json.dumps(declarations, ensure_ascii=False, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )
+        return
+
+
+def sort_staged_definitions(repo_root: Path, package: Path) -> None:
+    """Order overlay rows for native admission before sealing the package."""
+    vocabulary = (
+        repo_root / "crates/gameplay/content/src/content/project/v2.rs"
+    ).read_text(encoding="utf-8")
+    variants = vocabulary.split("pub enum ProjectV2Family {", 1)[1].split("\n}", 1)[0]
+    # ProjectV2Family derives Ord in Rust declaration order. Reference records
+    # instead compare their family strings directly.
+    names = {"Npc": "NPC", "ItemConversion": "item_conversion"}
+    family_order = {
+        names.get(variant, variant): index
+        for index, variant in enumerate(
+            re.findall(r"^    ([A-Za-z]+),$", variants, re.MULTILINE)
+        )
+    }
+    for locator, orderings in (
+        (
+            "declarations.json",
+            {
+                "records": lambda row: (
+                    family_order[row["kind"]],
+                    row["identity"]["key"],
+                ),
+                "authoring_profiles": lambda row: (
+                    family_order[row["target"]["family"]],
+                    row["target"]["key"],
+                    row["target"]["revision"],
+                ),
+            },
+        ),
+        (
+            "reference.json",
+            {
+                "records": lambda row: (
+                    row["identity"]["family"],
+                    row["identity"]["key"],
+                )
+            },
+        ),
+    ):
+        path = package / "definitions" / locator
+        document = json.loads(path.read_bytes())
+        changed = False
+        for field, key in orderings.items():
+            ordered = sorted(document[field], key=key)
+            if ordered != document[field]:
+                document[field] = ordered
+                changed = True
+        if changed:
+            path.write_text(
+                json.dumps(document, ensure_ascii=False, separators=(",", ":")) + "\n",
+                encoding="utf-8",
+            )
+
+
 def complete_world_project(
     repo_root: Path,
     input_root: Path,
@@ -88,6 +165,8 @@ def complete_world_project(
     from crystal_creature_parity import install_documents as install_parity
     from crystal_spawn_creatures import PATH as SPAWN_PACKET
     from crystal_spawn_creatures import install as install_spawn_creatures
+    from ctgap_creature_admission import DIRECTORIES as CTGAP_DIRECTORIES
+    from ctgap_creature_admission import install as install_ctgap_creatures
     from questpc7_thaian_authoring import _install_documents
     from regenerate_content import source_cohort_extent
     from travel_route_corrections import project_routes
@@ -134,6 +213,8 @@ def complete_world_project(
         if (repo_root / PARITY_PACKET).is_file():
             install_parity(repo_root, staging_root)
         if include_world_successors:
+            from authored_world_contacts import install as install_authored_contacts
+            from drift_watch_world_authoring import install as install_drift_watch
             from questpc7_world_seal import refresh
             from regional_npc_dialogue import install as install_dialogue
             from regional_npc_prices import install as install_prices
@@ -143,6 +224,13 @@ def complete_world_project(
             install_trade_successors(repo_root, staging_root)
             install_prices(repo_root, staging_root)
             install_dialogue(repo_root, staging_root)
+            install_creature_display_names(staging_root)
+            if (repo_root / CTGAP_DIRECTORIES[0]).is_dir():
+                refresh(repo_root, staging_root)
+                install_ctgap_creatures(repo_root, staging_root)
+            install_authored_contacts(repo_root, staging_root)
+            install_drift_watch(repo_root, staging_root)
+            sort_staged_definitions(repo_root, staging_root)
             refresh(repo_root, staging_root)
         authored_extent = source_cohort_extent(staging_root)
         # Native capture enforces the existing bounded source limits before serialization.

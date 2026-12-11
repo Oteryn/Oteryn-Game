@@ -440,7 +440,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         // Lock order (§1.2): the lane before any Channel guard. Due timers stay due.
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return Ok(FireReport::default());
         };
         let permit = &permit;
@@ -678,10 +678,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .2
                 .clone();
             let objects = self.door.lock().await;
-            let pass = self
-                .root
-                .try_issue_semantic_pass()
-                .map_err(|_| Error::StaleOwner)?;
+            let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+                crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+                crate::durability::CheckoutOutcome::Busy(busy) => {
+                    crate::gameplay_transport::flag_busy(busy);
+                    Err(Error::StaleOwner)
+                }
+                crate::durability::CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    Err(Error::StaleOwner)
+                }
+            })?;
             let mut accepted = None;
             let mut context = (
                 self,
@@ -1065,6 +1072,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "spell_timer_callbacks_tests.rs"]
 mod tests;

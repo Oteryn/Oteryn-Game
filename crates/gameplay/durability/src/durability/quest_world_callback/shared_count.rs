@@ -3,7 +3,7 @@ use super::*;
 use crate::durability::{
     DurabilityRoot,
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
-    character_equipment::assert_current_equipment_in_transaction,
+    character_equipment::{assert_current_equipment_in_transaction, observe_equipment_replay},
     runtime_scope_assignment::NodeIncarnationProof,
 };
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
@@ -58,39 +58,67 @@ impl DurabilityRoot {
                     ) {
                         return Ok(None);
                     }
-                    assert_current_equipment_in_transaction(
-                        &mut tx,
-                        &record,
-                        &node,
-                        &fence.item_fence(),
-                        None,
-                        native.source_digest(),
-                    )
-                    .await
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                    if !super::context_is_current(&mut tx, permit, fence, &request.context).await? {
-                        return Ok(None);
-                    }
-                    let mut result = observe(&mut tx, fence, gate, &request.context).await?;
-                    if let Some(step) = request.retry_step {
+                    let committed_step = if let Some(step) = request.retry_step {
                         if step.game_session_id() != fence.game_session_id
                             || gate.progress.is_none()
                         {
                             return Ok(None);
                         }
-                        result.committed_step = sqlx::query_scalar(
-                            "SELECT EXISTS(SELECT 1 FROM game_character_quest_receipts
+                        let session = step.game_session_id();
+                        let query = || {
+                            sqlx::query_scalar::<_, bool>(
+                                "SELECT EXISTS(SELECT 1 FROM game_character_quest_receipts
                              WHERE character_id=encode($1,'hex')::uuid AND cause_kind='step'
                              AND cause_id=encode($2,'hex')::uuid AND cause_ordinal=$3::text::numeric
                              AND transition_key=$4)",
+                            )
+                            .bind(fence.character_id.as_bytes().as_slice())
+                            .bind(session.as_bytes().as_slice())
+                            .bind(step.command_id().get().to_string())
+                            .bind(&request.gate)
+                        };
+                        if query().fetch_one(&mut **tx).await? {
+                            observe_equipment_replay(
+                                &mut tx,
+                                &node,
+                                &fence.item_fence(),
+                                step,
+                                native.source_digest(),
+                            )
+                            .await
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                            true
+                        } else {
+                            assert_current_equipment_in_transaction(
+                                &mut tx,
+                                &record,
+                                &node,
+                                &fence.item_fence(),
+                                None,
+                                native.source_digest(),
+                            )
+                            .await
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                            query().fetch_one(&mut **tx).await?
+                        }
+                    } else {
+                        assert_current_equipment_in_transaction(
+                            &mut tx,
+                            &record,
+                            &node,
+                            &fence.item_fence(),
+                            None,
+                            native.source_digest(),
                         )
-                        .bind(fence.character_id.as_bytes().as_slice())
-                        .bind(step.game_session_id().as_bytes().as_slice())
-                        .bind(step.command_id().get().to_string())
-                        .bind(&request.gate)
-                        .fetch_one(&mut **tx)
-                        .await?;
+                        .await
+                        .map_err(|_| DurabilityError::Unavailable)?;
+                        false
+                    };
+                    if !super::context_is_current(&mut tx, permit, fence, &request.context).await? {
+                        return Ok(None);
                     }
+                    let mut result = observe(&mut tx, fence, gate, &request.context).await?;
+                    result.committed_step = committed_step;
                     if !super::context_is_current(&mut tx, permit, fence, &request.context).await? {
                         return Ok(None);
                     }

@@ -13,7 +13,11 @@ pub(super) async fn project(
     let character = *fence.character_id.as_bytes();
     let world = *admitted.world_id.as_bytes();
     let limit = i64::try_from(wire::MAX_INBOX_ENTRIES + 1).ok()?;
-    let rows: Vec<(sqlx::types::Uuid, String, String)> = owner.root.try_issue_semantic_pass().ok()?
+    #[cfg(test)]
+    super::probe_store_lookup().await;
+    let pass = super::super::flag_lane_checkout(owner.root.checkout_semantic_pass().checkout_outcome())
+        .or_else(|| { super::purchase_recovery::read_failure(); None })?;
+    let rows: Vec<(sqlx::types::Uuid, String, String)> = pass
         .run(move |holder, _deadline| Box::pin(async move {
             Ok(sqlx::query_as(
                 "SELECT r.operation_id, r.fulfilment_unit_id, i.definition_production_key
@@ -43,6 +47,7 @@ pub(super) async fn project(
             .await?)
         }))
         .await
+        .inspect_err(super::purchase_recovery::flag_durable)
         .ok()?;
     let next = (rows.len() > wire::MAX_INBOX_ENTRIES)
         .then(|| *rows[wire::MAX_INBOX_ENTRIES - 1].0.as_bytes());

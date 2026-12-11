@@ -7,7 +7,7 @@ pub(in crate::play) use boss_capture::BossCapture;
 mod backlog;
 pub(super) use backlog::ScreenshotRuntime;
 #[cfg(bevy_shell)]
-pub(crate) use backlog::{CaptureAction, ScreenshotBatch};
+pub(crate) use backlog::{CaptureAction, ScreenshotBatch, SituationCapture};
 use std::{
     fs::File,
     io::{self, BufWriter, Write},

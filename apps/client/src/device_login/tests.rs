@@ -26,10 +26,15 @@ impl vault::Vault for MemoryVault {
     }
 }
 fn manager(vault: Arc<MemoryVault>, folder: PathBuf) -> DeviceLogin {
+    let journal = journal_entries(Some(folder.clone()));
+    #[cfg(target_os = "linux")]
+    let journal = journal.with_remembered_vault(vault.clone());
     DeviceLogin {
         enabled: true,
         forget_requested: Default::default(),
-        journal: super::test_server::journal(Some(folder.clone())),
+        #[cfg(target_os = "linux")]
+        storage_notice: Arc::default(),
+        journal: Arc::new(journal),
         vault,
         commerce: Default::default(),
         state: Default::default(),
@@ -410,6 +415,8 @@ fn explicit_character_with_device_quick_login(unknown: bool) -> TestResult {
                     "OTERYN_PLATFORM_URL" => Some(fixture.platform_url.as_str()),
                     "OTERYN_GATEWAY_URL" => Some(fixture.gateway_url.as_str()),
                     "OTERYN_OAUTH_CLIENT_ID" => Some(fixture.oauth_client_id.as_str()),
+                    "OTERYN_WORLD" => Some(fixture.world_ref.as_str()),
+                    "OTERYN_CHANNEL" => Some(fixture.channel_ref.as_str()),
                     "OTERYN_CHARACTER_ID" => Some(preselect),
                     _ => None,
                 }
@@ -439,7 +446,7 @@ fn explicit_character_with_device_quick_login(unknown: bool) -> TestResult {
                 );
                 assert_eq!(requests.len(), 1, "unexpected request after the roster");
             } else {
-                assert_eq!(result?, (second_id.to_owned(), None));
+                assert_eq!(result?, (second_id.to_owned(), Some(fixture.channel_ref)));
                 assert_eq!(requests.len(), 2);
                 assert!(requests[1].starts_with("POST /api/v1/game-auth/device-sessions/tickets "));
                 server.finish().await?;
@@ -458,6 +465,14 @@ impl DeviceLogin {
 impl DeviceLogin {
     pub(crate) fn test_fixture(folder: PathBuf) -> Self {
         manager(Arc::new(MemoryVault::default()), folder)
+    }
+
+    #[cfg(all(target_os = "linux", bevy_shell))]
+    pub(crate) fn test_fixture_without_secret_tool(folder: PathBuf) -> Self {
+        Self {
+            vault: vault::linux_with_secret_tool(folder.join("missing-secret-tool")),
+            ..Self::test_fixture(folder)
+        }
     }
 }
 
@@ -515,6 +530,9 @@ fn sign_out_stays_failed_until_it_can_lock_and_clear_the_vault() -> TestResult {
 }
 
 mod cancellation;
+
+#[cfg(target_os = "linux")]
+mod linux_storage;
 
 #[test]
 fn refused_device_ticket_authorizes_same_character_and_channel_in_browser() -> TestResult {
@@ -660,12 +678,7 @@ async fn cancel_blocked_rotation() -> TestResult {
         tokio::pin!(rotation);
         tokio::select! {
             _ = &mut rotation => return Err("rotation finished before acknowledgement".into()),
-            result = tokio::time::timeout(Duration::from_secs(2), async {
-                while server.requests.lock().map_err(|_| "requests")?.is_empty() {
-                    tokio::task::yield_now().await;
-                }
-                Ok::<_, &str>(())
-            }) => result??,
+            result = tokio::time::timeout(REQUEST_ARRIVAL_TIMEOUT, server.request_received.notified()) => result?,
         }
         first.block_remembered()?;
     }

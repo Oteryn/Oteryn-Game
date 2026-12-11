@@ -1,0 +1,14 @@
+{
+  "id": 743,
+  "name": "NPC_PACKED_QUOTES_V1",
+  "owner_decision": "#3806",
+  "owner": "NPC trade",
+  "requires": [
+    501,
+    589
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES. Extends NPC quote details and NPC trade dispositions for packed purchases."
+}

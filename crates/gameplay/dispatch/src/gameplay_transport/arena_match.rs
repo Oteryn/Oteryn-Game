@@ -168,10 +168,53 @@ pub(super) fn walkable(
     let cells = owner.movement_cells();
     cells.scope().generation_digest == runtime.content_pin().server_artifact_digest()
         && cells.index().lookup(cells.scope(), cell) == Ok(CollisionClass::Walkable)
+        && (at != position(donor::KICK)
+            || owner
+                .bundle_map()
+                .is_none_or(|map| bundle_landing_clear(owner, runtime, map, at)))
         && owner
             .door
             .try_lock()
             .is_ok_and(|doors| !doors.blocking_cells().contains(&cell))
+}
+
+fn bundle_landing_clear(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &ChannelRuntimeV1,
+    map: &crate::map::boot::BundleMap,
+    at: MovementLocalPosition,
+) -> bool {
+    use crate::map::{overlay::TilePos, view::MapFacts};
+    use oteryn_protocol_oteryn::world_map::MapDefinition;
+
+    if map.overlay.runtime_scope() != runtime.binding().runtime_scope() {
+        return false;
+    }
+    let (Ok(x), Ok(y), Some(floor)) = (
+        u16::try_from(at.x),
+        u16::try_from(at.y),
+        i8::try_from(at.floor).ok().and_then(i8::checked_neg),
+    ) else {
+        return false;
+    };
+    // Movement callback items sit above the bundle's collision index.
+    map.facts
+        .movement_items(TilePos { x, y, floor })
+        .iter()
+        .all(|entry| {
+            let MapDefinition::Item(reference) = entry.facts.definition else {
+                return false;
+            };
+            let policy = super::item_ref_admission::pinned_index(runtime, owner.active_generation)
+                .and_then(|index| index.definition_at(reference))
+                .and_then(|(key, revision)| {
+                    owner
+                        .active_generation?
+                        .native_gameplay()?
+                        .item_policy(key, revision)
+                });
+            policy.is_some_and(|policy| policy.record().attributes.blocks_movement == Some(false))
+        })
 }
 
 fn admits(
@@ -252,27 +295,25 @@ pub(in crate::gameplay_transport) fn tick(
         if present && !inside && !expired && !dead {
             return true;
         }
-        if let Some(opponent) = live.opponent {
+        if let Some(opponent) = live.opponent.take() {
             let _ = runtime.remove_arena_opponent(opponent);
         }
+        let awaiting_reset = present && expired && !dead;
+        if awaiting_reset && inside {
+            let kick = position(donor::KICK);
+            if !walkable(owner, runtime, kick)
+                || !runtime.read_actor_position(live.actor).is_ok_and(|before| {
+                    runtime
+                        .relocate_arena_player(live.actor, *session, before, kick)
+                        .is_ok()
+                })
+            {
+                // Retry from the same deadline and actor on the next native tick.
+                return true;
+            }
+        }
         let _ = pillar::project(owner, &live.state, PillarProjection::Release);
-        if present
-            && inside
-            && expired
-            && !dead
-            && walkable(owner, runtime, position(donor::KICK))
-            && let Ok(before) = runtime.read_actor_position(live.actor)
-        {
-            let _ =
-                runtime.relocate_arena_player(live.actor, *session, before, position(donor::KICK));
-        }
-        if present && expired && !dead {
-            // Physical kick remains timely if persistence fails. Retain the
-            // run/deadline so the next native pass can finish its durable reset.
-            live.opponent = None;
-            return true;
-        }
-        false
+        awaiting_reset
     });
 }
 
@@ -397,7 +438,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let permit = if let Some(permit) = native_permit {
             permit
         } else {
-            owned_permit = self.spell_lane_permit().await?;
+            owned_permit = self.optional_spell_lane_permit().await?;
             &owned_permit
         };
         drop(arena_command_gate(&self.states.arena_matches.command, matches!(cause, durable::MatchCause::Step { .. })).await?);
@@ -611,7 +652,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     category,
                                     choice,
                                     payload.to_vec(),
-                                    &super::item_ref_admission::NativeItemWeights(native),
+                                    &super::item_ref_admission::NativeItemWeights(native).with_suspended_imbuements(self, None),
                                 )
                                 .await;
                             return match result {
@@ -869,32 +910,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
             );
         } else if state.phase == 3 || state.rank == 0 {
-            let current = runtime.read_actor_position(actor).ok()?.position();
+            let before = runtime.read_actor_position(actor).ok()?;
+            let current = before.position();
             let reward_room = position(donor::REWARD_ROOM);
+            let needs_relocation = (1..=10).any(|pit| in_pit(current, pit))
+                || (state.rank == 0
+                    && current.floor == reward_room.floor
+                    && current.x.abs_diff(reward_room.x) <= 20
+                    && current.y.abs_diff(reward_room.y) <= 30);
+            let destination = if state.phase == 3 {
+                reward_room
+            } else {
+                position(donor::KICK)
+            };
+            let relocated = !needs_relocation
+                || (walkable(self, &runtime, destination)
+                    && runtime
+                        .relocate_arena_player(actor, session, before, destination)
+                        .is_ok());
+
+            // A durable timeout can settle while the landing is blocked. Keep
+            // the live owner until the pending kick can be projected.
+            if state.phase != 3 && !relocated {
+                return None;
+            }
             if let Some(old) = self.states.arena_matches.live.lock().ok()?.remove(&session) {
                 let _ = pillar::project(self, &old.state, PillarProjection::Release);
                 if let Some(opponent) = old.opponent {
                     let _ = runtime.remove_arena_opponent(opponent);
                 }
             }
-            if (1..=10).any(|pit| in_pit(current, pit))
-                || (state.rank == 0
-                    && current.floor == reward_room.floor
-                    && current.x.abs_diff(reward_room.x) <= 20
-                    && current.y.abs_diff(reward_room.y) <= 30)
-            {
-                if let Some(old) = self.states.arena_matches.live.lock().ok()?.remove(&session) {
-                    let _ = pillar::project(self, &old.state, PillarProjection::Release);
-                    if let Some(opponent) = old.opponent {
-                        let _ = runtime.remove_arena_opponent(opponent);
-                    }
-                }
-                let destination = position(if state.phase == 3 { donor::REWARD_ROOM } else { donor::KICK });
-                if !walkable(self, &runtime, destination) {
-                    return None;
-                }
-                let before = runtime.read_actor_position(actor).ok()?;
-                runtime.relocate_arena_player(actor, session, before, destination).ok()?;
+            if !relocated {
+                return None;
             }
         }
         Some(Ok(()))

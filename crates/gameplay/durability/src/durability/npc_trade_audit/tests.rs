@@ -1325,3 +1325,25 @@ fn equipment_sale_audit_binds_whole_burns_to_distinct_slots() -> Result<(), Audi
     assert_eq!(check_npc_trade(&value), Err(AuditError::InvalidInput));
     Ok(())
 }
+
+#[test]
+fn packed_buy_budget_covers_two_full_bags_and_payment() {
+    for (burns, change, bank) in [(1, 0, 0), (0, 0, 1), (20, 2, 0), (20, 0, 1)] {
+        let item_lines = 40 + 2 + change;
+        let usage = TransactionResourceUsage {
+            touched_item_instances: item_lines + burns,
+            location_custody_lines: item_lines + burns,
+            value_lines: bank,
+            transform_lines: 0,
+            container_expansion: 2,
+            participants: item_lines + burns + bank,
+            effect_work_units: 2 * item_lines + 3 * burns + 2 * bank,
+            events: 1,
+        };
+        assert_eq!(
+            check_npc_trade_usage(SIDE_BUY, false, false, false, false, (true, true), &usage),
+            Ok(()),
+            "packed payment shape {burns}/{change}/{bank}"
+        );
+    }
+}

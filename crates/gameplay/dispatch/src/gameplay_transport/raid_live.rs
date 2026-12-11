@@ -21,6 +21,12 @@ struct RaidRetry {
     terminal: Option<CommittedRaidStep>,
 }
 
+#[derive(Clone, Copy)]
+struct RaidPollClock<'a> {
+    sampled_at_ms: i64,
+    read: &'a (dyn Fn() -> Option<i64> + Sync),
+}
+
 #[derive(Default)]
 pub(super) struct RaidEffectProgress {
     seen_dead: BTreeSet<RaidSpawnIdentity>,
@@ -227,7 +233,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         seed: [u8; 32],
         now_ms: i64,
         progress: &mut RaidEffectProgress,
-    ) -> Result<(), ()> {
+    ) -> Result<Option<()>, ()> {
         if matches!(
             step.action,
             CommittedRaidAction::Complete { .. } | CommittedRaidAction::Lost
@@ -239,8 +245,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let outcomes = match &step.action {
             CommittedRaidAction::Wave { .. } => {
-                self.apply_raid_wave(step, selected.ok_or(())?, seed)
+                let Some(outcomes) = self
+                    .apply_raid_wave(step, selected.ok_or(())?, seed)
                     .await?
+                else {
+                    return Ok(None);
+                };
+                outcomes
             }
             CommittedRaidAction::Announcement { .. } => {
                 self.broadcast_raid_notice(step).await?;
@@ -286,7 +297,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) {
                     self.acknowledge_raid_notice_end(step.identity)?;
                 }
-                Ok(())
+                Ok(Some(()))
             }
             Ok(RaidWrite::CompareFailed) | Err(_) => Err(()),
         }
@@ -488,9 +499,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         progress: &mut RaidEffectProgress,
         seed: [u8; 32],
         now_ms: i64,
-    ) -> Result<bool, ()> {
-        self.apply_raid_step(step, Some(selected), seed, now_ms, progress)
-            .await?;
+    ) -> Result<Option<bool>, ()> {
+        if self
+            .apply_raid_step(step, Some(selected), seed, now_ms, progress)
+            .await?
+            .is_none()
+        {
+            return Ok(None);
+        }
         let terminal = progress.acknowledge_step(step);
         if matches!(
             step.action,
@@ -499,11 +515,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .abort_failed_single(step.identity, selected, progress, seed, now_ms)
             .await?
         {
-            return Ok(true);
+            return Ok(Some(true));
         }
-        Ok(terminal)
+        Ok(Some(terminal))
     }
 
+    #[cfg(test)]
     pub(super) async fn drive_raid_firing(
         &self,
         firing: [u8; 16],
@@ -513,11 +530,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         now_ms: i64,
         progress: &mut RaidEffectProgress,
     ) -> Result<(), ()> {
+        self.drive_raid_firing_with_clock(
+            firing,
+            key,
+            catalogue,
+            seed,
+            RaidPollClock {
+                sampled_at_ms: now_ms,
+                read: &|| Some(now_ms),
+            },
+            progress,
+        )
+        .await
+    }
+
+    async fn drive_raid_firing_with_clock(
+        &self,
+        firing: [u8; 16],
+        key: &crate::content::ProductionKey,
+        catalogue: &RaidCatalogue,
+        seed: [u8; 32],
+        clock: RaidPollClock<'_>,
+        progress: &mut RaidEffectProgress,
+    ) -> Result<(), ()> {
         self.root
             .with_background_operation(async {
                 progress.begin(firing, key)?;
                 let result = self
-                    .drive_retained_raid_firing(firing, key, catalogue, seed, now_ms, progress)
+                    .drive_retained_raid_firing(firing, key, catalogue, seed, clock, progress)
                     .await;
                 if result.is_ok() {
                     progress.retries.remove(&firing);
@@ -533,7 +573,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         key: &crate::content::ProductionKey,
         catalogue: &RaidCatalogue,
         seed: [u8; 32],
-        now_ms: i64,
+        RaidPollClock {
+            sampled_at_ms: mut now_ms,
+            read,
+        }: RaidPollClock<'_>,
         progress: &mut RaidEffectProgress,
     ) -> Result<(), ()> {
         let generation: ScopeOwnershipGeneration = {
@@ -602,10 +645,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .map_err(|_| ())?
             {
-                if self
+                let Some(terminal) = self
                     .apply_current_raid_step(&pending, &selected, progress, seed, now_ms)
                     .await?
-                {
+                else {
+                    return Ok(());
+                };
+                if terminal {
                     break;
                 }
             } else if self
@@ -626,23 +672,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             let Some(step) = self
                 .root
-                .advance_raid_run(
+                .advance_raid_run_with_clock(
                     self.holder,
                     firing,
                     self.channel_id,
                     generation,
                     selected.definition.clone(),
-                    now_ms,
+                    || {
+                        // Use the transaction's sample for its ACK and the rest
+                        // of this drive, including another step in the same poll.
+                        now_ms = now_ms.max(read()?);
+                        Some(now_ms)
+                    },
                 )
                 .await
                 .map_err(|_| ())?
             else {
                 break;
             };
-            if self
+            let Some(terminal) = self
                 .apply_current_raid_step(&step, &selected, progress, seed, now_ms)
                 .await?
-            {
+            else {
+                return Ok(());
+            };
+            if terminal {
                 break;
             }
         }
@@ -676,6 +730,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Polled beside the existing world respawn owner for the node's lifetime.
     pub(super) async fn run_raid_effects(&self, shutdown: &CancellationToken) -> RespawnExit {
+        self.run_raid_effects_with_clock(shutdown, &|| {
+            crate::world_clock::now_utc_ms().and_then(|now| i64::try_from(now).ok())
+        })
+        .await
+    }
+
+    pub(super) async fn run_raid_effects_with_clock(
+        &self,
+        shutdown: &CancellationToken,
+        clock: &(dyn Fn() -> Option<i64> + Sync),
+    ) -> RespawnExit {
         let Some(seed) = self.raid_bundle_digest().filter(|_| self.reset_epoch > 0) else {
             shutdown.cancelled().await;
             return RespawnExit::Shutdown;
@@ -694,8 +759,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if self.runtime.lock().await.owner_fence().is_err() {
                 return RespawnExit::StaleOwner;
             }
-            let now = crate::world_clock::now_utc_ms().and_then(|now| i64::try_from(now).ok());
-            if let Some(now_ms) = now {
+            if let Some(now_ms) = clock() {
                 let mut attempted = BTreeSet::new();
                 let mut retries = VecDeque::from(progress.retry_work());
                 for unit in 0..MAX_CANDIDATES {
@@ -733,12 +797,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 return Ok(true);
                             }
                             let Some(result) = super::world_respawns::stopping_first(
-                                self.drive_raid_firing(
+                                self.drive_raid_firing_with_clock(
                                     firing,
                                     &key,
                                     &catalogue,
                                     seed,
-                                    now_ms,
+                                    RaidPollClock {
+                                        sampled_at_ms: now_ms,
+                                        read: clock,
+                                    },
                                     &mut progress,
                                 ),
                                 shutdown,
@@ -776,7 +843,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "raid_live_tests.rs"]
 mod tests;
 

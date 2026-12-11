@@ -1,6 +1,15 @@
-use crate::play::{Outbox, mailbox::lock};
+use crate::play::{
+    Outbox,
+    mailbox::{Mailbox, lock},
+    activity_scope::PanelRead,
+};
+use oteryn_client_runtime::party::{CommandStatus, PartyResponse, party};
+use party::COMMAND_TYPE_PARTY_QUERY;
 use std::time::Instant;
-use oteryn_client_runtime::party::{CommandStatus, PartyResponse, party::COMMAND_TYPE_PARTY_QUERY};
+
+#[path = "registered.rs"]
+mod registered;
+pub(super) use registered::{refresh_notice, submit};
 
 impl Outbox {
     pub(in crate::play) fn party_initialize(&self, selected: bool, chat_selected: bool) {
@@ -11,25 +20,28 @@ impl Outbox {
         } else {
             mailbox.party_notice_refresh = Default::default();
         }
+        let keep_open = mailbox.panel_read_pending(PanelRead::Party);
         let panel = &mut mailbox.party;
         panel.selected = selected;
         panel.chat_selected = chat_selected;
-        panel.open = false;
+        panel.open &= keep_open;
         panel.pending = None;
         panel.state = None;
         panel.received_at = None;
         panel.selected_member = None;
         panel.selected_invitation = None;
+        panel.outgoing_invitations.clear();
         panel.list_order.clear();
         panel.awaiting_shared_feedback = false;
         panel.server_feedback = None;
         panel.feedback = None;
+        panel.refresh_feedback = None;
         mailbox.refresh_party_summons();
     }
+}
 
-    pub(in crate::play) fn party_result(&self, response: &PartyResponse) {
-        let received_at = Instant::now();
-        let mut mailbox = lock(&self.0);
+impl Mailbox {
+    fn with_party_roster_change(&mut self, apply: impl FnOnce(&mut Mailbox) -> bool) -> bool {
         let members = |panel: &oteryn_client_ui::party::PartyPanel| {
             panel.state.as_ref().map(|state| {
                 state
@@ -39,94 +51,95 @@ impl Outbox {
                     .collect::<std::collections::BTreeSet<_>>()
             })
         };
-        let before = members(&mailbox.party);
-        let query = mailbox
-            .party
-            .pending
-            .as_ref()
-            .is_some_and(|command| command.kind == COMMAND_TYPE_PARTY_QUERY);
-        let feedback = mailbox.party.feedback;
-        let applied = oteryn_client_ui::party_list::apply_result(&mut mailbox.party, response);
-        if query {
-            if mailbox.party_notice_refresh.automatic_pending() {
-                mailbox.party.feedback = feedback;
-            }
-            mailbox.party_notice_refresh.finish_query(
-                applied
-                    && matches!(
-                        response.status,
-                        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-                    ),
-                received_at,
-            );
-        }
+        let before = members(&self.party);
+        let applied = apply(self);
         if applied {
-            mailbox.refresh_party_summons();
+            self.refresh_party_summons();
         }
-        let after = members(&mailbox.party);
+        let after = members(&self.party);
         if let (Some(old), Some(new)) = (&before, &after)
             && old != new
-            && mailbox.ui_sounds.len() < 32
+            && self.ui_sounds.len() < 32
         {
-            mailbox.ui_sounds.push(crate::play::UiSound::Party);
+            self.ui_sounds.push(crate::play::UiSound::Party);
         }
-        let shown: std::collections::BTreeSet<_> = mailbox
+        let shown: std::collections::BTreeSet<_> = self
             .analyser
             .party
             .iter()
             .map(|member| member.handle)
             .collect();
-        if (mailbox.analyser.party_pending && before != after)
+        if (self.analyser.party_pending && before != after)
             || (!shown.is_empty() && after.as_ref().is_some_and(|members| members != &shown))
         {
-            mailbox.analyser.party.clear();
-            mailbox.analyser.party_revision = mailbox.analyser.party_revision.saturating_add(1);
-            mailbox.analyser.party_feedback = Some(tr!("Party changed; refresh party accounting"));
+            self.analyser.party.clear();
+            self.analyser.party_revision = self.analyser.party_revision.saturating_add(1);
+            self.analyser.party_feedback = Some(tr!("Party changed; refresh party accounting"));
         }
+        applied
     }
-}
 
-impl Outbox {
-    pub(in crate::play) async fn party_run(
-        &self,
-        session: &mut impl crate::play::Stepper,
-        request: &oteryn_client_runtime::party::PartyCommand,
-    ) -> Result<(), oteryn_session::SessionError> {
-        let response = if let Some(enabled) = request.shared_setting() {
-            let outcome = session
-                .chat_public(&oteryn_client_runtime::party::shared_intent(enabled))
-                .await?;
-            let view = session
-                .party(&oteryn_client_runtime::party::PartyCommand::query())
-                .await?;
-            oteryn_client_runtime::party::shared_response(&outcome, view.view)
-        } else {
-            let started = Instant::now();
-            let result = session.party(request).await;
-            if request.kind == COMMAND_TYPE_PARTY_QUERY
-                && matches!(
-                    result,
-                    Err(oteryn_session::SessionError::ScopeChanged
-                        | oteryn_session::SessionError::ActivityScopeChanged)
-                )
-            {
-                // The session reads the handoff only after writing this query.
-                lock(&self.0).party_notice_refresh.finish_query(false, started);
+    fn apply_party_response(&mut self, response: &PartyResponse) -> bool {
+        let received_at = Instant::now();
+        self.with_party_roster_change(|mailbox| {
+            let query = mailbox
+                .party
+                .pending
+                .as_ref()
+                .is_some_and(|command| command.kind == COMMAND_TYPE_PARTY_QUERY);
+            let feedback = mailbox.party.feedback;
+            let applied = mailbox.party.pending.clone().is_some_and(|command| {
+                let confirmed = oteryn_client_ui::party::apply_operation(
+                    &mut mailbox.party,
+                    &command,
+                    response,
+                );
+                if let Some(state) = response
+                    .view
+                    .as_deref()
+                    .and_then(|payload| party::decode_party_result(payload).ok())
+                {
+                    oteryn_client_ui::party::apply_roster_state(&mut mailbox.party, state)
+                } else {
+                    if confirmed {
+                        oteryn_client_ui::party::unavailable_roster(&mut mailbox.party);
+                    }
+                    false
+                }
+            });
+            if query {
+                let accepted = applied
+                    && matches!(
+                        response.status,
+                        CommandStatus::Accepted | CommandStatus::DuplicateReplay
+                    );
+                let reason = mailbox.party.feedback;
+                if mailbox.party_notice_refresh.automatic_pending() {
+                    mailbox.party.feedback = feedback;
+                }
+                let exhausted = mailbox
+                    .party_notice_refresh
+                    .finish_query(accepted, received_at);
+                if accepted {
+                    mailbox.party.refresh_feedback = None;
+                } else if exhausted {
+                    mailbox.party.refresh_feedback = Some(lfmt!(
+                        "Automatic party refresh failed. Refresh the party window to retry. {}",
+                        reason.unwrap_or(tr!("The server refused the party request"))
+                    ));
+                }
             }
-            result?
-        };
-        self.party_result(&response);
-        Ok(())
+            applied
+        })
+    }
+
+    fn apply_party_reconciliation(&mut self, state: party::PartyResult) {
+        self.with_party_roster_change(|mailbox| {
+            oteryn_client_ui::party::apply_roster_state(&mut mailbox.party, state)
+        });
     }
 }
 
-#[cfg(all(test, bevy_shell))]
-impl Outbox {
-    pub(crate) fn bevy_party_selected(&self, selected: bool, chat: bool, name: &str) {
-        self.party_initialize(selected, chat);
-        lock(&self.0).party.own_character_name = name.to_owned();
-    }
-    pub(crate) fn bevy_party_response(&self, response: &PartyResponse) {
-        self.party_result(response);
-    }
-}
+#[cfg(test)]
+#[path = "registered_fixtures.rs"]
+mod registered_fixtures;

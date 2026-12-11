@@ -12,7 +12,7 @@ use oteryn_protocol_oteryn::player_trade::{self as wire, Intent, ResultCode, Sta
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::{collections::HashMap, sync::Mutex};
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "player_trade/classification_tests.rs"]
 mod classification_tests;
 #[path = "player_trade/command.rs"]
@@ -21,6 +21,7 @@ mod command;
 mod observation;
 #[path = "player_trade/ports.rs"]
 mod ports;
+#[cfg(test)]
 #[path = "player_trade/preflight.rs"]
 pub(super) mod preflight;
 
@@ -44,13 +45,14 @@ impl From<crate::durability::DurabilityError> for CheckError {
             // A semantic pass deadline (DB_PASS_DEADLINE) outlasts the foreground
             // command window, so a timed-out read cannot be retried in budget: it keeps
             // its own named cause instead of reading as retry_budget_exhausted.
-            crate::durability::DurabilityError::RootUnavailable
-            | crate::durability::DurabilityError::Database(
+            error if error.is_holder_unavailable() => Self::Unavailable,
+            crate::durability::DurabilityError::Database(
                 crate::durability::SqlxFailureClass::RetryableStatement,
             ) => Self::Unavailable,
             error => Self::Caused(CommandOutcome {
                 code: ResultCode::Rejected,
                 cause: format!("durability_{error}").replace(' ', "_"),
+                holder_unavailable: false,
             }),
         }
     }
@@ -69,16 +71,21 @@ impl From<CheckError> for ResultCode {
 pub(super) struct CommandOutcome {
     code: ResultCode,
     cause: String,
+    holder_unavailable: bool,
 }
 impl CommandOutcome {
     fn rejected(cause: &str) -> Self {
         Self {
             code: ResultCode::Rejected,
             cause: cause.to_owned(),
+            holder_unavailable: false,
         }
     }
     fn budget_exhausted() -> Self {
-        Self::rejected("retry_budget_exhausted")
+        Self {
+            holder_unavailable: true,
+            ..Self::rejected("retry_budget_exhausted")
+        }
     }
 }
 impl From<ResultCode> for CommandOutcome {
@@ -86,6 +93,7 @@ impl From<ResultCode> for CommandOutcome {
         Self {
             code,
             cause: "other".to_owned(),
+            holder_unavailable: false,
         }
     }
 }
@@ -99,6 +107,7 @@ impl From<Refusal> for CommandOutcome {
                 _ => "other",
             }
             .to_owned(),
+            holder_unavailable: false,
         }
     }
 }
@@ -644,6 +653,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "player_trade/tests.rs"]
 mod tests;

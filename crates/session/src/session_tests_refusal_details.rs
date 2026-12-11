@@ -29,6 +29,71 @@ fn refusal_details_survive_step_and_use_exchange() -> Result<(), BoxError> {
 }
 
 #[test]
+fn command_refusal_detail_is_decoded_only_for_negotiated_use_refusals() -> Result<(), BoxError> {
+    use refusal_detail::{
+        CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
+    };
+    const SELECTED: &[u32] = &[
+        CAPABILITY_REFUSAL_DETAIL_V1,
+        CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+    ];
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            block_on(async {
+                for (capabilities, disposition, status, allowed) in [
+                    (
+                        SELECTED,
+                        UseDisposition::Rejected,
+                        CommandStatus::Rejected,
+                        true,
+                    ),
+                    (
+                        &SELECTED[..1],
+                        UseDisposition::Rejected,
+                        CommandStatus::Rejected,
+                        false,
+                    ),
+                    (
+                        SELECTED,
+                        UseDisposition::Committed,
+                        CommandStatus::Accepted,
+                        false,
+                    ),
+                ] {
+                    let (client, mut server) = tokio::io::duplex(65536);
+                    let peer = tokio::spawn(async move {
+                        join_peer(&mut server, capabilities, capabilities, &[]).await?;
+                        let request = read_frame(&mut server).await?;
+                        let command = decode_wire_envelope(&request)?.client_command(1)?;
+                        assert_eq!(command.command_type, world_object::COMMAND_TYPE_USE_INTENT);
+                        let payload = [8, disposition as u8, 120, RefusalDetail::Busy as u8];
+                        write_frame(
+                            &mut server,
+                            &encode_command_result(1, 41, command.command_id, status, &payload)?,
+                        )
+                        .await?;
+                        Ok::<(), BoxError>(())
+                    });
+                    let mut session = Session::admit(client, admission_with(capabilities)?).await?;
+                    let outcome = session.use_object(b"door", 2).await;
+                    if allowed {
+                        assert_eq!(outcome?.disposition, disposition);
+                        assert_eq!(session.last_refusal_detail(), Some(RefusalDetail::Busy));
+                    } else {
+                        assert!(outcome.is_err());
+                        assert_eq!(session.last_refusal_detail(), None);
+                    }
+                    peer.await??;
+                }
+                Ok(())
+            })
+        })?
+        .join()
+        .map_err(|_| "command refusal detail test panicked")??
+}
+
+#[test]
 fn refusal_suffix_requires_selection_and_rejects_unknown_or_success_detail() -> Result<(), BoxError>
 {
     std::thread::Builder::new()
@@ -80,6 +145,67 @@ fn refusal_suffix_requires_selection_and_rejects_unknown_or_success_detail() -> 
         })?
         .join()
         .map_err(|_| "refusal suffix test panicked")??
+}
+
+#[test]
+fn house_detail_requires_a_canonical_command_nine_suffix() -> Result<(), BoxError> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            block_on(async {
+                const SELECTED: &[u32] = &[4, 6, 12, 14, 66, 740];
+                for (payload, allowed) in [
+                    (&[8, 9, 120, 9][..], true),
+                    (&[8, 9, 120, 137, 128, 128, 0][..], false),
+                ] {
+                    let (client, mut server) = tokio::io::duplex(65536);
+                    let peer = tokio::spawn(async move {
+                        join_peer_with(
+                            &mut server,
+                            SELECTED,
+                            SELECTED,
+                            &[],
+                            item_snapshot(vec![])?,
+                            &[
+                                inventory_domain(1, &CharacterInventory::default())?,
+                                (14, 1, 1, vec![]),
+                            ],
+                        )
+                        .await?;
+                        let frame = read_frame(&mut server).await?;
+                        let envelope = decode_wire_envelope(&frame)?;
+                        let command = envelope.client_command(1)?;
+                        assert_eq!(command.command_type, COMMAND_TYPE_ITEM_MOVE_INTENT);
+                        write_frame(
+                            &mut server,
+                            &encode_command_result(
+                                1, 41, command.command_id, CommandStatus::Accepted, payload,
+                            )?,
+                        )
+                        .await?;
+                        Ok::<(), BoxError>(())
+                    });
+                    let mut session = Session::admit(client, admission_with(SELECTED)?).await?;
+                    let response = session.move_item_counted(item_movement::MoveRequest {
+                        source: handle(2),
+                        destination: ItemMoveDestination::MainBackpack,
+                        count: None,
+                    }).await;
+                    if allowed {
+                        assert_eq!(
+                            response?.detail,
+                            Some(refusal_detail::RefusalDetail::HouseItemMoveDenied)
+                        );
+                    } else {
+                        assert!(matches!(response, Err(SessionError::ItemView(_))));
+                    }
+                    peer.await??;
+                }
+                Ok(())
+            })
+        })?
+        .join()
+        .map_err(|_| "House move suffix test panicked")??
 }
 
 #[test]

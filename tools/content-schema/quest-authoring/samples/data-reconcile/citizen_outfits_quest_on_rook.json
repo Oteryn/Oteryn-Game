@@ -1,0 +1,171 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.citizen_outfits_quest_on_rook",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "coverage_check": "questlog/manifest.json#/source_checks/script_coverage_holds/8",
+            "semantics": {
+              "outfit_ids": [
+                136,
+                128
+              ],
+              "backpack": {
+                "npc": "Amber",
+                "addon": 1,
+                "consume": [
+                  {
+                    "item_id": 5878,
+                    "quantity": 100
+                  }
+                ],
+                "wait_seconds": 7200,
+                "operation": "The initial dialogue opens the offer through topics 1 and 2. Accepting writes AddonBackpackRook and MissionBackpackRook to 1 and increments the shared outfit reference. A yes at topic 3 with sufficient leather consumes it, writes both progress fields to 2 and stores the deadline. A return with AddonBackpackRook == 2 grants the addon once the stored deadline is strictly earlier than the current time, updates the shared reference with min(0, old - 1), and sets addon and mission progress to 3 and 4 respectively."
+              },
+              "hat": {
+                "npc": "Norma",
+                "addon": 2,
+                "consume": [
+                  {
+                    "item_id": 3374,
+                    "quantity": 1
+                  },
+                  {
+                    "item_id": 5890,
+                    "quantity": 100
+                  },
+                  {
+                    "item_id": 5902,
+                    "quantity": 50
+                  }
+                ],
+                "operation": "The addon, outfit or hat keyword opens topic 1 for an unstarted mission or topic 2 for an accepted one. A yes at topic 1 writes both progress fields to 1. A yes at topic 2 with all three inputs consumes them, grants the addon and sets MissionHatRook to 0 and AddonHatRook to 2."
+              }
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/amber.lua",
+                "line": 72
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/amber.lua",
+                "line": 80
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/amber.lua",
+                "line": 83
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/amber.lua",
+                "line": 86
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/amber.lua",
+                "line": 97
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/amber.lua",
+                "line": 103
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/amber.lua",
+                "line": 113
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/amber.lua",
+                "line": 119
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/amber.lua",
+                "line": 122
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/norma.lua",
+                "line": 80
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/norma.lua",
+                "line": 92
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/norma.lua",
+                "line": 101
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/norma.lua",
+                "line": 103
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/norma.lua",
+                "line": 105
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/norma.lua",
+                "line": 107
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/norma.lua",
+                "line": 112
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/norma.lua",
+                "line": 115
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/npc/norma.lua",
+                "line": 117
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/npc/amber.lua",
+        "line": 71
+      }
+    }
+  ],
+  "unresolved": []
+}

@@ -188,8 +188,16 @@ fn e2e_i10_replays_wrap_unwrap_and_stale_refusals() -> TestResult {
         .feedback,
         "Furniture updated (revision 7). Refresh the list"
     );
+    assert_eq!(
+        apply_reply(&command, CommandStatus::Rejected, &[]).feedback,
+        "The server refused the request"
+    );
+    assert_eq!(
+        apply_reply(&command, CommandStatus::Accepted, &[]).feedback,
+        "Invalid furniture response"
+    );
     // Truncated and unknown replies are invalid.
-    for payload in [&[][..], &[7], &[0, 1]] {
+    for payload in [&[7][..], &[0, 1]] {
         assert_eq!(
             apply_reply(&command, CommandStatus::Rejected, payload).feedback,
             "Invalid furniture response"
@@ -215,4 +223,24 @@ fn e2e_i10_replays_wrap_unwrap_and_stale_refusals() -> TestResult {
     );
     assert!(panel.pending && panel.feedback.is_empty());
     Ok(())
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn s6fu1_committed_furniture_wrap_survives_exit() {
+    let (link, _, outbox) = crate::play::play_channel();
+    let command = request(Action::Wrap, 6);
+    {
+        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+        mailbox.properties.house_furniture_wrap.pending = true;
+        mailbox.properties.house_furniture_wrap.pending_payload.clone_from(&command.payload);
+    }
+    outbox.properties_result(&command, &GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
+        payload: Reply::Committed(7).encode(),
+    });
+    outbox.end(oteryn_platform_client::native_login::PublicClass::SessionUnavailable);
+    assert!(link.terminal_outcomes().contains("Furniture updated (revision 7)"));
 }

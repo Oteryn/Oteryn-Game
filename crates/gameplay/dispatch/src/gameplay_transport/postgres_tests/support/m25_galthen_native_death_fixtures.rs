@@ -568,6 +568,7 @@ async fn serve_idle_successor(
                     entry_deadline: Duration::from_secs(1),
                 },
                 GameplaySeamOwners {
+                    premium_client: None,
                     platform_enforcement_enabled: false,
                     cast: None,
                     activity_templates: &[],

@@ -814,10 +814,7 @@ impl ChannelRuntimeV1 {
         self.companion_policies = Some(Arc::new(table));
         Ok(())
     }
-    pub fn companion_policy(
-        &self,
-        name_or_key: &str,
-    ) -> Result<Arc<CompiledCreaturePolicy>, CarrierError> {
+    fn current_companion_policies(&self) -> Result<&CompiledCreaturePolicies, CarrierError> {
         self.carrier.validate_current_continuity(&self.continuity)?;
         let table = self.companion_policies.as_ref().ok_or(
             oteryn_gameplay_domain::domain::carrier_values::CarrierError::InvalidCreatureTarget,
@@ -827,8 +824,14 @@ impl ChannelRuntimeV1 {
                 oteryn_gameplay_domain::domain::carrier_values::CarrierError::ContentPinWorldMismatch,
             );
         }
-        // Qualified exact identity always wins over the display-name fallback.
-        // Source variants may share a real display name; never select one by export order.
+        Ok(table)
+    }
+    pub fn companion_policy(
+        &self,
+        name_or_key: &str,
+    ) -> Result<Arc<CompiledCreaturePolicy>, CarrierError> {
+        let table = self.current_companion_policies()?;
+        // Qualified exact identity always wins over the donor registration name.
         if let Some(exact) = table
             .policies()
             .iter()
@@ -836,19 +839,25 @@ impl ChannelRuntimeV1 {
         {
             return Ok(Arc::clone(exact));
         }
-        let mut matches = table
-            .policies()
-            .iter()
-            .filter(|p| p.display_name.eq_ignore_ascii_case(name_or_key));
-        let first = matches.next().ok_or(
+        table.by_registration_name(name_or_key).cloned().ok_or(
             oteryn_gameplay_domain::domain::carrier_values::CarrierError::InvalidCreatureTarget,
-        )?;
-        if matches.next().is_some() {
-            return Err(
-                oteryn_gameplay_domain::domain::carrier_values::CarrierError::InvalidCreatureTarget,
-            );
+        )
+    }
+
+    /// Named summons use the source registration order when the active catalog includes aliases.
+    pub fn summon_companion_policy(
+        &self,
+        name_or_key: &str,
+    ) -> Result<Arc<CompiledCreaturePolicy>, CarrierError> {
+        match self.companion_policy(name_or_key) {
+            Err(CarrierError::InvalidCreatureTarget) => self
+                .current_companion_policies()?
+                .matching_registration_name(name_or_key)
+                .next()
+                .cloned()
+                .ok_or(CarrierError::InvalidCreatureTarget),
+            result => result,
         }
-        Ok(Arc::clone(first))
     }
     /// Active spawn realization binds its wild creature to its actual decoded policy. Convince
     /// subsequently reads this binding, never guesses the definition from a spawn instance id.
@@ -1886,9 +1895,16 @@ mod tests {
     }
     #[test]
     fn lowered_heal_batch_cures_both_creature_stores_atomically() {
+        assert_lowered_heal_cures_both_creature_stores(true);
+    }
+    #[test]
+    fn direct_spell_heal_cures_both_creature_stores_without_a_separate_effect() {
+        assert_lowered_heal_cures_both_creature_stores(false);
+    }
+    fn assert_lowered_heal_cures_both_creature_stores(explicit_dispel: bool) {
         use super::super::runtime_actor_spell_types::*;
         let (mut runtime, owner, session, creature) = paralyzed_creature();
-        let batch = OwnerCombatBatch {
+        let mut batch = OwnerCombatBatch {
             caster: owner,
             attacker: CharacterId::decode(&id(9)).unwrap(),
             current_lease_generation: 1,
@@ -1921,6 +1937,11 @@ mod tests {
                 },
             ],
         };
+        if !explicit_dispel {
+            batch
+                .effects
+                .retain(|effect| effect.change != OwnerCombatChange::DispelParalysis);
+        }
         let staged = runtime.stage_spell_batch(&batch).unwrap();
         assert_ne!(
             runtime

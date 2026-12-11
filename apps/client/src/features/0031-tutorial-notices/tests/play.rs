@@ -45,6 +45,47 @@ fn pushed_notices_are_reachable_from_play_and_refresh_while_open()
     Ok(())
 }
 
+#[test]
+fn notices_present_once_and_only_persistent_warning_replays_after_reconnect()
+-> Result<(), Box<dyn std::error::Error>> {
+    // audit row L11-155
+    use oteryn_protocol_oteryn::tutorial_notices::{decode_tutorial_notice, encode_tutorial_notice};
+    let status = TutorialNotice::StatusText("FYI: ferry delayed".into());
+    let encoded = encode_tutorial_notice(&status).map_err(|error| format!("{error:?}"))?;
+    let decoded = decode_tutorial_notice(&encoded).map_err(|error| format!("{error:?}"))?;
+    let (link, _commands, outbox) = play_channel();
+    outbox.notices_initialize(true, true);
+    outbox.push(vec![SessionEvent::TutorialNotice(AppliedDelta {
+        server_sequence: 1,
+        base_revision: 0,
+        new_revision: 1,
+        value: decoded,
+    })]);
+    outbox.push(vec![SessionEvent::ServerSaveCountdown(AppliedDelta {
+        server_sequence: 2,
+        base_revision: 0,
+        new_revision: 1,
+        value: ServerSaveCountdown { ending_epoch: 99, minutes_remaining: 5 },
+    })]);
+    let panel = link.notices_panel();
+    assert_eq!(panel.tutorial.iter().filter(|text| text.as_str() == "FYI: ferry delayed").count(), 1);
+    assert_eq!(panel.save_minutes, Some(5));
+    drop(link);
+
+    let (reconnected, _, replay) = play_channel();
+    replay.notices_initialize(true, true);
+    replay.push(vec![SessionEvent::ServerSaveCountdown(AppliedDelta {
+        server_sequence: 1,
+        base_revision: 0,
+        new_revision: 1,
+        value: ServerSaveCountdown { ending_epoch: 99, minutes_remaining: 5 },
+    })]);
+    let panel = reconnected.notices_panel();
+    assert!(panel.tutorial.is_empty(), "transient FYI must not replay");
+    assert_eq!(panel.save_minutes, Some(5), "persistent warning replays once");
+    Ok(())
+}
+
 /// Synthetic session driver exercises the normal idle push path, without a window or GPU.
 struct NoticePeer {
     incoming: tokio::sync::mpsc::UnboundedReceiver<SessionEvent>,

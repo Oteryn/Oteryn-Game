@@ -429,7 +429,7 @@ async fn drain_attacks_at(owner: &ComposedFreshAdmission<'_, '_, '_>, now: u64) 
     };
     use crate::movement::monster_map::CurrentMonsterMap;
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("actual source timer lane")?;
     let mut runtime = owner.runtime.lock().await;
@@ -442,7 +442,7 @@ async fn drain_attacks_at(owner: &ComposedFreshAdmission<'_, '_, '_>, now: u64) 
         .active_generation
         .and_then(|active| active.native_gameplay())
         .ok_or("actual source definitions")?;
-    let pass = owner.root.try_issue_semantic_pass()?;
+    let pass = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
     let mut context = (owner, &mut *runtime, &mut *states, &permit, room, native);
     pass.run_with_context(&mut context, move |holder, deadline, context| {
         Box::pin(async move {

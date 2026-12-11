@@ -29,9 +29,9 @@ pub(in crate::bevy_shell::game_ui) struct HouseWindow {
     redraw: bool,
     model: Option<Panel>,
     activity_revision: u64,
-    fields: [String; 7],
+    fields: [String; 8],
     request: Option<usize>,
-    ownership: Option<oteryn_client_ui::house::sale::OwnershipPanel>,
+    ownership: Option<crate::play::feature_0049_house::state::ownership::Ownership>,
     review: Option<oteryn_client_ui::house::sale::Confirmation>,
     feedback: String,
     map: bool,
@@ -55,7 +55,7 @@ impl HouseWindow {
 /// Closes the entrance map without closing the house window.
 const CLOSE_MAP: usize = 31;
 
-pub(super) fn install(app: &mut App) {
+pub(in crate::bevy_shell::game_ui) fn install(app: &mut App) {
     app.init_resource::<HouseWindow>()
         .add_systems(Update, (keyboard, project).chain())
         .add_systems(PostUpdate, finish.after(bevy::text::EditableTextSystems));
@@ -79,6 +79,9 @@ fn keyboard(
             && !event.repeat
     });
     if close && state.root.is_some_and(|root| guard.allows(root)) {
+        if let Some(play) = &owner.play {
+            play.link.cancel_house_ownership_open_read();
+        }
         state.open = false;
         state.request = None;
         state.review = None;
@@ -120,7 +123,7 @@ fn project(
     let ownership = owner
         .play
         .as_ref()
-        .map(|play| play.link.house_ownership_panel().model);
+        .map(|play| play.link.house_ownership_panel());
     let projected = owner.play.as_ref().filter(|_| state.open).map(|play| {
         play.link.house_browse_all(false);
         play.link.house_panel()
@@ -130,7 +133,13 @@ fn project(
         && state.activity_revision == panel.activity_revision
         && state.model.as_ref() == Some(&panel.model)
         && state.fields == panel.fields
-        && state.ownership == ownership
+        && state
+            .ownership
+            .as_ref()
+            .map(|p| (&p.model, p.current_cursor(), p.page_cursor(-1)))
+            == ownership
+                .as_ref()
+                .map(|p| (&p.model, p.current_cursor(), p.page_cursor(-1)))
     {
         return;
     }
@@ -172,7 +181,7 @@ fn project(
     let retain = |index: usize| {
         projected.as_ref().is_some_and(|panel| {
             state.activity_revision == panel.activity_revision
-                && (same_house || !matches!(index, 2 | 4 | 6))
+                && (same_house || !matches!(index, 2 | 4 | 6 | 7))
                 // Even a refusal restores the requested row before any snapshot is loaded.
                 && !(acl_read_finished && index == 2)
                 && !(acl_loaded && matches!(index, 4 | 6))
@@ -180,7 +189,7 @@ fn project(
                 && panel.fields[index] == state.fields[index]
         })
     };
-    let mut retained = [None; 7];
+    let mut retained = [None; 8];
     for (entity, field) in &fields {
         if retain(field.0) {
             retained[field.0] = Some(entity);
@@ -214,7 +223,7 @@ fn project(
         state.rented,
         state.order,
     );
-    if let Some(model) = &ownership {
+    if let Some(model) = ownership.as_ref().map(|panel| &panel.model) {
         message.push_str("\nOwnership / incoming transfers:\n");
         if let Some(data) = model.data() {
             for (index, row) in data.rows.iter().enumerate() {
@@ -271,6 +280,9 @@ fn activate(
     } else if let Some(selection) = control.selection {
         state.request = Some(selection);
     } else {
+        if let Some(play) = &owner.play {
+            play.link.cancel_house_ownership_open_read();
+        }
         state.open = false;
         state.review = None;
         state.map = false;
@@ -302,6 +314,7 @@ fn finish(
     {
         return;
     }
+    let state = state.as_mut();
     let (Some(play), Some(model)) = (&owner.play, &state.model) else {
         return;
     };
@@ -338,8 +351,29 @@ fn finish(
         state.redraw = true;
         return;
     }
+    if selection == 1 {
+        state.redraw |= state.review.take().is_some();
+        play.link
+            .house_catalogue_next(state.activity_revision, model, &values[0], &values[1]);
+        return;
+    }
+    if matches!(selection, 29 | 30) {
+        if let Some(displayed) = &state.ownership
+            && play.link.house_ownership_page_bound(
+                state.activity_revision,
+                displayed,
+                if selection == 29 { 1 } else { -1 },
+            )
+        {
+            state.review = None;
+            state.redraw = true;
+        }
+        return;
+    }
     if selection >= 20 {
-        if state.ownership.as_ref() != Some(&play.link.house_ownership_panel().model) {
+        if state.ownership.as_ref().map(|panel| &panel.model)
+            != Some(&play.link.house_ownership_panel().model)
+        {
             state.review = None;
             return;
         }
@@ -382,19 +416,11 @@ fn finish(
                 }
                 state.feedback.clear();
             }
-            29 => {
-                state.review = None;
-                play.link.house_ownership_page(1);
-            }
-            30 => {
-                state.review = None;
-                play.link.house_ownership_page(-1);
-            }
             _ => {}
         }
         state.redraw = true;
     } else {
-        if (2..=13).contains(&selection)
+        if matches!(selection, 2..=13 | 16 | 17 | 19)
             && (state.guildhalls.is_some() || state.rented.is_some())
             && !values[2]
                 .trim()
@@ -418,7 +444,10 @@ fn finish(
             values,
             selection,
         ) {
-            if selection == 0
+            if matches!(selection, 15 | 18) {
+                state.order = None;
+            }
+            if matches!(selection, 0 | 15 | 18)
                 && (state.order.is_some() || state.guildhalls.is_some() || state.rented.is_some())
             {
                 play.link.house_browse_all(true);
@@ -432,8 +461,8 @@ pub(super) fn submit(
     link: &crate::play::PlayLink,
     revision: u64,
     expected: &Panel,
-    expected_fields: &[String; 7],
-    fields: [String; 7],
+    expected_fields: &[String; 8],
+    fields: [String; 8],
     selection: usize,
 ) -> bool {
     link.house_submit(revision, expected, expected_fields, fields, selection)

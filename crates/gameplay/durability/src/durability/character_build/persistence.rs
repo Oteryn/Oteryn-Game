@@ -26,7 +26,22 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
         request: BuildChangeRequest,
         formula: &dyn BuildFormula,
+        kit: Option<super::starter_grant::NewhavenKit<'_>>,
+    ) -> Result<BuildCommitOutcome> {
+        self.commit_character_build_on_pass(authority, node, fence, request, formula, kit, None)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments, reason = "the existing build proof and a staged holder")]
+    pub(in crate::durability) async fn commit_character_build_on_pass(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+        request: BuildChangeRequest,
+        formula: &dyn BuildFormula,
         mut kit: Option<super::starter_grant::NewhavenKit<'_>>,
+        pass: Option<super::db::IssuedSemanticPass>,
     ) -> Result<BuildCommitOutcome> {
         if kit.is_some()
             && (request.cause != BuildCause::VocationChoice
@@ -57,8 +72,11 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
 
-        self.try_issue_semantic_pass()?
-            .run_with_context(&mut kit, move |holder, deadline, kit| {
+        let pass = match pass {
+            Some(pass) => pass,
+            None => self.try_issue_semantic_pass()?,
+        };
+        pass.run_with_context(&mut kit, move |holder, deadline, kit| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;

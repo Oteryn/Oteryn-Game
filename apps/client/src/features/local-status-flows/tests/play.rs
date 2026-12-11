@@ -132,7 +132,7 @@ macro_rules! flow {
                             link.$request();
                             ready(|| link.$panel().error.is_some() && !link.$panel().pending)
                                 .await?;
-                            if $cap == 277 {
+                            if matches!($cap, 277 | 279) {
                                 assert!(link.$panel().snapshot.is_none());
                             } else {
                                 assert_eq!(link.$panel().snapshot.as_ref(), Some(&snapshot));
@@ -141,6 +141,7 @@ macro_rules! flow {
                         link.$request();
                         ready(|| !link.$panel().pending).await?;
                         assert!(link.$panel().error.is_none());
+                        assert_eq!(link.$panel().snapshot.as_ref(), Some(&snapshot));
                         assert_eq!(*calls.lock().unwrap_or_else(PoisonError::into_inner), 4);
                         link.request_logout();
                         task.await?;
@@ -351,7 +352,13 @@ fn nx7_complete_skills_native_play_queue_decode_and_display() -> Result<(), Erro
                 }
                 link.skill_progress_request();
                 ready(|| link.skill_progress_panel().error.is_some()).await?;
-                assert_eq!(link.skill_progress_panel().complete, Some(full));
+                let panel = link.skill_progress_panel();
+                assert_eq!(panel.complete, None);
+                assert!(panel.gauges().is_empty());
+                assert_eq!(
+                    oteryn_client_ui::skill_progress::panel_text(&panel),
+                    "Skill display could not be refreshed. Try Refresh."
+                );
                 link.request_logout();
                 task.await?;
                 assert_eq!(link.skill_progress_panel(), Default::default());

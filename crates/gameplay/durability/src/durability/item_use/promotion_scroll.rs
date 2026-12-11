@@ -38,8 +38,8 @@ pub struct PromotionScrollReceiptKey {
 }
 
 impl DurabilityRoot {
-    /// A resume probe takes the writer's Character lock before proving either a commit
-    /// or absence. It can resolve an old connection's exact receipt after control loss.
+    /// Resolve an old connection's exact receipt after control loss. A missing
+    /// receipt is rechecked under the writer's Character lock to prove absence.
     pub async fn read_promotion_scroll_receipt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -63,9 +63,8 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
-            sqlx::query("SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
-                .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-            let exact: Option<bool> = sqlx::query_scalar(
+            let session = command.game_session_id();
+            let read_receipt = || sqlx::query_scalar(
                 "SELECT cause_kind=3358 AND shape=1 AND character_id=encode($3,'hex')::uuid \
                     AND world_id=encode($4,'hex')::uuid AND channel_id=encode($5,'hex')::uuid \
                     AND expected_session_generation=$6::text::numeric \
@@ -74,7 +73,7 @@ impl DurabilityRoot {
                  FROM game_item_use_records WHERE game_session_id=encode($1,'hex')::uuid \
                     AND command_id=$2::text::numeric",
             )
-            .bind(command.game_session_id().as_bytes().as_slice())
+            .bind(session.as_bytes().as_slice())
             .bind(command.command_id().get().to_string())
             .bind(fence.character_id.as_bytes().as_slice())
             .bind(world_id.as_bytes().as_slice())
@@ -82,8 +81,15 @@ impl DurabilityRoot {
             .bind(fence.connection_generation.get().to_string())
             .bind(fence.scope_ownership_generation.get().to_string())
             .bind(key.transaction_id.as_slice())
-            .bind(key.source.as_slice())
-            .fetch_optional(&mut *tx).await?;
+            .bind(key.source.as_slice());
+            let exact: Option<bool> = match read_receipt().fetch_optional(&mut *tx).await? {
+                Some(exact) => Some(exact),
+                None => {
+                    sqlx::query("SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
+                        .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
+                    read_receipt().fetch_optional(&mut *tx).await?
+                }
+            };
             let committed = match exact {
                 Some(true) => true,
                 Some(false) => return Err(DurabilityError::InvalidStoredState),

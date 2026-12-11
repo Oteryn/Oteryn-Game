@@ -714,7 +714,7 @@ async fn mint_carried(
             )
             .await
             .map_err(debug)?;
-    let permit = owner.spell_lane_permit().await.ok_or("mint lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("mint lane")?;
     let ItemMintOutcome::Committed(item) = h
         .root
         .commit_item_mint(&permit, owner.character, &h.node, &mut mint)

@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NodeEnrollResult",
+  "type": "object",
+  "properties": {
+    "enrollment_id": {
+      "$ref": "#/$defs/HostId"
+    },
+    "token_expires_at": {
+      "$ref": "#/$defs/HostNumber"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "enrollment_id",
+    "token_expires_at"
+  ],
+  "$defs": {
+    "HostId": {
+      "type": "string",
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])"
+    },
+    "HostNumber": {
+      "type": "integer",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0
+    }
+  }
+}

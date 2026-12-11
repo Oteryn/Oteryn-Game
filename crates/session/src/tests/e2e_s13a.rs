@@ -22,6 +22,7 @@ pub(super) const JOINED: ActorVitals = ActorVitals {
     soul: 100,
     harmony: 0,
     serene: false,
+    death_occurrence_id: None,
 };
 
 fn status(name: &str) -> Result<CommandStatus, BoxError> {

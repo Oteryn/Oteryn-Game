@@ -32,7 +32,64 @@ use oteryn_protocol_oteryn::cyclopedia_character::{
 };
 use sqlx::Row;
 
-const VISIBLE_SQL: &str = "SELECT $1=$2 OR EXISTS(SELECT 1 FROM game_vip_consents c JOIN game_character_roots v ON v.account_id=c.account_id AND v.world_id=c.world_id WHERE v.character_id=encode($1,'hex')::uuid AND c.character_id=encode($2,'hex')::uuid AND c.consent=2)";
+pub(super) async fn character_visible(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    viewer: CharacterId,
+    target: CharacterId,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT $1=$2 OR EXISTS(
+            SELECT 1 FROM game_vip_consents c
+            JOIN game_character_roots v ON v.account_id=c.account_id AND v.world_id=c.world_id
+            JOIN game_character_roots t ON t.character_id=c.character_id AND t.world_id=c.world_id
+            WHERE v.character_id=encode($1,'hex')::uuid
+              AND t.character_id=encode($2,'hex')::uuid AND c.consent=2)",
+    )
+    .bind(viewer.as_bytes().as_slice())
+    .bind(target.as_bytes().as_slice())
+    .fetch_one(&mut **tx)
+    .await
+}
+
+impl DurabilityRoot {
+    /// Re-prove the current session and target visibility before releasing a retained reply.
+    pub async fn authorize_retained_reply(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        viewer_fence: CurrentCharacterItemFence,
+        target: Option<CharacterId>,
+        badges: &[oteryn_protocol_oteryn::cyclopedia_character::Badge],
+    ) -> Result<bool, CharacterAuthorityError> {
+        let badges: Vec<i16> = badges.iter().map(|badge| i16::from(badge.id())).collect();
+        let recovery = authority.record_for(self)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            if super::character_progression::assert_item_only_fence(&mut tx, &viewer_fence, &node).await?.is_err() {
+                return Ok(false);
+            }
+            let allowed = match target {
+                Some(target) => {
+                    if !character_visible(&mut tx, viewer_fence.character_id, target).await? {
+                        false
+                    } else if badges.is_empty() || target == viewer_fence.character_id {
+                        true
+                    } else {
+                        let visible = profile::visible_badge_ids(&mut tx, target, false).await?;
+                        badges.iter().all(|badge| visible.contains(badge))
+                    }
+                }
+                None => badges.is_empty(),
+            };
+            crate::durability::db::commit_semantic_read(tx, deadline).await?;
+            Ok(allowed)
+        })).await.map_err(Into::into)
+    }
+}
+
 
 const GENERAL_STATS_SQL: &str = "SELECT p.level,p.total_experience,b.magic_level,b.fist_level,b.club_level,b.sword_level,b.axe_level,b.distance_level,b.shielding_level,b.fishing_level,b.stamina_minutes,b.offline_pool_s,b.vocation,l.health,l.mana \
  FROM game_character_progression_state p JOIN game_character_build_state b ON b.character_id=p.character_id \
@@ -188,8 +245,7 @@ impl DurabilityRoot {
             if super::character_progression::assert_item_only_fence(&mut tx, &viewer_fence, &node).await?.is_err() {
                 return Ok(Err(CharacterAuthorityError::Rejected));
             }
-            let allowed: bool = sqlx::query_scalar(VISIBLE_SQL)
-                .bind(viewer.as_bytes().as_slice()).bind(target.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
+            let allowed: bool = character_visible(&mut tx, viewer, target).await?;
             if !allowed { return Ok(Err(CharacterAuthorityError::Rejected)); }
             let id = target.as_bytes().to_vec();
             let (offset, limit) = (i64::from(page.offset), i64::from(page.limit));

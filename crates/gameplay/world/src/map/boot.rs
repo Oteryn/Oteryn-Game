@@ -28,11 +28,25 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
+mod library_bookstand;
+
 /// The coordinate frame of a Channel's movement cells over a world bundle: native `x`, `y` and
 /// legacy `z` (native floor `-z`).
-const BUNDLE_FRAME: &str = "oteryn:frame/world-bundle-v3";
+pub const BUNDLE_FRAME: &str = "oteryn:frame/world-bundle-v3";
 
 const BUNDLE_FRAME_BINDING_DOMAIN: &[u8] = b"OTERYN_WORLD_BUNDLE_FRAME_BINDING/v1\0";
+
+/// The exact runtime frame binding for a World and an internal `sha256:<digest>` map revision.
+pub fn bundle_frame_binding_digest(world: WorldId, map_revision: &str) -> [u8; 32] {
+    let mut bytes = Vec::with_capacity(160);
+    bytes.extend_from_slice(BUNDLE_FRAME_BINDING_DOMAIN);
+    bytes.extend_from_slice(world.as_bytes());
+    for part in [BUNDLE_FRAME, map_revision] {
+        bytes.extend_from_slice(&(part.len() as u64).to_be_bytes());
+        bytes.extend_from_slice(part.as_bytes());
+    }
+    Sha256::digest(&bytes).into()
+}
 
 /// What a World's configuration pins for its bundle: the load pins, the `map_revision` the
 /// World's readiness names and the start tile.
@@ -129,12 +143,16 @@ pub fn native_item_definition(
         )
     });
     let attributes = profile.map(|profile| &profile.attributes);
+    let passable = library_bookstand::is_passable_scenery(key, revision);
+    let projectile_clear = passable || library_bookstand::is_projectile_clear_floor(key, revision);
     Some(ItemDefinition {
         reference,
-        solid: attributes.and_then(|attributes| attributes.blocks_movement),
+        solid: attributes
+            .and_then(|attributes| attributes.blocks_movement)
+            .or_else(|| passable.then_some(false)),
         blocks_projectile: attributes
             .and_then(|attributes| attributes.blocks_projectile)
-            .unwrap_or(true),
+            .unwrap_or(!projectile_clear),
         pickupable,
         door,
     })
@@ -805,14 +823,7 @@ impl BundleWorld {
     /// bundle coordinate frame and the map revision, so no bundle position shares an entry
     /// room's frame binding.
     pub fn frame_binding_digest(&self, world: WorldId) -> [u8; 32] {
-        let mut bytes = Vec::with_capacity(160);
-        bytes.extend_from_slice(BUNDLE_FRAME_BINDING_DOMAIN);
-        bytes.extend_from_slice(world.as_bytes());
-        for part in [BUNDLE_FRAME, self.map_revision.as_str()] {
-            bytes.extend_from_slice(&(part.len() as u64).to_be_bytes());
-            bytes.extend_from_slice(part.as_bytes());
-        }
-        Sha256::digest(&bytes).into()
+        bundle_frame_binding_digest(world, self.map_revision())
     }
 
     pub fn start(&self) -> TilePos {

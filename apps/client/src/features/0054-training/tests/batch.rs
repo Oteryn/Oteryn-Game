@@ -20,13 +20,7 @@ fn training_batch_completion_requires_the_offline_server_receipt_and_survives_se
                         commands,
                         outbox.clone(),
                     ));
-                    tokio::time::timeout(Duration::from_secs(3), async {
-                        while !link.training_panel().selected {
-                            tokio::task::yield_now().await;
-                        }
-                    })
-                    .await
-                    .map_err(|e| e.to_string())?;
+                    ready(&link).await.map_err(|e| e.to_string())?;
                     link.training_edit(0, "7".into());
                     let payload = oteryn_session::property_services::offline_payload(
                         7_u64.try_into().map_err(|e| format!("{e:?}"))?,

@@ -23,6 +23,17 @@ pub(super) struct Peer {
     after_answer_calls: Arc<AtomicUsize>,
 }
 impl Peer {
+    pub(super) fn queue_dialog(&mut self, dialog: Dialog) -> Result<(), SessionError> {
+        self.query_results.push_back(Ok(GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload: Reply::Dialog(dialog).encode().map_err(|_| SessionError::SessionUnusable)?,
+        }));
+        Ok(())
+    }
+
+
     fn record_after_answer_call(&self) {
         if self.terminal && self.answers > 0 {
             self.after_answer_calls.fetch_add(1, Ordering::SeqCst);
@@ -30,6 +41,16 @@ impl Peer {
     }
 }
 impl Stepper for Peer {
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> std::result::Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+        let reply = self.feature(command).await?;
+        crate::play::tests::tests_audit::fixture_feature_exchange(command, progress, reply)
+    }
+
     fn feature_selected(&self, capability: u32) -> bool {
         capability == 450
     }
@@ -305,8 +326,9 @@ fn terminal_modal_ack_ends_the_session_before_queued_gameplay_or_idle_io() -> Re
                         choice_id: Some(9),
                     };
                     let (tx, rx) = oneshot::channel();
-                    driver.sender.try_send((answer, tx))?;
                     let (link, commands, outbox) = crate::play::play_channel();
+                    let driver = driver.with_outbox(&outbox);
+                    assert!(driver.fixture_native_submit(&link, answer, tx));
                     link.request(crate::input::StepDir::North);
                     crate::play::session_loop::run_session_with_modal(
                         peer, commands, outbox, driver,
@@ -342,6 +364,16 @@ pub(super) struct AmountPeer {
     pub(super) answer: Option<Vec<u8>>,
 }
 impl Stepper for AmountPeer {
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> std::result::Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+        let reply = self.feature(command).await?;
+        crate::play::tests::tests_audit::fixture_feature_exchange(command, progress, reply)
+    }
+
     fn feature_selected(&self, capability: u32) -> bool {
         matches!(capability, 450 | 490)
     }
@@ -442,3 +474,75 @@ fn c0490_driver_sends_the_entered_value_and_the_remember_choice()
 
 #[path = "view/native.rs"]
 mod native_controls;
+
+#[test]
+fn rejected_modal_query_reaches_console_without_opening_a_dialog()
+-> Result<(), Box<dyn std::error::Error>> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let (link, _commands, outbox) = crate::play::play_channel();
+            link.use_shared_frontend();
+            let mut peer = Peer::default();
+            peer.query_results.push_back(Ok(GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Rejected,
+                payload: Vec::new(),
+            }));
+            let mut driver = Driver::new(true).with_outbox(&outbox);
+            driver.poll(&mut peer).await?;
+            assert!(link.server_modal_panel().is_none());
+            assert_eq!(
+                link.chat_panel().feedback.as_deref(),
+                Some("The server refused the dialog action; retry or cancel"),
+            );
+            #[cfg(bevy_shell)]
+            assert!(link.take_window_notices().iter().any(|notice| {
+                notice.text == "The server refused the dialog action; retry or cancel"
+            }));
+            Ok(())
+        })
+}
+
+#[tokio::test(start_paused = true)]
+async fn hireling_answers_leave_an_honest_checkout_summary_without_notification() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::{mailbox::lock, play_channel};
+    for (button, label, choice) in [(3, "Select", Some(9)), (1, "Select", Some(9)), (2, "Cancel", None)] {
+        let (link, _commands, outbox) = play_channel();
+        link.use_shared_frontend();
+        let mut peer = Peer::default();
+        peer.queue_dialog(Dialog {
+            id: 73,
+            title: "Hireling".into(),
+            message: "Select a hireling".into(),
+            choices: vec![(9, "Hireling".into())],
+            buttons: vec![(button, label.into())],
+            default_button: (button == 3).then_some(button),
+            cancel_button: (button == 2).then_some(button),
+            image: None,
+        })?;
+        let mut driver = Driver::new(true).with_defaults(button == 3).with_outbox(&outbox);
+        driver.poll(&mut peer).await?;
+        let projected = link.server_modal_panel().ok_or("hireling selector")?;
+        {
+            let mut mailbox = lock(&link.mailbox);
+            mailbox.store.hireling_modal_id = Some(73);
+            mailbox.store.hireling_modal_unsubmitted = true;
+        }
+        let answer = Answer { dialog_id: 73, button_id: button, choice_id: choice };
+        assert!(link.server_modal_submit(projected.revision, answer, Entry::default()));
+        assert_eq!(driver.poll(&mut peer).await?, Some(Completion::Answered(answer)));
+        outbox.end(oteryn_platform_client::native_login::PublicClass::SessionUnavailable);
+        let summary = link.terminal_outcomes();
+        assert!(!summary.contains("Hireling purchase confirmed."), "{summary}");
+        let expected = if button == 2 {
+            ""
+        } else {
+            "Hireling checkout answered. The purchase outcome is unknown."
+        };
+        assert_eq!(summary, expected);
+    }
+    Ok(())
+}

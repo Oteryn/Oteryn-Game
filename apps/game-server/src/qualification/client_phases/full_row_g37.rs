@@ -112,7 +112,9 @@ async fn daily_wall(client: &mut DevClientSession) -> TestResult {
     }
     match daily_reward::decode_reply(daily_reward::DailyRewardCommand::Query, &reply.payload)? {
         daily_reward::DailyRewardReply::Wall(_) => Ok(()),
-        daily_reward::DailyRewardReply::Result(_) => Err("not-a-wall".into()),
+        daily_reward::DailyRewardReply::Result(_)
+        | daily_reward::DailyRewardReply::RemoteWall(_, _)
+        | daily_reward::DailyRewardReply::RemoteResult(_) => Err("not-a-wall".into()),
     }
 }
 

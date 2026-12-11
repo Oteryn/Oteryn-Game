@@ -17,6 +17,7 @@ use crate::gameplay_transport::connection::{
     AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority,
 };
 use oteryn_protocol_oteryn::daily_reward as wire;
+use sha2::{Digest, Sha256};
 
 /// A rebuilt owner has a fresh SessionCommands directory, so the session starts again at
 /// CommandId 1. Command 4's original claim bytes then reach DAILY itself, whose durable
@@ -67,6 +68,109 @@ fn daily_reward_remote_dispatch_spends_one_token_and_replays() -> TestResult {
         return Ok(());
     };
     extended_daily_scenario(4)
+}
+
+#[test]
+fn daily_claim_route_distinguishes_pending_action_control_loss_and_stale_authority() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    extended_daily_scenario(5)
+}
+
+async fn refusal_case(
+    harness: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use crate::foundation::CommandStatus;
+    use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, split_command_refusal_detail};
+    let shrine = oteryn_protocol_oteryn::world_object::encode_use_intent(
+        &oteryn_protocol_oteryn::world_object::WorldObjectTarget {
+            placement: b"oteryn:placement/daily-reward-shrine".to_vec(),
+            expected_revision: 0,
+        },
+    ).map_err(debug)?;
+    let (_, output) = serve(owner, admitted, &[(2, &shrine)]).await?;
+    assert_eq!(results(&output)?[0].1, CommandStatus::Accepted);
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let session = admitted.game_session_id;
+    owner.states.spell_states.lock().await.enchanting_pending.push((actor, session));
+    let claims = [(354, &[][..]), (6321, &[][..])];
+    let (_, output) = serve(owner, admitted, &claims).await?;
+    for (_, status, payload) in results(&output)? {
+        assert_eq!((status, payload.as_slice()), (CommandStatus::Rejected, &[8, 7][..]));
+    }
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        &crate::gameplay_transport::daily_reward::offered(
+            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES, true,
+        ),
+        &[1, 66, 182, 580, 744],
+    ).ok_or("daily refusal selection")?;
+    let first = admitted.continuity.next_command_id;
+    let (_, output) = serve(owner, admitted, &claims).await?;
+    let selected = results(&output)?;
+    assert_eq!(selected.len(), 2);
+    for (_, status, payload) in &selected {
+        assert_eq!(*status, CommandStatus::Rejected);
+        assert_eq!(split_command_refusal_detail(payload).map_err(debug)?, (&[8, 7][..], Some(RefusalDetail::PendingAction)));
+    }
+    owner.states.spell_states.lock().await.enchanting_pending.retain(|entry| *entry != (actor, session));
+    let (_, output) = serve_from(owner, admitted, first + 1, &claims[1..]).await?;
+    let replay = results(&output)?;
+    assert_eq!(replay.len(), 1);
+    assert_eq!(replay[0].1, CommandStatus::DuplicateReplay);
+    assert_eq!(replay[0].2, selected[1].2);
+    sqlx::query("INSERT INTO game_character_daily_reward_access (character_id, tokens) VALUES(encode($1,'hex')::uuid,1)")
+        .bind(id(41).as_slice()).execute(&harness.pool).await?;
+    let stale_generation = crate::foundation::ConnectionGeneration::new(
+        admitted.continuity.connection_generation + 1,
+    ).map_err(debug)?;
+    let (_, output) = crate::gameplay_transport::daily_reward::DAILY_CLAIM_WRITE_GENERATION
+        .scope(stale_generation, serve(owner, admitted, &claims))
+        .await?;
+    let stale = results(&output)?;
+    assert_eq!(stale.len(), 2);
+    for (_, status, payload) in stale {
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(split_command_refusal_detail(&payload).map_err(debug)?, (&[8, 7][..], Some(RefusalDetail::AuthorityChanged)));
+    }
+
+    owner.runtime.lock().await.record_control_loss(
+        actor, session, oteryn_gameplay_entities::ControlLossMark { epoch: 1, grace_deadline: i64::MAX }
+    ).map_err(debug)?;
+    // A connection starting after control loss disconnects before it can route
+    // a claim. Drive the same dispatch and owner with the already-admitted actor.
+    use crate::gameplay_transport::{connection::UseCommand, daily_reward};
+    let command = UseCommand {
+        game_session_id: session,
+        command_id: admitted.continuity.next_command_id,
+        item_fence: admitted.item_fence,
+    };
+    let mut control = Vec::new();
+    for kind in [wire::COMMAND_TYPE_DAILY_REWARD_REMOTE_CLAIM, wire::COMMAND_TYPE_DAILY_REWARD_REMOTE_QUERY] {
+        let payload = daily_reward::dispatch(
+            owner, actor, command, kind, &[], admitted.continuity.selected_capabilities.as_slice(),
+        ).await;
+        control.push(daily_reward::result(kind, payload));
+    }
+    owner.runtime.lock().await.restore_control(actor, session, 1).map_err(debug)?;
+    assert_eq!(control[0].0, CommandStatus::Rejected);
+    assert_eq!(split_command_refusal_detail(&control[0].1).map_err(debug)?, (&[8, 7][..], Some(RefusalDetail::NoPlayerControl)));
+    assert_eq!(control[1], (CommandStatus::Rejected, vec![]));
+    let tokens: i64 = sqlx::query_scalar("SELECT tokens FROM game_character_daily_reward_access")
+        .fetch_one(&harness.pool).await?;
+    assert_eq!(tokens, 1);
+    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_daily_reward_claims")
+        .fetch_one(&harness.pool).await?;
+    assert_eq!(receipts, 0);
+    let (_, output) = serve(owner, admitted, &[(6321, &[])]).await?;
+    let committed = results(&output)?;
+    assert_eq!(committed[0].1, CommandStatus::Accepted);
+    assert_eq!(committed[0].2.get(..4), Some(&[8, 1, 18, 16][..]));
+    assert_eq!(committed[0].2.len(), wire::MAX_DAILY_REWARD_RESULT_BYTES);
+    eprintln!("DAILY-REFUSAL POSTGRES_CASE_COMPLETED");
+    Ok(())
 }
 
 async fn remote_case(
@@ -136,6 +240,20 @@ async fn remote_case(
     assert_eq!(values[1].2.get(1), Some(&1));
     assert_eq!(values[2].2, [8, 2]);
     assert!(values[3].2.ends_with(&[56, 0, 64, 1]));
+    let binding: Vec<u8> =
+        sqlx::query_scalar("SELECT request_binding FROM game_character_daily_reward_claims")
+            .fetch_one(&harness.pool)
+            .await?;
+    let legacy_remote_binding: [u8; 32] =
+        Sha256::digest(b"oteryn:daily-reward:v2\0oteryn:daily-rewards.r3\0remote").into();
+    assert_eq!(binding, legacy_remote_binding);
+    let (_, output) = serve(
+        owner,
+        admitted,
+        &[(wire::COMMAND_TYPE_DAILY_REWARD_CLAIM, &[])],
+    )
+    .await?;
+    assert_eq!(results(&output)?[0].2, [8, 6]);
 
     let tokens: i64 = sqlx::query_scalar("SELECT tokens FROM game_character_daily_reward_access WHERE character_id=encode($1,'hex')::uuid")
         .bind(id(41).as_slice()).fetch_one(&harness.pool).await?;
@@ -347,8 +465,12 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
             harness.cleanup().await?;
             return result;
         }
-        if mode == 4 {
-            let result = remote_case(&harness, &owner, &mut admitted).await;
+        if matches!(mode, 4 | 5) {
+            let result = if mode == 4 {
+                remote_case(&harness, &owner, &mut admitted).await
+            } else {
+                refusal_case(&harness, &owner, &mut admitted).await
+            };
             drop(owner);
             drop(authority);
             drop(seal);
@@ -411,7 +533,38 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
         let first_id = values[3].2[4..20].to_vec();
         assert_eq!(values[5].2, [8, 2]);
         let receipt: (i64,i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM game_character_daily_reward_claims),(SELECT count(*) FROM game_character_daily_reward_lines),(SELECT count(*) FROM game_item_bindings),(SELECT count(*) FROM game_item_character_inbox_locations)").fetch_one(&harness.pool).await?;
-        assert_eq!(receipt, (1, 2, 0, 0));
+        assert_eq!(receipt, (1, 1, 0, 0));
+        let binding: Vec<u8> =
+            sqlx::query_scalar("SELECT request_binding FROM game_character_daily_reward_claims")
+                .fetch_one(&harness.pool)
+                .await?;
+        let legacy_shrine_binding: [u8; 32] =
+            Sha256::digest(b"oteryn:daily-reward:v2\0oteryn:daily-rewards.r3").into();
+        assert_eq!(binding, legacy_shrine_binding);
+        // Adding a line later still has to match the frozen zero-token specification.
+        let mut tx = harness.pool.begin().await?;
+        let line = sqlx::query(
+            "INSERT INTO game_character_daily_reward_lines
+                (claim_id,line,kind,quantity,status,delivering_transaction_id)
+             VALUES(encode($1,'hex')::uuid,1,'BOUNTY_REROLL',1,'DELIVERED',encode($1,'hex')::uuid)",
+        )
+        .bind(first_id.as_slice())
+        .execute(&mut *tx)
+        .await?;
+        assert_eq!(line.rows_affected(), 1);
+        let error = tx
+            .commit()
+            .await
+            .err()
+            .ok_or("a zero-token receipt must reject a later bounty token line")?;
+        let error = error
+            .as_database_error()
+            .ok_or("expected line guard error")?;
+        assert_eq!(error.code().as_deref(), Some("23514"));
+        assert_eq!(
+            error.message(),
+            "daily bounty token line differs from frozen claim"
+        );
         // Recreate the pre-0913 pending scroll shape inside a rollback-only transaction and
         // exercise the migration backfill before restoring its CHECKs.
         let mut legacy = harness.pool.begin().await?;
@@ -601,15 +754,14 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
         );
         let balance: (i16,i64) = sqlx::query_as("SELECT balance,(SELECT count(*) FROM game_account_prey_wildcard_entries) FROM game_account_prey_wildcards").fetch_one(&harness.pool).await?;
         assert_eq!(balance, (if premium { 18 } else { 9 }, 9));
-        let tokens: (i64,i64,i64) = sqlx::query_as("SELECT (SELECT balance FROM game_character_cosmetic_tokens),(SELECT balance FROM game_character_bounty_reroll_tokens),(SELECT count(*) FROM game_character_bounty_reroll_token_entries)").fetch_one(&harness.pool).await?;
+        let tokens: (i64,i64,i64) = sqlx::query_as("SELECT (SELECT balance FROM game_character_cosmetic_tokens),coalesce((SELECT balance FROM game_character_bounty_reroll_tokens),0),(SELECT count(*) FROM game_character_bounty_reroll_token_entries)").fetch_one(&harness.pool).await?;
         let total = (1..=30)
             .map(oteryn_gameplay_progression::daily_reward::cycle_day)
             .filter_map(|d| oteryn_gameplay_progression::daily_reward::reward_for_day(d, premium))
             .map(|r| i64::from(r.cosmetic_tokens))
             .sum::<i64>();
-        // WU26-02: thirty one-token daily credits stop at the 10-token cap; the
-        // capped claims still record a zero entry.
-        assert_eq!(tokens, (total, 10, 30));
+        // Only the Bounty Task Board issues the daily reroll token.
+        assert_eq!(tokens, (total, 0, 0));
         let flags: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM game_character_daily_reward_claims WHERE premium=$1",
         )
@@ -675,7 +827,7 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
             rollback,
             (
                 31,
-                i64::try_from(expected.len())? + 2,
+                i64::try_from(expected.len())? + 1,
                 scroll_count + 1,
                 scroll_count + 1
             )
@@ -726,6 +878,7 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
             },
             wire::COMMAND_TYPE_DAILY_REWARD_CLAIM,
             &[],
+            stale.continuity.selected_capabilities.as_slice(),
         )
         .await;
         assert_eq!(refused, Some(vec![8, 5]));
@@ -819,6 +972,12 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
         assert!(details.history.iter().flatten().all(|r| r.own_character));
         assert_eq!(details.days[0].free.cosmetic_tokens, 2);
         assert_eq!(details.days[0].premium.cosmetic_tokens, 4);
+        assert!(
+            details
+                .days
+                .iter()
+                .all(|day| day.free.bounty_tokens == 0 && day.premium.bounty_tokens == 0)
+        );
         // WU26-07: the seven-day cycle fills days 1..7; the remaining DRD1 slots stay zero.
         assert!(
             details.days[7..]
@@ -853,6 +1012,6 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
 }
 
 async fn ledger_snapshot(h: &Harness) -> TestResult<(i64, i64, i64, i64, i64, i64)> {
-    Ok(sqlx::query_as("SELECT (SELECT balance FROM game_character_cosmetic_tokens),(SELECT balance FROM game_character_bounty_reroll_tokens),(SELECT balance::bigint FROM game_account_prey_wildcards),(SELECT count(*) FROM game_character_cosmetic_token_entries),(SELECT count(*) FROM game_character_bounty_reroll_token_entries),(SELECT count(*) FROM game_account_prey_wildcard_entries)")
+    Ok(sqlx::query_as("SELECT (SELECT balance FROM game_character_cosmetic_tokens),coalesce((SELECT balance FROM game_character_bounty_reroll_tokens),0),(SELECT balance::bigint FROM game_account_prey_wildcards),(SELECT count(*) FROM game_character_cosmetic_token_entries),(SELECT count(*) FROM game_character_bounty_reroll_token_entries),(SELECT count(*) FROM game_account_prey_wildcard_entries)")
         .fetch_one(&h.pool).await?)
 }

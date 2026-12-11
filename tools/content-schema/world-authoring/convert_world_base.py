@@ -1252,6 +1252,12 @@ def build(
         import crystal_traversal
 
         crystal_traversal.placement_outputs(ROOT, out)
+        import maior_domus_lobby_surface
+
+        maior_domus_lobby_surface.overlay_outputs(out, declared=declared)
+        import maior_domus_lobby_portals
+
+        maior_domus_lobby_portals.overlay_outputs(out)
     if quest_access_bindings.CAPTURE not in blobs:
         import scoped_spawn_ground
 
@@ -1260,6 +1266,15 @@ def build(
         import fathers_burden_containers
 
         fathers_burden_containers.overlay_outputs(out)
+        import authored_teleport_placements
+        import banner_survey_room
+        import drift_watch_quarry
+        import drift_watch_warrens
+
+        drift_watch_warrens.overlay_outputs(out, ROOT)
+        authored_teleport_placements.overlay_outputs(out, ROOT)
+        banner_survey_room.overlay_outputs(out, ROOT)
+        drift_watch_quarry.overlay_outputs(out, ROOT)
     return out
 
 
@@ -1309,16 +1324,21 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
     rework = summary.get("edron", {})
     drafted = summary.get("draft", {})
     authored = summary.get("source", {}).get("last_creep_native", {})
+    warrens = summary.get("source", {}).get("drift_watch_warrens", {})
+    quarry = summary.get("source", {}).get("drift_watch_quarry", {})
     from classic_quest_placements import donor_delta as classic_quest_delta
     from crystal_traversal import donor_delta as crystal_traversal_delta
     from engclaim_placements import donor_delta as engclaim_delta
     from npcfix2_shared_sources import donor_delta as shared_source_delta
     from qh_jimmy_stub import donor_delta as jimmy_stub_delta
     from qready1_clock_landmarks import donor_delta
+    from quarry_cistern import donor_delta as cistern_delta
 
     authored_clock_items = donor_delta(summary)
     jimmy_stub = jimmy_stub_delta(summary)
+    cistern = cistern_delta(summary)
     fathers_burden = summary.get("source", {}).get("fathers_burden_containers", {})
+    survey_room = summary.get("source", {}).get("banner_survey_room", {})
 
     def count(row: dict, key: str) -> int:
         return row.get(key, 0)
@@ -1336,10 +1356,15 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
         - count(rework, "replaced_items_added")
         - count(drafted, "items_added")
         - count(authored, "items_added")
+        - count(warrens, "items_added")
+        - count(quarry, "items_added")
+        - cistern["items"]
         - jimmy_stub["items"]
         - count(summary.get("source", {}).get("spirit_will_pickups", {}), "items_added")
         - count(summary.get("source", {}).get("quest_chests", {}), "wiki_items_added")
         - count(fathers_burden, "items_added")
+        - count(survey_room, "items_added")
+        - count(summary.get("source", {}).get("authored_teleports", {}), "items_added")
         - count(drafted, "replaced_items_added")
         + count(replace, "items_removed")
         + count(rework, "replaced_items_removed")
@@ -1349,7 +1374,11 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
         - count(rework, "tiles_added")
         - count(drafted, "tiles_added")
         - count(authored, "tiles_added")
-        - jimmy_stub["tiles"],
+        - count(warrens, "tiles_added")
+        - count(quarry, "tiles_added")
+        - cistern["tiles"]
+        - jimmy_stub["tiles"]
+        - count(survey_room, "tiles_added"),
     }
 
 

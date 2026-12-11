@@ -123,7 +123,7 @@ fi
 # and the Platform producer. Local runs retain their ordinary Cargo path.
 prepare_seam_test() {
   SEAM_TEST_CWD="$GAME_SOURCE"
-  SEAM_TEST_COMMAND=(cargo +1.100.0 test --locked -p oteryn-game-server "${TEST_TARGET[@]}"
+  SEAM_TEST_COMMAND=(cargo +1.100.1 test --locked -p oteryn-game-server "${TEST_TARGET[@]}"
     "$TEST_NAME" -- --ignored --exact --nocapture)
   if [[ -n "${SERVER_SEAM_PREBUILT_DIR:-}" ]]; then
     [[ "${WP5_QUALIFICATION:-s3b}" == seam || "${WP5_QUALIFICATION:-s3b}" == spell-seam ]] \
@@ -135,7 +135,7 @@ prepare_seam_test() {
       "$TEST_NAME" --ignored --exact --nocapture)
   else
     # Compile before services and short-lived bootstrap intents are created.
-    cargo +1.100.0 test --locked -p oteryn-game-server "${TEST_TARGET[@]}" --no-run
+    cargo +1.100.1 test --locked -p oteryn-game-server "${TEST_TARGET[@]}" --no-run
   fi
 }
 prepare_seam_test

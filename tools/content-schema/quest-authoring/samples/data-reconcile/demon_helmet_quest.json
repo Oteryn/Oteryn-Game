@@ -1,0 +1,545 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.demon_helmet_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/demon_helmet/action_lever",
+            "operands": [
+              "/rules/0/branch/0/then/1/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/2",
+              "/rules/0/branch/1/then/0",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "operation": "With lever 2772, place item 1949 at the teleport tile. If created successfully, set its destination and emit a teleport effect. Remove item 1842 at the stone tile and flip the lever to 2773. With lever 2773, relocate the top creature at the stone tile if present, remove item 1949, replace item 1842 and flip the lever to 2772.",
+              "teleport_item_id": 1949,
+              "teleport_tile": [
+                33316,
+                31574,
+                15
+              ],
+              "teleport_destination": [
+                33328,
+                31592,
+                14
+              ],
+              "stone_item_id": 1842,
+              "stone_tile": [
+                33314,
+                31575,
+                15
+              ],
+              "creature_destination": [
+                33315,
+                31575,
+                15
+              ]
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/action-lever.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/action-lever.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/action-lever.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/action-lever.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/action-lever.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/action-lever.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/action-lever.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/action-lever.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/position.lua",
+                "line": 192
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/demon_helmet/movement_walls_walls",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "operation": "Require the top creature on both trigger tiles to resolve to a player. Then look up item 1295 on each wall tile and remove it where present.",
+              "trigger_tiles": [
+                [
+                  33190,
+                  31629,
+                  13
+                ],
+                [
+                  33191,
+                  31629,
+                  13
+                ]
+              ],
+              "wall_tiles": [
+                [
+                  33210,
+                  31630,
+                  13
+                ],
+                [
+                  33211,
+                  31630,
+                  13
+                ],
+                [
+                  33212,
+                  31630,
+                  13
+                ]
+              ],
+              "wall_item_id": 1295
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 28
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+              "line": 23
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/demon_helmet/movement_walls_walls_2",
+            "operands": [
+              "/rules/0/otherwise/0",
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2"
+            ],
+            "semantics": {
+              "operation": "On player step-out, inspect each wall tile. Where item 1295 is absent, relocate its top creature if any, then recreate one wall item.",
+              "wall_tiles": [
+                [
+                  33210,
+                  31630,
+                  13
+                ],
+                [
+                  33211,
+                  31630,
+                  13
+                ],
+                [
+                  33212,
+                  31630,
+                  13
+                ]
+              ],
+              "wall_item_id": 1295,
+              "creature_destination": [
+                33211,
+                31631,
+                13
+              ]
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 50
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 52
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 53
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 54
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/position.lua",
+                "line": 192
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+              "line": 49
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/demon_helmet/action-lever.lua",
+        "line": 8
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/demon_helmet/action_lever",
+            "operands": [
+              "/rules/0/branch/0/then/1/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/2",
+              "/rules/0/branch/1/then/0",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "operation": "With lever 2772, place item 1949 at the teleport tile. If created successfully, set its destination and emit a teleport effect. Remove item 1842 at the stone tile and flip the lever to 2773. With lever 2773, relocate the top creature at the stone tile if present, remove item 1949, replace item 1842 and flip the lever to 2772.",
+              "teleport_item_id": 1949,
+              "teleport_tile": [
+                33316,
+                31574,
+                15
+              ],
+              "teleport_destination": [
+                33328,
+                31592,
+                14
+              ],
+              "stone_item_id": 1842,
+              "stone_tile": [
+                33314,
+                31575,
+                15
+              ],
+              "creature_destination": [
+                33315,
+                31575,
+                15
+              ]
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/action-lever.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/action-lever.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/action-lever.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/action-lever.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/action-lever.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/action-lever.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/action-lever.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/action-lever.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/position.lua",
+                "line": 192
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/demon_helmet/movement_walls_walls",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "operation": "Require the top creature on both trigger tiles to resolve to a player. Then look up item 1295 on each wall tile and remove it where present.",
+              "trigger_tiles": [
+                [
+                  33190,
+                  31629,
+                  13
+                ],
+                [
+                  33191,
+                  31629,
+                  13
+                ]
+              ],
+              "wall_tiles": [
+                [
+                  33210,
+                  31630,
+                  13
+                ],
+                [
+                  33211,
+                  31630,
+                  13
+                ],
+                [
+                  33212,
+                  31630,
+                  13
+                ]
+              ],
+              "wall_item_id": 1295
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 28
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+              "line": 23
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/demon_helmet/movement_walls_walls_2",
+            "operands": [
+              "/rules/0/otherwise/0",
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2"
+            ],
+            "semantics": {
+              "operation": "On player step-out, inspect each wall tile. Where item 1295 is absent, relocate its top creature if any, then recreate one wall item.",
+              "wall_tiles": [
+                [
+                  33210,
+                  31630,
+                  13
+                ],
+                [
+                  33211,
+                  31630,
+                  13
+                ],
+                [
+                  33212,
+                  31630,
+                  13
+                ]
+              ],
+              "wall_item_id": 1295,
+              "creature_destination": [
+                33211,
+                31631,
+                13
+              ]
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 50
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 52
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 53
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+                "line": 54
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/position.lua",
+                "line": 192
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/demon_helmet/movement-walls.lua",
+              "line": 49
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/demon_helmet/action-lever.lua",
+        "line": 8
+      }
+    }
+  ],
+  "unresolved": []
+}

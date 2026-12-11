@@ -1,21 +1,38 @@
 //! Native trade and item-picker pushes use the existing capability-gated revisions.
 use super::*;
 
+pub(super) fn decode_trade_state(
+    payload: &[u8],
+    selected: &[u32],
+) -> Result<player_trade::State, SessionError> {
+    player_trade::decode_state_negotiated(
+        payload,
+        selected.contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1),
+        selected.contains(&player_trade::CAPABILITY_PLAYER_TRADE_ARTWORK_V1),
+    )
+    .map_err(|_| SessionError::SessionUnusable)
+}
+
 impl<S: SessionStream> Session<S> {
     /// Latest authoritative trade projection, including unsolicited partner actions.
     pub fn player_trade_state(&self) -> Option<player_trade::State> {
         self.gated_snapshot(player_trade::STATE_DOMAIN_PLAYER_TRADE)
-            .and_then(|snapshot| {
-                player_trade::decode_state_for(&snapshot.payload, self.is_selected(501)).ok()
-            })
+            .and_then(|snapshot| self.decode_player_trade_state(&snapshot.payload).ok())
+    }
+
+    /// Decode a trade projection with the extensions selected for this connection.
+    pub fn decode_player_trade_state(
+        &self,
+        payload: &[u8],
+    ) -> Result<player_trade::State, SessionError> {
+        decode_trade_state(payload, self.selected_capabilities())
     }
 
     pub(crate) fn record_player_trade_delta(
         &mut self,
         delta: &GatedDelta,
     ) -> Result<(), SessionError> {
-        let state = player_trade::decode_state_for(&delta.payload, self.is_selected(501))
-            .map_err(|_| SessionError::SessionUnusable)?;
+        let state = self.decode_player_trade_state(&delta.payload)?;
         if let Some(snapshot) = self
             .gated_snapshots
             .iter_mut()
@@ -53,10 +70,8 @@ impl<S: SessionStream> Session<S> {
             new_revision: delta.new_revision,
             value,
         };
-        let event = SessionEvent::PlayerTrade(applied(
-            player_trade::decode_state_for(delta.payload, self.is_selected(501))
-                .map_err(|_| SessionError::SessionUnusable)?,
-        ));
+        let event =
+            SessionEvent::PlayerTrade(applied(self.decode_player_trade_state(delta.payload)?));
         match self
             .gated_revisions
             .iter_mut()

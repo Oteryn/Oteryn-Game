@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ItemCorrectionLookup",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "compensation"
+        },
+        "loss_id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "loss_id"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "item_instance_id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "confiscation"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "item_instance_id"
+      ]
+    }
+  ]
+}

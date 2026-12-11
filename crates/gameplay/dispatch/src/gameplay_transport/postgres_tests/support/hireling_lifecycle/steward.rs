@@ -21,7 +21,7 @@ use oteryn_protocol_oteryn::stash::*;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
 pub(super) async fn scenario(h: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>,
-    mut admitted: AdmittedSession, actor: ExactActorRef, hireling: [u8;16]) -> TestResult {
+    mut admitted: AdmittedSession, actor: ExactActorRef, hireling: [u8;16], suspended: bool) -> TestResult {
     super::super::item_look_fixtures::seed_main_backpack(h, &[("oteryn:item.tibia.i3028", 100)]).await?;
     guest_fixture(h, hireling).await?;
     let npc = prepare_npc(owner, admitted, actor, hireling).await?;
@@ -65,29 +65,55 @@ pub(super) async fn scenario(h: &Harness, owner: &ComposedFreshAdmission<'_, '_,
         let withdraw = StashIntent { page: 0, action: StashAction::Withdraw {
             row: stowed.rows[0].handle, amount: 37,
         } };
+        if suspended {
+            super::super::suspended_capacity_fixture::suspend(&h.pool, owner, admitted, true).await?;
+        }
         send(&mut client.stream, generation, first + 2, withdraw).await?;
         let withdrawn = result(&mut client.stream, first + 2, CommandStatus::Accepted, &mut item).await?;
+        if suspended {
+            assert_eq!(withdrawn.outcome, StashOutcome::Overweight);
+            assert_eq!(withdrawn.rows[0].quantity, 100);
+            client.close().await?;
+            return Ok((first, stow, stowed, withdraw, withdrawn));
+        }
         assert_eq!(withdrawn.outcome, StashOutcome::Committed);
         assert_eq!(withdrawn.rows[0].quantity, 63);
         assert_ne!(withdrawn.rows[0].handle, stowed.rows[0].handle);
         send(&mut client.stream, generation, first + 2, withdraw).await?;
         assert_eq!(result(&mut client.stream, first + 2, CommandStatus::DuplicateReplay, &mut item).await?, withdrawn);
 
+        let browse = StashIntent { page: 0, action: StashAction::Browse };
+        let mut blocked = h.pool.begin().await?;
+        sqlx::query("LOCK TABLE game_house_hirelings IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *blocked).await?;
+        send(&mut client.stream, generation, first + 3, browse).await?;
+        let refused = result(&mut client.stream, first + 3, CommandStatus::Rejected, &mut item).await?;
+        assert_eq!((refused.outcome, refused.transaction), (StashOutcome::Rejected, None));
+        assert!(refused.rows.is_empty());
+        blocked.rollback().await?;
+        // The timed-out read retires this fixture's holder. Reestablish it before more input.
+        owner.root.await_ready().await?;
+        send(&mut client.stream, generation, first + 4, browse).await?;
+        let reopened = result(&mut client.stream, first + 4, CommandStatus::Accepted, &mut item).await?;
+        assert_eq!(reopened.outcome, StashOutcome::Opened);
+        assert_eq!(reopened.rows, withdrawn.rows);
+
         // Revoke only the durable ACL: the player, NPC and remembered open-stash UI do not move.
         revoke_guest(h).await?;
-        send(&mut client.stream, generation, first + 3, StashIntent { page: 0, action: StashAction::Browse }).await?;
-        let denied = result(&mut client.stream, first + 3, CommandStatus::Accepted, &mut item).await?;
+        send(&mut client.stream, generation, first + 5, browse).await?;
+        let denied = result(&mut client.stream, first + 5, CommandStatus::Accepted, &mut item).await?;
         assert_eq!(denied.outcome, StashOutcome::NoLocker);
         assert!(denied.rows.is_empty());
-        send(&mut client.stream, generation, first + 4, StashIntent { page: 0, action: StashAction::Withdraw {
+        send(&mut client.stream, generation, first + 6, StashIntent { page: 0, action: StashAction::Withdraw {
             row: withdrawn.rows[0].handle, amount: 1,
         } }).await?;
-        assert_eq!(result(&mut client.stream, first + 4, CommandStatus::Accepted, &mut item).await?.outcome,
+        assert_eq!(result(&mut client.stream, first + 6, CommandStatus::Accepted, &mut item).await?.outcome,
             StashOutcome::NoLocker, "an old UI row cannot bypass the current House ACL");
         client.close().await?;
         Ok::<_, Box<dyn std::error::Error>>((first, stow, stowed, withdraw, withdrawn))
     };
     let (current,(first,stow,stowed,withdraw,withdrawn)) = drive(owner,admitted,&mut server,client_run).await?;
+    if suspended { return Ok(()); }
     admitted = current;
     let command = |command_id| UseCommand {
         game_session_id: admitted.game_session_id, command_id, item_fence: admitted.item_fence,
@@ -109,6 +135,56 @@ pub(super) async fn scenario(h: &Harness, owner: &ComposedFreshAdmission<'_, '_,
     let scope_generation = admitted.item_fence.ok_or("House fence")?.scope_ownership_generation.get().to_string();
     assert_eq!(scopes, vec![(super::HOUSE.into(), scope_generation.clone()), (super::HOUSE.into(), scope_generation)]);
     Ok(())
+}
+
+pub(super) async fn lost_ack(
+    h: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: AdmittedSession,
+    actor: ExactActorRef, hireling: [u8; 16], read_fails: bool,
+) -> TestResult {
+    use super::super::stash_commit_loss;
+    use crate::gameplay_transport::{
+        connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted},
+        stash::commit_fault::CommitFault,
+    };
+
+    super::super::item_look_fixtures::seed_main_backpack(h, &[("oteryn:item.tibia.i3028", 100)]).await?;
+    guest_fixture(h, hireling).await?;
+    let npc = prepare_npc(owner, admitted, actor, hireling).await?;
+    let generation = admitted.continuity.connection_generation;
+    let fault = std::sync::Arc::new(CommitFault::default());
+    let (mut server, stream) = tokio::io::duplex(1 << 20);
+    let serving = async move {
+        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+        end
+    };
+    let driving = async {
+        let mut client = Client::new(stream, admitted);
+        client.talk(npc, "hi").await?;
+        client.talk(npc, "stash").await?;
+        let first = client.next_command;
+        let mut item = client.first_item;
+        send(&mut client.stream, generation, first, StashIntent { page: 0, action: StashAction::Browse }).await?;
+        assert_eq!(result(&mut client.stream, first, CommandStatus::Accepted, &mut item).await?.outcome, StashOutcome::Opened);
+        let source = item.ok_or("House snapshot item")?;
+        send(&mut client.stream, generation, first + 1, StashIntent { page: 0, action: StashAction::Stow(source) }).await?;
+        let stowed = result(&mut client.stream, first + 1, CommandStatus::Accepted, &mut item).await?;
+        assert_eq!(stowed.outcome, StashOutcome::Committed);
+        let command = first + 2;
+        let (wire, transaction) = stash_commit_loss::withdraw(
+            owner, &h.pool, &fault, &mut client.stream, admitted, (command, stowed.rows[0].handle), read_fails,
+        ).await?;
+        client.close().await?;
+        Ok::<_, Box<dyn std::error::Error>>((command, wire, transaction))
+    };
+    let (end, observed) = tokio::time::timeout(std::time::Duration::from_secs(40),
+        fault.scope(super::super::fixture::join_two(Box::pin(serving), Box::pin(driving))),
+    ).await?;
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err(format!("Steward connection ended unexpectedly: {end:?}").into());
+    };
+    let (command, wire, transaction) = observed?;
+    stash_commit_loss::verify(owner, &h.pool, lost, command, &wire, transaction, read_fails).await
 }
 
 async fn guest_fixture(h: &Harness, hireling: [u8;16]) -> TestResult {
@@ -189,7 +265,7 @@ async fn result(client: &mut DuplexStream, command: u64, expected: CommandStatus
         } else if envelope.message_type() == MessageType::CommandResult {
             let reply = decode_command_result(envelope.payload()).map_err(debug)?;
             assert_eq!(reply.command_id, command);
-            assert_eq!(reply.status, expected);
+            assert_eq!(reply.status, expected, "Steward command {command}");
             return decode_stash_reply(reply.payload).map_err(debug);
         }
     }

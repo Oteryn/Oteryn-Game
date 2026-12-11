@@ -18,7 +18,9 @@ pub(super) fn kind(mutation: &AtelierMutation) -> &'static str {
         AtelierMutation::Reveal { .. } => "REVEAL",
         AtelierMutation::Dismantle { .. } => "DISMANTLE",
         AtelierMutation::GradeUp { .. } => "GRADE_UP",
-        AtelierMutation::Reshape { .. } => "RESHAPE",
+        AtelierMutation::Reshape { .. } | AtelierMutation::OfferReshape { .. } => "RESHAPE",
+        AtelierMutation::ResolveReshape { take: false } => "RESHAPE_KEEP",
+        AtelierMutation::ResolveReshape { take: true } => "RESHAPE_TAKE",
     }
 }
 
@@ -84,7 +86,7 @@ pub(super) async fn apply(
     fence: &CurrentCharacterGameplayFence,
     request: &AtelierRequest<'_>,
     state: &mut AtelierState,
-) -> std::result::Result<bool, DurabilityError> {
+) -> std::result::Result<std::result::Result<(), AtelierDenial>, DurabilityError> {
     let data = WheelGemData::embedded().map_err(|_| DurabilityError::InvalidStoredState)?;
     let catalogue = &data.gems()["catalogue"];
     let family = &data.gems()["vocations"]
@@ -100,7 +102,9 @@ pub(super) async fn apply(
     let mut burn: Option<(String, u32)> = None;
     let mut mint: Option<(FragmentKind, u32)> = None;
     let action = match request.mutation {
-        AtelierMutation::Initialize => return Err(DurabilityError::InvalidStoredState),
+        AtelierMutation::Initialize | AtelierMutation::ResolveReshape { .. } => {
+            return Err(DurabilityError::InvalidStoredState);
+        }
         AtelierMutation::SetLock { gem, locked } => AtelierAction::Lock {
             id: u128::from_be_bytes(gem),
             locked,
@@ -108,7 +112,7 @@ pub(super) async fn apply(
         AtelierMutation::GradeUp { kind, mod_id } => {
             let grade = state.grades.get(&(kind, mod_id)).copied().unwrap_or(0);
             if grade >= 3 {
-                return Ok(false);
+                return Ok(Err(AtelierDenial::Rule(AtelierRefusal::MaxGrade)));
             }
             let class = if kind == FragmentKind::Basic {
                 "basic"
@@ -123,19 +127,21 @@ pub(super) async fn apply(
             preview.fragments.insert(kind, count);
             AtelierAction::GradeUp { kind, mod_id }
         }
-        AtelierMutation::Reshape { gem, position } => {
+        AtelierMutation::Reshape { gem, position } | AtelierMutation::OfferReshape { gem, position } => {
             let Some(current) = state.gems.get(&u128::from_be_bytes(gem)) else {
-                return Ok(false);
+                return Ok(Err(AtelierDenial::Rule(AtelierRefusal::NoGem)));
             };
             let Some((gold, kind, count)) =
                 oteryn_gameplay_progression::atelier::reshape::cost(position)
             else {
-                return Ok(false);
+                return Ok(Err(AtelierDenial::InvalidChoice));
             };
-            let Some(choices) =
-                oteryn_gameplay_progression::atelier::reshape::choices(family, &current.mods, position)
-            else {
-                return Ok(false);
+            let Some(choices) = oteryn_gameplay_progression::atelier::reshape::choices(
+                family,
+                &current.mods,
+                position,
+            ) else {
+                return Ok(Err(AtelierDenial::InvalidChoice));
             };
             // The choices exclude the modifier the position holds now. Every pool has
             // another modifier, so an empty list is invalid content (the bound-0 draw
@@ -162,7 +168,7 @@ pub(super) async fn apply(
         }
         AtelierMutation::Dismantle { gem } => {
             let Some(gem) = state.gems.get(&u128::from_be_bytes(gem)) else {
-                return Ok(false);
+                return Ok(Err(AtelierDenial::Rule(AtelierRefusal::NoGem)));
             };
             let row = &catalogue["atelier"]["fragment_yields"][quality_key(gem.quality)];
             let (low, high) = gem.quality.revealed_fragment_yield();
@@ -240,15 +246,12 @@ pub(super) async fn apply(
         }
     };
     preview.gold = fee;
-    if preview
-        .commit(request.expected_atelier_revision, action)
-        .is_err()
-    {
-        return Ok(false);
+    if let Err(reason) = preview.commit(request.expected_atelier_revision, action) {
+        return Ok(Err(AtelierDenial::Rule(reason)));
     }
     if fee > 0 || burn.is_some() || mint.is_some() {
         let Some(resources) = &request.resources else {
-            return Ok(false);
+            return Ok(Err(AtelierDenial::MaterialsUnavailable));
         };
         let (transaction,event,now): (String,String,i64) = sqlx::query_as("SELECT game_character_uuid_v7()::text,game_character_uuid_v7()::text,(extract(epoch FROM clock_timestamp())*1000)::bigint").fetch_one(&mut ***tx).await?;
         let identity = TransactionIdentity {
@@ -256,6 +259,17 @@ pub(super) async fn apply(
             event,
             now,
             paid: fee > 0,
+        };
+        // The paid offer uses precisely the legacy reshape custody and fee proof.
+        let normalized;
+        let request = if let AtelierMutation::OfferReshape { gem, position } = request.mutation {
+            normalized = AtelierRequest {
+                mutation: AtelierMutation::Reshape { gem, position },
+                ..request.clone()
+            };
+            &normalized
+        } else {
+            request
         };
         // The item lines and fee share one logical transaction, event and physical commit.
         let proof = if burn.is_some() || mint.is_some() {
@@ -270,7 +284,7 @@ pub(super) async fn apply(
             )
             .await?
             else {
-                return Ok(false);
+                return Ok(Err(AtelierDenial::MaterialsUnavailable));
             };
             proof
         } else {
@@ -307,9 +321,30 @@ pub(super) async fn apply(
                     return Err(DurabilityError::InvalidStoredState);
                 }
                 Err(FeeBurnError::Unavailable(e)) => return Err(e),
-                Err(_) => return Ok(false),
+                Err(FeeBurnError::InsufficientFunds) => {
+                    return Ok(Err(AtelierDenial::InsufficientFunds));
+                }
+                Err(_) => return Ok(Err(AtelierDenial::MaterialsUnavailable)),
             }
         }
+    }
+    if let AtelierMutation::OfferReshape { gem, position } = request.mutation {
+        let key = u128::from_be_bytes(gem);
+        let original = state.gems.get(&key).ok_or(DurabilityError::InvalidStoredState)?;
+        let drawn = preview.gems.get(&key).ok_or(DurabilityError::InvalidStoredState)?;
+        let index = usize::from(position - 1);
+        let original_modifier = original.mods.get(index).ok_or(DurabilityError::InvalidStoredState)?;
+        let drawn_modifier = drawn.mods.get(index).ok_or(DurabilityError::InvalidStoredState)?;
+        let slot = vessels.iter().position(|entry| *entry == Some(gem))
+            .and_then(|slot| i16::try_from(slot).ok());
+        sqlx::query("INSERT INTO game_atelier_reshape_offers(offer_id,character_id,gem_id,position,current_modifier,drawn_modifier,gem_snapshot,vessel_slot)
+            VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,$5,$6,$7,$8)")
+            .bind(request.occurrence.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(gem.as_slice())
+            .bind(i16::from(position)).bind(i32::from(*original_modifier)).bind(i32::from(*drawn_modifier))
+            .bind(serde_json::to_value(original).map_err(|_| DurabilityError::InvalidStoredState)?)
+            .bind(slot).execute(&mut ***tx).await?;
+        // Preview proved the draw and validated the paid transition. Preserve the gem.
+        preview.gems = std::mem::take(&mut state.gems);
     }
     for gem in preview.gems.values_mut() {
         gem.vessel = false;
@@ -319,5 +354,82 @@ pub(super) async fn apply(
     preview.fragments.clear();
     preview.unrevealed.clear();
     *state = preview;
-    Ok(true)
+    Ok(Ok(()))
+}
+
+/// The Character root and Atelier state are already locked. Revealed gems live in
+/// Character-owned Atelier state, with optional placement in the Wheel vessel owner.
+pub(super) async fn resolve(
+    tx: &mut Type2Transaction<'_>,
+    fence: &CurrentCharacterGameplayFence,
+    offer: [u8; 16],
+    take: bool,
+    state: &mut AtelierState,
+) -> std::result::Result<std::result::Result<(), AtelierDenial>, DurabilityError> {
+    let Some(row) = sqlx::query(
+        "SELECT gem_id::text, gem_snapshot, vessel_slot, position, drawn_modifier
+        FROM game_atelier_reshape_offers WHERE character_id=encode($1,'hex')::uuid
+          AND offer_id=encode($2,'hex')::uuid AND NOT resolved FOR UPDATE")
+        .bind(fence.character_id.as_bytes().as_slice()).bind(offer.as_slice())
+        .fetch_optional(&mut ***tx).await?
+    else {
+        return Ok(Err(AtelierDenial::InvalidChoice));
+    };
+
+    if take {
+        let gem = uuid_text(row.try_get("gem_id")?)?;
+        let id = u128::from_be_bytes(gem);
+        let vessels = super::super::character_wheel::read_vessels(tx, fence.character_id).await?;
+        let slot = vessels.iter().position(|entry| *entry == Some(gem))
+            .and_then(|slot| i16::try_from(slot).ok());
+        let Some(current) = state.gems.get_mut(&id) else {
+            return Ok(Err(AtelierDenial::Rule(AtelierRefusal::NoGem)));
+        };
+        let snapshot: serde_json::Value = row.try_get("gem_snapshot")?;
+        if slot != row.try_get::<Option<i16>,_>("vessel_slot")?
+            || serde_json::to_value(&*current).map_err(|_| DurabilityError::InvalidStoredState)? != snapshot
+        {
+            return Ok(Err(if current.locked {
+                AtelierDenial::Rule(AtelierRefusal::Locked)
+            } else {
+                AtelierDenial::ChoiceChanged
+            }));
+        }
+        // A gem that left and returned to its old slot also changed custody.
+        let moved: bool = sqlx::query_scalar("SELECT EXISTS(
+          SELECT 1 FROM game_character_wheel_receipts w
+          JOIN game_character_atelier_receipts a ON a.character_id=w.character_id
+             AND a.occurrence=encode($2,'hex')::uuid
+          WHERE w.character_id=encode($1,'hex')::uuid
+             AND w.committed_character_revision>a.committed_character_revision
+             AND CASE WHEN $4::integer IS NULL THEN
+                EXISTS (SELECT 1 FROM jsonb_array_elements(w.gem_vessels_before) cell WHERE cell=$3::jsonb)
+                   IS DISTINCT FROM EXISTS (SELECT 1 FROM jsonb_array_elements(w.gem_vessels_after) cell WHERE cell=$3::jsonb)
+             ELSE (w.gem_vessels_before->$4 = $3::jsonb)
+                   IS DISTINCT FROM (w.gem_vessels_after->$4 = $3::jsonb) END
+          LIMIT 1)")
+            .bind(fence.character_id.as_bytes().as_slice()).bind(offer.as_slice())
+            .bind(serde_json::to_value(gem).map_err(|_| DurabilityError::InvalidStoredState)?)
+            .bind(slot.map(i32::from)).fetch_one(&mut ***tx).await?;
+        if moved {
+            return Ok(Err(AtelierDenial::ChoiceChanged));
+        }
+        let index = usize::try_from(row.try_get::<i16,_>("position")? - 1)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        *current.mods.get_mut(index).ok_or(DurabilityError::InvalidStoredState)? =
+            u16::try_from(row.try_get::<i32,_>("drawn_modifier")?).map_err(|_| DurabilityError::InvalidStoredState)?;
+    }
+    state.revision = state
+        .revision
+        .checked_add(1)
+        .ok_or(DurabilityError::InvalidStoredState)?;
+    sqlx::query(
+        "UPDATE game_atelier_reshape_offers SET resolved=true
+        WHERE character_id=encode($1,'hex')::uuid AND offer_id=encode($2,'hex')::uuid",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(offer.as_slice())
+    .execute(&mut ***tx)
+    .await?;
+    Ok(Ok(()))
 }

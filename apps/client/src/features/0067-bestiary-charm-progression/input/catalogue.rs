@@ -3,10 +3,11 @@ use crate::{
     play::{PlayLink, mailbox::Mailbox, mailbox::lock},
 };
 use oteryn_client_runtime::{
-    charm_progression::catalogue as wire,
+    charm_progression::{COMMAND_TYPE_CHARM_PROGRESSION, catalogue as wire},
     raw_feature::{FeatureCommand, GatedCommandResult},
 };
-use oteryn_client_ui::charm_progression::Panel;
+use oteryn_client_ui::charm_progression::{Panel, catalogue::drop_rows};
+use oteryn_session::animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1;
 use tokio::sync::mpsc::UnboundedSender;
 
 impl PlayLink {
@@ -73,9 +74,7 @@ impl PlayLink {
         search.eligible = eligible;
         panel.fields[1].clear();
         search.next = Some(0);
-        panel.catalogue.detail.clear();
-        panel.catalogue.detail_card = None;
-        panel.catalogue.next_loot = None;
+        panel.catalogue.clear_detail();
         submit(&mut mailbox, &self.commands, 10);
     }
     pub fn bestiary_catalogue_request(&self, action: usize) {
@@ -122,7 +121,13 @@ pub(in crate::play) fn submit(
             };
             request.race = race;
             if action == 3 {
-                let Some(next) = panel.catalogue.next_loot else {
+                let Some(next) = panel.catalogue.next_loot.filter(|_| {
+                    panel
+                        .catalogue
+                        .detail_card
+                        .as_ref()
+                        .is_some_and(|detail| detail.race == race)
+                }) else {
                     panel.feedback = "End of creature loot".into();
                     return;
                 };
@@ -154,9 +159,7 @@ pub(in crate::play) fn submit(
             if let Some(search) = panel.catalogue.search.take() {
                 panel.fields[1] = search.previous_race;
             }
-            panel.catalogue.detail_card = None;
-            panel.catalogue.detail.clear();
-            panel.catalogue.next_loot = None;
+            panel.catalogue.clear_detail();
             return;
         }
         8 => {
@@ -166,9 +169,7 @@ pub(in crate::play) fn submit(
             request.after = previous;
         }
         9 => {
-            panel.catalogue.detail_card = None;
-            panel.catalogue.detail.clear();
-            panel.catalogue.next_loot = None;
+            panel.catalogue.clear_detail();
             return;
         }
         6 | 7 => {
@@ -187,33 +188,61 @@ pub(in crate::play) fn submit(
                 (index + 1) % cards.len()
             };
             panel.fields[1] = cards[index].race.to_string();
-            panel.catalogue.detail.clear();
-            panel.catalogue.detail_card = None;
-            panel.catalogue.next_loot = None;
+            panel.catalogue.clear_detail();
             return;
         }
         _ => return,
     }
-    let Ok(payload) = wire::encode_echo_request(request) else {
+    let drops_requested = panel.catalogue.quick_loot_selected
+        && request.race != 0
+        && discovery_stage(panel, request.race) == 3;
+    let payload = if drops_requested {
+        request.category = 0;
+        wire::quick_loot::request(request)
+    } else {
+        wire::encode_echo_request(request)
+    };
+    let Ok(payload) = payload else {
         panel.feedback = "Invalid creature catalogue request".into();
         return;
     };
-    if !panel.begin(84) {
+    if !panel.begin(COMMAND_TYPE_CHARM_PROGRESSION) {
         return;
     }
     panel.catalogue.pending = Some(request);
     if commands
         .send(PlayCommand::Feature(FeatureCommand {
             capability: 67,
-            kind: 84,
+            kind: COMMAND_TYPE_CHARM_PROGRESSION,
             payload,
         }))
         .is_err()
     {
         panel.catalogue.pending = None;
         panel.failed(tr!("The session has ended"));
+        return;
+    }
+    // The XP projection is separate so the selected detail retains its
+    // Echo Warden observation and any Quick Loot references.
+    if action == 2 && panel.catalogue.animus_xp_selected {
+        let xp_request = wire::Request {
+            category: 0,
+            ..request
+        };
+        if let Ok(payload) = wire::encode_request(xp_request)
+            && commands
+                .send(PlayCommand::Feature(FeatureCommand {
+                    capability: CAPABILITY_ANIMUS_MASTERY_XP_V1,
+                    kind: wire::COMMAND_TYPE_BESTIARY_ANIMUS_XP_QUERY,
+                    payload,
+                }))
+                .is_ok()
+        {
+            panel.catalogue.animus_pending = Some(xp_request);
+        }
     }
 }
+
 pub(in crate::play) fn apply(
     panel: &mut Panel,
     command: &FeatureCommand,
@@ -222,7 +251,13 @@ pub(in crate::play) fn apply(
     if command.payload.first() != Some(&255) {
         return panel.catalogue.pending.is_some();
     }
-    let Ok(request) = wire::decode_request(&command.payload) else {
+    let drops_requested = command.payload.starts_with(&wire::quick_loot::PREFIX);
+    let request = if drops_requested {
+        wire::quick_loot::decode_request(&command.payload)
+    } else {
+        wire::decode_request(&command.payload)
+    };
+    let Ok(request) = request else {
         return true;
     };
     if !panel.pending || panel.catalogue.pending != Some(request) {
@@ -230,11 +265,21 @@ pub(in crate::play) fn apply(
     }
     panel.pending = false;
     panel.catalogue.pending = None;
+    if panel.catalogue.animus_pending.is_some() {
+        panel.pending = true;
+        panel.pending_kind = wire::COMMAND_TYPE_BESTIARY_ANIMUS_XP_QUERY;
+    }
     if !crate::play::feature_0115_mail::protocol::accepted(result) {
         panel.feedback = "The server refused the creature catalogue request".into();
         return true;
     }
-    let Ok(page) = wire::decode_page(&result.payload) else {
+    let page = if drops_requested {
+        wire::quick_loot::Page::decode(&result.payload)
+            .map(|page| (page.catalogue, page.references))
+    } else {
+        wire::decode_page(&result.payload).map(|page| (page, Vec::new()))
+    };
+    let Ok((page, references)) = page else {
         panel.feedback = "Invalid creature catalogue reply".into();
         return true;
     };
@@ -286,9 +331,7 @@ pub(in crate::play) fn apply(
         }
         panel.catalogue.cursor = request.after;
         panel.catalogue.category = request.category;
-        panel.catalogue.detail.clear();
-        panel.catalogue.detail_card = None;
-        panel.catalogue.next_loot = None;
+        panel.catalogue.clear_detail();
         if let Some(card) = page.cards.first() {
             panel.fields[1] = card.race.to_string();
         }
@@ -302,17 +345,23 @@ pub(in crate::play) fn apply(
             panel.feedback = "Mismatched creature detail".into();
             return true;
         }
-        let stage = panel
-            .reply
-            .as_ref()
-            .and_then(|reply| {
-                reply
-                    .bestiary
-                    .iter()
-                    .find(|race| race.race.get() == u32::from(card.race))
-            })
-            .map_or(0, |race| race.unlocked_stage());
+        let stage = discovery_stage(panel, card.race);
         let mut card = card.clone();
+        let drops = if drops_requested && stage == 3 {
+            let Some(rows) = drop_rows(&card.detail, references) else {
+                panel.feedback = tr!("Invalid creature loot reply").into();
+                return true;
+            };
+            rows
+        } else {
+            Vec::new()
+        };
+        if drops_requested {
+            card.echo_warden_completed = panel
+                .catalogue
+                .selected_card(&card.race.to_string())
+                .and_then(|previous| previous.echo_warden_completed);
+        }
         if stage < 3 {
             // The legacy detail text has no per-drop discovery tags. Keep loot locked
             // until completion, and retain only fields unlocked by confirmed progress.
@@ -343,12 +392,69 @@ pub(in crate::play) fn apply(
             );
         }
         panel.catalogue.detail = format!("{} [{}]\r\n{}", card.name, card.category, card.detail);
+        if panel
+            .catalogue
+            .detail_card
+            .as_ref()
+            .is_none_or(|previous| previous.race != card.race)
+        {
+            panel.catalogue.animus_bonus_basis_points = None;
+        }
         panel.catalogue.detail_card = Some(card);
+        panel.catalogue.drops = drops;
         panel.catalogue.next_loot = if stage == 3 { page.next } else { None };
     }
     panel.catalogue.names.extend(confirmed_names);
     panel.feedback = "Creature catalogue updated".into();
     true
+}
+
+impl crate::play::Outbox {
+    pub(in crate::play) fn bestiary_animus_xp_result(
+        &self,
+        command: &FeatureCommand,
+        result: &GatedCommandResult,
+    ) {
+        let mut mailbox = lock(&self.0);
+        let panel = &mut mailbox.properties.charm_progression;
+        let Ok(request) = wire::decode_request(&command.payload) else {
+            return;
+        };
+        if !panel.pending
+            || panel.pending_kind != wire::COMMAND_TYPE_BESTIARY_ANIMUS_XP_QUERY
+            || panel.catalogue.animus_pending != Some(request)
+        {
+            return;
+        }
+        panel.pending = false;
+        panel.catalogue.animus_pending = None;
+
+        if panel
+            .catalogue
+            .detail_card
+            .as_ref()
+            .is_some_and(|detail| detail.race == request.race)
+            && (!crate::play::feature_0115_mail::protocol::accepted(result)
+                || !panel
+                    .catalogue
+                    .apply_animus_bonus(request.race, &result.payload))
+        {
+            panel.feedback = tr!("Animus XP bonus unavailable").into();
+        }
+    }
+}
+
+fn discovery_stage(panel: &Panel, race: u16) -> u8 {
+    panel
+        .reply
+        .as_ref()
+        .and_then(|reply| {
+            reply
+                .bestiary
+                .iter()
+                .find(|entry| entry.race.get() == u32::from(race))
+        })
+        .map_or(0, |entry| entry.unlocked_stage())
 }
 
 #[cfg(test)]

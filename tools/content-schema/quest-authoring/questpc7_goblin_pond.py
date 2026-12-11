@@ -3,6 +3,8 @@ import hashlib
 import json
 import sys
 
+from quest_native_witness import source_shard_digest
+
 
 def build(root):
     region = 'content/world/placements/region-z10-x129-y125.b3'
@@ -36,5 +38,5 @@ def build(root):
         return_on_failure=False, failure_message=None,
         success_message='You apply the rat urine to the marked pond for Rafzan.',
         sources=[f'{region}:1:sha256:{digest}',
-                 f'canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(canonical).hexdigest()}',
+                 f'canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(canonical)}',
                  'https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277'])]

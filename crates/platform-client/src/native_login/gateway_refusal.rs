@@ -6,6 +6,8 @@ use reqwest::Url;
 use serde::{Deserialize, Deserializer};
 use std::time::{Duration, Instant, SystemTime};
 
+const MANUAL_DOWNLOAD_URL: &str = "https://oteryn.com/download";
+
 /// FND-04A public class: what the player is told, and the only thing the client acts on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PublicClass {
@@ -315,7 +317,9 @@ fn valid_update(update: &UpdatePointer) -> bool {
             .get(8..)
             .is_some_and(|authority| !authority.starts_with('/'))
         && Url::parse(url).is_ok_and(|url| {
-            url.host().is_some() && url.username().is_empty() && url.password().is_none()
+            url.username().is_empty()
+                && url.password().is_none()
+                && url.as_str() == MANUAL_DOWNLOAD_URL
         })
 }
 

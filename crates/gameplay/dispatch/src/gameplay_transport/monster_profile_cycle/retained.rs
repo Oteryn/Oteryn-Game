@@ -229,7 +229,7 @@ impl PendingProfilePass {
     pub(super) fn finish_fields(&self) {
         self.progress().fields_known = true;
     }
-    fn consumers_ready(&self) -> Result<bool, ()> {
+    pub(super) fn consumers_ready(&self) -> Result<bool, ()> {
         let progress = self.progress();
         if progress.rejected {
             return Err(());
@@ -274,6 +274,12 @@ pub(in crate::gameplay_transport) struct ProfilePassOwner {
     pending: Option<Arc<PendingProfilePass>>,
     #[cfg(test)]
     pause_after_physical: Option<(usize, Arc<tokio::sync::Notify>)>,
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) ghulosh_profile_return_pause:
+        Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>,
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) ghulosh_map_read_pause:
+        Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>,
 }
 impl ProfilePassOwner {
     pub(in crate::gameplay_transport) fn has_pending(&self) -> bool {
@@ -511,7 +517,7 @@ pub(in crate::gameplay_transport) async fn resume_one_due(
     Ok(true)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use crate::content::channel_content_pin::ChannelContentPin;

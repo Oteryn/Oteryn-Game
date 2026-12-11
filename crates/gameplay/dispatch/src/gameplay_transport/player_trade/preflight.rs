@@ -10,7 +10,7 @@ pub(in crate::gameplay_transport) async fn read_retry<T>(
         .map_err(|outcome| outcome.code)
 }
 
-pub(super) async fn read_retry_detailed<T>(
+async fn read_retry_detailed<T>(
     root: &crate::durability::DurabilityRoot,
     mut read: impl AsyncFnMut() -> Result<T, CheckError>,
 ) -> Result<T, CommandOutcome> {

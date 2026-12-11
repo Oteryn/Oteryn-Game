@@ -4,13 +4,13 @@
     "kind": "handlers",
     "id": "0171-coin-conversion-unsupported",
     "status": "unsupported",
-    "reason": "GOLDCONV2-1 is server-only; the existing generic item-use input remains authoritative.",
+    "reason": "Native USE sends the coin conversion and shows the result. The server reports multiple conversion failures with the same disposition.",
     "commands": [],
     "not_applicable": {
       "state": "The mechanic owns no client state domain.",
       "protocol": "The capability adds no wire fields or command types.",
-      "view": "Coin replacement is presented by existing inventory deltas.",
-      "input": "The existing generic item-use input emits USE_INTENT.",
+      "view": "Inventory deltas show the new coins and the inventory and HUD show conversion feedback.",
+      "input": "Choose Use on a carried coin stack.",
       "settings": "The mechanic has no client setting."
     }
   }

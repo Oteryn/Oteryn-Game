@@ -5,6 +5,7 @@ use oteryn_protocol_oteryn::analyser_party::{
     CAPABILITY_ANALYSER_PARTY_INTERVAL_V1, CAPABILITY_ANALYSER_PARTY_VALUATION_V1,
     COMMAND_TYPE_ANALYSER_PARTY_QUERY, COMMAND_TYPE_ANALYSER_PARTY_VALUATION, HuntRequest,
 };
+use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, append_command_refusal_detail};
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &AdmittedSession,
@@ -26,7 +27,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         return Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new());
     }
     let Ok(request) = HuntRequest::decode(command.command_type, command.payload) else {
-        return Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new());
+        return refuse(admitted, RefusalDetail::InvalidRequest);
     };
     match authority
         .analyser_party_query(
@@ -38,11 +39,28 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         )
         .await
     {
-        Some(payload) => Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload),
-        None => Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new()),
+        Ok(payload) => Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload),
+        Err(reason) => {
+            let write = crate::gameplay_transport::current_write();
+            if write.has_issued_write() {
+                Dispatch::Interrupted(write)
+            } else {
+                refuse(admitted, reason)
+            }
+        }
     }
 }
 
-#[cfg(test)]
+fn refuse(admitted: &AdmittedSession, reason: RefusalDetail) -> Dispatch {
+    let mut payload = Vec::new();
+    append_command_refusal_detail(
+        &mut payload,
+        admitted.continuity.selected_capabilities.as_slice(),
+        reason,
+    );
+    Dispatch::Reply(crate::foundation::CommandStatus::Rejected, payload)
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "analyser_party/tests.rs"]
 mod tests;

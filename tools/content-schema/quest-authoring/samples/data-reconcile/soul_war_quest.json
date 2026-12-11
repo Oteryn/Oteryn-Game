@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.soul_war_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The Soul War aggregate includes source predicates and lines whose graph location no longer corresponds to the indicated callback. For example the Cleansed Sanity graph labels line 962 of the pinned mechanics file as a predicate at a blank line. The alternate donor and wiki do not determine the precise operand represented by each such row."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The Soul War aggregate includes source predicates and lines whose graph location no longer corresponds to the indicated callback. For example the Cleansed Sanity graph labels line 962 of the pinned mechanics file as a predicate at a blank line. The alternate donor and wiki do not determine the precise operand represented by each such row."
+    }
+  ]
+}

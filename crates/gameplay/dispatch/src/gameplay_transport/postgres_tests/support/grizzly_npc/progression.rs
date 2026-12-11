@@ -62,8 +62,7 @@ pub(super) async fn live_level(
     // Harness connects its retained root holder as the test administrator. Select
     // the actual runtime role, as the existing house-transfer read-failure fixture
     // does, so the revoked grant really makes this owner read unavailable.
-    h.root
-        .try_issue_semantic_pass()?
+    crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?
         .run(|holder, _| {
             Box::pin(async move {
                 sqlx::query("SET ROLE oteryn_game_runtime")
@@ -87,8 +86,7 @@ pub(super) async fn live_level(
     sqlx::query("GRANT SELECT ON game_character_progression_state TO oteryn_game_runtime")
         .execute(&h.pool)
         .await?;
-    h.root
-        .try_issue_semantic_pass()?
+    crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?
         .run(|holder, _| {
             Box::pin(async move {
                 sqlx::query("RESET ROLE").execute(&mut **holder).await?;

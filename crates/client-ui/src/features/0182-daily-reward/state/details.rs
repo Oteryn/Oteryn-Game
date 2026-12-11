@@ -9,9 +9,20 @@ pub fn request_details(panel: &mut DailyRewardPanel) -> Option<FeatureCommand> {
     panel.details_pending = true;
     panel.details_attempted = true;
     panel.feedback = None;
+    let (capability, kind) = if panel.access_selected {
+        (
+            daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1,
+            daily_reward::details::COMMAND_TYPE_WITH_RESET,
+        )
+    } else {
+        (
+            daily_reward::CAPABILITY_DAILY_REWARD_V2,
+            daily_reward::details::COMMAND_TYPE,
+        )
+    };
     Some(FeatureCommand {
-        capability: 182,
-        kind: daily_reward::details::COMMAND_TYPE,
+        capability,
+        kind,
         payload: vec![],
     })
 }
@@ -29,22 +40,25 @@ pub fn apply_details(panel: &mut DailyRewardPanel, result: &GatedCommandResult) 
         return false;
     }
     match daily_reward::details::Details::decode(&result.payload) {
-        Ok(details) => {
+        Ok(details) if details.next_reset_at.is_some() == panel.access_selected => {
             panel.details = Some(details);
             panel.feedback = None;
             true
         }
-        Err(_) => {
+        _ => {
             panel.feedback = Some("Invalid reward catalogue/history reply");
             false
         }
     }
 }
 pub fn details_text(panel: &DailyRewardPanel) -> String {
+    let mut text = panel
+        .wall
+        .map(|wall| super::streak_bonus_text(wall.streak))
+        .unwrap_or_default();
     let Some(details) = &panel.details else {
-        return String::new();
+        return text;
     };
-    let mut text = String::new();
     text.push_str("Recent account/World history (latest 30 durable receipts)\n");
     if details.history[0].is_none() {
         text.push_str("No recorded claims\n");

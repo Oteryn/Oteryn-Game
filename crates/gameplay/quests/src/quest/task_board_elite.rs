@@ -1,9 +1,10 @@
 //! Owner-approved, provisional T201 values. Unknown Global numbers live only in content.
-use super::{BountyBoard, TaskBoardRefusal};
+use super::{BountyBoard, BountyTask, TaskBoardRefusal};
 use serde::Deserialize;
 use std::sync::OnceLock;
 
 pub const MAX_RARITY_CREATURES: usize = 4096;
+pub(super) const BASE_BOUNTY_POINTS: [u32; 4] = [3, 7, 16, 27];
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Policy {
@@ -43,10 +44,28 @@ impl Policy {
             .as_ref()
             .ok_or(TaskBoardRefusal::InvalidInput)
     }
+    pub(super) fn point_reward(&self, task: &BountyTask) -> Result<u32, TaskBoardRefusal> {
+        if task.grade > 3 {
+            return Err(TaskBoardRefusal::InvalidInput);
+        }
+        let multiplier = 1u32 << task.grade;
+        // Bounty points keep the rolled difficulty, even when the player changes
+        // the next difficulty before selecting this offer. Old saves have them too.
+        let tier = BASE_BOUNTY_POINTS
+            .iter()
+            .position(|base| base * multiplier == task.points)
+            .unwrap_or(usize::from(task.difficulty));
+        self.dust_by_difficulty
+            .get(tier)
+            .and_then(|amount| amount.checked_mul(multiplier))
+            .ok_or(TaskBoardRefusal::InvalidInput)
+    }
+
     pub fn weights(&self, misses: u16) -> [u32; 3] {
+        let bonus_misses = u32::from(misses) * 2;
         std::array::from_fn(|i| {
             self.base_basis_points[i]
-                .saturating_add(u32::from(misses).saturating_mul(self.increment_basis_points[i]))
+                .saturating_add(bonus_misses.saturating_mul(self.increment_basis_points[i]))
                 .min(self.cap_basis_points[i])
         })
     }
@@ -62,6 +81,12 @@ impl Policy {
             0
         }
     }
+    pub(super) fn grade_with_bonus(&self, misses: u16, roll: u32) -> (u8, bool) {
+        let grade = self.grade(misses, roll);
+        (grade, grade > self.grade(0, roll))
+    }
+
+    // The stored miss count keeps its original bound even when the roll caps earlier.
     fn maximum_misses(&self) -> u16 {
         (0..3)
             .map(|i| {

@@ -6,7 +6,7 @@ use super::{
     operator_event,
 };
 use crate::durability::character_progression::{
-    CurrentCharacterGameplayFence, ExperienceRewardOccurrence,
+    CharacterProgressionError, CurrentCharacterGameplayFence, ExperienceRewardOccurrence,
 };
 use crate::durability::quest_state::QuestCause;
 use crate::durability::spell_owner_commit::SpellLanePermit;
@@ -15,12 +15,19 @@ use crate::foundation::{CommandId, CommandRef};
 use oteryn_gameplay_quests::quest::task_board::full::TaskBoardAction;
 use oteryn_protocol_oteryn::task_board as wire;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static TASK_BOARD_LOST_ACK: ();
+    pub(super) static TASK_BOARD_FEE_READ:
+        (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
+}
+
 #[path = "bounty_talisman.rs"]
 pub(super) mod bounty_talisman;
 #[path = "task_board_projection.rs"]
-mod projection;
+pub(super) mod projection;
 #[path = "task_board_quest_entries.rs"]
-mod quest_entries;
+pub(super) mod quest_entries;
 #[path = "task_board/soulseals.rs"]
 pub(crate) mod soulseals;
 
@@ -42,12 +49,14 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
                     wire::CAPABILITY_TASK_BOARD_V1
                         | wire::full::CAPABILITY_WEEKLY_RESULTS_V1
                         | wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1
+                        | wire::full::CAPABILITY_TASK_BOARD_MARKERS_V1
+                        | wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1
                 )
         })
         .collect()
 }
 
-fn decode_action(payload: &[u8]) -> Option<(TaskBoardAction, bool)> {
+pub(super) fn decode_action(payload: &[u8]) -> Option<(TaskBoardAction, bool)> {
     if let Ok(request) = wire::full::decode_request(payload) {
         let slot = u8::try_from(request.selection).ok()?;
         let action = match request.action {
@@ -153,14 +162,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let results_query = kind == wire::full::COMMAND_WEEKLY_RESULTS;
         let elite_command = kind == wire::full::COMMAND_ELITE_BOUNTY;
         let daily_command = kind == wire::full::COMMAND_CLAIM_DAILY_BOUNTY_TOKEN;
-        let daily_capability = admitted.continuity.selected_capabilities
+        let daily_capability = admitted
+            .continuity
+            .selected_capabilities
             .contains(wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1);
         if daily_command != (action == TaskBoardAction::ClaimDailyBountyToken)
             || (daily_command && !daily_capability)
         {
             return TaskBoardReply::Rejected;
         }
-        if (kind != wire::COMMAND_TYPE_TASK_BOARD && !results_query && !elite_command && !daily_command)
+        if (kind != wire::COMMAND_TYPE_TASK_BOARD
+            && !results_query
+            && !elite_command
+            && !daily_command)
             || (results_query
                 && (legacy
                     || action != TaskBoardAction::Query
@@ -194,7 +208,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(catalogue) = self.shared_task_board_catalogue() else {
             return TaskBoardReply::Rejected;
         };
-        {
+        let markers_selected = admitted
+            .continuity
+            .selected_capabilities
+            .contains(wire::full::CAPABILITY_TASK_BOARD_MARKERS_V1);
+        let include_daily_bounty_claimed = admitted
+            .continuity
+            .selected_capabilities
+            .contains(wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1);
+        let markers_generation_is_current = {
             let runtime = self.runtime.lock().await;
             let binding = runtime.binding();
             if !admitted
@@ -217,14 +239,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return TaskBoardReply::Rejected;
             }
-        }
+            markers_selected
+                && super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_some()
+        };
         // Every contributor and shared-XP member can own task credit from another
         // principal's queue. Drain it before changing the board, then retain the
         // lane only after checking that no intervening death remains unresolved.
-        let Some(permit) = self.task_board_lane_after_kills().await else {
-            return TaskBoardReply::Rejected;
+        let permit = match self.task_board_lane_after_kills().await {
+            super::CheckoutOutcome::Acquired(Some(permit)) => permit,
+            super::CheckoutOutcome::Acquired(None) => return TaskBoardReply::Rejected,
+            super::CheckoutOutcome::Busy(busy) => {
+                super::park_command(busy);
+                return TaskBoardReply::Unavailable;
+            }
+            super::CheckoutOutcome::Failed(error) => {
+                super::report_checkout_failure(&error);
+                return TaskBoardReply::Rejected;
+            }
         };
-        let Ok(Some(fence)) = self.current_quest_fence(admitted.game_session_id).await else {
+        let fence = self
+            .current_quest_fence_durable(admitted.game_session_id)
+            .await;
+        let Some(Some(fence)) =
+            super::flag_lane_checkout(super::CheckoutResult::classify(fence).checkout_outcome())
+        else {
             return TaskBoardReply::Rejected;
         };
         if fence.character_id.as_bytes() != item_fence.character_id.as_bytes()
@@ -236,6 +274,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return TaskBoardReply::Rejected;
         }
         let fee_change = if action == TaskBoardAction::BuyTalisman {
+            // A failed fee pre-read stops the purchase before the writer is called.
             let backpack = match self
                 .root
                 .read_character_backpack(self.character, fence.character_id)
@@ -244,6 +283,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(backpack) => backpack,
                 Err(_) => return TaskBoardReply::Rejected,
             };
+            #[cfg(test)]
+            if let Ok((read, bind)) =
+                TASK_BOARD_FEE_READ.try_with(|(read, bind)| (Arc::clone(read), Arc::clone(bind)))
+            {
+                read.notify_one();
+                bind.notified().await;
+            }
             let runtime = self.runtime.lock().await;
             super::charm_progression::fee_change(
                 self,
@@ -272,32 +318,59 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             action,
             payload_binding: payload.to_vec(),
         };
+        if !self.bind_use_receipt_owner(
+            super::connection::UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: id,
+                item_fence: Some(item_fence),
+            },
+            Some(super::session_ingress::UseReceipt::TaskBoard),
+        ) {
+            return TaskBoardReply::Rejected;
+        }
         let result = match self.commit_task_board(fence, request, Some(&permit)).await {
             Ok(result) => result,
-            Err(
-                crate::durability::character_progression::CharacterProgressionError::Unavailable(
-                    crate::durability::DurabilityError::RootUnavailable,
-                ),
-            ) => return TaskBoardReply::Rejected,
+            Err(CharacterProgressionError::TaskBoardReadFailed(_)) => {
+                super::command_write::record_read_failed();
+                return TaskBoardReply::Rejected;
+            }
+            Err(CharacterProgressionError::Unavailable(
+                crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::CommitRejected,
+            )) => return TaskBoardReply::Rejected,
+            Err(CharacterProgressionError::Unavailable(error)) => {
+                super::flag_checkout(error);
+                return TaskBoardReply::Unavailable;
+            }
             Err(_) => return TaskBoardReply::Unavailable,
         };
+        #[cfg(test)]
+        if TASK_BOARD_LOST_ACK.try_with(|()| ()).is_ok() {
+            return TaskBoardReply::Unavailable;
+        }
         drop(permit);
-        self.refresh_quest_session(admitted.game_session_id, false)
-            .await;
-        if programme_acceptance
-            && result.refusal.is_none()
-            && let Some(actor) = admitted.runtime_actor
-        {
-            quest_entries::after_acceptance(
-                self,
-                actor,
-                super::connection::UseCommand {
-                    game_session_id: admitted.game_session_id,
-                    command_id: id,
-                    item_fence: Some(item_fence),
-                },
-            )
-            .await;
+        let quest_entry_committed = super::without_command_parking(async {
+            self.refresh_quest_session(admitted.game_session_id, false)
+                .await;
+            if programme_acceptance
+                && result.refusal.is_none()
+                && let Some(actor) = admitted.runtime_actor
+            {
+                return quest_entries::after_acceptance(
+                    self,
+                    actor,
+                    super::connection::UseCommand {
+                        game_session_id: admitted.game_session_id,
+                        command_id: id,
+                        item_fence: Some(item_fence),
+                    },
+                )
+                .await;
+            }
+            true
+        })
+        .await;
+        if !quest_entry_committed {
+            return TaskBoardReply::Unavailable;
         }
         // Encode the immutable receipt view, not a new read that could change the replay response.
         let encoded = if legacy {
@@ -311,7 +384,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .contains(wire::full::CAPABILITY_WEEKLY_RESULTS_V1),
                 daily_capability.then_some(&catalogue.items),
             )
-            .and_then(|reply| wire::full::encode_reply(&reply).ok())
+            .and_then(|reply| {
+                let markers = if markers_selected {
+                    let generation = self
+                        .active_generation
+                        .filter(|_| markers_generation_is_current)
+                        .and_then(|active| {
+                            let digest = active.identity().server_artifact_digest();
+                            (Some(digest) == catalogue.content_generation).then_some((
+                                digest,
+                                super::charm_progression::canonical_races()?,
+                                active.native_gameplay()?.creature_profiles(),
+                            ))
+                        });
+                    projection::markers(
+                        &result,
+                        generation.map(|(digest, races, _)| (digest, races)),
+                        |key, revision| {
+                            catalogue
+                                .creatures
+                                .binary_search_by(|creature| creature.race.as_str().cmp(key))
+                                .is_ok()
+                                && generation.is_some_and(|(_, _, profiles)| {
+                                    profiles.records.iter().any(|record| {
+                                        let target = &record.profile.target;
+                                        target.key == key && target.revision == revision
+                                    })
+                                })
+                        },
+                    )
+                } else {
+                    wire::full::Markers::default()
+                };
+                wire::full::encode_reply_with_extensions(&reply, markers, include_daily_bounty_claimed)
+                    .ok()
+            })
         };
         encoded.map_or(TaskBoardReply::Unavailable, TaskBoardReply::Payload)
     }
@@ -321,12 +428,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: CurrentCharacterGameplayFence,
         request: TaskBoardCommand,
         permit: Option<&SpellLanePermit>,
-    ) -> Result<TaskBoardCommit, crate::durability::character_progression::CharacterProgressionError>
-    {
+    ) -> Result<TaskBoardCommit, CharacterProgressionError> {
         let catalogue = match self.shared_task_board_catalogue() {
             Some(catalogue) => catalogue,
             None if matches!(request.action, TaskBoardAction::CreditKill { .. }) => {
                 Arc::new(TaskBoardCatalogue {
+                    content_generation: None,
                     creatures: Vec::new(),
                     content_revision: String::new(),
                     items: std::collections::BTreeMap::new(),
@@ -335,9 +442,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     progression: None,
                 })
             }
-            None => return Err(
-                crate::durability::character_progression::CharacterProgressionError::InvalidInput,
-            ),
+            None => return Err(CharacterProgressionError::InvalidInput),
         };
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
         let result = slot
@@ -373,15 +478,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Credit every eligible recipient with the already memoized per-Character death occurrence.
     /// A failed write retains the kill-settle work for retry under the same occurrence.
+    #[cfg(test)]
     pub(super) async fn credit_task_board_kill(
         &self,
         fence: CurrentCharacterGameplayFence,
         race: &str,
         occurrence: [u8; 16],
     ) -> bool {
-        let Ok(occurrence) = ExperienceRewardOccurrence::from_bytes(occurrence) else {
-            return false;
-        };
+        self.credit_task_board_kill_durable(fence, race, occurrence).await.is_ok()
+    }
+
+    pub(super) async fn credit_task_board_kill_durable(
+        &self,
+        fence: CurrentCharacterGameplayFence,
+        race: &str,
+        occurrence: [u8; 16],
+    ) -> Result<(), crate::durability::character_progression::CharacterProgressionError> {
+        let occurrence = ExperienceRewardOccurrence::from_bytes(occurrence)?;
         let session = fence.game_session_id;
         let request = TaskBoardCommand {
             cause: QuestCause::CreatureDeath(occurrence),
@@ -391,9 +504,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             payload_binding: Vec::new(),
             fee_change: None,
         };
-        let Ok(commit) = self.commit_task_board(fence, request, None).await else {
-            self.schedule_quest_refresh(session);
-            return false;
+        let commit = match self.commit_task_board(fence, request, None).await {
+            Ok(commit) => commit,
+            Err(error) => {
+                self.schedule_quest_refresh(session);
+                return Err(error);
+            }
         };
         if commit.replayed || commit.transition.is_some() {
             self.refresh_quest_session(session, false).await;
@@ -402,7 +518,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Keep callbacks current without consuming the owner cadence's pending work.
             self.reload_quest_copy(session).await;
         }
-        true
+        Ok(())
     }
 }
 
@@ -433,6 +549,6 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "task_board_tests.rs"]
 mod tests;

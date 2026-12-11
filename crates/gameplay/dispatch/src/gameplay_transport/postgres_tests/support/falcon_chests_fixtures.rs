@@ -158,6 +158,7 @@ fn scenario(
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
+        deps.bind_lease(fence).await?;
         let key = oteryn_world_bundle::bundle::placement_key(
             chest.position.2,
             chest.position.0,
@@ -385,7 +386,7 @@ async fn free_one(
             .map(|b| format!("{b:02x}"))
             .collect::<String>()
     );
-    let permit = owner.spell_lane_permit().await.ok_or("lane permit")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane permit")?;
     let moved = owner
         .root
         .commit_item_loop_move(

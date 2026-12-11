@@ -171,7 +171,7 @@ fn cp01_guild_bank_scenario() -> Result<(), Error> {
                             amount: 1,
                             before: ordinal,
                             after: ordinal + 1,
-                            actor: ITEM,
+                            source: wire::GuildBankEntrySource::Actor(ITEM),
                         })
                         .collect();
                     send(
@@ -187,6 +187,9 @@ fn cp01_guild_bank_scenario() -> Result<(), Error> {
                     .checked()?;
                     assert_eq!(link.guild_bank_panel().next, Some(901));
                     assert!(link.guild_bank_panel().summary.contains("#1000"));
+                    assert!(link.guild_bank_panel().summary.lines().any(|line|
+                        line.starts_with("#1000:") && line.contains("Actor: 00000000000070008000000000000001")
+                    ));
                     send(
                         &link,
                         &exchanges,
@@ -354,5 +357,65 @@ trait Checked<T> {
 impl<T, E: std::fmt::Debug> Checked<T> for Result<T, E> {
     fn checked(self) -> Result<T, Error> {
         self.map_err(|error| format!("{error:?}").into())
+    }
+}
+
+#[test]
+fn guild_bank_form_disband_requires_the_confirmation_name() -> Result<(), Error> {
+    use crate::{
+        combat_input::PlayCommand,
+        play::{FeatureForm, mailbox::lock},
+    };
+
+    let (link, mut commands, outbox) = play_channel();
+    lock(&outbox.0).properties.guild_bank.selected = true;
+    link.guild_bank_open();
+    let form = FeatureForm::all()
+        .iter()
+        .copied()
+        .find(|form| form.title(&link) == "Guild bank")
+        .ok_or("guild bank form")?;
+    let shown = link.feature_form_view(form);
+    let disband = shown
+        .buttons
+        .iter()
+        .position(|button| *button == "Disband")
+        .ok_or("Disband button")?;
+
+    link.feature_form_submit(form, disband, vec![ID.into(), "100".into(), String::new()]);
+    assert!(matches!(
+        commands.try_recv(),
+        Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+    ));
+    assert!(!link.guild_bank_panel().pending);
+
+    link.feature_form_submit(
+        form,
+        disband,
+        vec![ID.into(), "100".into(), "Guild Name".into()],
+    );
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("expected a guild bank feature command".into());
+    };
+    assert_eq!(command.capability, 55);
+    assert_eq!(command.kind, wire::COMMAND_TYPE_GUILD_BANK_INTENT);
+    assert_eq!(
+        wire::decode_guild_bank_intent(&command.payload).checked()?,
+        wire::GuildBankIntent {
+            guild: ITEM,
+            action: wire::GuildBankAction::Disband("Guild Name".into()),
+        }
+    );
+    assert!(link.guild_bank_panel().pending);
+    Ok(())
+}
+
+#[cfg(bevy_shell)]
+impl crate::play::Outbox {
+    pub(crate) fn bevy_guild_bank_selected(&self) {
+        crate::play::mailbox::lock(&self.0)
+            .properties
+            .guild_bank
+            .selected = true;
     }
 }

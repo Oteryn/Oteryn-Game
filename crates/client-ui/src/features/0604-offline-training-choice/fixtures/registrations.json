@@ -2,20 +2,37 @@
   {
     "mechanic": "0604-offline-training-choice",
     "kind": "handlers",
-    "id": "0604-offline-training-choice-unsupported",
-    "status": "unsupported",
-    "reason": "The client training panel uses the existing statue and bed actions. The negotiated skill comparison and direct choice commands await a client handler.",
+    "id": "0604-offline-training-choice-command-6369",
+    "status": "supported",
     "commands": [
-      6369,
+      6369
+    ],
+    "direction": "client_to_server",
+    "capability": 604,
+    "entry": "protocol.rs::compare"
+  },
+  {
+    "mechanic": "0604-offline-training-choice",
+    "kind": "handlers",
+    "id": "0604-offline-training-choice-command-6370",
+    "status": "supported",
+    "commands": [
       6370
     ],
+    "direction": "client_to_server",
+    "capability": 604,
+    "entry": "protocol.rs::choose"
+  },
+  {
+    "mechanic": "0604-offline-training-choice",
+    "kind": "panels",
+    "id": "0604-offline-training-choice-panel",
+    "status": "supported",
+    "entry": "view.rs::comparison_text",
     "not_applicable": {
-      "state": "The client has no model for offline-training skill levels, pool and selected skill.",
-      "protocol": "The client has no negotiated handler for this capability.",
-      "view": "The native panel consumes the existing capabilities.",
-      "input": "The native panel uses the existing commands.",
+      "state": "The existing 0054 Training panel owns comparison state and the shared offline logout receipt.",
+      "input": "The existing 0054 Training form submits the skill choice buttons.",
       "settings": "This capability does not introduce a client setting."
-    },
-    "direction": "client_to_server"
+    }
   }
 ]

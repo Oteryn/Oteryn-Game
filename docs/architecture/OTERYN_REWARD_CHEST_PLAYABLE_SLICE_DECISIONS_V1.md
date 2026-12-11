@@ -68,6 +68,11 @@ container hand-out from CrystalServer. It changes two things:
 | D41 | The destination is the character's inventory only. Before anything is created, the game checks that the total reward weight fits the free capacity and that the main backpack has a free slot for each top-level reward item, or for the reward container. When either check fails, the player is told which one failed (too heavy, or no room). No item is created, no claim is written and nothing goes to the ground; the player can make room and use the chest again. | DUR-03 with the Character owner |
 | D42 | A `RewardClaim` record is its own per-character durable record, unique on (character, claim). It is not a quest-progress track and does not reuse the XP tables. A cooldown claim stores the next allowed time. The record commits in the same DUR-03 transaction as the minted items, fenced by the character session generation like the XP award. The item and the claim commit together or not at all. | DUR-03 with the Character owner |
 
+A direct chest USE that refuses for a full backpack leaves the reward claim
+available for a new USE after the player makes room. The refusal creates zero
+Collect outcomes. A successful mint checks the resulting carried inventory in
+the same transaction, including container contents and additional outputs.
+
 ## 5. Character revision composition (resolved)
 
 DUR-03 §39.3 recorded a conflict: the character progression migration (0009) ties the character

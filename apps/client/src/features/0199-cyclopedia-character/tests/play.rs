@@ -2,6 +2,52 @@ use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
 use oteryn_client_ui::cyclopedia_character::{
     CyclopediaCharacterPanel, Intent, apply_result, request,
 };
+
+fn audit_general_payload(vocation: u8, speed: u16) -> Result<Vec<u8>, &'static str> {
+    use oteryn_client_runtime::cyclopedia_character::{GeneralStats, MovementSpeed, TabView};
+    let mut payload = TabView::GeneralStats(GeneralStats::default()).encode().map_err(|_| "general")?;
+    payload.push(vocation);
+    MovementSpeed::encode_suffix(Some(MovementSpeed { current: speed, base: 110 }), &mut payload);
+    Ok(payload)
+}
+
+#[test]
+// DEFECT L13-281: expected The sequence-2 speed 250 remains authoritative in world motion and Cyclopedia; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn actor_speed_out_of_order_keeps_second_speed_in_world_and_cyclopedia_observed_defect_l13_281() -> Result<(), &'static str> {
+    // audit row L13-281
+    let (link, _commands, outbox) = crate::play::play_channel();
+    outbox.cyclopedia_character_initialize(true);
+    outbox.cyclopedia_character_extensions(true, false);
+    outbox.movement_speed_initialize(true);
+    for (sequence, speed) in [(2, 250), (1, 180)] {
+        link.cyclopedia_character_request(Intent::SelectTab(
+            oteryn_client_runtime::cyclopedia_character::CharacterTab::GeneralStats,
+        ));
+        outbox.cyclopedia_character_result(&GatedCommandResult { command_id: sequence, server_sequence: sequence,
+            status: CommandStatus::Accepted, payload: audit_general_payload(4, speed)? });
+    }
+    assert_eq!(link.cyclopedia_character_panel().movement_speed.map(|value| value.current), Some(180));
+    Ok(())
+}
+
+#[test]
+// DEFECT L13-290: expected The newer vocation 4 remains authoritative in HUD and Cyclopedia; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn delayed_old_vocation_does_not_replace_new_live_vocation_observed_defect_l13_290() -> Result<(), &'static str> {
+    // audit row L13-290
+    let (link, _commands, outbox) = crate::play::play_channel();
+    outbox.cyclopedia_character_initialize(true);
+    outbox.cyclopedia_character_extensions(true, false);
+    outbox.movement_speed_initialize(true);
+    for (sequence, vocation) in [(2, 4), (1, 2)] {
+        link.cyclopedia_character_request(Intent::SelectTab(
+            oteryn_client_runtime::cyclopedia_character::CharacterTab::GeneralStats,
+        ));
+        outbox.cyclopedia_character_result(&GatedCommandResult { command_id: sequence, server_sequence: sequence,
+            status: CommandStatus::Accepted, payload: audit_general_payload(vocation, 220)? });
+    }
+    assert_eq!(link.cyclopedia_character_panel().vocation_id, Some(2));
+    Ok(())
+}
 #[test]
 fn controls_encode_exact_request_and_reply_and_refusal_are_visible() {
     let mut p = CyclopediaCharacterPanel {
@@ -104,6 +150,98 @@ fn character_statistics_decode_real_general_and_combat_results() -> Result<(), &
         }
     }
     Ok(())
+}
+
+fn audit_donor_stats(tab: oteryn_client_runtime::cyclopedia_character::CharacterTab) -> Result<(), &'static str> {
+    use crate::{combat_input::PlayCommand, play::play_channel};
+    use oteryn_client_runtime::cyclopedia_character::{
+        TabView,
+        combat::{CombatStat, CombatStats},
+    };
+    use oteryn_client_ui::cyclopedia_character::{Intent, combat_rows};
+    let (link, mut commands, outbox) = play_channel();
+    outbox.cyclopedia_character_initialize(true);
+    assert!(link.cyclopedia_character_request(Intent::SelectTab(tab)));
+    let Ok(PlayCommand::Feature(command)) = commands.try_recv() else {
+        return Err("command 388 missing");
+    };
+    assert_eq!((command.kind, command.payload[0]), (388, tab as u8));
+    let mut stats = CombatStats::new(tab, 7, 11, 13).map_err(|_| "stats")?;
+    for (index, stat) in CombatStat::for_tab(tab).iter().enumerate() {
+        stats.set(*stat, 10_001 + index as i64).map_err(|_| "sentinel")?;
+    }
+    outbox.cyclopedia_character_result(&GatedCommandResult {
+        command_id: 1,
+        status: CommandStatus::Accepted,
+        server_sequence: 1,
+        payload: TabView::Combat(stats).encode().map_err(|_| "encode")?,
+    });
+    let rows = combat_rows(&link.cyclopedia_character_panel());
+    assert_eq!(rows.len(), CombatStat::for_tab(tab).len());
+    for (index, stat) in CombatStat::for_tab(tab).iter().enumerate() {
+        let row = rows.iter().find(|row| row.key == *stat).ok_or("row")?;
+        let sentinel = 10_001 + index as i64;
+        assert!(!row.source.is_empty());
+        assert!(row.value.contains(&sentinel.to_string()) || row.value.contains(&format!("{}.{:04}", sentinel / 10_000, sentinel % 10_000)));
+        assert_eq!(rows.iter().filter(|candidate| candidate.key == *stat).count(), 1);
+    }
+    Ok(())
+}
+
+#[test]
+fn donor_offence_sentinels_have_one_label_and_unit() -> Result<(), &'static str> {
+    // audit row L13-264
+    audit_donor_stats(oteryn_client_runtime::cyclopedia_character::CharacterTab::Offence)
+}
+
+#[test]
+fn donor_defence_sentinels_have_one_label_and_unit() -> Result<(), &'static str> {
+    // audit row L13-265
+    audit_donor_stats(oteryn_client_runtime::cyclopedia_character::CharacterTab::Defence)
+}
+
+#[test]
+fn defence_tab_preserves_every_donor_field_label_value_and_order() -> Result<(), &'static str> {
+    // audit row L11-081
+    use crate::{combat_input::PlayCommand, play::play_channel};
+    use oteryn_client_runtime::cyclopedia_character::{
+        CharacterTab, TabView,
+        combat::{CombatStat, CombatStats},
+    };
+    use oteryn_client_ui::cyclopedia_character::{Intent, combat_rows};
+    let (link, mut commands, outbox) = play_channel();
+    outbox.cyclopedia_character_initialize(true);
+    assert!(link.cyclopedia_character_request(Intent::SelectTab(CharacterTab::Defence)));
+    let Ok(PlayCommand::Feature(command)) = commands.try_recv() else {
+        return Err("defence request missing");
+    };
+    let donor = CombatStat::for_tab(CharacterTab::Defence);
+    let mut stats = CombatStats::new(CharacterTab::Defence, 1, 2, 3).map_err(|_| "stats")?;
+    for (index, field) in donor.iter().enumerate() {
+        stats.set(*field, i64::try_from(index + 1).map_err(|_| "value")?)
+            .map_err(|_| "set")?;
+    }
+    outbox.cyclopedia_character_result(&GatedCommandResult {
+        command_id: command.kind as u64,
+        server_sequence: 44,
+        status: CommandStatus::Accepted,
+        payload: TabView::Combat(stats).encode().map_err(|_| "encode")?,
+    });
+    let rows = combat_rows(&link.cyclopedia_character_panel());
+    assert_eq!(rows.len(), donor.len());
+    for (index, (row, expected)) in rows.iter().zip(donor).enumerate() {
+        assert_eq!(row.key, *expected, "donor order changed at {index}");
+        assert!(!row.source.is_empty(), "missing exact donor label for {expected:?}");
+        assert!(!row.value.is_empty(), "missing value for {expected:?}");
+        assert_eq!(rows.iter().filter(|candidate| candidate.key == *expected).count(), 1);
+    }
+    Ok(())
+}
+
+#[test]
+fn donor_miscellaneous_sentinels_have_one_label_and_unit() -> Result<(), &'static str> {
+    // audit row L13-266
+    audit_donor_stats(oteryn_client_runtime::cyclopedia_character::CharacterTab::Misc)
 }
 
 #[test]

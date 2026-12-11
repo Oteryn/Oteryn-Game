@@ -23,6 +23,7 @@ pub(super) async fn inactive_death_without_calendar(
         )
         .map_err(debug)?;
     let catalogue = Arc::new(TaskBoardCatalogue {
+        content_generation: None,
         creatures: Vec::new(),
         items: std::collections::BTreeMap::new(),
         gameplay_content_revision: String::new(),
@@ -142,6 +143,52 @@ async fn daily_bounty_claim(
     Ok((status, payload))
 }
 
+async fn assert_daily_bounty_claim_refresh(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    expected: bool,
+) -> TestResult {
+    let legacy = admitted.continuity.selected_capabilities;
+    let first = admitted.continuity.next_command_id;
+    let request = [full_request(4, 0, "")];
+    let legacy_refresh = serve_from(owner, admitted, first, &request).await?;
+    assert_eq!(legacy_refresh[0].1, CommandStatus::Accepted);
+
+    let capability = wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1;
+    let mut supported = legacy.as_slice().to_vec();
+    supported.push(capability);
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)
+            .ok_or("claim status selection")?;
+    assert!(admitted.continuity.selected_capabilities.contains(capability));
+    let first = admitted.continuity.next_command_id;
+    let refresh = serve_from(owner, admitted, first, &request).await?;
+    admitted.continuity.selected_capabilities = legacy;
+    assert_eq!(refresh[0].1, CommandStatus::Accepted);
+    let bytes = &refresh[0].2;
+    assert!(
+        wire::full::decode_reply(bytes).is_err(),
+        "the negotiated refresh must carry the claim status extension"
+    );
+    let (reply, markers) = wire::full::decode_reply_with_extensions(bytes, false, true)
+        .map_err(debug)?;
+    assert_eq!(reply.refusal, 0);
+    assert_eq!(
+        reply.bounty.daily_bounty_claimed_for_committed_reset,
+        expected
+    );
+    assert_eq!(
+        wire::full::encode_reply_with_extensions(&reply, markers, true).map_err(debug)?,
+        *bytes
+    );
+    assert_eq!(
+        wire::full::encode_reply(&reply).map_err(debug)?,
+        legacy_refresh[0].2
+    );
+    println!("<TASK_BOARD> POSTGRES_CASE_COMPLETED: committed_reset_claimed={expected}");
+    Ok(())
+}
+
 pub(super) async fn daily_bounty_token_dispatch_claims_once_per_reset(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
@@ -153,6 +200,7 @@ pub(super) async fn daily_bounty_token_dispatch_claims_once_per_reset(
 
     let before = full_board(owner, admitted, 4, 0, "").await?;
     assert!(before.bounty.daily_reroll_at > 0);
+    assert_daily_bounty_claim_refresh(owner, admitted, false).await?;
     let first = admitted.continuity.next_command_id;
     let (status, payload) = daily_bounty_claim(owner, admitted, first).await?;
     assert_eq!(status, CommandStatus::Accepted);
@@ -167,7 +215,10 @@ pub(super) async fn daily_bounty_token_dispatch_claims_once_per_reset(
     let refused = wire::full::decode_reply(&payload).map_err(debug)?;
     assert_eq!((refused.refusal, refused.bounty), (5, claimed.bounty.clone()));
 
+    assert_daily_bounty_claim_refresh(owner, admitted, true).await?;
+
     fixture_next_reset(harness).await?;
+    assert_daily_bounty_claim_refresh(owner, admitted, false).await?;
     let next = admitted.continuity.next_command_id;
     let mut stale = *admitted;
     let mut fence = stale.item_fence.ok_or("item fence")?;
@@ -187,6 +238,7 @@ pub(super) async fn daily_bounty_token_dispatch_claims_once_per_reset(
     let after_reset = wire::full::decode_reply(&payload).map_err(debug)?;
     assert_eq!((after_reset.refusal, after_reset.bounty.rerolls), (0, claimed.bounty.rerolls + 1));
     assert!(after_reset.bounty.daily_reroll_at > claimed.bounty.daily_reroll_at);
+    assert_daily_bounty_claim_refresh(owner, admitted, true).await?;
     Ok(())
 }
 
@@ -462,7 +514,7 @@ pub(super) async fn delivery_cases(
         sqlx::raw_sql("DROP TRIGGER task_board_test_stash_audit_fault ON game_character_stash_audit_outbox; DROP FUNCTION task_board_test_stash_audit_fault();").execute(&harness.pool).await?;
         rollback_cases::finish_fault_witness(harness, 1).await?;
         let (end, replies) = attempted?;
-        assert_unavailable(owner, end, &replies, admitted, command);
+        assert_rollback_refusal(owner, end, &replies, admitted, command);
         assert_eq!(
             (
                 experience(harness).await?,
@@ -561,7 +613,7 @@ pub(super) async fn item_shop_and_talisman_cases(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
     admitted: &mut AdmittedSession,
-    inject_mint_failure: bool,
+    mint_fault: Option<RollbackFault>,
 ) -> TestResult {
     let initial = full_board(owner, admitted, 4, 0, "").await?;
     fixture_track(harness, task_board::POINTS, 200_000).await?;
@@ -624,7 +676,7 @@ pub(super) async fn item_shop_and_talisman_cases(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_character_inbox_locations")
             .fetch_one(&harness.pool)
             .await?;
-    if inject_mint_failure {
+    if let Some(fault) = mint_fault {
         let before_audit = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_audit_outbox")
             .fetch_one(&harness.pool)
             .await?;
@@ -644,14 +696,21 @@ pub(super) async fn item_shop_and_talisman_cases(
         // DUR-03 participants run. Their value writes must all roll back together.
         // The existing mint preparation may retain its value-free reservation.
         rollback_cases::start_fault_witness(harness).await?;
-        sqlx::raw_sql("CREATE FUNCTION task_board_test_refuse_talisman() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('task_board_test_fault_hits'); RAISE EXCEPTION 'task board test atomicity fault' USING ERRCODE='23514'; END $$; CREATE CONSTRAINT TRIGGER task_board_test_refuse_talisman AFTER INSERT ON game_task_board_receipts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN(NEW.action=to_jsonb('BuyTalisman'::text)) EXECUTE FUNCTION task_board_test_refuse_talisman();")
+        let sqlstate = match fault {
+            RollbackFault::TalismanTimeout => "25P04",
+            RollbackFault::TalismanSerialization => "40001",
+            _ => "23514",
+        };
+        let trigger = format!("CREATE FUNCTION task_board_test_refuse_talisman() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('task_board_test_fault_hits'); RAISE EXCEPTION 'task board test atomicity fault' USING ERRCODE='{sqlstate}'; END $$; CREATE CONSTRAINT TRIGGER task_board_test_refuse_talisman AFTER INSERT ON game_task_board_receipts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN(NEW.action=to_jsonb('BuyTalisman'::text)) EXECUTE FUNCTION task_board_test_refuse_talisman();");
+        // The only interpolation is one of the fixed fixture SQLSTATE values above.
+        sqlx::raw_sql(sqlx::AssertSqlSafe(trigger))
             .execute(&harness.pool).await?;
         let command = admitted.continuity.next_command_id;
         let failed = serve_attempt(owner, admitted, command, &[full_request(17, 0, "")]).await;
         sqlx::raw_sql("DROP TRIGGER task_board_test_refuse_talisman ON game_task_board_receipts; DROP FUNCTION task_board_test_refuse_talisman();").execute(&harness.pool).await?;
         rollback_cases::finish_fault_witness(harness, 1).await?;
         let (end, replies) = failed?;
-        assert_unavailable(owner, end, &replies, admitted, command);
+        assert_rollback_refusal(owner, end, &replies, admitted, command);
         assert_eq!(
             sqlx::query_scalar::<_, i64>(
                 "SELECT quantity FROM game_item_instances WHERE item_instance_id=$1::uuid"

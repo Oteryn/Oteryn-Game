@@ -128,3 +128,206 @@ fn quest_log_content_rejects_corrupt_captured_prose() {
     texts["texts"][0]["text"] = "corrupted".into();
     assert!(parse(QUESTS, &texts.to_string(), &lowered).is_err());
 }
+
+#[test]
+fn quarry_survey_preserves_drift_watch_and_completed_journal() {
+    use crate::quest::log::{QuestLogFacts, QuestLogState};
+    use crate::quest::{loader, reward_callbacks, world_callbacks};
+    use std::collections::BTreeMap;
+
+    struct QuarryFacts<'a> {
+        quest: &'a str,
+        track: &'a str,
+        stage: i64,
+    }
+
+    impl QuestLogFacts for QuarryFacts<'_> {
+        fn track_value(&self, track: &str) -> Option<i64> {
+            (track == self.track && self.stage > 0).then_some(self.stage)
+        }
+
+        fn quest_state(&self, quest: &str) -> Option<QuestLogState<'_>> {
+            (quest == self.quest && self.stage > 0).then_some(QuestLogState {
+                pinned_content_revision: "content-1",
+                completed: self.stage == 3,
+            })
+        }
+    }
+
+    let lowered = loader::load_embedded_quest_state("content-1").expect("state catalogue");
+    let catalogue = lowered.catalogue();
+    let callbacks = reward_callbacks::offered_for(catalogue).expect("NPC callbacks");
+    let world = world_callbacks::load_for(catalogue).expect("World callbacks");
+    let quest = "oteryn:quest.authored.quarry_survey";
+    let track = "oteryn:quest-progress/quarry-survey/stage";
+    let assign = "oteryn:quest-reward/quarry-survey/accept";
+    let inspect = "oteryn:quest-callback/authored-quarry-survey/inspect";
+    let report = "oteryn:quest-reward/quarry-survey/report";
+    for key in [assign, report] {
+        let callback = callbacks.iter().find(|row| row.key == key).expect(key);
+        assert_eq!(callback.npc, "oteryn:npc.neris_vale");
+    }
+    for (keyword, expected) in [
+        ("survey", "oteryn:quest-reward/drift-watch-start"),
+        ("survey report", "oteryn:quest-reward/drift-watch-report"),
+        ("quarry survey", assign),
+        ("quarry report", report),
+    ] {
+        let selected = callbacks
+            .iter()
+            .filter(|row| {
+                row.npc == "oteryn:npc.neris_vale" && row.topic == 0 && row.matches_keyword(keyword)
+            })
+            .map(|row| row.key.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(selected, [expected]);
+    }
+    let entry = "oteryn:quest-callback/authored-quarry-survey/entry";
+    let gate = world.iter().find(|row| row.key == entry).expect(entry);
+    assert!(gate.is_read_only());
+    assert_eq!(
+        gate.selector.position,
+        Some(world_callbacks::Position {
+            x: 32516,
+            y: 31028,
+            floor: -9
+        })
+    );
+    assert_eq!(
+        gate.teleport,
+        Some(world_callbacks::Position {
+            x: 32516,
+            y: 31028,
+            floor: -10
+        })
+    );
+    assert!(catalogue.transition(entry).is_none());
+    let guard = &gate.storage[0];
+    assert_eq!(
+        (guard.track.as_str(), guard.minimum, guard.maximum),
+        (track, 1, 3)
+    );
+    let marker = world.iter().find(|row| row.key == inspect).expect(inspect);
+    assert_eq!(marker.trigger, world_callbacks::Trigger::StepIn);
+    assert_eq!(
+        marker.selector.position,
+        Some(world_callbacks::Position {
+            x: 32525,
+            y: 31025,
+            floor: -10,
+        })
+    );
+
+    for (stage, allowed) in [
+        (0, Some(assign)),
+        (1, Some(inspect)),
+        (2, Some(report)),
+        (3, None),
+    ] {
+        let state = BTreeMap::from([(track.to_owned(), stage)]);
+        for key in [assign, inspect, report] {
+            let transition = catalogue.transition(key).expect(key);
+            assert_eq!(transition.quest, quest);
+            assert_eq!(transition.completes, key == report);
+            let decision = catalogue.evaluate(transition, &state, 0);
+            assert_eq!(decision.is_ok(), allowed == Some(key), "{stage}: {key}");
+            if let Ok(changes) = decision {
+                assert_eq!(changes.len(), 1);
+                assert_eq!(changes[0].after, stage + 1);
+            }
+        }
+    }
+
+    let loaded = load_embedded_quest_log(&lowered).expect("production journal");
+    let (index, journal) = loaded
+        .content
+        .active()
+        .quests()
+        .iter()
+        .enumerate()
+        .find(|(_, row)| row.key == quest)
+        .expect("Quarry Survey journal");
+    assert_eq!(journal.start, Some((track.into(), 1)));
+    assert_eq!(journal.missions[0].end_value, 3);
+    assert!(!journal.hide_when_completed);
+    let index = u32::try_from(index).expect("Quarry Survey index");
+    let mut facts = QuarryFacts {
+        quest,
+        track,
+        stage: 0,
+    };
+    assert!(loaded.content.line(&facts, index).is_none());
+    for (stage, expected) in [(1, "inspect"), (2, "Report"), (3, "logged")] {
+        facts.stage = stage;
+        let line = loaded
+            .content
+            .line(&facts, index)
+            .expect("Quarry Survey line");
+        assert_eq!(line.completed, stage == 3);
+        assert_eq!(line.missions.len(), 1);
+        assert_eq!(line.missions[0].done, stage == 3);
+        assert!(line.missions[0].text.contains(expected));
+    }
+}
+
+#[test]
+fn lantern_standard_requires_inspection_and_keeps_its_completed_journal() {
+    use crate::quest::{loader, reward_callbacks, world_callbacks};
+    use std::collections::BTreeMap;
+
+    let lowered = loader::load_embedded_quest_state("content-1").expect("state catalogue");
+    let catalogue = lowered.catalogue();
+    let callbacks = reward_callbacks::offered_for(catalogue).expect("NPC callbacks");
+    let world = world_callbacks::load_for(catalogue).expect("World callbacks");
+    let quest = "oteryn:quest.authored.lantern_standard";
+    let track = "oteryn:quest-progress/lantern-standard/stage";
+    let assign = "oteryn:quest-reward/lantern-standard/assign";
+    let inspect = "oteryn:quest-callback/authored-lantern-standard/inspect";
+    let report = "oteryn:quest-reward/lantern-standard/report";
+    for key in [assign, report] {
+        let callback = callbacks.iter().find(|row| row.key == key).expect(key);
+        assert_eq!(callback.npc, "oteryn:npc.zella_fenwick");
+    }
+    let marker = world.iter().find(|row| row.key == inspect).expect(inspect);
+    assert_eq!(marker.trigger, world_callbacks::Trigger::StepIn);
+    assert_eq!(
+        marker.selector.position,
+        Some(world_callbacks::Position {
+            x: 32555,
+            y: 32490,
+            floor: -7,
+        })
+    );
+
+    for (stage, allowed) in [
+        (0, Some(assign)),
+        (1, Some(inspect)),
+        (2, Some(report)),
+        (3, None),
+    ] {
+        let state = BTreeMap::from([(track.to_owned(), stage)]);
+        for key in [assign, inspect, report] {
+            let transition = catalogue.transition(key).expect(key);
+            assert_eq!(transition.quest, quest);
+            assert_eq!(transition.completes, key == report);
+            let decision = catalogue.evaluate(transition, &state, 0);
+            assert_eq!(decision.is_ok(), allowed == Some(key), "{stage}: {key}");
+            if let Ok(changes) = decision {
+                assert_eq!(changes.len(), 1);
+                assert_eq!(changes[0].after, stage + 1);
+            }
+        }
+    }
+
+    let loaded = load_embedded_quest_log(&lowered).expect("production journal");
+    let journal = loaded
+        .content
+        .active()
+        .quests()
+        .iter()
+        .find(|row| row.key == quest)
+        .expect("Lantern Standard journal");
+    assert_eq!(journal.start, Some((track.into(), 1)));
+    assert_eq!(journal.missions[0].end_value, 3);
+    assert!(!journal.hide_when_completed);
+}

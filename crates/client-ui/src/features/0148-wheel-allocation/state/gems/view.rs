@@ -1,6 +1,23 @@
 use super::*;
 pub fn balances(p: &WheelPanel) -> String {
-    p.confirmed_resources.map_or_else(||"Live resource balances unavailable on this server; costs remain server-confirmed.".into(),|r|format!("Available: {} carried gold; {} bank gold\nUnrevealed gems: {} lesser / {} regular / {} greater\nFragments: {} basic / {} supreme",r.carried_gold,r.bank_gold,r.lesser_gems,r.regular_gems,r.greater_gems,r.basic_fragments,r.supreme_fragments))
+    let Some(r) = p.confirmed_resources else {
+        return if p.resources_rejected {
+            "The server refused the resource balance query. Select Refresh to check again."
+        } else {
+            "Live resource balances are unavailable. Select Refresh to check again."
+        }
+        .into();
+    };
+    format!(
+        "Available: {} carried gold; {} bank gold\nUnrevealed gems: {} lesser / {} regular / {} greater\nFragments: {} basic / {} supreme",
+        r.carried_gold,
+        r.bank_gold,
+        r.lesser_gems,
+        r.regular_gems,
+        r.greater_gems,
+        r.basic_fragments,
+        r.supreme_fragments
+    )
 }
 fn number(value: i64) -> String {
     let sign = if value < 0 { "−" } else { "+" };
@@ -84,6 +101,16 @@ pub fn details(p: &WheelPanel) -> String {
         text.push_str(&line);
     }
     if let Some(gem) = p.selected_gem() {
+        if p.atelier_v2
+            && p.synchronized
+            && super::super::reshape_position(p, gem).is_some()
+            && let Some(block) = super::super::reshape_block(p, gem)
+        {
+            text.push_str(&format!(
+                "\nReshape was unavailable at the last refresh. {}.",
+                block.reason()
+            ));
+        }
         if current(p).is_some_and(|r| !r.qualified_gems.contains(&gem.id)) {
             text.push_str("\nThis gem belongs to an earlier catalogue; the values below are current comparisons, not active gem effects.\n");
         }

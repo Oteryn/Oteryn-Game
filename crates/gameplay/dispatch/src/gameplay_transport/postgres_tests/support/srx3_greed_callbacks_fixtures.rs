@@ -100,7 +100,7 @@ pub(super) fn run_source_entry(retention: bool) -> TestResult {
             {
                 let view = owner.runtime_view(&registered);
                 let permit = view
-                    .spell_lane_permit()
+                    .optional_spell_lane_permit()
                     .await
                     .ok_or("current destination lane")?;
                 let actor = admitted.runtime_actor.ok_or("current physical entrant")?;

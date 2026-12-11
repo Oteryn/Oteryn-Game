@@ -16,7 +16,7 @@ const FRIEND: u8 = 61;
 const FRIEND_ACCOUNT: u8 = 60;
 
 pub(super) async fn scenario(h: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession, actor: ExactActorRef, hireling: [u8; 16]) -> TestResult {
+    admitted: AdmittedSession, actor: ExactActorRef, hireling: [u8; 16], case: super::Case) -> TestResult {
     use crate::gameplay_transport::npc_talk::NpcTalkBook;
     use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
     use oteryn_simulation_determinism::SemanticTimeMicros;
@@ -53,6 +53,9 @@ pub(super) async fn scenario(h: &Harness, owner: &ComposedFreshAdmission<'_, '_,
     owner.states.chat.install_npc_talk(Arc::new(NpcTalkBook::default()));
     owner.states.chat.admit(admitted.game_session_id, "Fixture Hero", SemanticTimeMicros::from_micros(1));
     owner.states.chat.set_npc_service(admitted.game_session_id);
+    if matches!(case, super::Case::BankLateSettle | super::Case::BankEnqueueAckLost) {
+        return deposit_with_fault(h, owner, admitted, npc, case).await;
+    }
     let (mut server, stream) = tokio::io::duplex(1 << 20);
     let mut client = Client::new(stream, admitted);
     let client_run = async {
@@ -154,6 +157,97 @@ pub(super) async fn scenario(h: &Harness, owner: &ComposedFreshAdmission<'_, '_,
     Ok(())
 }
 
+async fn deposit_with_fault(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    npc: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+    case: super::Case,
+) -> TestResult {
+    use crate::foundation::{CommandId, CommandRef, MessageType, decode_wire_envelope};
+    use crate::gameplay_transport::connection::{ControlLossResult, ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use crate::gameplay_transport::npc_command::{BANK_CONFIRMATION_SETTLE, BANK_ENQUEUE_ACK_LOST};
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_protocol_oteryn::{ClientCommandValue, encode_client_command, npc_service as wire};
+    use std::{sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Duration};
+    use tokio::sync::Notify;
+
+    let (mut server, stream) = tokio::io::duplex(1 << 20);
+    let mut client = Client::new(stream, admitted);
+    let barrier = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let reached = Arc::new(AtomicBool::new(false));
+    let late = matches!(case, super::Case::BankLateSettle);
+    let serve = async {
+        let serve = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+        let end = if late {
+            BANK_CONFIRMATION_SETTLE.scope(barrier.clone(), serve).await
+        } else {
+            BANK_ENQUEUE_ACK_LOST.scope(Arc::clone(&reached), serve).await
+        };
+        drop(server);
+        end
+    };
+    let delay = async {
+        if late {
+            barrier.0.notified().await;
+            tokio::time::sleep(crate::gameplay_transport::COMMAND_HOLDER_WINDOW).await;
+            barrier.1.notify_one();
+        }
+    };
+    let receive = async {
+        for text in ["hi", "bank", "deposit 10 gold"] {
+            client.talk(npc, text).await?;
+        }
+        let id = client.next_command;
+        let payload = wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
+            npc_actor: npc, text: "yes".into(),
+        }).map_err(debug)?;
+        if late {
+            let result = client.talk(npc, "yes").await?;
+            assert_eq!(result.disposition, wire::NpcIntentDisposition::Ok);
+            client.close().await?;
+        } else {
+            tokio::time::sleep(Duration::from_millis(260)).await;
+            let frame = encode_client_command(admitted.continuity.connection_generation, &ClientCommandValue {
+                command_id: id, command_type: wire::COMMAND_TYPE_NPC_TALK_INTENT, payload: &payload,
+            }).map_err(debug)?;
+            write_frame(&mut client.stream, &frame).await?;
+            loop {
+                match read_frame(&mut client.stream).await {
+                    Ok(frame) => assert_ne!(decode_wire_envelope(&frame).map_err(debug)?.message_type(), MessageType::CommandResult),
+                    Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
+        Ok::<_, Box<dyn std::error::Error>>((id, payload))
+    };
+    let (end, received, ()) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::join!(serve, receive, delay)
+    }).await?;
+    let (id, payload) = received?;
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err(format!("unexpected House Bank transport end {end:?}").into());
+    };
+    if !late {
+        assert!(reached.load(Ordering::Acquire), "the lost response must be from enqueue COMMIT");
+        let reference = CommandRef::new(lost.game_session_id, CommandId::new(id).map_err(debug)?);
+        assert!(owner.states.command_ingress.pending_reconciliation(reference));
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_account_bank_entries").fetch_one(&h.pool).await?, 0);
+        h.root.await_ready().await?;
+        assert_eq!(owner.lose_control_for_cause(lost, Duration::ZERO, None).await, ControlLossResult::Recorded);
+        let (resumed, replay) = super::super::item_mutation_receipt::resume_replay_command(
+            owner, lost, reference, wire::COMMAND_TYPE_NPC_TALK_INTENT, &payload,
+            lost.continuity.server_sequence,
+        ).await?;
+        assert_eq!(resumed.continuity.next_command_id, id + 1);
+        assert_eq!(wire::decode_npc_intent_result(&replay).map_err(debug)?, wire::NpcIntentDisposition::Ok);
+    }
+    assert_eq!(balance(h).await?, 10);
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_account_bank_entries").fetch_one(&h.pool).await?, 1);
+    Ok(())
+}
+
 async fn balance(h: &Harness) -> TestResult<i64> {
     Ok(sqlx::query_scalar("SELECT balance FROM game_account_bank_balances WHERE account_id=(SELECT account_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid) AND world_id=encode($2,'hex')::uuid")
         .bind(id(41).as_slice()).bind(id(42).as_slice()).fetch_one(&h.pool).await?)
@@ -175,7 +269,7 @@ async fn enqueue_pending(h: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>
     // Match the actual confirming command's serialization boundary. The live
     // connection must not race this native seam with a background gameplay
     // write, and its current NPC/Content facts stay held through acceptance.
-    let permit = owner.spell_lane_permit().await.ok_or("native Bank enqueue lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("native Bank enqueue lane")?;
     let runtime = owner.runtime.lock().await;
     let intent = oteryn_protocol_oteryn::npc_service::NpcTalkIntent {
         npc_actor: npc, text: "balance".into(),
@@ -241,9 +335,12 @@ async fn continue_after_resume(h: &Harness, owner: &ComposedFreshAdmission<'_, '
     let missing: i64 = sqlx::query_scalar("SELECT count(*) FROM game_account_bank_operations WHERE transaction_id=encode($1,'hex')::uuid")
         .bind(pending.transaction.as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(missing,0,"stale pending retries cannot produce a money receipt");
-    let completion = owner.root.resume_npc_bank(owner.character,owner.holder,current,pending.command)
-        .await.map_err(debug)?.ok_or("accepted native continuation")?;
-    assert!(matches!(completion.outcome,BankOperationOutcome::Committed(_)));
+    let (outcome, committed) = crate::durability::with_stalled_commit_response(
+        owner.root.resume_npc_bank(owner.character, owner.holder, current, pending.command),
+    ).await;
+    assert!(committed, "PostgreSQL must commit the accepted Bank invocation before ack loss");
+    assert!(matches!(outcome, Err(BankError::Unavailable(crate::durability::DurabilityError::CommitOutcomeUnknown))));
+    super::super::maintain_ready(owner.root).await?;
     assert_eq!(balance(h).await?,4);
     let proof: (String,String) = sqlx::query_as("SELECT c.origin_connection_generation::text,o.source_connection_generation::text \
         FROM game_npc_bank_confirmations c JOIN game_account_bank_operations o USING(operation_occurrence_id) \

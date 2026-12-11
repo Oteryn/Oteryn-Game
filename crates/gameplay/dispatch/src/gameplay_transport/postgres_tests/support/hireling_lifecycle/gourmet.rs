@@ -74,7 +74,10 @@ pub(super) async fn scenario(h:&Harness,owner:&ComposedFreshAdmission<'_,'_,'_>,
     let stored_wire:Vec<u8>=sqlx::query_scalar("SELECT wire_binding FROM game_hireling_gourmet_receipts WHERE food_id=29409")
         .fetch_one(&h.pool).await?;
     let wire:[u8;32]=stored_wire.try_into().map_err(|_|"wire binding")?;
-    assert!(owner.root.read_gourmet_use_receipt(owner.character,fence,first_command,wire).await.map_err(debug)?);
+    let blocker = super::super::lock_character_root(&h.pool).await?;
+    let replay = owner.root.read_gourmet_use_receipt(owner.character,fence,first_command,wire).await;
+    blocker.rollback().await?;
+    assert!(replay.map_err(debug)?);
     let mut changed_wire=wire;changed_wire[0]^=1;
     assert!(matches!(owner.root.read_gourmet_use_receipt(owner.character,fence,first_command,changed_wire).await,Err(ItemUseError::ConflictingCommand)));
 

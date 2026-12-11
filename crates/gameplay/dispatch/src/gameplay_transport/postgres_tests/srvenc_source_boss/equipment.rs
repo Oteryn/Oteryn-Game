@@ -56,7 +56,7 @@ pub(super) async fn settle_lost_expiry(
         VALUES(encode($1,'hex')::uuid,8,encode($2,'hex')::uuid,encode($3,'hex')::uuid,game_character_uuid_v7())")
         .bind(id(41).as_slice()).bind(id(73).as_slice()).bind(id(42).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
-    let permit = owner.spell_lane_permit().await.ok_or("activity spell lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("activity spell lane")?;
     assert!(owner.checkpoint_timed_equipment(actor, session, true).await);
     drop(permit);
     assert!(mana_spent_by_hit(owner, admitted).await? > 0, "the worn ring shields mana");
@@ -158,7 +158,7 @@ pub(super) async fn activity_equipment_clocks_charge_worn_items(
         VALUES(encode($1,'hex')::uuid,7,encode($2,'hex')::uuid,encode($3,'hex')::uuid,game_character_uuid_v7())")
         .bind(id(41).as_slice()).bind(id(72).as_slice()).bind(id(42).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
-    let permit = owner.spell_lane_permit().await.ok_or("activity spell lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("activity spell lane")?;
     assert!(owner.checkpoint_timed_equipment(actor, admitted.game_session_id, true).await);
     drop(permit);
     owner.clock_origin -= std::time::Duration::from_secs(61);
@@ -205,9 +205,22 @@ pub(super) async fn assert_elapsed(
 ) -> TestResult<(i64, i64)> {
     let remaining = remaining_budgets(h).await?;
     let maximum = advanced_ms + i64::try_from(since.elapsed().as_millis())? + 1;
-    for (item, debit) in [("boots", before.0 - remaining.0), ("imbuement", before.1 - remaining.1)] {
-        assert!((advanced_ms..=maximum).contains(&debit), "{item} charged {debit} ms outside {advanced_ms}..={maximum}");
-    }
+    let boots_debit = before.0 - remaining.0;
+    assert!(
+        (advanced_ms..=maximum).contains(&boots_debit),
+        "boots charged {boots_debit} ms outside {advanced_ms}..={maximum}",
+    );
+    // A worn imbuement suspends at its checkpoint interval until the durable debit.
+    let interval = i64::try_from(
+        oteryn_gameplay_items::imbuement::IMBUEMENT_CHECKPOINT_INTERVAL_MS,
+    )?;
+    let minimum = advanced_ms.min(interval);
+    let maximum = maximum.min(interval);
+    let imbuement_debit = before.1 - remaining.1;
+    assert!(
+        (minimum..=maximum).contains(&imbuement_debit),
+        "imbuement charged {imbuement_debit} ms outside {minimum}..={maximum}",
+    );
     Ok(remaining)
 }
 

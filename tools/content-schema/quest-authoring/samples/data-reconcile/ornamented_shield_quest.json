@@ -1,0 +1,81 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.ornamented_shield_quest",
+  "resolutions": [
+    {
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/kv/ornamentedshield",
+      "value": {
+        "item_id": 3083,
+        "count": 1,
+        "charges": 1
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/startup/tables/chest.lua",
+        "line": 1056
+      }
+    },
+    {
+      "hold": "claim_source_data_missing",
+      "target": "canary:reward-claim/kv/ornamentedshield",
+      "value": {
+        "item_id": 3083,
+        "count": 1,
+        "charges": 1
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/startup/tables/chest.lua",
+        "line": 1056
+      }
+    },
+    {
+      "hold": "claim_item_semantics_missing",
+      "target": "canary:reward-claim/quest/pre_u6_0/ornamented_shield/rewards/ornamented_shield",
+      "value": [
+        {
+          "item_id": 3085,
+          "count": 1,
+          "charges": 1
+        },
+        {
+          "item_id": 3048,
+          "count": 1,
+          "charges": 1
+        }
+      ],
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/startup/tables/chest.lua",
+        "line": 1047
+      }
+    },
+    {
+      "hold": "claim_source_data_missing",
+      "target": "canary:reward-claim/quest/pre_u6_0/ornamented_shield/rewards/ornamented_shield",
+      "value": [
+        {
+          "item_id": 3085,
+          "count": 1,
+          "charges": 1
+        },
+        {
+          "item_id": 3048,
+          "count": 1,
+          "charges": 1
+        }
+      ],
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/startup/tables/chest.lua",
+        "line": 1047
+      }
+    }
+  ],
+  "unresolved": []
+}

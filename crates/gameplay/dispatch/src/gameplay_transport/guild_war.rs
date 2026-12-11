@@ -3,6 +3,17 @@ use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::guild_war::{self as wire, GuildWarIntent};
 use sha2::{Digest, Sha256};
 
+pub(super) fn offer_stakes(
+    offers: &[super::capabilities::OfferedCapability],
+    available: bool,
+) -> Vec<super::capabilities::OfferedCapability> {
+    offers
+        .iter()
+        .copied()
+        .filter(|offer| available || offer.id != wire::CAPABILITY_GUILD_WAR_STAKES_V1)
+        .collect()
+}
+
 pub(super) fn owns(kind: u32) -> bool {
     kind == wire::COMMAND_TYPE_GUILD_WAR_INTENT
 }
@@ -41,6 +52,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(intent) = wire::decode_guild_war_intent(payload) else {
             return GuildReply::Rejected;
         };
+        if intent.requires_escrow()
+            && !admitted
+                .continuity
+                .selected_capabilities
+                .contains(wire::CAPABILITY_GUILD_WAR_ESCROW_V1)
+        {
+            return GuildReply::Rejected;
+        }
+        let two_stakes = admitted
+            .continuity
+            .selected_capabilities
+            .contains(wire::CAPABILITY_GUILD_WAR_STAKES_V1);
+        if matches!(intent, GuildWarIntent::DeclareWithStakes { .. }) && !two_stakes {
+            return GuildReply::Rejected;
+        }
         // Hash the canonical intent so equivalent field orderings share a durable receipt.
         let Ok(canonical) = wire::encode_guild_war_intent(&intent) else {
             return GuildReply::Rejected;
@@ -52,8 +78,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let derive =
             |tag: &[u8]| super::npc_trade_command::derived(tag, admitted.game_session_id, id);
         let war = match intent {
-            GuildWarIntent::Declare { .. } => derive(b"oteryn:guild-war:v1"),
-            GuildWarIntent::Accept { war } => war,
+            GuildWarIntent::Declare { .. }
+            | GuildWarIntent::DeclareStaked { .. }
+            | GuildWarIntent::DeclareWithStakes { .. } => derive(b"oteryn:guild-war:v1"),
+            GuildWarIntent::Accept { war }
+            | GuildWarIntent::Refuse { war }
+            | GuildWarIntent::Cancel { war } => war,
         };
         let Some(now) = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -62,6 +92,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return GuildReply::Unavailable;
         };
+        let digest = Sha256::digest(canonical).into();
+        self.retain_house_guild_command(
+            command,
+            fence,
+            super::use_receipt_recovery::HouseGuildCommandReceipt::War { digest, two_stakes },
+        );
         match self
             .root
             .commit_guild_war(
@@ -69,18 +105,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.holder,
                 fence,
                 command,
-                Sha256::digest(canonical).into(),
+                digest,
                 intent,
                 war,
                 now,
+                two_stakes,
             )
             .await
         {
-            Ok(result) => wire::encode_guild_war_result(&result)
-                .map_or(GuildReply::Unavailable, GuildReply::Payload),
-            Err(crate::durability::guild::GuildError::Unavailable(
-                crate::durability::DurabilityError::RootUnavailable,
-            )) => GuildReply::Rejected,
+            Ok(mut result) => {
+                if !two_stakes {
+                    result.stakes = None;
+                }
+                wire::encode_guild_war_result(&result)
+                    .map_or(GuildReply::Unavailable, GuildReply::Payload)
+            }
+            Err(crate::durability::guild::GuildError::Unavailable(error))
+                if error.is_holder_unavailable() =>
+            {
+                GuildReply::Rejected
+            }
             Err(crate::durability::guild::GuildError::Unavailable(_)) => GuildReply::Unavailable,
             Err(_) => GuildReply::Rejected,
         }

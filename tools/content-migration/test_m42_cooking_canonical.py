@@ -1,10 +1,9 @@
 """Unrelated shard edits never authorize a change to a consumed cooking row."""
-import ast
+from contextlib import contextmanager
 import copy
 import json
 from pathlib import Path
 import tempfile
-import types
 import unittest
 from unittest.mock import patch
 import m42_cooking_canonical as tool
@@ -150,31 +149,57 @@ class CanonicalCookingRefresh(unittest.TestCase):
     def snapshot(self, root):
         return {path: (root / path).read_bytes() for path in (tool.PACKET, tool.WITNESS)}
 
-    def test_converter_refreshes_before_first_prey_consumer_and_replays(self):
+    def test_converter_refreshes_before_first_prey_consumer(self):
+        import prey_difficulty
+        import world_project_v2_to_tree as converter
+
+        class ReachedFirstPrey(Exception):
+            pass
+
+        staged_item_registration = converter.staged_item_registration
+
+        @contextmanager
+        def stage_with_stale_witness(root):
+            with staged_item_registration(root) as stage:
+                predecessor = json.loads((stage / tool.QN3_SUCCESSOR).read_bytes())
+                stale_digest = predecessor['source_packet_sha256']
+                self.assertNotEqual(stale_digest, tool.digest((stage / tool.PACKET).read_bytes()))
+                witness_path = stage / tool.WITNESS
+                witness = json.loads(witness_path.read_bytes())
+                witness['source_packet_sha256'] = stale_digest
+                witness_path.write_text(json.dumps(witness))
+                yield stage
+
+        regenerate_prey = prey_difficulty.regenerate
+
+        def first_prey(stage, *, generated):
+            finalise.assert_called_once()
+            packet = (stage / tool.PACKET).read_bytes()
+            witness = json.loads((stage / tool.WITNESS).read_bytes())
+            self.assertEqual(witness['source_packet_sha256'], tool.digest(packet))
+            for descriptor in json.loads(packet)['canonical_inputs']:
+                shard = (stage / descriptor['path']).read_bytes()
+                self.assertEqual(descriptor['sha256'], tool.digest(shard))
+            regenerate_prey(stage, generated=generated)
+            # End at the first Prey consumer, before the registrar publishes its stage.
+            raise ReachedFirstPrey
+
+        with (
+            patch.object(converter, 'staged_item_registration', stage_with_stale_witness),
+            patch.object(converter, 'finalise_item_admissions', wraps=converter.finalise_item_admissions) as finalise,
+            patch.object(prey_difficulty, 'regenerate', side_effect=first_prey),
+            self.assertRaises(ReachedFirstPrey),
+        ):
+            converter.main(register_only=True)
+
+    def test_refresh_replays_exact_packet_and_witness(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             packet, keys, git = self.fixture(root)
-            converter = Path(__file__).with_name('world_project_v2_to_tree.py')
-            tree = ast.parse(converter.read_text())
-            main = next(node for node in tree.body
-                        if isinstance(node, ast.FunctionDef) and node.name == 'main')
-            def call_name(node):
-                return ast.unparse(node.value.func) if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) else None
-            consumer = next(index for index, node in enumerate(main.body)
-                            if call_name(node) == 'prey_difficulty.regenerate')
-            boundary = max(index for index, node in enumerate(main.body[:consumer])
-                           if call_name(node) == 'subprocess.run')
-            prefix = ast.Module(body=main.body[boundary + 1:consumer + 1], type_ignores=[])
-            consumed = []
-            def prey(selected_root):
-                self.assertEqual(selected_root, root)
+            with patch.object(tool.subprocess, 'check_output', side_effect=git):
+                tool.refresh(root)
                 for descriptor in json.loads((root / tool.PACKET).read_bytes())['canonical_inputs']:
                     tool.verify(root, descriptor, keys)
-                consumed.append(True)
-            with patch.object(tool.subprocess, 'check_output', side_effect=git), patch.dict(
-                    'sys.modules', prey_difficulty=types.SimpleNamespace(regenerate=prey)):
-                exec(compile(prefix, str(converter), 'exec'), {'ROOT': root})
-                self.assertEqual(consumed, [True])
                 first = self.snapshot(root)
                 tool.refresh(root)
                 self.assertEqual(self.snapshot(root), first)

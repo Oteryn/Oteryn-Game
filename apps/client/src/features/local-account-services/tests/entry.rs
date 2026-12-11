@@ -57,6 +57,7 @@ fn account_services_selection_uses_separate_scope_and_returns_to_fresh_game_logi
             &client,
             &config,
             CancellationToken::new(),
+            None,
         ))?;
         assert_eq!(authorized.character_id, CHARACTER);
         assert!(!authorized.training_requested);
@@ -240,6 +241,7 @@ fn fresh_services_oauth(coins: bool) -> TestResult {
             &client,
             &config,
             CancellationToken::new(),
+            None,
         ))?;
         mock.runtime
             .block_on(config.device_sessions.sign_out(&client))?;
@@ -247,6 +249,7 @@ fn fresh_services_oauth(coins: bool) -> TestResult {
             &client,
             &config,
             CancellationToken::new(),
+            None,
         ))?;
         let state = mock.authority.lock().map_err(|_| "lock")?;
         assert_eq!(state.effects, u32::from(!coins));

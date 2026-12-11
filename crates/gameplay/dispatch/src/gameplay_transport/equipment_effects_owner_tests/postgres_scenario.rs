@@ -87,9 +87,17 @@ async fn equipment_dispatch_scenario(
     .map_err(debug)?;
     let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
     let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+    let current =
+        crate::durability::fresh_admission::FreshAdmissionStore::from_root(supplied.root.clone())
+            .current_session_at(session)
+            .await?
+            .0;
     if admission.is_none() {
         runtime
             .initialize_first_entry_position(actor)
+            .map_err(debug)?;
+        runtime
+            .bind_attacker_lease(actor, session, current.current_character_lease())
             .map_err(debug)?;
     }
 
@@ -109,16 +117,24 @@ async fn equipment_dispatch_scenario(
     let boot_facts =
         oteryn_gameplay_items::item_ref_admission::generation_item_facts(native, &boot_definition)
             .map_err(debug)?;
-    let current =
-        crate::durability::fresh_admission::FreshAdmissionStore::from_root(supplied.root.clone())
-            .current_session_at(session)
-            .await?
-            .0;
+    let shield = if admission.is_none() {
+        let definition = snapshot(native, "oteryn:item.tibia.i3417", 6)
+            .items
+            .remove(0)
+            .definition;
+        let facts =
+            oteryn_gameplay_items::item_ref_admission::generation_item_facts(native, &definition)
+                .map_err(debug)?;
+        Some((definition, facts))
+    } else {
+        None
+    };
     let f = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
     let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(native);
     let mut items = Vec::new();
     for (ordinal, definition) in [backpack_definition, boot_definition]
         .into_iter()
+        .chain(shield.as_ref().map(|(definition, _)| definition.clone()))
         .enumerate()
     {
         use crate::durability::item_mint::{
@@ -172,25 +188,35 @@ async fn equipment_dispatch_scenario(
         };
         items.push(minted.item_instance_id);
     }
-    let [backpack_item, boot_item] = items[..] else {
-        return Err("two minted items".into());
+    let [backpack_item, boot_item, extra_items @ ..] = items.as_slice() else {
+        return Err("missing minted equipment fixture".into());
     };
     for (command_id, item, destination, facts, backpack) in [
         (
             1,
-            backpack_item,
+            *backpack_item,
             crate::durability::item_transfer::ItemTransferDestination::ContainerSlot,
             backpack_facts.clone(),
             None,
         ),
         (
             2,
-            boot_item,
+            *boot_item,
             crate::durability::item_transfer::ItemTransferDestination::MainBackpack,
             boot_facts,
-            Some(backpack_facts),
+            Some(backpack_facts.clone()),
         ),
-    ] {
+    ]
+    .into_iter()
+    .chain(shield.zip(extra_items.first()).map(|((_, facts), item)| {
+        (
+            3,
+            *item,
+            crate::durability::item_transfer::ItemTransferDestination::MainBackpack,
+            facts,
+            Some(backpack_facts),
+        )
+    })) {
         let request = crate::durability::item_transfer::ItemTransferRequest {
             weight_generation_digest: native.source_digest(),
             command: crate::foundation::CommandRef::new(
@@ -291,12 +317,18 @@ async fn equipment_dispatch_scenario(
     };
     if let Some(equipped) = admission {
         super::first_entry_tests::assert_first_entry(
-            &owner, actor, boot_item, request, equipped, &drunk, &facts,
+            &owner, actor, *boot_item, request, equipped, &drunk, &facts,
         )
         .await
     } else {
         super::committed_moves_tests::assert_committed_moves(
-            &owner, actor, boot_item, f, &drunk, &facts,
+            &owner,
+            actor,
+            *boot_item,
+            *extra_items.first().ok_or("missing shield")?,
+            f,
+            &drunk,
+            &facts,
         )
         .await
     }

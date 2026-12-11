@@ -87,6 +87,8 @@ mod paid_step_tests;
 mod per_use_reward;
 pub mod personal_trial;
 pub mod phase;
+#[cfg(test)]
+mod quarry_survey_tests;
 mod questpc7_compat;
 #[cfg(test)]
 mod scripted_teleport_tests;
@@ -814,6 +816,16 @@ pub fn embedded_callbacks() -> Result<&'static [Callback], String> {
 }
 
 fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
+    load_callback_documents(
+        crate::r4_entries::R4_WORLD_CALLBACKS,
+        crate::r4_entries::R4_NATIVE_COUNTERPARTS,
+    )
+}
+
+fn load_callback_documents(
+    entries: &[(&str, &str)],
+    counterpart_entries: &[(&str, &str)],
+) -> Result<Vec<Callback>, String> {
     let mut callbacks = parse(EMBEDDED)?;
     callbacks.extend(parse(
         &serde_json::json!({"schema":1,"callbacks":[court_warlock::callback()?]}).to_string(),
@@ -838,6 +850,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/children-grease.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/cradle-of-monsters.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/cwdoor-world-routes.json"
@@ -971,6 +986,18 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/step-in-transitions.json"
     ))?);
+    callbacks.extend(parse_with_provenance(
+        include_str!("../../../../../content/quests/world-callbacks/lantern-standard.json"),
+        true,
+    )?);
+    callbacks.extend(parse_with_provenance(
+        include_str!("../../../../../content/quests/world-callbacks/quarry-survey.json"),
+        true,
+    )?);
+    callbacks.extend(parse_with_provenance(
+        include_str!("../../../../../content/quests/world-callbacks/windward-survey.json"),
+        true,
+    )?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"
     ))?);
@@ -990,6 +1017,10 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/unnatural-selection-journey.json"
     ))?);
+    callbacks.extend(parse_with_provenance(
+        include_str!("../../../../../content/quests/world-callbacks/courtyard-sightline.json"),
+        true,
+    )?);
     callbacks.extend(super::carried_step::callbacks());
     callbacks.extend(super::children_puzzle::callbacks());
     callbacks.extend(super::shared_switches::callbacks());
@@ -1047,14 +1078,30 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     if callbacks.len() > MAX_RUNTIME_CALLBACKS {
         return Err("callback bounds including djinn access".into());
     }
-    counterparts::apply(&mut callbacks)?;
     callbacks.extend(
         coffin_variants
             .into_iter()
             .filter(|callback| super::in_runtime_scope(&callback.quest)),
     );
     callbacks.extend(parse(spike_mound::DOCUMENT)?);
-    validate_registry(&callbacks)?;
+    let shared_count = callbacks.len();
+    for (name, text) in entries {
+        let added = parse(text).map_err(|error| format!("{name}: {error}"))?;
+        if callbacks.len() + added.len() > MAX_EMBEDDED_CALLBACKS {
+            return Err(format!("{name}: callback runtime registry bounds"));
+        }
+        if added
+            .iter()
+            .any(|callback| !super::in_runtime_scope(&callback.quest))
+        {
+            return Err(format!("{name}: callback outside runtime scope"));
+        }
+        callbacks.extend(added);
+    }
+    counterparts::apply(&mut callbacks, counterpart_entries)?;
+    for (index, callback) in callbacks.iter().enumerate().skip(shared_count) {
+        validate_entry_ownership(callback, callbacks[..index].iter())?;
+    }
     callbacks.sort_by(|left, right| left.key.cmp(&right.key));
     Ok(callbacks)
 }
@@ -1081,6 +1128,89 @@ fn validate_definition_targets(callbacks: &[Callback]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn validate_entry_ownership<'a>(
+    callback: &Callback,
+    peers: impl Iterator<Item = &'a Callback>,
+) -> Result<(), String> {
+    for peer in peers {
+        let same_mount = callback
+            .effects
+            .mount_reward
+            .as_ref()
+            .is_some_and(|reward| {
+                peer.effects
+                    .mount_reward
+                    .as_ref()
+                    .is_some_and(|other| reward.mount == other.mount)
+            });
+        let same_outfit = callback
+            .effects
+            .outfit_reward
+            .as_ref()
+            .is_some_and(|reward| {
+                peer.effects
+                    .outfit_reward
+                    .as_ref()
+                    .is_some_and(|other| reward == other)
+            });
+        if callback.key == peer.key
+            || same_mount
+            || same_outfit
+            || (callback.trigger == peer.trigger
+                && selectors_share_event(&callback.selector, &peer.selector))
+        {
+            return Err(format!(
+                "callback {} conflicts with {}",
+                callback.key, peer.key
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn selectors_share_event(left: &Selector, right: &Selector) -> bool {
+    let compatible = |a: Option<u16>, b: Option<u16>| a.is_none() || b.is_none() || a == b;
+    let shared_legacy_anchor = (left.unique.is_some() && left.unique == right.unique)
+        || (left.action.is_some() && left.action == right.action)
+        || (left.position.is_some() && right.position.is_some());
+    left.native
+        .as_ref()
+        .is_some_and(|native| native_shares_event(native, right))
+        || right
+            .native
+            .as_ref()
+            .is_some_and(|native| native_shares_event(native, left))
+        || (shared_legacy_anchor
+            && compatible(left.unique, right.unique)
+            && compatible(left.action, right.action)
+            && compatible(left.ordinal, right.ordinal)
+            && compatible(left.appearance, right.appearance)
+            && (left.position.is_none()
+                || right.position.is_none()
+                || left
+                    .position
+                    .into_iter()
+                    .chain(left.position_aliases.iter().copied())
+                    .any(|position| right.matches_position(position))))
+}
+
+fn native_shares_event(native: &NativeSelector, selector: &Selector) -> bool {
+    selector
+        .native
+        .as_ref()
+        .is_some_and(|other| native.position == other.position && native.ordinal == other.ordinal)
+        || (selector.unique.is_none()
+            && selector.action.is_none()
+            && selector.position.is_some()
+            && selector.matches_position(native.position)
+            && selector
+                .ordinal
+                .is_none_or(|ordinal| ordinal == u16::from(native.ordinal))
+            && selector
+                .appearance
+                .is_none_or(|appearance| appearance == native.appearance))
 }
 
 fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
@@ -2078,6 +2208,59 @@ mod scene_tests;
 #[cfg(test)]
 mod tests {
     #[test]
+    fn r4a2_world_documents_extend_the_shared_registry() -> Result<(), String> {
+        let shared = load_callback_documents(&[], &[])?;
+        let original = shared
+            .iter()
+            .find(|callback| callback.key.ends_with("/postman-folda-mailbox"))
+            .ok_or("shared callback")?;
+        let wire = |callback: &Callback| {
+            serde_json::json!({"schema": 1, "callbacks": [callback]}).to_string()
+        };
+        let mut added = original.clone();
+        added.key.push_str("-test-entry");
+        added.selector.action = Some(42);
+        let collision = wire(&added);
+        added.selector.action = original.selector.action;
+        added
+            .selector
+            .native
+            .as_mut()
+            .ok_or("native selector")?
+            .position
+            .x = 1;
+        let valid = wire(&added);
+        let loaded = load_callback_documents(&[("fixture.json", &valid)], &[])?;
+        assert_eq!(loaded.len(), shared.len() + 1);
+        assert!(loaded.contains(&added));
+        assert!(loaded.contains(original));
+
+        parse(&collision)?;
+        let error = load_callback_documents(&[("collision.json", &collision)], &[])
+            .err()
+            .ok_or("duplicate placement was admitted")?;
+        assert!(error.contains("conflicts with"), "{error}");
+
+        let duplicate = wire(original);
+        for bad in [
+            "{",
+            r#"{"schema":2,"callbacks":[]}"#,
+            r#"{"schema":1,"callbacks":[],"extra":true}"#,
+            &duplicate,
+        ] {
+            assert!(
+                load_callback_documents(&[("bad.json", bad)], &[]).is_err(),
+                "{bad}"
+            );
+        }
+        assert!(
+            load_callback_documents(&[("first.json", &valid), ("second.json", &valid)], &[])
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
     fn life_ring_cache_mounts_a_completing_container_claim() -> Result<(), String> {
         let callbacks = super::load()?;
         let cache = callbacks
@@ -2983,6 +3166,10 @@ mod tests {
         let source = include_str!("../../../../../content/quests/authored-world-callbacks.json");
         assert!(parse(source).is_err());
         parse_with_provenance(source, true)?;
+        let lantern =
+            include_str!("../../../../../content/quests/world-callbacks/lantern-standard.json");
+        assert!(parse(lantern).is_err());
+        parse_with_provenance(lantern, true)?;
         let mut value: serde_json::Value =
             serde_json::from_str(source).map_err(|e| e.to_string())?;
         value["callbacks"][0]["key"] = "oteryn:quest-callback/source-masquerade".into();

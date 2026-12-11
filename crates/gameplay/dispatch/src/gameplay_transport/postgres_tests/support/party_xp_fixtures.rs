@@ -30,6 +30,7 @@ const REAL_SWING_PASSES: u32 = 256;
 #[derive(Clone, Copy)]
 pub(super) enum Case {
     Stamina,
+    ClientStamina,
     Offence,
     Shared,
     Modifiers,
@@ -82,6 +83,8 @@ pub(super) enum Case {
     ForgeBoostedExhausted,
     ForgeBoostedExhaustedDoubleLoot,
     ForgeDuplexRetry,
+    DoubleExperience,
+    EventModifiers,
 }
 
 impl Case {
@@ -194,30 +197,34 @@ async fn scenario(
     let forge_boosted_exhausted = matches!(
         case, Case::ForgeBoostedExhausted | Case::ForgeBoostedExhaustedDoubleLoot
     );
-    let loot_rate = match case {
-        Case::ForgeDoubleLoot | Case::ForgeBoostedExhaustedDoubleLoot => Some(200),
-        Case::ForgeReducedLoot => Some(1),
+    let event_modifiers = matches!(case, Case::EventModifiers);
+    let double_experience = matches!(case, Case::DoubleExperience);
+    let event_rate = match case {
+        Case::DoubleExperience | Case::EventModifiers => Some(("exprate", 200)),
+        Case::ForgeDoubleLoot | Case::ForgeBoostedExhaustedDoubleLoot => Some(("lootrate", 200)),
+        Case::ForgeReducedLoot => Some(("lootrate", 1)),
         _ => None,
     };
-    let _forge_clock = loot_rate
-        .map(|rate| {
+    let _event_clock = event_rate
+        .map(|(kind, rate)| {
             use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
 
             let schedule = Schedule::parse(&format!(
-                r#"{{"events":[{{"name":"forge-loot","startdate":"01/01/2030",
-                    "enddate":"01/02/2030","ingame":{{"lootrate":{rate}}}}}]}}"#
+                r#"{{"events":[{{"name":"party-xp-test","startdate":"01/01/2030",
+                    "enddate":"01/02/2030","ingame":{{"{kind}":{rate}}}}}]}}"#
             ))
             .map_err(debug)?;
             Ok::<_, String>(test_clock::set(schedule, 1_893_456_000))
         })
         .transpose()?;
     let case = match case {
+        Case::EventModifiers => Case::Modifiers,
         Case::ForgeDoubleLoot
         | Case::ForgeReducedLoot
         | Case::ForgeBoostedExhausted
         | Case::ForgeBoostedExhaustedDoubleLoot
         | Case::ForgeDuplexRetry => Case::ForgeReplay,
-        Case::T94 => Case::Shared,
+        Case::T94 | Case::DoubleExperience => Case::Shared,
         Case::CharmCarnage
         | Case::TaskBoardParty
         | Case::TaskBoardUnbound
@@ -595,8 +602,10 @@ async fn scenario(
     if matches!(case, Case::SoulWarTerminal) {
         return super::soul_war_fixtures::terminal_expiry_case(&owner, &h.pool, &players).await;
     }
-    if matches!(case, Case::Stamina) {
-        return super::hunting_stamina_fixtures::qualify(&mut owner, h, &players).await;
+    if matches!(case, Case::Stamina | Case::ClientStamina) {
+        return super::hunting_stamina_fixtures::qualify(
+            &mut owner, h, &players, matches!(case, Case::ClientStamina),
+        ).await;
     }
     if matches!(case, Case::CharmSecondary) {
         return super::all_charms_secondary_fixtures::qualify(&mut owner, h, &players).await;
@@ -642,7 +651,7 @@ async fn scenario(
         return super::srx2_charm_consumers_fixtures::carnage(&mut owner, h, &players).await;
     }
     if matches!(case, Case::Offence) {
-        return super::equipped_offence_fixtures::qualify(&mut owner, h, &players).await;
+        return super::equipped_offence_fixtures::qualify(&owner, h, &players).await;
     }
     owner
         .states
@@ -774,6 +783,10 @@ async fn scenario(
     }
     if t94_case {
         t94::prepare(h, &recovery, world, first_id, second_id).await?;
+    }
+    if event_modifiers {
+        sqlx::query("INSERT INTO game_character_store_xp_boosts(operation_id,character_id,world_id,starts_at,expires_at,percent) VALUES(game_character_uuid_v7(),encode($1,'hex')::uuid,encode($2,'hex')::uuid,game_daily_effect_now(),game_daily_effect_now()+interval '5 minutes',50)")
+            .bind(second_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
     }
     if matches!(case, Case::Modifiers) {
         for (index, kind) in [(0, 1_u8), (1, 3_u8)] {
@@ -1495,7 +1508,7 @@ async fn scenario(
                 _ => return Err("queued kill".into()),
             }
         };
-        let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
         let entry = taken.entry().ok_or("entry")?;
         if case.forge() {
             forge_replay = Some(entry.clone());
@@ -1509,11 +1522,11 @@ async fn scenario(
         let retained_dust = super::forge_creature_fixtures::ledger(h).await?;
         let (a, b) = join_two(
             async {
-                let permit=owner.spell_lane_permit().await.ok_or(crate::durability::character_progression::CharacterProgressionError::AuthorityRejected)?;
+                let permit=owner.optional_spell_lane_permit().await.ok_or(crate::durability::character_progression::CharacterProgressionError::AuthorityRejected)?;
                 owner.settle_party_experience(&permit,entry).await.map(drop)
             },
             async {
-                let permit=owner.spell_lane_permit().await.ok_or(crate::durability::character_progression::CharacterProgressionError::AuthorityRejected)?;
+                let permit=owner.optional_spell_lane_permit().await.ok_or(crate::durability::character_progression::CharacterProgressionError::AuthorityRejected)?;
                 owner.settle_party_experience(&permit,entry).await.map(drop)
             },
         )
@@ -1662,7 +1675,14 @@ async fn scenario(
         .map(|r| r.1)
         .sum::<i64>();
     // Every Character here is level 1: the Global low-level bonus (+100%) doubles each award.
-    if matches!(case, Case::Inactive) {
+    if event_modifiers {
+        // The second member's neutral share is 3. Apply 40% Prey, then
+        // 50% Store and 100% low-level bonuses, add 2 event XP and halve for stamina.
+        assert_eq!((first_award, second_award), (8, 6));
+    } else if double_experience {
+        // The event share rounds to 7 before the low-level bonus adds the neutral share of 4.
+        assert_eq!((first_award, second_award), (11, 11));
+    } else if matches!(case, Case::Inactive) {
         assert_eq!((first_award, second_award), (10, 0));
     } else if matches!(case, Case::Concurrent) {
         assert_eq!((first_award, second_award), (22, 22));

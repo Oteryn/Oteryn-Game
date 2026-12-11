@@ -35,7 +35,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
-        let _permit = self.spell_lane_permit().await?;
+        let _permit = self.optional_spell_lane_permit().await?;
         {
             let runtime = self.runtime.lock().await;
             if !super::battle_instinct_status::actor_is_current(&runtime, admitted) {
@@ -111,7 +111,7 @@ fn encode_snapshot(
     marks.sort_by(|left, right| left.key.cmp(&right.key));
     PersonalMapMarks(marks).encode()
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use crate::durability::quest_state::{PersonalQuestMapMark, QuestMapMarksSnapshot};

@@ -527,3 +527,28 @@ fn every_stage_preserves_first_failure_and_r4_preview_can_match() -> Result<(), 
     assert!(Policy::parse(&text.replace("2027-01-01T00:00:00Z", "2025-01-01T00:00:00Z")).is_err());
     Ok(())
 }
+
+#[test]
+fn r4_query_dry_run_still_requires_approval() -> Result<(), WireError> {
+    let mut query = request()?;
+    query.dry_run = true;
+    query.risk_class = RiskClass::R4;
+    query.actor.step_up_at = Some(query.issued_at.clone());
+    query.reason = Some(Reason {
+        code: "TEST".into(),
+        text: "R4 query control".into(),
+        ticket_ref: None,
+    });
+    let op = Operation::AdminPolicyGet;
+    let mut policy = policy()?;
+    policy
+        .operations
+        .get_mut(op.name())
+        .ok_or("query policy")?
+        .min_risk_class = RiskClass::R4;
+    assert_eq!(
+        verifier::authorize(&query, &policy, op, &Evidence::default(), NOW),
+        Err(E::AdmControlMissing)
+    );
+    Ok(())
+}

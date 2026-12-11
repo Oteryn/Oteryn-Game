@@ -137,12 +137,19 @@ async fn receipt(
     command: u64,
     wire: [u8; 32],
 ) -> Result<bool> {
-    let row = sqlx::query("SELECT wire_binding,character_id=encode($3,'hex')::uuid AS same_character \
-        FROM game_hireling_gourmet_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
-        .bind(fence.game_session_id.as_bytes().as_slice()).bind(command.to_string())
-        .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(connection).await?;
-    let Some(row) = row else { return Ok(false) };
-    if !row.try_get::<bool, _>("same_character")?
+    let command = crate::foundation::CommandRef::new(
+        fence.game_session_id,
+        crate::foundation::CommandId::new(command).map_err(|_| ItemUseError::InvalidInput)?,
+    );
+    let receipt = super::super::db::read_command_receipt(
+        connection,
+        "SELECT wire_binding,uuid_send(character_id) AS character FROM game_hireling_gourmet_receipts
+         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+        command,
+        fence.character_id,
+    ).await?;
+    let Some((matches_character, row)) = receipt else { return Ok(false) };
+    if !matches_character
         || row.try_get::<Vec<u8>, _>("wire_binding")?.as_slice() != wire
     {
         return Err(ItemUseError::ConflictingCommand);
@@ -168,11 +175,13 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
-            // Serialize a historical read behind a possibly ambiguous native
-            // writer; this lock grants no new current-session write authority.
-            sqlx::query("SELECT character_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
-                .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
-            let result=receipt(&mut tx,&fence,command,wire).await;
+            let mut result=receipt(&mut tx,&fence,command,wire).await;
+            if matches!(result, Ok(false)) {
+                // Prove absence after any in-flight writer stops holding the root.
+                sqlx::query("SELECT character_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
+                    .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
+                result=receipt(&mut tx,&fence,command,wire).await;
+            }
             commit_semantic_read(tx,deadline).await?;
             Ok(result)
         })).await?

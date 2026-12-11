@@ -31,10 +31,17 @@ pub enum Operation {
     FriendRevoke = 16,
     FriendsQuery = 17,
     FriendReject = 18,
+    FriendDisclosure = 19,
+    FriendGroup = 20,
+    FriendInvitationBlock = 21,
+    FriendPublicMain = 22,
 }
 impl Operation {
     pub fn is_query(self) -> bool {
-        matches!(self, Self::Query | Self::FriendsQuery)
+        matches!(
+            self,
+            Self::Query | Self::FriendsQuery | Self::FriendPublicMain
+        )
     }
     pub fn is_account(self) -> bool {
         matches!(
@@ -45,7 +52,31 @@ impl Operation {
                 | Self::FriendRevoke
                 | Self::FriendsQuery
                 | Self::FriendReject
+                | Self::FriendDisclosure
+                | Self::FriendGroup
+                | Self::FriendInvitationBlock
+                | Self::FriendPublicMain
         )
+    }
+
+    /// Validate the settings shared by the wire and durable owner.
+    pub fn valid_friend_setting(self, number: u64, text: Option<&str>, groups: &[u8]) -> bool {
+        match self {
+            Self::FriendDisclosure => {
+                number <= 1
+                    && text.is_none()
+                    && groups.iter().enumerate().all(|(index, group)| {
+                        (1..=3).contains(group) && !groups[..index].contains(group)
+                    })
+            }
+            Self::FriendGroup => {
+                (1..=i64::MAX as u64).contains(&number)
+                    && text.is_none()
+                    && matches!(groups, [1..=3])
+            }
+            Self::FriendInvitationBlock => number <= 1 && text.is_some() && groups.is_empty(),
+            _ => true,
+        }
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,7 +101,10 @@ pub fn encode_request(request: &Request) -> Result<(u32, Vec<u8>), Error> {
         | Operation::GroupRemove
         | Operation::MainCharacter
         | Operation::FriendInvite
-        | Operation::FriendRevoke => COMMAND_TYPE_VIP_LIST,
+        | Operation::FriendRevoke
+        | Operation::FriendDisclosure
+        | Operation::FriendGroup
+        | Operation::FriendInvitationBlock => COMMAND_TYPE_VIP_LIST,
         Operation::Accept
         | Operation::Reject
         | Operation::Revoke
@@ -78,15 +112,18 @@ pub fn encode_request(request: &Request) -> Result<(u32, Vec<u8>), Error> {
         | Operation::Status
         | Operation::FriendAccept
         | Operation::FriendReject => COMMAND_TYPE_VIP_CONSENT,
-        Operation::Query | Operation::FriendsQuery => COMMAND_TYPE_VIP_QUERY,
+        Operation::Query | Operation::FriendsQuery | Operation::FriendPublicMain => {
+            COMMAND_TYPE_VIP_QUERY
+        }
     };
     let mut out = Vec::new();
     push_varint_field(&mut out, 1, request.operation as u64);
     match request.operation {
-        Operation::Add | Operation::GroupAdd | Operation::FriendInvite => {
-            push_message_field(&mut out, 3, request.text.as_bytes())
-        }
-        Operation::GroupRename => {
+        Operation::Add
+        | Operation::GroupAdd
+        | Operation::FriendInvite
+        | Operation::FriendPublicMain => push_message_field(&mut out, 3, request.text.as_bytes()),
+        Operation::GroupRename | Operation::FriendInvitationBlock => {
             push_varint_field(&mut out, 2, request.number);
             push_message_field(&mut out, 3, request.text.as_bytes());
         }
@@ -95,6 +132,12 @@ pub fn encode_request(request: &Request) -> Result<(u32, Vec<u8>), Error> {
             push_message_field(&mut out, 3, request.text.as_bytes());
             push_varint_field(&mut out, 4, u64::from(request.icon));
             push_varint_field(&mut out, 5, u64::from(request.notify));
+            for group in &request.groups {
+                push_varint_field(&mut out, 6, u64::from(*group));
+            }
+        }
+        Operation::FriendDisclosure | Operation::FriendGroup => {
+            push_varint_field(&mut out, 2, request.number);
             for group in &request.groups {
                 push_varint_field(&mut out, 6, u64::from(*group));
             }
@@ -235,18 +278,31 @@ pub fn decode_request(command_type: u32, bytes: &[u8]) -> Result<Request, Error>
         (48, 16) => Operation::FriendRevoke,
         (50, 17) => Operation::FriendsQuery,
         (49, 18) => Operation::FriendReject,
+        (48, 19) => Operation::FriendDisclosure,
+        (48, 20) => Operation::FriendGroup,
+        (48, 21) => Operation::FriendInvitationBlock,
+        (50, 22) => Operation::FriendPublicMain,
         _ => return Err(Error::Malformed),
     };
     let has_number = number.is_some();
     let has_text = text.is_some();
     let allowed = match operation {
-        Operation::Add | Operation::GroupAdd | Operation::FriendInvite => {
+        Operation::Add
+        | Operation::GroupAdd
+        | Operation::FriendInvite
+        | Operation::FriendPublicMain => {
             !has_number && has_text && icon.is_none() && notify.is_none() && groups.is_empty()
         }
         Operation::GroupRename => {
             has_number && has_text && icon.is_none() && notify.is_none() && groups.is_empty()
         }
         Operation::Edit => has_number && has_text,
+        Operation::FriendDisclosure | Operation::FriendGroup | Operation::FriendInvitationBlock => {
+            has_number
+                && icon.is_none()
+                && notify.is_none()
+                && operation.valid_friend_setting(number.unwrap_or(0), text.as_deref(), &groups)
+        }
         Operation::MainCharacter => {
             !has_number && !has_text && icon.is_none() && notify.is_none() && groups.is_empty()
         }

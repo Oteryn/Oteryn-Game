@@ -178,6 +178,18 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 return Err(Stage("drain_kill_rewards"));
             }
         }
+        // Read the exact fenced pad roster before acquiring either scope
+        // lane. The owner turn below rechecks the actors and their content.
+        let boss_pad_prefix =
+            if let (Some(wire), Some(definition)) = (boss_pad_wire, boss_definition.as_ref()) {
+                match source_view.qualify_source_pad_prefix(definition, &request, wire).await
+                    .map_err(|_| Stage("qualify_source_pad_prefix"))? {
+                    Ok(prefix) => prefix,
+                    Err(reason) => return refuse(reason),
+                }
+            } else {
+                None
+            };
         // Shared-XP settlement acquires its lane before recipient revisions.
         // Both scope lanes must precede every participant slot here as well.
         let source_first = ScopeKey::new(source.scope, source.generation)
@@ -246,12 +258,24 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         };
         from.owner_fence().map_err(|_| Stage("source_owner_fence"))?;
         to.owner_fence().map_err(|_| Stage("destination_owner_fence"))?;
+        if from.binding().runtime_scope() != source.scope
+            || from.binding().scope_generation().get() != source.generation
+            || to.binding().runtime_scope() != destination.scope
+            || to.binding().scope_generation().get() != destination.generation
+        {
+            return refuse(ActivityRefusal::AuthorityRejected);
+        }
         let actual_pin = ActivityContentPin {
             coordinate_frame_digest: to.content_pin().frame_binding_digest(),
             map_revision_digest: to.map_revision_digest(),
             server_artifact_digest: to.content_pin().server_artifact_digest(),
         };
-        if request.destination_content != actual_pin {
+        let current_origin_pin = ActivityContentPin {
+            coordinate_frame_digest: from.content_pin().frame_binding_digest(),
+            map_revision_digest: from.map_revision_digest(),
+            server_artifact_digest: from.content_pin().server_artifact_digest(),
+        };
+        if request.destination_content != actual_pin || (boss_room && origin_pin != current_origin_pin) {
             return refuse(ActivityRefusal::ContentChanged);
         }
         if boss_definition
@@ -263,6 +287,13 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         let doors = destination.door.lock().await;
         let mut spells = source.states.spell_states.lock().await;
         let mut destination_spells = destination.states.spell_states.lock().await;
+        if boss_pad_prefix.is_some()
+            && !boss_definition.as_ref().is_some_and(|definition| {
+                Self::source_pad_roster_current(&from, definition, &request.participants)
+            })
+        {
+            return refuse(ActivityRefusal::Position);
+        }
         for (ordinal, participant) in request.participants.iter_mut().enumerate() {
             let Some(admitted) = self
                 .activity_runtimes
@@ -386,38 +417,35 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             sources.push(admitted);
             debug_assert_eq!(sources.len(), ordinal + 1);
         }
-        // Native membership and both owner lanes are frozen before source
-        // onUseExtra. Reconstruct authored pad order inside the checked reader;
-        // Character sorting above remains solely the durable lock order.
-        let boss_pad_prefix =
-            if let (Some(wire), Some(definition)) = (boss_pad_wire, boss_definition.as_ref()) {
-                match source_view
-                    .qualify_source_pad_prefix(&from, &to, definition, &request, wire)
-                    .await
-                    .map_err(|_| Stage("qualify_source_pad_prefix"))?
-                {
-                    Ok(Some(prefix)) => {
-                        if let Some(reason) = source_view
-                            .apply_source_pad_prefix(
-                                &mut from,
-                                &mut spells,
-                                &to,
-                                &mut destination_spells,
-                                &prefix,
-                            )
-                            .await
-                            .map_err(|_| Stage("apply_source_pad_prefix"))?
-                        {
-                            return refuse(reason);
-                        }
-                        Some(prefix)
-                    }
-                    Ok(None) => None,
-                    Err(reason) => return refuse(reason),
-                }
-            } else {
-                None
-            };
+        if boss_pad_prefix.is_some()
+            && to
+                .positioned_actor_census()
+                .map_err(|_| Stage("destination_actor_census"))?
+                .iter()
+                .any(|(_, _, session)| session.is_some())
+        {
+            return refuse(ActivityRefusal::NoCapacity);
+        }
+        if boss_pad_prefix.as_ref().and_then(|prefix| prefix.reset_epoch()).is_some_and(|epoch| {
+            epoch != source_view.reset_epoch
+                || from.daily_boost().is_some_and(|choice| choice.reset_epoch > epoch)
+        }) {
+            return refuse(ActivityRefusal::ContentChanged);
+        }
+        if let Some(prefix) = &boss_pad_prefix
+            && let Some(reason) = source_view
+                .apply_source_pad_prefix(
+                    &mut from,
+                    &mut spells,
+                    &to,
+                    &mut destination_spells,
+                    prefix,
+                )
+                .await
+                .map_err(|_| Stage("apply_source_pad_prefix"))?
+        {
+            return refuse(reason);
+        }
         // Acquire the leaf registry guard before extracting owned state; no
         // fallible registry acquisition or await remains before retention.
         let (mut attack, mut destination_attack) = if source_first {

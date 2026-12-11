@@ -1,0 +1,48 @@
+{
+  "abilities": [
+    {
+      "identity": {
+        "key": "oteryn:ability.creature.lionet.attack-3",
+        "revision": "definition-r1"
+      },
+      "kind": "spell",
+      "effects": [
+        {
+          "family": "Effect",
+          "key": "oteryn:effect.creature.lionet.attack-3",
+          "revision": "definition-r1"
+        }
+      ],
+      "range_tiles": 0,
+      "needs_target": false,
+      "needs_direction": false
+    }
+  ],
+  "effects": [
+    {
+      "identity": {
+        "key": "oteryn:effect.creature.lionet.attack-3",
+        "revision": "definition-r1"
+      },
+      "operation": "heal",
+      "damage_type": "healing",
+      "formula": {
+        "family": "Formula",
+        "key": "oteryn:formula.creature.lionet.attack-3",
+        "revision": "definition-r1"
+      }
+    }
+  ],
+  "formulas": [
+    {
+      "identity": {
+        "key": "oteryn:formula.creature.lionet.attack-3",
+        "revision": "definition-r1"
+      },
+      "kind": "caster_magnitude"
+    }
+  ],
+  "documents": [],
+  "items": [],
+  "loot_tables": []
+}

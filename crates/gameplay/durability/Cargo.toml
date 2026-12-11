@@ -27,6 +27,7 @@ oteryn-gameplay-world-change = { version = "=0.1.0", path = "../world-change" }
 oteryn-gameplay-housing = { version = "=0.1.0", path = "../housing" }
 base64.workspace = true
 ed25519-dalek.workspace = true
+oteryn-admin-contracts = { version = "=0.1.0", path = "../../admin/contracts" }
 oteryn-error-codes = { version = "=0.1.0", path = "../../error-codes" }
 oteryn-gameplay-admission-evidence = { version = "=0.1.0", path = "../admission-evidence" }
 oteryn-gameplay-character-recovery-fence = { version = "=0.1.0", path = "../character-recovery-fence" }
@@ -41,6 +42,7 @@ oteryn-task-supervisor = { version = "=0.1.0", path = "../../task-supervisor" }
 oteryn-world-bundle = { version = "=0.1.0", path = "../../world-bundle" }
 prost.workspace = true
 serde = { workspace = true, features = ["derive"] }
+serde_jcs = "=0.4.0"
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
 sqlx.workspace = true
@@ -51,6 +53,8 @@ oteryn-gameplay-entities = { version = "=0.1.0", path = "../entities", features 
 oteryn-gameplay-foundation = { version = "=0.1.0", path = "../foundation", features = ["test-support"] }
 oteryn-gameplay-content = { version = "=0.1.0", path = "../content", features = ["test-support"] }
 oteryn-gameplay-quests = { version = "=0.1.0", path = "../quests", features = ["test-support"] }
+
+tokio = { workspace = true, features = ["macros", "test-util"] }
 
 [lints]
 workspace = true

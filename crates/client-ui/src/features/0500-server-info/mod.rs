@@ -3,7 +3,7 @@ pub mod protocol;
 mod state;
 pub use oteryn_client_runtime::server_info::*;
 pub use protocol::{apply_result, request};
-pub use state::Panel;
+pub use state::{Panel, QuestTitleRefresh};
 #[cfg(test)]
 mod tests;
 

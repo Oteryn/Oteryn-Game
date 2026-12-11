@@ -3,6 +3,7 @@ use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection:
 use crate::content::creature_reward::CreatureRewardTable;
 use crate::content::native_gameplay::NativeCosmeticsView;
 use crate::domain::appearance::{AppearanceContent, EarnedCosmetic, Sex, UnlockFact};
+use crate::durability::command_replay::ReceiptKey;
 use crate::durability::house_podium::{HousePodiumDisplayOptions, HousePodiumRefusal, HousePodiumSet};
 use crate::durability::house_scope_handoff::HouseId;
 use oteryn_gameplay_housing::house_podium::PodiumContent;
@@ -91,6 +92,7 @@ macro_rules! authority_methods {
             &self,
             _: $crate::gameplay_transport::connection::AdmittedSession,
             _: $crate::gameplay_transport::house_podium::Request,
+            _: $crate::durability::command_replay::ReceiptKey<'_>,
         ) -> impl std::future::Future<Output = Option<Vec<u8>>> {
             async { None }
         }
@@ -113,8 +115,9 @@ macro_rules! composed_methods {
             &self,
             admitted: connection::AdmittedSession,
             request: house_podium::Request,
+            receipt: $crate::durability::command_replay::ReceiptKey<'_>,
         ) -> Option<Vec<u8>> {
-            house_podium::execute(self, admitted, request).await
+            house_podium::execute(self, admitted, request, receipt).await
         }
     };
 }
@@ -205,6 +208,7 @@ pub(super) async fn execute(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     request: Request,
+    receipt: ReceiptKey<'_>,
 ) -> Option<Vec<u8>> {
     if !admitted
         .continuity
@@ -213,11 +217,45 @@ pub(super) async fn execute(
     {
         return None;
     }
-    let fence = admitted.item_fence?;
+    let Some(fence) = admitted.item_fence else {
+        return (receipt.command_type == wire::COMMAND_SET)
+            .then(|| wire::SetResult::Refused(wire::SetRefusal::StaleSession).encode());
+    };
+    if receipt.command_type == wire::COMMAND_SET {
+        let ingress = &owner.states.command_ingress;
+        ingress.remember_use_wire(receipt.command, receipt.payload)?;
+        ingress.set_use_receipt(
+            receipt.command,
+            Some(super::session_ingress::UseReceipt::HousePodiumSet(fence)),
+        );
+        // Historical SET results take precedence over the live item/content
+        // checks. The receipted writer still serializes its final check and insert.
+        match owner
+            .root
+            .read_house_podium_set_receipt(owner.character, receipt, fence)
+            .await
+        {
+            Ok(Some(revision)) => {
+                super::record_committed();
+                return Some(wire::SetResult::Accepted { revision }.encode());
+            }
+            Ok(None) => {}
+            Err(error) => {
+                super::flag_checkout(error);
+                return None;
+            }
+        }
+    }
     let actor = admitted.runtime_actor?;
     if let Request::Preview(query) = &request {
         let runtime = owner.runtime.lock().await;
-        if !super::battle_instinct_status::actor_is_current(&runtime, admitted) {
+        if fence.connection_generation.get() != admitted.continuity.connection_generation
+            || fence.runtime_scope.world_id() != admitted.world_id
+            || !(super::battle_instinct_status::actor_is_current(&runtime, admitted)
+                || super::house_transfer::current_house_actor(
+                    &runtime, actor, admitted.game_session_id, fence,
+                ))
+        {
             return None;
         }
         drop(runtime);
@@ -298,18 +336,44 @@ pub(super) async fn execute(
         display_key: set.key,
         direction: set.direction,
     };
-    let result = owner
+    let writing = owner
         .root
-        .set_house_podium_variant(owner.holder, fence, house, request, options, content)
-        .await
-        .ok()?;
+        .set_house_podium_command(owner.holder, fence, house, (request, options), content, Some(receipt));
+    #[cfg(test)]
+    let writing = async {
+        if let Ok(reached) = PODIUM_SET_LOST_RESPONSE.try_with(Clone::clone) {
+            let (result, stalled) = crate::durability::with_stalled_commit_response(writing).await;
+            reached.store(stalled, std::sync::atomic::Ordering::Release);
+            result
+        } else {
+            writing.await
+        }
+    };
+    let result = match writing.await {
+        Ok(result) => result,
+        Err(error) => {
+            if matches!(error, crate::durability::DurabilityError::CommitOutcomeUnknown) {
+                super::record_unresolved();
+            }
+            super::flag_checkout(error);
+            return None;
+        }
+    };
     Some(
         match result {
-            Ok(revision) => wire::SetResult::Accepted { revision },
+            Ok(revision) => {
+                super::record_committed();
+                wire::SetResult::Accepted { revision }
+            }
             Err(error) => wire::SetResult::Refused(refusal(error)),
         }
         .encode(),
     )
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static PODIUM_SET_LOST_RESPONSE: Arc<std::sync::atomic::AtomicBool>;
 }
 
 enum ProjectionEncoding {

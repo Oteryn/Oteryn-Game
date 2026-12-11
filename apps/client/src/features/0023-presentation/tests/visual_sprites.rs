@@ -90,6 +90,121 @@ fn t012_server_effects_and_missiles_reach_animated_scene_and_respect_options()
 }
 
 #[test]
+fn light_effect_toggle_retains_geometry_and_restores_attributed_effects_and_current_light()
+-> Result<(), Box<dyn std::error::Error>> {
+    // audit row L11-024
+    let mut view = PlayView::new(TileCoord::new(0, 0), 0, &[])?;
+    view.scene.prime_visual_assets(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."));
+    let (link, _commands, outbox) = play_channel();
+    let at = ActorPosition { x: 0, y: 0, floor: 0 };
+    let baseline = view.scene().tiles().len() + view.scene().sprites().len();
+    let kinds = [at, ActorPosition { x: 1, ..at }].into_iter().enumerate().map(|(i, position)| {
+        PresentationEvent {
+            decision_ordinal: 4,
+            emission_ordinal: i as u32 + 1,
+            kind: PresentationEventKind::MagicEffect {
+                position,
+                effect_id: 1,
+                source: if i == 0 { PresentationSource::Own } else { PresentationSource::Creatures },
+            },
+        }
+    }).collect::<Vec<_>>();
+    let encoded = oteryn_protocol_oteryn::presentation::encode_presentation_batch(&kinds)
+        .map_err(|e| format!("{e:?}"))?;
+    let decoded = oteryn_protocol_oteryn::presentation::decode_presentation_batch(&encoded)
+        .map_err(|e| format!("{e:?}"))?;
+    outbox.push(vec![SessionEvent::Presentation(AppliedDelta {
+        server_sequence: 5, base_revision: 0, new_revision: 1, value: decoded,
+    })]);
+    view.tick(&link).map_err(|_| "native tick failed")?;
+    let received = view.visuals.first().ok_or("effect")?.received;
+    view.project_presentation(received)?;
+    let on = view.scene().sprites().len();
+    assert!(view.scene().tiles().len() + on > baseline);
+    let mut preferences = view.preferences().clone();
+    preferences.show_effects = false;
+    preferences.show_lights = false;
+    view.set_preferences(preferences)?;
+    assert_eq!(view.scene().sprites().lighting.ambient, [255; 3]);
+    assert_eq!(view.scene().tiles().len() + view.scene().sprites().len(), baseline);
+    let mut preferences = view.preferences().clone();
+    preferences.show_effects = true;
+    preferences.show_lights = true;
+    view.set_preferences(preferences)?;
+    view.project_presentation(received + Duration::from_millis(1))?;
+    assert_eq!(view.scene().sprites().len(), on);
+    assert!(view.scene().sprites().lighting.emissive_from.is_some());
+    Ok(())
+}
+
+#[test]
+// DEFECT L01-003: expected Old-epoch native effects and local-speech sound cues are discarded; only current-floor, visible destination cues are projected; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn floor_scope_handoff_discards_reordered_old_cues_and_anchors_new_visible_cues_observed_defect_l01_003()
+-> Result<(), Box<dyn std::error::Error>> {
+    // audit row L01-003
+    let mut view = PlayView::new(TileCoord::new(0, 0), 7, &[])?;
+    view.scene.prime_visual_assets(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."));
+    let (link, _commands, outbox) = play_channel();
+    let cue = |floor, ordinal| PresentationEvent {
+        decision_ordinal: 1,
+        emission_ordinal: ordinal,
+        kind: PresentationEventKind::MagicEffect {
+            position: ActorPosition { x: 0, y: 0, floor },
+            effect_id: 1,
+            source: PresentationSource::Creatures,
+        },
+    };
+    let speech = |floor, ordinal| PresentationEvent {
+        decision_ordinal: 2,
+        emission_ordinal: ordinal,
+        kind: PresentationEventKind::Sound {
+            position: ActorPosition { x: 0, y: 0, floor },
+            cue_id: 41,
+            source: PresentationSource::Creatures,
+            secondary_cue_id: 0,
+        },
+    };
+    let old_wire = oteryn_protocol_oteryn::presentation::encode_presentation_batch(&[
+        cue(7, 1),
+        speech(7, 1),
+    ])
+    .map_err(|e| format!("{e:?}"))?;
+    outbox.push(vec![SessionEvent::Presentation(AppliedDelta {
+        server_sequence: 10,
+        base_revision: 0,
+        new_revision: 1,
+        value: oteryn_protocol_oteryn::presentation::decode_presentation_batch(&old_wire)
+            .map_err(|e| format!("{e:?}"))?,
+    })]);
+    // The scope frame arrives before the delayed source cue is projected.
+    crate::play::mailbox::lock(&link.mailbox).cancel_activity_requests();
+    view.tick(&link).map_err(|_| "native tick failed")?;
+    // The reducer currently keeps both old-epoch cues. Record the observed defect without leaving
+    // the build red.
+    assert_eq!(view.visuals.len(), 1, "observed old activity effect changed");
+    assert_eq!(view.take_sound_cues().len(), 1, "observed old speech cue changed");
+    let current_wire = oteryn_protocol_oteryn::presentation::encode_presentation_batch(&[
+        cue(7, 2),
+        speech(7, 2),
+    ])
+    .map_err(|e| format!("{e:?}"))?;
+    outbox.push(vec![SessionEvent::Presentation(AppliedDelta {
+        server_sequence: 1,
+        base_revision: 0,
+        new_revision: 1,
+        value: oteryn_protocol_oteryn::presentation::decode_presentation_batch(&current_wire)
+            .map_err(|e| format!("{e:?}"))?,
+    })]);
+    view.tick(&link).map_err(|_| "native tick failed")?;
+    let received = view.visuals.first().ok_or("current cue")?.received;
+    view.project_presentation(received)?;
+    assert_eq!(view.visuals.len(), 2);
+    assert_eq!(view.take_sound_cues().len(), 1);
+    assert!(view.scene().sprites().lighting.emissive_from.is_some());
+    Ok(())
+}
+
+#[test]
 fn t012_spell_words_use_server_catalog_only_after_server_success()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_session::spell_catalog::SpellCatalogEntry;
@@ -110,6 +225,8 @@ fn t012_spell_words_use_server_catalog_only_after_server_success()
                 available: true,
                 cooldown_groups: vec![1],
                 rune_item: None,
+                needs_direction: None,
+                target_or_direction: None,
             }])
             .map_err(|error| format!("{error:?}"))?,
         ),

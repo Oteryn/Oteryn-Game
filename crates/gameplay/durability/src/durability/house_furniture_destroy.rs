@@ -1,5 +1,6 @@
 //! Fenced House destruction owner; SQL owns custody, receipts and timed arming.
 use crate::durability::db::commit_semantic_read;
+use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
@@ -64,6 +65,58 @@ fn hex(value: &[u8; 16]) -> String {
     value.iter().map(|v| format!("{v:02x}")).collect()
 }
 impl DurabilityRoot {
+    /// Read the exact immutable result of a previously issued destruction command.
+    pub async fn read_house_furniture_destroy_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        input: HouseDestroyCommand,
+    ) -> Result<Option<HouseDestroyOutcome>, DurabilityError> {
+        if fence.runtime_scope != input.house.runtime_scope()?
+            || fence.game_session_id != input.game_session_id
+        {
+            return Ok(Some(HouseDestroyOutcome::Stale));
+        }
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:house-items:'||encode($1,'hex')::uuid::text||':'||$2,0))")
+                        .bind(input.house.world_id().as_bytes().as_slice())
+                        .bind(input.house.house_key())
+                        .execute(&mut *tx)
+                        .await?;
+                    let outcome: Option<String> = sqlx::query_scalar(
+                        "SELECT outcome FROM game_house_furniture_destroy_receipts \
+                         WHERE game_session_id=encode($1,'hex')::uuid \
+                           AND command_id=$2::text::numeric \
+                           AND source=encode($3,'hex')::uuid \
+                           AND target=encode($4,'hex')::uuid",
+                    )
+                    .bind(input.game_session_id.as_bytes().as_slice())
+                    .bind(input.command.to_string())
+                    .bind(input.source.as_slice())
+                    .bind(input.target.as_slice())
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    outcome
+                        .map(|outcome| match outcome.as_str() {
+                            "COMMITTED" => Ok(HouseDestroyOutcome::Committed),
+                            "FAILED_ROLL" => Ok(HouseDestroyOutcome::FailedRoll),
+                            _ => Err(DurabilityError::InvalidStoredState),
+                        })
+                        .transpose()
+                })
+            })
+            .await
+    }
+
     pub async fn observe_house_destroy(
         &self,
         house: HouseId,

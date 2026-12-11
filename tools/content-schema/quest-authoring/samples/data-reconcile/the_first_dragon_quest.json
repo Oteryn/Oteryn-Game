@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_first_dragon_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The reward script uses both configured item names and numeric IDs on different receivers. The full name-to-ID and receiver mapping, including the temporary backpack and spectator effects, remains unverified."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The reward script uses both configured item names and numeric IDs on different receivers. The full name-to-ID and receiver mapping, including the temporary backpack and spectator effects, remains unverified."
+    }
+  ]
+}

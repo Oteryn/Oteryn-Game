@@ -8,12 +8,15 @@ enum PendingSpellEvent {
     Frame(std::io::Result<Vec<u8>>),
 }
 
+pub(super) type RepairedIo = (FrameReader, Liveness, tokio::time::Interval);
+
 pub(super) async fn wait<S, A>(
     stream: &mut S,
     admitted: &mut AdmittedSession,
     authority: &A,
     policy: LivenessPolicy,
-) -> Result<(FrameReader, Liveness, tokio::time::Interval), ServeEnd>
+    join_deadline: Option<tokio::time::Instant>,
+) -> Result<RepairedIo, ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
@@ -27,8 +30,9 @@ where
     );
     cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // Retain the existing refused-actor bound, including retries and wire writes.
-    let deadline =
+    let liveness_deadline =
         tokio::time::Instant::now() + policy.interval.saturating_mul(policy.missed_limit);
+    let mut partial_probe = false;
     let waiting = async {
         let repair = authority.repair_pending_spells(*admitted);
         let mut repair = std::pin::pin!(repair);
@@ -59,10 +63,18 @@ where
                     };
                     let probe = encode_liveness_probe(generation, id)
                         .map_err(|_| ServeEnd::Disconnected)?;
-                    match tokio::time::timeout(policy.interval, write_frame(stream, &probe)).await {
-                        Ok(Ok(())) => {}
+                    match tokio::time::timeout(
+                        policy.interval,
+                        write_frame_with_progress(stream, &probe, &mut partial_probe),
+                    )
+                    .await
+                    {
+                        Ok(Ok(())) => partial_probe = false,
                         Ok(Err(_)) => return Err(ServeEnd::Disconnected),
-                        Err(_) => return Err(ServeEnd::ControlLost("spell_repair_probe_timeout")),
+                        Err(_) => {
+                            crate::gameplay_transport::tcp_tls::record_write_timeout();
+                            return Err(ServeEnd::ControlLost("spell_repair_probe_timeout"));
+                        }
                     }
                 }
                 PendingSpellEvent::Repaired(repaired) => {
@@ -82,14 +94,32 @@ where
             }
         }
     };
-    match tokio::time::timeout_at(deadline, waiting).await {
+    let result = match join_deadline {
+        Some(join) => {
+            tokio::time::timeout_at(
+                liveness_deadline,
+                crate::durability::with_holder_deadline(join, waiting),
+            )
+            .await
+        }
+        None => tokio::time::timeout_at(liveness_deadline, waiting).await,
+    };
+    match result {
         Ok(Ok(())) => {
             admitted.first_entry = FirstEntryOutcome::Reconciled;
             // Preserve outstanding probe IDs and partial frame bytes across promotion.
             Ok((frames, liveness, cadence))
         }
-        Ok(Err(ServeEnd::Closed(error))) => Err(close(stream, *admitted, error).await),
+        Ok(Err(ServeEnd::Closed(error))) => {
+            Err(close_by(stream, *admitted, error, join_deadline).await)
+        }
         Ok(Err(end)) => Err(end),
-        Err(_) => Err(close(stream, *admitted, FoundationProtocolError::NotSupported).await),
+        Err(_) => Err(close_by(
+            stream,
+            *admitted,
+            FoundationProtocolError::NotSupported,
+            join_deadline,
+        )
+        .await),
     }
 }

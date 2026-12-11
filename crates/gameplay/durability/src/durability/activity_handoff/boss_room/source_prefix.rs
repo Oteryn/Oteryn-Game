@@ -1,6 +1,8 @@
 //! Read-only source pad eligibility. Native effects still require the current
 //! physical owner, exact source policy and original command for every pad.
-use crate::durability::db::commit_semantic_read;
+use crate::durability::db::{
+    bound_periodic_lock_wait, commit_semantic_read, try_lock_admission_relations,
+};
 use super::*;
 use crate::foundation::CommandRef;
 use oteryn_gameplay_encounter_rules::boss_room::source_prefix::plan_on_use_extra_prefix;
@@ -61,20 +63,23 @@ impl QualifiedBossPadExtra {
 pub struct QualifiedBossPadPrefix {
     pads: Vec<QualifiedBossPadExtra>,
     refusal: Option<ActivityRefusal>,
+    reset_epoch: Option<u64>,
 }
 impl QualifiedBossPadPrefix {
     pub fn pads(&self) -> &[QualifiedBossPadExtra] {
         &self.pads
+    }
+    pub const fn reset_epoch(&self) -> Option<u64> {
+        self.reset_epoch
     }
     pub const fn refusal(&self) -> Option<ActivityRefusal> {
         self.refusal
     }
 }
 impl ActivityHandoffOwner {
-    /// Caller preserves the actual authored census order and holds the source
-    /// physical lane across this read and effect publication. Participant and
-    /// occupied-room source prerequisites precede this hook; the durable entry
-    /// writer independently rechecks every fact before a successful handoff.
+    /// Caller preserves the authored census order and revalidates the physical
+    /// party under the owner lanes before publishing effects. The durable entry
+    /// writer independently rechecks eligibility before a successful handoff.
     #[allow(
         clippy::too_many_arguments,
         reason = "original command, current roster and source definition have independent owners"
@@ -109,8 +114,19 @@ impl ActivityHandoffOwner {
         let root = self.root.clone();
         self.root.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
+            bound_periodic_lock_wait(&mut tx).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
-            lock_admission_relations(&mut tx).await?;
+            // A cooldown writer may hold a party row. A refused lock
+            // releases the holder before qualification retries.
+            let mut characters: Vec<_> = participants.iter().map(|p| p.source.character_id).collect();
+            characters.sort_unstable_by_key(|id| *id.as_bytes());
+            for character in characters {
+                sqlx::query("SELECT 1 FROM game_character_boss_cooldowns
+                    WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2 FOR SHARE NOWAIT")
+                    .bind(character.as_bytes().as_slice()).bind(&expected.boss_key)
+                    .fetch_optional(&mut *tx).await?;
+            }
+            try_lock_admission_relations(&mut tx).await?;
             let Some(initiator)=participants.iter().find(|p|p.source.game_session_id==command.game_session_id()) else {return Ok(None)};
             if retained_participant(&mut tx,&root,initiator.source).await?.is_none() {return Ok(None)}
             let Ok(current)=assert_item_only_fence(&mut tx,&initiator.source,&node).await? else {return Ok(None)};
@@ -124,6 +140,18 @@ impl ActivityHandoffOwner {
                 initiator.source.runtime_scope.world_id(),&current.content_revision,Some(origin_pin)).await? else {return Ok(None)};
             if definition!=expected || source_kind(&definition)!=Some(kind) {return Ok(None)}
             let scope=participants[0].source.runtime_scope;
+            let reset: Option<(String, Option<String>)> = sqlx::query_as(
+                "SELECT a.reset_epoch::text,
+                        (SELECT b.reset_epoch::text FROM game_world_daily_boosts b
+                         WHERE b.world_id=a.world_id AND b.reset_epoch<=a.reset_epoch AND b.boss_key=$2
+                         ORDER BY b.reset_epoch DESC LIMIT 1)
+                 FROM game_world_reset_active a
+                 WHERE a.world_id=encode($1,'hex')::uuid",
+            ).bind(scope.world_id().as_bytes().as_slice()).bind(&definition.boss_creature_key)
+                .fetch_optional(&mut *tx).await?;
+            let reset_epoch = reset.as_ref().map(|(epoch, _)| epoch.parse::<u64>()).transpose()
+                .map_err(|_| DurabilityError::InvalidStoredState)?;
+            let boosted_epoch = reset.and_then(|(_, boosted)| boosted);
             let generation=participants[0].source.scope_ownership_generation;
             let mut facts=Vec::with_capacity(participants.len());
             let mut ordinals=Vec::with_capacity(participants.len());
@@ -141,8 +169,8 @@ impl ActivityHandoffOwner {
                 let level:Option<i64>=sqlx::query_scalar("SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid AND content_revision=$2 FOR SHARE")
                     .bind(p.source.character_id.as_bytes().as_slice()).bind(&definition.content_revision).fetch_optional(&mut *tx).await?;
                 let Some(level)=level else {return Ok(None)};
-                let cooldown:Option<i64>=sqlx::query_scalar("SELECT available_at FROM game_character_boss_cooldowns WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2 FOR SHARE")
-                    .bind(p.source.character_id.as_bytes().as_slice()).bind(&definition.boss_key).fetch_optional(&mut *tx).await?;
+                let cooldown:Option<i64>=sqlx::query_scalar("SELECT CASE WHEN reset_epoch < $3::text::numeric THEN 0 ELSE available_at END FROM game_character_boss_cooldowns WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2")
+                    .bind(p.source.character_id.as_bytes().as_slice()).bind(&definition.boss_key).bind(boosted_epoch.as_deref()).fetch_optional(&mut *tx).await?;
                 facts.push(ParticipantFact {character:*p.source.character_id.as_bytes(),
                     position:(p.source_position.cell.x,p.source_position.cell.y,p.source_position.cell.floor),
                     level:u32::try_from(level).map_err(|_|DurabilityError::InvalidStoredState)?,
@@ -161,7 +189,7 @@ impl ActivityHandoffOwner {
                 AdmissionRefusal::Duplicate|AdmissionRefusal::InvalidPolicy=>ActivityRefusal::AuthorityRejected,
             });
             commit_semantic_read(tx,deadline).await?;
-            Ok(Some(QualifiedBossPadPrefix {pads,refusal}))
+            Ok(Some(QualifiedBossPadPrefix {pads,refusal,reset_epoch}))
         })).await
     }
 }

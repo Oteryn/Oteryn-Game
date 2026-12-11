@@ -101,7 +101,7 @@ class ProtectedMainCache(unittest.TestCase):
         for step in cached:
             paths = step.split("          path: |\n", 1)[1].split("          key:", 1)[0]
             self.assertEqual([line.strip() for line in paths.splitlines()], CACHE_PATHS)
-            self.assertIn("key: rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}\n", step)
+            self.assertIn("key: rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}\n", step)
 
     def test_frequent_main_pushes_preserve_the_active_warmup(self):
         self.assertIn("concurrency:\n  group: rust-protected-main-cache-${{ github.ref }}\n"

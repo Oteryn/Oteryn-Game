@@ -1,5 +1,5 @@
-//! The shared native owner freezes both scopes before evaluating the source
-//! onUseExtra prefix; source callbacks never infer permission from a client key.
+//! The shared native owner reads the source onUseExtra prefix from a fenced
+//! roster and revalidates it before applying effects.
 use super::*;
 use crate::durability::activity_handoff::boss_room::{
     BossRoomDefinition, QualifiedBossPadExtra, QualifiedBossPadPrefix, SourceBossLeverExtra,
@@ -9,8 +9,6 @@ use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef};
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn qualify_source_pad_prefix(
         &self,
-        runtime: &ChannelRuntimeV1,
-        destination: &ChannelRuntimeV1,
         definition: &BossRoomDefinition,
         request: &ActivityEnterRequest,
         wire: [u8; 32],
@@ -20,18 +18,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             "oteryn:boss.goshnar_s_hatred" | "oteryn:boss.outburst"
         ) {
             return Ok(Ok(None));
-        }
-        runtime.owner_fence().map_err(|_| ())?;
-        destination.owner_fence().map_err(|_| ())?;
-        // Fresh private Instance isolation is the existing accepted policy;
-        // inspect the selected physical owner rather than another room's roster.
-        if destination
-            .positioned_actor_census()
-            .map_err(|_| ())?
-            .iter()
-            .any(|(_, _, session)| session.is_some())
-        {
-            return Ok(Err(ActivityRefusal::NoCapacity));
         }
         if !(definition.policy.minimum_players..=definition.policy.maximum_players)
             .contains(&request.participants.len())
@@ -60,28 +46,76 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             principal.source.game_session_id,
             CommandId::new(request.command_id).map_err(|_| ())?,
         );
+        #[cfg(test)]
+        if let Ok(barrier) = super::PRE_BOSS_PAD_QUALIFICATION.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
         let owner = ActivityHandoffOwner::new(self.root.clone());
-        let prefix = owner
-            .read_source_pad_prefix(
-                self.character,
-                self.holder,
-                definition,
-                &ordered,
-                command,
-                wire,
-            )
-            .await
-            .map_err(|_| ())?;
+        let prefix = super::super::AdmissionRetryBudget::for_command(self.root)
+            .retry_preflight("boss_pad_qualification", || {
+                owner.read_source_pad_prefix(
+                    self.character,
+                    self.holder,
+                    definition,
+                    &ordered,
+                    command,
+                    wire,
+                )
+            })
+            .await;
+        let prefix = match prefix {
+            Ok(prefix) => prefix,
+            Err(error)
+                if error.is_holder_unavailable()
+                    || matches!(
+                        error,
+                        crate::durability::DurabilityError::RootPassDeadlineExceeded
+                    ) =>
+            {
+                return Ok(Err(ActivityRefusal::Busy));
+            }
+            Err(_) => return Err(()),
+        };
         let Some(prefix) = prefix else {
             return Ok(Err(ActivityRefusal::AuthorityRejected));
         };
-        // The SQL proof describes this exact current source roster. Native
-        // position, connection and pin checks remain independent after the read.
-        for pad in prefix.pads() {
-            self.current_source_extra_actor(runtime, pad).ok_or(())?;
-        }
         Ok(Ok(Some(prefix)))
     }
+    /// Repeat the whole pad census after qualification. A player joining an
+    /// empty pad (or overlapping an occupied pad) changes the authorized roster.
+    pub(in crate::gameplay_transport) fn source_pad_roster_current(
+        runtime: &ChannelRuntimeV1,
+        definition: &BossRoomDefinition,
+        participants: &[crate::durability::activity_handoff::ActivityParticipant],
+    ) -> bool {
+        let Ok(census) = runtime.positioned_actor_census() else {
+            return false;
+        };
+        let mut count = 0;
+        for (_, position, session) in census {
+            let Some(session) = session else { continue };
+            let position = position.position();
+            let cell = (position.x, position.y, position.floor);
+            if !definition
+                .lever_positions
+                .iter()
+                .any(|pad| (pad.x, pad.y, pad.floor) == cell)
+            {
+                continue;
+            }
+            if !participants.iter().any(|p| {
+                let expected = p.source_position.cell;
+                p.source.game_session_id == session
+                    && (expected.x, expected.y, expected.floor) == cell
+            }) {
+                return false;
+            }
+            count += 1;
+        }
+        count == participants.len()
+    }
+
     pub(in crate::gameplay_transport) fn current_source_extra_actor(
         &self,
         runtime: &ChannelRuntimeV1,

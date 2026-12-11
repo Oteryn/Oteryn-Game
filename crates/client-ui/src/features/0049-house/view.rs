@@ -48,6 +48,9 @@ pub fn browser_text(
 }
 fn render(panel: &Panel, rows: Vec<(usize, &oteryn_client_runtime::house::Row)>) -> String {
     let mut text = lfmt!("Houses\r\n{}", panel.feedback);
+    if panel.auction_order {
+        text.push_str("\r\nServer order: auction end");
+    }
     if rows.is_empty() {
         text.push_str(tr!(
             "\r\nNo houses on this page. Choose a town and Query to refresh."

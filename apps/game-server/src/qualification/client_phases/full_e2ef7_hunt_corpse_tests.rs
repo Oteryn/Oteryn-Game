@@ -327,6 +327,7 @@ async fn replay(scenario: Replay) -> TestResult {
             soul: 0,
             harmony: 0,
             serene: false,
+            death_occurrence_id: None,
         },
         position: position(100),
         content: [1; 32],

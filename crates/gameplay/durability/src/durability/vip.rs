@@ -43,9 +43,19 @@ fn canonical(request: &Request) -> Value {
         }
         _ => Some(request.text.clone()),
     };
-    // An invalid shape still reaches the receipted REJECTED path and consumes its rate token.
+    let valid_setting = request.operation.valid_friend_setting(
+        request.number,
+        (request.operation == Operation::FriendInvitationBlock || !request.text.is_empty())
+            .then_some(request.text.as_str()),
+        &request.groups,
+    );
+    let mut groups = request.groups.clone();
+    if request.operation == Operation::FriendDisclosure {
+        groups.sort_unstable();
+    }
+    // Retain the original canonical fields for immutable receipts.
     json!({"op":request.operation as u8,"number":request.number,"text":text.as_deref().unwrap_or(&request.text),
-        "icon":icon,"notify":request.notify,"groups":request.groups,"valid":text.is_some() && request.number <= i64::MAX as u64})
+        "icon":icon,"notify":request.notify,"groups":groups,"valid":valid_setting && text.is_some() && request.number <= i64::MAX as u64})
 }
 fn rejected() -> Value {
     json!({"code":10,"revision":0,"number":0,"wait":0})
@@ -67,7 +77,58 @@ async fn replay(
     })
     .transpose()
 }
+async fn lock_command(
+    tx: &mut Transaction<'_, Postgres>,
+    session: crate::foundation::GameSessionId,
+    command: u64,
+) -> Result<()> {
+    let mut key = [0; 24];
+    key[..16].copy_from_slice(session.as_bytes());
+    key[16..].copy_from_slice(&command.to_be_bytes());
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('oteryn:vip-command:'||encode($1,'hex'),0))",
+    )
+    .bind(key.as_slice())
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 impl DurabilityRoot {
+    /// Resolve the original result after the writer's command transaction settles.
+    pub async fn read_vip_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        reference: crate::foundation::CommandRef,
+        request: Request,
+    ) -> Result<Option<Value>> {
+        if reference.game_session_id() != fence.game_session_id || request.operation.is_query() {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let command = reference.command_id().get();
+        let request = canonical(&request);
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_command(&mut tx, fence.game_session_id, command).await?;
+                    let receipt =
+                        match account::replay_account(&mut tx, &fence, command, &request).await? {
+                            Some(result) => Some(result),
+                            None => replay(&mut tx, &fence, command, &request).await?,
+                        };
+                    super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(receipt)
+                })
+            })
+            .await
+    }
+
     /// Resolve current authority or replay a retained result without consulting Premium/live state.
     pub async fn prepare_vip(
         &self,
@@ -196,9 +257,7 @@ impl VipWrite {
     ) -> Result<Value> {
         assert_recovery_fence(tx, &self.recovery).await?;
         if !self.operation.is_query() {
-            let mut key = self.fence.game_session_id.as_bytes().to_vec();
-            key.extend(self.command.to_be_bytes());
-            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:vip-command:'||encode($1,'hex'),0))").bind(key).execute(&mut **tx).await?;
+            lock_command(tx, self.fence.game_session_id, self.command).await?;
             if let Some(result) =
                 account::replay_account(tx, &self.fence, self.command, &self.request).await?
             {

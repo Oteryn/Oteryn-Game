@@ -810,19 +810,35 @@ impl DurabilityRoot {
         &self,
         retry_until: Option<tokio::time::Instant>,
     ) -> std::result::Result<super::db::IssuedSemanticPass, DurabilityError> {
+        reward_claim_pass_with(
+            retry_until,
+            || self.try_issue_semantic_pass(),
+            |earliest, latest| self.wait_holder_retry(earliest, latest),
+        )
+        .await
+    }
+
+}
+
+async fn reward_claim_pass_with<T, F: std::future::Future<Output = ()>>(
+    retry_until: Option<tokio::time::Instant>,
+    mut issue: impl FnMut() -> std::result::Result<T, DurabilityError>,
+    mut wait: impl FnMut(tokio::time::Instant, tokio::time::Instant) -> F,
+) -> std::result::Result<T, DurabilityError> {
         loop {
-            let result = self.try_issue_semantic_pass();
+            let result = issue();
             let Some(deadline) = retry_until else {
                 return result;
             };
-            if !matches!(result, Err(DurabilityError::RootUnavailable))
+            if !result.as_ref().is_err_and(|error| error.is_holder_unavailable())
                 || tokio::time::Instant::now() >= deadline
+                || super::db::holder_wait_forbidden()
             {
                 return result;
             }
             let now = tokio::time::Instant::now();
             let latest = (now + std::time::Duration::from_millis(250)).min(deadline);
-            self.wait_holder_retry(
+            wait(
                 (now + std::time::Duration::from_millis(50)).min(latest),
                 latest,
             )
@@ -831,7 +847,9 @@ impl DurabilityRoot {
                 return result;
             }
         }
-    }
+}
+
+impl DurabilityRoot {
 
     /// [`Self::commit_reward_claim_mint`], with the notice of the grant this
     /// commit made. `catalogue_len` is the size of the loaded Achievement
@@ -1043,11 +1061,47 @@ impl DurabilityRoot {
                         tuple,
                     )
                     .await?;
+                    super::quest_state::collect_outcome::decide(
+                        &mut tx,
+                        &fence,
+                        frozen.request.command,
+                        super::quest_state::collect_outcome::CollectReceipt::RewardMint,
+                    )
+                    .await?;
                     tx.commit(deadline).await?;
                     Ok(Ok((RewardClaimMintOutcome::Committed(committed), notice)))
                 })
             })
             .await?
+    }
+
+    /// Resolve a retained reward USE without running the mint again. The caller
+    /// retains the original command and wire identity in the session ledger.
+    pub async fn read_reward_use_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+    ) -> std::result::Result<bool, DurabilityError> {
+        if command.game_session_id() != fence.game_session_id {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        // The unknown COMMIT can retire the only holder before recovery starts.
+        self.issue_ready_semantic_pass().await?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_cause(&mut tx, command).await?;
+            let character: Option<Vec<u8>> = sqlx::query_scalar(
+                "SELECT uuid_send(character_id) FROM game_reward_claim_mint_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
+                .bind(command.game_session_id().as_bytes().as_slice())
+                .bind(command.command_id().get().to_string()).fetch_optional(&mut *tx).await?;
+            if character.as_ref().is_some_and(|character| character != fence.character_id.as_bytes()) {
+                return Err(DurabilityError::InvalidStoredState);
+            }
+            commit_semantic_read(tx, deadline).await?;
+            Ok(character.is_some())
+        })).await
     }
 
     /// Resolve an unknown outcome. The cause lock waits for any in-flight
@@ -1803,6 +1857,46 @@ fn intent_binding(request: &RewardClaimMintRequest, character_id: CharacterId) -
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_busy_reward_claim_fails_at_once_where_holder_waits_are_forbidden() -> std::io::Result<()> {
+        use crate::durability::spell_owner_commit::SpellLane;
+        use crate::foundation::{ChannelId, WorldId};
+        use std::cell::Cell;
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()?;
+        runtime.block_on(async {
+            let _root = DurabilityRoot::connect_test_runtime("postgres://x@127.0.0.1:1/unused")
+                .map_err(std::io::Error::other)?;
+            let identity = |seed| {
+                [
+                    seed, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, seed,
+                ]
+            };
+            let lane = SpellLane::new(
+                WorldId::decode(&identity(1)).map_err(std::io::Error::other)?,
+                ChannelId::decode(&identity(2)).map_err(std::io::Error::other)?,
+            );
+            let _permit = lane
+                .try_acquire_unparked()
+                .ok_or_else(|| std::io::Error::other("free spell lane"))?;
+            let attempts = Cell::new(0_u32);
+            let result = reward_claim_pass_with(
+                Some(tokio::time::Instant::now() + std::time::Duration::from_millis(300)),
+                || {
+                    attempts.set(attempts.get() + 1);
+                    Err::<(), _>(DurabilityError::RootNotReady)
+                },
+                |_, _| async {},
+            )
+            .await;
+            assert!(matches!(result, Err(DurabilityError::RootNotReady)));
+            assert_eq!(attempts.get(), 1);
+            Ok(())
+        })
+    }
 
     fn id(seed: u8) -> [u8; 16] {
         [

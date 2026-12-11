@@ -213,7 +213,8 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(not(windows))]
 fn main() {
-    if let Ok(directory) = std::env::current_dir()
+    if !cfg!(target_os = "linux")
+        && let Ok(directory) = std::env::current_dir()
         && let Some(result) = oteryn_client::updater::requested(
             &directory,
             &std::env::args_os().skip(1).collect::<Vec<_>>(),

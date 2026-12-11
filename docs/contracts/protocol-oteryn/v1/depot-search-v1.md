@@ -56,3 +56,11 @@ Depot and CharacterInbox retrieval delegates to the existing item-loop batch
 owner, including nested items and its immutable receipt. Capability 153's client
 feature remains explicitly unsupported. No Crystal/Canary wire identity or limit
 is asserted by this Oteryn-owned codec.
+
+Capability 751 adds repeated field 6 to a `Detailed` result row and optional
+boolean field 7 when more locations match. Each field 6 message contains field 1
+(town id) and field 2 (box number) together for Depot, repeated field 3 (root
+then nested placement ordinals), and field 4 (stack quantity). An Inbox row
+omits fields 1 and 2. Stash holdings retain their aggregate count. At most 128
+locations and 32 ordinals per path fit alongside the complete totals. Sessions
+without 751 receive the original detail encoding.

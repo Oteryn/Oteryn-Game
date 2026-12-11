@@ -178,6 +178,34 @@ pub(super) fn gold(ledger: &Ledger) -> i64 {
         .sum()
 }
 
+/// Publish the field policy for the fixture's actual Channel readiness revision.
+pub(super) async fn publish_pvp_field_policy(
+    h: &Harness,
+    scope: crate::foundation::RuntimeScopeRefV1,
+) -> TestResult {
+    use crate::durability::admission_authority_guards::AdmissionGuardStore;
+    use crate::foundation::admission_authority_publication::{
+        AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1,
+    };
+    let guard = AdmissionGuardStore::from_root(h.root.clone())
+        .load(&[AdmissionAuthorityGuardKeyV1::Runtime(scope)])
+        .await?
+        .into_iter()
+        .next()
+        .flatten()
+        .ok_or("movement runtime guard")?;
+    let AdmissionAuthorityGuardStateV1::Runtime { ready: true, world_policy_revision, .. } = guard.state
+    else {
+        return Err("ready movement runtime guard required".into());
+    };
+    let world = scope.world_id();
+    sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,$2)")
+        .bind(world.as_bytes().as_slice()).bind(&world_policy_revision).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,$2,2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'movement-fixture')")
+        .bind(world.as_bytes().as_slice()).bind(&world_policy_revision).execute(&h.pool).await?;
+    Ok(())
+}
+
 pub(super) async fn position(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -242,16 +270,63 @@ pub(super) async fn relogin_into(
     GameSessionId,
     crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1,
 )> {
+    relogin_from(&h.pool, &h.root, character, account, successor, channel).await
+}
+
+pub(super) async fn relogin_from(
+    pool: &sqlx::PgPool,
+    root: &crate::durability::DurabilityRoot,
+    character: [u8; 16],
+    account: [u8; 16],
+    successor: [u8; 16],
+    channel: Option<crate::foundation::ChannelId>,
+) -> TestResult<(
+    GameSessionId,
+    crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1,
+)> {
+    let next = successor_request(pool, root, character, account, successor, channel).await?;
+    let store = FreshAdmissionStore::from_root(root.clone());
+    assert!(matches!(
+        store.commit(&next).await?,
+        crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1::Committed(_)
+    ));
+    // A replayed commit of the same request admits no third lease.
+    assert!(matches!(
+        store.commit(&next).await?,
+        crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1::ExistingCommitted(_)
+    ));
+    let next_session = GameSessionId::decode(&successor).map_err(debug)?;
+    let predecessor_lease = next
+        .operation()
+        .authorization
+        .current_facts
+        .character_lease_generation;
+    assert_eq!(
+        store
+            .current_session(next_session)
+            .await?
+            .current_character_lease()
+            .generation(),
+        predecessor_lease + 1
+    );
+    Ok((next_session, next))
+}
+
+pub(super) async fn successor_request(
+    pool: &sqlx::PgPool,
+    root: &crate::durability::DurabilityRoot,
+    character: [u8; 16],
+    account: [u8; 16],
+    successor: [u8; 16],
+    channel: Option<crate::foundation::ChannelId>,
+) -> TestResult<crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1> {
     use crate::durability::admission_authority_guards::AdmissionGuardStore;
-    use crate::foundation::admission_authority_publication::{
-        AdmissionAuthorityGuardKeyV1 as Key, AdmissionAuthorityGuardStateV1 as State,
-        AdmissionAuthorityPublicationV1, AdmissionPublicationPreconditionV1,
-    };
+    use crate::foundation::admission_authority_publication::AdmissionAuthorityGuardStateV1 as State;
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
-            .fetch_one(&h.pool)
+            .fetch_one(pool)
             .await?;
-    let guards = AdmissionGuardStore::from_root(h.root.clone());
+    let guards = AdmissionGuardStore::from_root(root.clone());
     let template = super::fresh_fixture::fresh::Source::new(now)?;
     let mut current = crate::foundation::fnd04_verifier::FreshCurrentEvidence {
         account_id: crate::gameplay_transport::canonical_uuid(&account),
@@ -261,7 +336,7 @@ pub(super) async fn relogin_into(
     if let Some(channel) = channel {
         current.channel_id = channel;
     }
-    let mut source = super::fresh_fixture::fresh::Source::with_current(now, current.clone())?;
+    let mut source = super::fresh_fixture::fresh::Source::with_current(now, current)?;
     let keys = source
         .rows
         .iter()
@@ -273,7 +348,69 @@ pub(super) async fn relogin_into(
         .into_iter()
         .collect::<Option<Vec<_>>>()
         .ok_or("current source publications")?;
-    let mut refresh = super::fresh_fixture::fresh::Source::with_current(now, current)?;
+    refresh_login_security(&guards, &source, now).await?;
+    source.rows = guards
+        .load(&keys)
+        .await?
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+        .ok_or("refreshed current publications")?;
+    source.current.character_lease_generation = source
+        .rows
+        .iter()
+        .find_map(|row| match &row.state {
+            State::Character { lease_generation, .. } => Some(*lease_generation),
+            _ => None,
+        })
+        .ok_or("current Character lease generation")?;
+    // Bind the successor to the exact current runtime publication, including
+    // the policy used by native Trade and the generation used by other Channels.
+    for row in &source.rows {
+        if let State::Runtime {
+            ownership_generation,
+            route_revision,
+            runtime_observation_revision,
+            ruleset_revision,
+            content_revision,
+            map_revision,
+            world_policy_revision,
+            offer_revision,
+            ..
+        } = &row.state
+        {
+            source.current.scope_ownership_generation = *ownership_generation;
+            source.current.route_revision = route_revision.clone();
+            source.current.runtime_observation_revision = runtime_observation_revision.clone();
+            source.current.ruleset_revision = ruleset_revision.clone();
+            source.current.content_revision = content_revision.clone();
+            source.current.map_revision = map_revision.clone();
+            source.current.world_policy_revision = world_policy_revision.clone();
+            source.current.offer_revision = offer_revision.clone();
+        }
+    }
+    let (transport, nonce) = if character == id(41) && successor == id(110) && channel.is_none() {
+        ([8; 16], [8; 32])
+    } else {
+        (id(112), [91; 32])
+    };
+    source.published_runtime_request(
+        GameSessionId::decode(&successor).map_err(debug)?,
+        crate::foundation::AuthenticatedTransportRefV1::decode(&transport).map_err(debug)?,
+        nonce,
+    )
+}
+
+/// Publish current signing and account observations without changing their authority state.
+pub(super) async fn refresh_login_security(
+    guards: &crate::durability::admission_authority_guards::AdmissionGuardStore,
+    source: &super::fresh_fixture::fresh::Source,
+    now: i64,
+) -> TestResult {
+    use crate::foundation::admission_authority_publication::{
+        AdmissionAuthorityGuardKeyV1 as Key, AdmissionAuthorityGuardStateV1 as State,
+        AdmissionAuthorityPublicationV1, AdmissionPublicationPreconditionV1,
+    };
+    let mut refresh = super::fresh_fixture::fresh::Source::with_current(now, source.current.clone())?;
     refresh.rows = source
         .rows
         .iter()
@@ -299,65 +436,13 @@ pub(super) async fn relogin_into(
     }
     let publication = AdmissionAuthorityPublicationV1::prepare(&refresh, now).map_err(debug)?;
     guards.publish(&publication).await.map_err(debug)?;
-    source.rows = guards
-        .load(&keys)
-        .await?
-        .into_iter()
-        .collect::<Option<Vec<_>>>()
-        .ok_or("refreshed current publications")?;
-    source.current.character_lease_generation = 2;
-    // Another Channel's admission is bound to that Channel's current ownership generation.
-    if channel.is_some() {
-        for row in &source.rows {
-            if let State::Runtime {
-                ownership_generation,
-                ..
-            } = &row.state
-            {
-                source.current.scope_ownership_generation = *ownership_generation;
-            }
-        }
-    }
-    let next = if character == id(41) && successor == id(110) && channel.is_none() {
-        source.appearance_observer_request(
-            &crate::gameplay_transport::canonical_uuid(&character),
-            now,
-        )?
-    } else {
-        source.request_with_nonce(
-            GameSessionId::decode(&successor).map_err(debug)?,
-            crate::foundation::AuthenticatedTransportRefV1::decode(&id(112)).map_err(debug)?,
-            Some((
-                &source.current.account_id,
-                &crate::gameplay_transport::canonical_uuid(&character),
-            )),
-            now,
-            Some([91; 32]),
-        )?
-    };
-    let store = FreshAdmissionStore::from_root(h.root.clone());
-    assert!(matches!(
-        store.commit(&next).await?,
-        crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1::Committed(_)
-    ));
-    // A replayed commit of the same request admits no third lease.
-    let _ = store.commit(&next).await;
-    let next_session = GameSessionId::decode(&successor).map_err(debug)?;
-    assert_eq!(
-        store
-            .current_session(next_session)
-            .await?
-            .current_character_lease()
-            .generation(),
-        3
-    );
-    Ok((next_session, next))
+    Ok(())
 }
 
 // Shared lexical fixture: the controller, authority and owner borrow each other. Keeping
 // their setup in one macro preserves those lifetimes without copying setup into each case.
 macro_rules! world_scenario {
-    ($tag:literal, |$h:ident, $request:ident, $seal:ident, $authority:ident, $world_id:ident, $native:ident, $world:ident, $cells:ident, $room:ident, $pin:ident, $deps:ident, $actor:ident, $session:ident, $owner:ident, $fence:ident, $admitted:ident| $body:block) => {{
+    ($tag:literal, $(forge_at: $forge_at:expr,)? |$h:ident, $request:ident, $seal:ident, $authority:ident, $world_id:ident, $native:ident, $world:ident, $cells:ident, $room:ident, $pin:ident, $deps:ident, $actor:ident, $session:ident, $owner:ident, $fence:ident, $admitted:ident| $body:block) => {{
         use $crate::gameplay_transport::monk_save::postgres_tests::full_world_support::*;
         run(async |admin| {
         use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
@@ -439,6 +524,13 @@ macro_rules! world_scenario {
         sector.tiles.extend((8..=12).map(|x| grass(x, 0)));
         sector.tiles.extend((6..=12).map(|x| grass(x, 1)));
         sector.tiles.sort_by_key(|tile| (tile.y, tile.x));
+        $(
+            if let Some(forge_at) = $forge_at {
+                $crate::gameplay_transport::monk_save::postgres_tests::item_forge_fixtures::support::place_forge(
+                    &mut bundle, index, forge_at,
+                )?;
+            }
+        )?
         let bytes =
             oteryn_world_bundle::writer::write(&bundle.manifest, &bundle.sectors, &bundle.spawns)
                 .map_err(debug)?;
@@ -462,7 +554,7 @@ macro_rules! world_scenario {
             |key| {
                 Some(ItemDefinition {
                     reference: index.definition_ref("Item", key, "definition-r1")?,
-                    solid: Some(key == BACKPACK),
+                    solid: Some(key == BACKPACK || key == $crate::gameplay_transport::monk_save::postgres_tests::item_forge_fixtures::support::FORGE_KEY),
                     blocks_projectile: false,
                     pickupable: key == GOLD,
                     door: false,
@@ -646,7 +738,7 @@ macro_rules! world_scenario {
                 )
                 .await
                 .map_err(debug)?;
-            let permit = $owner.spell_lane_permit().await.ok_or("lane")?;
+            let permit = $owner.optional_spell_lane_permit().await.ok_or("lane")?;
             let minted = match $h
                 .root
                 .commit_item_mint(&permit, &$authority, &$h.node, &mut seed)

@@ -67,7 +67,7 @@ pub(super) async fn execute(
     {
         return None;
     }
-    let _permit = owner.spell_lane_permit().await?;
+    let _permit = owner.optional_spell_lane_permit().await?;
     let catalogue = owner.proficiency_catalogue.as_ref()?;
     let resolved = {
         let runtime = owner.runtime.lock().await;
@@ -133,7 +133,7 @@ pub(super) async fn execute(
             });
         }
     }
-    State {
+    let mut payload = State {
         definition,
         revision: observation.revision,
         slots,
@@ -143,7 +143,13 @@ pub(super) async fn execute(
         clear_dust: u32::try_from(shaping.clear_dust).ok()?,
         orbs: u32::from(shaping.orb_count),
     }
-    .encode()
+    .encode()?;
+    if admitted.continuity.selected_capabilities.contains(
+        oteryn_protocol_oteryn::weapon_proficiency_receipt::CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1,
+    ) {
+        payload.extend(admitted.runtime_actor?.placement_identity());
+    }
+    (payload.len() <= wire::MAX_REPLY_BYTES).then_some(payload)
 }
 fn costs<const N: usize>(values: [u64; N]) -> Option<[u32; N]> {
     values
@@ -169,7 +175,7 @@ fn shape_label(entry: &ImportedShapingEntry, rank: u8) -> Option<String> {
         unit
     ))
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     #[test]

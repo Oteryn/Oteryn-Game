@@ -103,6 +103,7 @@ SignedUninstaller=yes
 
 [Files]
 Source: "{#LauncherPath}"; DestDir: "{app}"; DestName: "oteryn-launcher.exe"; Flags: ignoreversion
+Source: "{#PayloadDir}\caption-font-OFL.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "{#PayloadDir}\oteryn-client.exe"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#PayloadDir}\client.env"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#PayloadDir}\packages.json"; DestDir: "{tmp}"; Flags: dontcopy

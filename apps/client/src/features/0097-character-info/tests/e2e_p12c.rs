@@ -131,3 +131,27 @@ fn e2e_p12c_replays_paged_summary_and_refused_visible_query() -> Result<(), Erro
     assert_eq!(panel.summary, confirmed);
     Ok(())
 }
+
+#[test]
+fn e2e_p12c_character_info_surfaces_authorization_denial() -> Result<(), Error> {
+    let mut panel = Panel {
+        selected: true,
+        summary: "Previously loaded character information".into(),
+        ..Panel::default()
+    };
+    panel.fields[2] = "0123456789abcdef0123456789abcdef".into();
+    let denial = wire::CharacterInfoRefusal::AuthorizationDenied as u8;
+    for (payload, message) in [
+        (&[denial][..], "Permission denied"),
+        (&[][..], "The server refused the request"),
+        (&[u8::MAX][..], "The server refused the request"),
+        (&[denial, 0][..], "The server refused the request"),
+    ] {
+        let query = pend(&mut panel, Intent::Visible)?;
+        apply(&mut panel, &query, &result(CommandStatus::Rejected, payload));
+        assert_eq!(panel.feedback, message);
+        assert!(!panel.pending);
+        assert_eq!(panel.summary, "Previously loaded character information");
+    }
+    Ok(())
+}

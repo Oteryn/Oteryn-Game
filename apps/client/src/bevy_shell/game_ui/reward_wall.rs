@@ -21,36 +21,31 @@ fn update_clock(
     owner: NonSend<HostOwner>,
     mut clocks: Query<&mut Text, With<ResetClock>>,
     time: Res<Time<Real>>,
-    mut running: Local<Option<(u64, std::time::Instant)>>,
+    mut refreshed: Local<Option<(u64, u64)>>,
 ) {
     if clocks.is_empty() {
-        *running = None;
         return;
     }
     let Some(play) = &owner.play else {
-        *running = None;
         return;
     };
-    let deadline = play.link.reward_reset_deadline();
+    let countdown = play.link.reward_reset_countdown();
     let now = time.last_update().unwrap_or_else(std::time::Instant::now);
-    if let Some(time) = deadline {
-        if time > now {
-            *running = Some((owner.generation(), time));
-        } else if *running == Some((owner.generation(), time)) {
+    if let Some((epoch, deadline)) = countdown {
+        let reset = (owner.generation(), epoch);
+        if now >= deadline && *refreshed != Some(reset) {
             let panel = play.link.daily_reward_panel();
             if play
                 .link
                 .daily_reward_request_bound(&panel, Intent::Refresh)
             {
-                *running = None;
+                *refreshed = Some(reset);
             }
         }
-    } else {
-        *running = None;
     }
     for mut clock in &mut clocks {
-        let label = deadline
-            .and_then(|deadline| deadline.checked_duration_since(now))
+        let label = countdown
+            .and_then(|(_, deadline)| deadline.checked_duration_since(now))
             .map(|duration| {
                 let minutes = duration.as_millis().div_ceil(60_000);
                 format!("Reward resets in about {minutes} min")
@@ -65,6 +60,7 @@ fn update_clock(
 enum Kind {
     Close,
     Collect,
+    CollectRemotely,
     History,
     Help(Help),
     Offers(&'static str),
@@ -206,17 +202,15 @@ fn perform(owner: &HostOwner, state: &mut State, control: Control) {
                 play.link.daily_reward_close();
             }
         }
-        Kind::Refresh | Kind::Collect => {
+        Kind::Refresh | Kind::Collect | Kind::CollectRemotely => {
             if play.view.gameplay_input_blocked(&play.link) {
                 return;
             }
-            let intent = if control.kind == Kind::Collect {
-                if !collectable(expected) {
-                    return;
-                }
-                Intent::Claim
-            } else {
-                Intent::Refresh
+            let intent = match control.kind {
+                Kind::Collect if collectable(expected) => Intent::Claim,
+                Kind::CollectRemotely if expected.remote_claim_available() => Intent::RemoteClaim,
+                Kind::Refresh => Intent::Refresh,
+                _ => return,
             };
             play.link.daily_reward_request_bound(expected, intent);
         }

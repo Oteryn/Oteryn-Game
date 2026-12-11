@@ -15,11 +15,12 @@ impl PlayView {
             return Ok(());
         }
         let graphics = self.preferences().graphics;
+        let underground = self.floor.saturating_abs() > oteryn_session::world_map::SURFACE_FLOOR;
         self.scene.set_ambient(
             graphics.ambient_rgb(
                 self.world_clock
                     .map_or([255; 3], oteryn_client_ui::world_light::ambient_rgb),
-                self.floor > 7 || self.scene.has_roof(),
+                underground || self.scene.has_roof(),
                 self.world_weather,
             ).map(|channel| channel.max((u16::from(self.preferences().ambient_brightness) * 255 / 100) as u8)),
         )?;
@@ -28,20 +29,30 @@ impl PlayView {
         let tile_px = view.tile_px() as f32;
         let own = self.scene.own_identity();
         let minimum_personal_light = self.world_clock.is_some_and(|clock| clock.light_level < 64)
-            || self.floor < -7;
+            || underground;
+        let world = self.local.world();
+        let visible_floors = world.draw_floors();
         let mut sources: Vec<_> = self
             .appearances
             .iter()
-            .filter(|entry| entry.entity.position.floor == self.floor)
             .filter_map(|entry| {
+                let at = entry.entity.position;
+                let relative_floor = at.floor.saturating_sub(self.floor);
+                let draw_floor = world.center().2.saturating_add(relative_floor);
+                if at.floor != self.floor && !visible_floors.contains(&draw_floor) {
+                    return None;
+                }
                 let (level, color) = if minimum_personal_light && Some(entry.entity.entity.identity) == own {
                     let (level, color) = entry.light.unwrap_or((0, 0));
                     (level.max(3), if color == 0 || color > 215 { 215 } else { color })
                 } else {
                     entry.light?
                 };
-                let at = entry.entity.position;
-                let [x, y] = view.tile_to_screen(oteryn_renderer::TileCoord::new(at.x, at.y));
+                let shift = i32::from(self.floor) - i32::from(at.floor);
+                let [x, y] = view.tile_to_screen(oteryn_renderer::TileCoord::new(
+                    at.x.checked_sub(shift)?,
+                    at.y.checked_sub(shift)?,
+                ));
                 Some(oteryn_renderer::lighting::PointLight {
                     position: [x + tile_px / 2.0, y + tile_px / 2.0],
                     radius: f32::from(level) * tile_px,
@@ -49,7 +60,7 @@ impl PlayView {
                 })
             })
             .collect();
-        for &(at, level, color) in &self.local.world().item_lights {
+        for &(at, level, color) in &world.item_lights {
             if at.floor != self.floor { continue; }
             let [x, y] = view.tile_to_screen(oteryn_renderer::TileCoord::new(at.x, at.y));
             sources.push(oteryn_renderer::lighting::PointLight {

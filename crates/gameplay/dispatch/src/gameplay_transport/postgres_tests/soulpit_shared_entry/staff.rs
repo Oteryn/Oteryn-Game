@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn soulpit_shared_entry_uses_current_trusted_gm_group_not_forged_hint_postgres() -> TestResult {
+fn soulpit_shared_entry_preserves_low_level_with_bound_staff_session_postgres() -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }

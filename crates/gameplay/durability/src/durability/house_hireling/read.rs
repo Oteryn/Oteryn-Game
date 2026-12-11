@@ -122,7 +122,9 @@ impl DurabilityRoot {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;lock_admission_relations(&mut tx).await?;
             if !super::fence::assert_house_inventory_fence(&mut tx,&node,&fence,origin_channel).await? {
-                return Err(DurabilityError::InvalidStoredState)
+                return Err(DurabilityError::SessionUseAuthorization(
+                    crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1::StaleAuthority,
+                ));
             }
             let row=snapshot_query!(" FROM game_house_hirelings h \
                 JOIN game_durability_reconnect_sessions s ON s.game_session_id=encode($2,'hex')::uuid \

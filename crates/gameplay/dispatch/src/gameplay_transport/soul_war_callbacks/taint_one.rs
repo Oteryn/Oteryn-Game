@@ -380,7 +380,7 @@ fn source_map(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod metadata_capacity_tests {
     use super::*;
     type TestResult = Result<(), Box<dyn std::error::Error>>;

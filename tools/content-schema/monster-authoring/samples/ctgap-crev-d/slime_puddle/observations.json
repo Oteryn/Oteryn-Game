@@ -1,0 +1,75 @@
+{
+  "boss": false,
+  "damage_taken_percent": {
+    "physical": 0,
+    "earth": 0,
+    "fire": 0,
+    "death": 0,
+    "energy": 0,
+    "holy": 0,
+    "ice": 0,
+    "life_drain": 0,
+    "drowning": 0
+  },
+  "infobox": {
+    "behaviour": "Remains stationary.",
+    "maxdmg": "120",
+    "implemented": "8.70",
+    "creatureclass": "Special",
+    "primarytype": "Bio-Elementals",
+    "secondarytype": "Event Creatures",
+    "status": "event"
+  },
+  "archived_place": "Kurik's illusionist stage during the Last Creep Standing event.",
+  "outfit": {
+    "look_type": 238
+  },
+  "abilities": [
+    {
+      "name": "Paralyzing Berserk",
+      "kind": "spell",
+      "wiki_ability": "{{Ability|[[Paralyze|Paralyzing]] [[Berserk]]|element=|condition=slowed}}",
+      "condition": "slowed",
+      "authored": true
+    }
+  ],
+  "loot": [],
+  "fallbacks": [
+    "creature/stats/max_health",
+    "creature/stats/experience",
+    "creature/stats/speed",
+    "creature/stats/armor",
+    "creature/stats/defense",
+    "creature/stats/critical_chance_percent",
+    "creature/stats/initial_health",
+    "creature/resistances",
+    "creature/damage_reflection",
+    "creature/healing_from_damage",
+    "creature/immunities/conditions",
+    "creature/flags/attackable",
+    "creature/flags/health_hidden",
+    "creature/summoning/is_familiar",
+    "behavior/movement/pass_through",
+    "behavior/movement/push_items",
+    "behavior/movement/push_creatures",
+    "behavior/targeting/hostile",
+    "behavior/targeting/can_target",
+    "behavior/targeting/sense_invisible",
+    "behavior/targeting/target_distance_tiles",
+    "behavior/targeting/static_attack_chance_percent",
+    "behavior/targeting/flee_health",
+    "behavior/defenses",
+    "behavior/event_bindings",
+    "presentation/appearance/palette_bindings",
+    "presentation/appearance/attachment_bindings",
+    "presentation/appearance/visual_effect_bindings",
+    "presentation/light",
+    "presentation/audio"
+  ],
+  "client_identity": "absent_from_creature_and_boss_tables",
+  "tibiadata": {
+    "race_slug": "slimepuddle",
+    "detail_http_status": 502,
+    "listed": false
+  }
+}

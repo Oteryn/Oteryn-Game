@@ -1,67 +1,54 @@
 //! P06 client replay capture: real WHEEL_ALLOCATION replies for the current-state query and a
-//! stale-revision Save, each with the current Wheel/Atelier/resource frames that
-//! `wheel_allocation::send` collects. The consumer is `apply_result` in
+//! stale-revision Save, with the current Wheel and Atelier frames and any available resource
+//! frame from the optional balance read. The consumer is `apply_result` in
 //! `crates/client-ui/src/features/0148-wheel-allocation/protocol.rs`.
+use super::client_row_wheel::{
+    WHEEL_QUERY, WheelCapture, capture_capabilities, connect_capture_session, readmit_if_needed,
+    send_wheel,
+};
 use super::*;
-use oteryn_dev_client::DevClientSession;
-use oteryn_dev_client::client_runtime::wheel_allocation::{self, WheelCommand, WheelResponse};
+use oteryn_dev_client::native_session::{Session, SessionStream};
 use oteryn_protocol_oteryn::wheel;
 
 const CORE_SLOT: usize = 20;
 
-fn capture(name: &str, bytes: &[u8]) {
+fn capture(name: &str, bytes: &[u8]) -> TestResult {
     let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return;
+        return Ok(());
     };
-    if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("P06_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
-    }
-}
-
-async fn send(
-    client: &mut DevClientSession,
-    payload: Vec<u8>,
-    name: &str,
-) -> TestResult<(WheelResponse, wheel::WheelAllocationReply)> {
-    let command = WheelCommand::new(wheel::COMMAND_TYPE_WHEEL_ALLOCATION, payload)
-        .ok_or("Wheel runtime rejected the command")?;
-    let response = wheel_allocation::send(client.session_mut(), &command).await?;
-    if !matches!(
-        response.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
-        return Err(format!("{name} status={:?}", response.status).into());
-    }
-    capture(&format!("p06-{name}-receipt.bin"), &response.payload);
-    for (suffix, frame) in [
-        ("wheel", &response.wheel),
-        ("atelier", &response.atelier),
-        ("resources", &response.resources),
-    ] {
-        if let Some(bytes) = frame {
-            capture(&format!("p06-{name}-{suffix}.bin"), bytes);
-        }
-    }
-    let current = response
-        .wheel
-        .as_deref()
-        .ok_or("current Wheel frame absent")?;
-    let current = wheel::decode_wheel_reply(current)
-        .map_err(|error| format!("{name} current Wheel: {error:?}"))?;
-    Ok((response, current))
+    std::fs::write(Path::new(&root).join(name), bytes)
+        .map_err(|error| verdict::context(format!("could not capture {name}: {error}"), error))
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut client = connect_world(clients, 0x28).await?;
-    if !client
-        .selected_capabilities()
-        .contains(&wheel::CAPABILITY_WHEEL_ALLOCATION_V1)
-    {
+    capture_journey(
+        async |supported: &[u32]| connect_capture_session(clients, 0x28, supported).await,
+        |session| session,
+        &capture,
+        &evidence,
+    )
+    .await
+}
+
+pub(super) async fn capture_journey<C, S: SessionStream>(
+    mut admit: impl AsyncFnMut(&[u32]) -> TestResult<C>,
+    session_mut: impl Fn(&mut C) -> &mut Session<S>,
+    capture: &impl Fn(&str, &[u8]) -> TestResult,
+    diagnostic: &impl Fn(&str),
+) -> TestResult<String> {
+    let supported = capture_capabilities();
+    let mut connect = async || admit(&supported).await;
+    let frames = WheelCapture { row: "p06", write: capture, diagnostic };
+    let mut client = connect().await?;
+    let session = session_mut(&mut client);
+    if !session.is_selected(wheel::CAPABILITY_WHEEL_ALLOCATION_V1) {
         return Err("admission omitted Wheel capability 148".into());
     }
-    let (query, initial) = send(&mut client, vec![8, 0], "query").await?;
-    if initial.refused || query.atelier.is_none() {
-        return Err(format!("query refused or without Atelier frame: {initial:?}").into());
+    let query = send_wheel(session, "query", WHEEL_QUERY).await?;
+    let (initial, _) = frames.followups(session, "query", &query).await?;
+    frames.resources(session, "query", true).await?;
+    if initial.refused {
+        return Err(format!("query refused: {initial:?}").into());
     }
     let mut points = [0; 36];
     points[CORE_SLOT] = 25;
@@ -76,8 +63,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         vessels: None,
     })
     .map_err(|error| format!("save encoder: {error:?}"))?;
-    let (stale, after) = send(&mut client, payload, "stale").await?;
-    let receipt = wheel::decode_wheel_reply(&stale.payload)
+    client = readmit_if_needed(client, &session_mut, &mut connect).await?;
+    let session = session_mut(&mut client);
+    let stale = send_wheel(session, "stale", &payload).await?;
+    let (after, _) = frames.followups(session, "stale", &stale).await?;
+    frames.resources(session, "stale", true).await?;
+    let receipt = wheel::decode_wheel_reply(&stale)
         .map_err(|error| format!("stale receipt: {error:?}"))?;
     if !receipt.refused || after != initial {
         return Err(format!("stale save was not refused unchanged: {receipt:?} {after:?}").into());
@@ -90,12 +81,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         receipt.refused,
         after.revision
     );
-    capture("p06-expected.txt", expected.as_bytes());
+    capture("p06-expected.txt", expected.as_bytes())?;
     Ok(expected.replace('\n', ";"))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+    // The query may need up to 160s for release and 20s for admission before the stale save.
+    let budget = Duration::from_secs(120 + 180);
+    match verdict::indexed_timeout(budget, verdict::observe(journey(clients))).await {
         Ok(Ok(expected)) => evidence(&format!(
             "e2e_all scenario=P06.client status=CAPTURED evidence={expected}"
         )),

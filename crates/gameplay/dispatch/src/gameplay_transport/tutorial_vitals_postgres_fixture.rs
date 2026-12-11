@@ -1,21 +1,40 @@
 //! Small adapters around the single existing fresh-admission fixture.
 use super::fixture::debug;
 use super::{Dependencies, TestResult};
-use crate::foundation::AuthenticatedTransportRefV1;
-use crate::gameplay_transport::{ComposedFreshAdmission, connection::FirstEntryOutcome};
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::foundation::{AuthenticatedTransportRefV1, ExactActorRef, GameSessionId};
+use crate::gameplay_transport::{
+    AdmissionRetryBudget, ComposedFreshAdmission, connection::FirstEntryOutcome,
+};
+
+pub(super) async fn enter_ready(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    request: &crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1,
+    session: GameSessionId,
+    transport: AuthenticatedTransportRefV1,
+    actor: ExactActorRef,
+) -> TestResult<(FirstEntryOutcome, Option<CurrentCharacterItemFence>)> {
+    // Committing admission does not guarantee an idle holder for first entry.
+    owner.root.await_ready().await?;
+    let budget = AdmissionRetryBudget::for_root(&session, owner.root);
+    let (outcome, fence, _) =
+        Box::pin(owner.enter_committed_actor(&budget, request, session, transport, actor)).await;
+    Ok((outcome, fence))
+}
 
 pub(super) async fn admit(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     dependencies: &Dependencies,
     request: &crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1,
 ) -> TestResult {
-    let (outcome, _, _) = Box::pin(owner.initialize_first_entry(
+    let (outcome, _) = enter_ready(
+        owner,
         request,
         dependencies.admitted.game_session_id,
         AuthenticatedTransportRefV1::decode(&[9; 16]).map_err(debug)?,
         dependencies.actor,
-    ))
-    .await;
+    )
+    .await?;
     assert!(
         matches!(
             outcome,

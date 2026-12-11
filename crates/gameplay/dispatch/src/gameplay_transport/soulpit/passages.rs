@@ -45,7 +45,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(map) = self.bundle_map() else {
             return entered;
         };
-        let optional_pvp = self.special_movement_policy(permit, actor, session).await;
+        let optional_pvp = match self.special_movement_policy(permit, actor, session).await {
+            Ok(policy) => policy,
+            Err(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                return entered;
+            }
+        };
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if runtime.read_actor_position(actor) != Ok(entered)
@@ -122,7 +128,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if soulpit_passage(PassageTrigger::Use, resolved.pos) != Some(SoulpitPassage::ArenaExit) {
             return None;
         }
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return Some(UseOutcome::rejected());
         };
         {

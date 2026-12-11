@@ -36,7 +36,7 @@ pub(super) async fn prepare_peer_and_party(
     let fence = crate::gameplay_transport::item_fence_of(current).ok_or("actual peer fence")?;
     let actor = {
         let _permit = owner
-            .spell_lane_permit()
+            .optional_spell_lane_permit()
             .await
             .ok_or("actual source lane")?;
         let mut runtime = owner.runtime.lock().await;

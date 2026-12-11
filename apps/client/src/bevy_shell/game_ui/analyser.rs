@@ -33,11 +33,15 @@ struct Refresh {
     tool: Tool,
     boss: Option<oteryn_client_ui::boss_encounter::Intent>,
 }
+#[derive(Resource, Default)]
+struct DisplayedBossPage(Option<oteryn_client_ui::boss_encounter::BossEncounterPanel>);
+
 fn refresh(
     event: On<Activate>,
     controls: Query<&Refresh>,
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
+    displayed: Res<DisplayedBossPage>,
 ) {
     if !guard.allows(event.entity) || owner.modal_active() {
         return;
@@ -48,6 +52,13 @@ fn refresh(
     let Some(play) = &owner.play else { return };
     let panel = play.link.analyser_panel();
     if control.generation == owner.generation() && panel.open_tools.contains(&control.tool) {
+        use oteryn_client_ui::boss_encounter::Intent;
+        if let Some(intent @ (Intent::Next | Intent::RewardsNext)) = control.boss {
+            if let Some(page) = &displayed.0 {
+                play.link.boss_encounter_page(page, intent);
+            }
+            return;
+        }
         play.link.analyser_select(control.tool.key());
         if let Some(intent) = control.boss {
             play.link.boss_encounter_request(intent);
@@ -59,9 +70,10 @@ fn refresh(
 #[derive(PartialEq, Eq)]
 struct IdentityProgress {
     generation: u64,
-    items: Vec<u32>,
     resolved: usize,
+    next: u32,
 }
+
 fn resolve_items(
     owner: NonSend<HostOwner>,
     time: Res<Time<Real>>,
@@ -72,42 +84,19 @@ fn resolve_items(
         *previous = None;
         return;
     };
-    let panel = play.link.analyser_panel();
-    if !panel.open || !panel.selected {
+    let Some((resolved, next)) = play.link.analyser_catalogue_progress() else {
         return;
-    }
-    let mut items = panel
-        .loot
-        .keys()
-        .chain(panel.supply.keys())
-        .chain(panel.loot_tracked.iter())
-        .chain(
-            panel
-                .reports
-                .values()
-                .flat_map(|report| report.loot.keys().chain(report.supply.keys())),
-        )
-        .copied()
-        .collect::<Vec<_>>();
-    items.sort_unstable();
-    items.dedup();
+    };
     let progress = IdentityProgress {
         generation: owner.generation(),
-        resolved: panel.item_info.len(),
-        items,
+        resolved,
+        next,
     };
     if previous.as_ref() != Some(&progress) || time.elapsed() >= *retry_at {
         *retry_at = time
             .elapsed()
             .saturating_add(std::time::Duration::from_secs(2));
-        if panel.catalogue_pending.is_empty()
-            && progress
-                .items
-                .iter()
-                .any(|id| !panel.item_info.contains_key(id))
-        {
-            play.link.analyser_resolve_items();
-        }
+        play.link.analyser_resolve_items();
         *previous = Some(progress);
     }
 }
@@ -131,6 +120,8 @@ enum ConfigKind {
     Goal,
     Loot,
     Supply,
+    PartyValuation(oteryn_session::analyser_party::ValuationSource),
+    NpcPrices,
 }
 #[derive(Component)]
 struct ConfigControl {
@@ -269,6 +260,8 @@ fn finish_configuration(
             ConfigKind::Goal => {
                 play.link.analyser_xp_goal(&values[0]);
             }
+            ConfigKind::PartyValuation(source) => play.link.analyser_party_valuation(source),
+            ConfigKind::NpcPrices => play.link.analyser_npc_prices(),
             ConfigKind::Loot | ConfigKind::Supply => {
                 let selected = if matches!(kind, ConfigKind::Supply) {
                     Tool::Supply
@@ -278,7 +271,7 @@ fn finish_configuration(
                 let saved = play
                     .link
                     .analyser_item_price_for(selected, &values[1], &values[2]);
-                if saved && tool == Tool::Party {
+                if saved && tool == Tool::Party && !panel.capabilities.party_interval {
                     play.link.analyser_party_refresh();
                 }
             }
@@ -286,7 +279,8 @@ fn finish_configuration(
     }
 }
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<output::ExportTask>()
+    app.init_resource::<DisplayedBossPage>()
+        .init_resource::<output::ExportTask>()
         .add_systems(Update, (output::finish, output::finish_copy))
         .init_resource::<output::CopyTask>()
         .add_observer(output::copy)
@@ -391,9 +385,13 @@ fn project(
     mut focus: ResMut<InputFocus>,
     parents: Query<&ChildOf>,
     mut windows: Local<Vec<widgets::Widgets>>,
+    mut displayed: ResMut<DisplayedBossPage>,
 ) {
-    let panel = owner.play.as_ref().map(|play| play.link.analyser_panel());
-    let panel = panel.filter(|panel| panel.selected && panel.open);
+    displayed.0 = None;
+    let panel = owner
+        .play
+        .as_ref()
+        .and_then(|play| play.link.open_analyser_panel());
     windows.retain(|window| {
         let retained = window.key.0 == owner.generation()
             && panel
@@ -417,7 +415,11 @@ fn project(
     for tool in &panel.open_tools {
         let mut report_panel = panel.clone();
         report_panel.tool = *tool;
-        let mut text = if matches!(*tool, Tool::Bosses | Tool::LootTracker) {
+        let mut text = if *tool == Tool::Bosses {
+            let (text, page) = play.link.analyser_boss_report();
+            displayed.0 = Some(page);
+            text
+        } else if *tool == Tool::LootTracker {
             play.link.analyser_text_for(*tool)
         } else {
             oteryn_client_ui::analyser::panel_text(&report_panel)
@@ -443,6 +445,7 @@ fn project(
                 &skins,
                 owner.generation(),
                 *tool,
+                panel.capabilities,
             ));
         }
         let Some(window) = windows
@@ -453,13 +456,16 @@ fn project(
         };
         if let Some(root) = window.boss_rows {
             let bosses = play.link.boss_encounter_panel();
-            let keys = oteryn_client_ui::analyser::bosses::rows(&panel, &bosses)
+            let rows = oteryn_client_ui::analyser::bosses::rows(&panel, &bosses)
                 .into_iter()
-                .map(|(key, _)| key.clone())
+                .map(|(key, _)| {
+                    let label = oteryn_client_ui::boss_encounter::boss_label(&bosses, key);
+                    (key.clone(), label.into_owned())
+                })
                 .collect::<Vec<_>>();
-            if keys != window.boss_keys {
-                boss_rows::replace(&mut commands, root, &skins, owner.generation(), &keys);
-                window.boss_keys = keys;
+            if rows != window.boss_links {
+                boss_rows::replace(&mut commands, root, &skins, owner.generation(), &rows);
+                window.boss_links = rows;
             }
         }
         if window.needs_cooldowns && !play.link.boss_encounter_panel().pending {

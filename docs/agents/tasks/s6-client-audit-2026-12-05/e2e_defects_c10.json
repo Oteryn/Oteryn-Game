@@ -1,0 +1,16 @@
+[
+ {
+  "id": "L11-118",
+  "test": "play::audit_c10_tests::coin_market_reconnect_has_one_terminal_receipt_and_one_history_transaction_observed_defect_l11_118",
+  "observed": "reconnect leaves the pending confirmed operation stranded, so reopening cannot enqueue the replay and no terminal receipt/history projection arrives",
+  "expected": "the confirmed operation survives reconnect, replays once, and projects exactly one terminal receipt and one history transaction",
+  "result": "reducer"
+ },
+ {
+  "id": "L11-139",
+  "test": "play::audit_c10_tests::daily_boost_out_of_order_frames_retain_new_schedule_revision_observed_defect_l11_139",
+  "observed": "the delayed reset epoch 19 frame overwrites the already applied reset epoch 20 projection",
+  "expected": "the revision fence rejects the older frame and retains reset epoch 20",
+  "result": "reducer"
+ }
+]

@@ -1,0 +1,30 @@
+{
+  "recipes": [
+    {
+      "wiki_title": "Windward Survey",
+      "stages": [
+        {
+          "key": "accept",
+          "kind": "talk",
+          "targets": [
+            "Onfroi"
+          ]
+        },
+        {
+          "key": "inspect",
+          "kind": "explore",
+          "targets": [
+            "The floor just north of the Windward Survey Room entrance"
+          ]
+        },
+        {
+          "key": "report",
+          "kind": "talk",
+          "targets": [
+            "Onfroi"
+          ]
+        }
+      ]
+    }
+  ]
+}

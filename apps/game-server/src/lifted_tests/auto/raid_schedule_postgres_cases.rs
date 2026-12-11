@@ -330,7 +330,7 @@ fn raids_global_postgres_scheduler_snapshots_targets_and_fences_replay() -> Test
         let run = || -> TestResult {
             runtime()?.block_on(async {
                 let h = Harness::create(admin, "raids_global_schedule", false).await?;
-                let result = exercise_live_schedule(&h).await;
+                let result = exercise_live_schedule(&h, false).await;
                 let cleanup = h.cleanup().await;
                 result?;
                 cleanup
@@ -343,7 +343,27 @@ fn raids_global_postgres_scheduler_snapshots_targets_and_fences_replay() -> Test
     Ok(())
 }
 
-async fn exercise_live_schedule(h: &Harness) -> TestResult {
+#[test]
+fn unclaimed_legacy_raid_deadline_releases_the_world_schedule() -> TestResult {
+    let Some(admin) = crate::bestiary_postgres_harness::configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
+        let run = || -> TestResult {
+            runtime()?.block_on(async {
+                let h = Harness::create(admin, "legacy_raid_claim", false).await?;
+                let result = exercise_live_schedule(&h, true).await;
+                let cleanup = h.cleanup().await;
+                result?;
+                cleanup
+            })
+        };
+        run().map_err(|error| error.to_string())
+    })?.join().map_err(|_| "legacy raid claim case thread failed")?
+        .map_err(Box::<dyn std::error::Error>::from)
+}
+
+async fn exercise_live_schedule(h: &Harness, miss_claim: bool) -> TestResult {
     use crate::bestiary_postgres_harness::CHANNEL;
     use crate::durability::raid_schedule::{RaidScheduleCandidate, RaidSchedulerCheck};
     use crate::foundation::{ChannelId, ScopeOwnershipGeneration};
@@ -363,6 +383,12 @@ async fn exercise_live_schedule(h: &Harness) -> TestResult {
             eligible: true, calendar: None, firing_id: id(80), global_margin_ms: 0, lua: None, calendar_window: None,
         }],
     };
+    if miss_claim {
+        let mut next = request.candidates[0].clone();
+        next.key = ProductionKey::new("raid:next-legacy").map_err(debug)?;
+        next.firing_id = id(81);
+        request.candidates.push(next);
+    }
     assert!(h.root.check_raid_schedules(&authority, &h.node, request.clone()).await?.firings.is_empty());
     request.now_ms = 60_000;
     let started = h.root.check_raid_schedules(&authority, &h.node, request.clone()).await?;
@@ -375,6 +401,31 @@ async fn exercise_live_schedule(h: &Harness) -> TestResult {
         .bind(world.as_bytes().as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(count, 1);
     assert_eq!(h.root.due_raid_firings(channel).await?.len(), 1);
+    if miss_claim {
+        // The legacy warning lead can place the wave well after admission.
+        let deadline = |firing: [u8; 16]| {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT deadline_ms FROM game_world_raid_firings WHERE firing_id=encode($1,'hex')::uuid",
+            )
+            .bind(firing.to_vec())
+            .fetch_one(&h.pool)
+        };
+        request.now_ms = deadline(id(80)).await?;
+        // Admit the other source, rather than reusing the original's firing identity.
+        request.candidates[0].eligible = false;
+        let outcome = h.root.check_raid_schedules(&authority, &h.node, request.clone()).await?;
+        let next = &request.candidates[1];
+        assert_eq!(outcome.firings, vec![(next.firing_id, next.key.clone())]);
+        let states: (i16, i16) = sqlx::query_as(
+            "SELECT f.state,r.state FROM game_world_raid_firings f JOIN game_world_raid_channel_runs r USING(firing_id) WHERE f.firing_id=encode($1,'hex')::uuid",
+        ).bind(id(80).as_slice()).fetch_one(&h.pool).await?;
+        assert_eq!(states, (2, 3), "missed legacy claim closes the firing as LOST");
+        let late = h.root.advance_raid_run(
+            &h.node, next.firing_id, channel, request.generation, next.definition.clone(), deadline(next.firing_id).await?,
+        ).await?.ok_or("late claim must return LOST")?;
+        assert_eq!(late.action, crate::durability::raid_runner::CommittedRaidAction::Lost);
+        return Ok(());
+    }
     // The same public generation is insufficient for another unassigned channel.
     request.channel = ChannelId::decode(&id(98)).map_err(debug)?;
     assert!(h.root.check_raid_schedules(&authority, &h.node, request.clone()).await?.firings.is_empty());
@@ -421,6 +472,117 @@ async fn exercise_live_schedule(h: &Harness) -> TestResult {
     assert!(h.root.check_raid_schedules(&authority, &h.node, request.clone()).await?.firings.is_empty());
     request.now_ms += 1;
     assert_eq!(h.root.check_raid_schedules(&authority, &h.node, request).await?.firings.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn cake_interval_claim_respects_immediate_wave_window_postgres() -> TestResult {
+    let Some(admin) = crate::bestiary_postgres_harness::configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            runtime().map_err(|error| error.to_string())?.block_on(async {
+                let h = Harness::create(admin, "cake_claim_window", false).await?;
+                let result = exercise_cake_claim_window(&h).await;
+                let cleanup = h.cleanup().await;
+                result?;
+                cleanup
+            }).map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "Cake claim case thread failed")?
+        .map_err(Box::<dyn std::error::Error>::from)
+}
+
+async fn exercise_cake_claim_window(h: &Harness) -> TestResult {
+    use crate::bestiary_postgres_harness::CHANNEL;
+    use crate::durability::raid_runner::{CommittedRaidAction, RaidPlacementOutcome};
+    use crate::durability::raid_schedule::{
+        CalendarRaidCadence, CalendarRaidScheduleCandidate, RaidScheduleCandidate, RaidSchedulerCheck,
+    };
+    use crate::foundation::{ChannelId, ScopeOwnershipGeneration};
+    use oteryn_gameplay_encounter_rules::raid::{CHECK_INTERVAL_MS, CatalogueSchedule, RaidCatalogue};
+
+    let world = WorldId::decode(&id(WORLD)).map_err(debug)?;
+    let channel = ChannelId::decode(&id(CHANNEL)).map_err(debug)?;
+    let generation = ScopeOwnershipGeneration::new(1).map_err(debug)?;
+    let digest = [7; 32];
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+    let first_slot: i64 = sqlx::query_scalar(
+        "SELECT (extract(epoch FROM TIMESTAMPTZ '2030-02-21 06:04 Europe/Berlin')*1000)::bigint",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'map-1',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,TIMESTAMPTZ '2030-02-21 06:00 Europe/Berlin','2030-02')")
+        .bind(world.as_bytes().as_slice()).bind(digest.as_slice()).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
+        .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_world_event_epochs(world_id,reset_epoch,active,announcement,seasonal_calendar_revision,seasonal_event_keys) VALUES(encode($1,'hex')::uuid,1,true,'Cake source window',1,ARRAY['piece_of_cake'])")
+        .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
+
+    let key = ProductionKey::new("oteryn:raid.piece_of_cake").map_err(debug)?;
+    let catalogue = RaidCatalogue::embedded().map_err(debug)?;
+    let cake = catalogue.get(&key).ok_or("Cake catalogue entry")?;
+    let CatalogueSchedule::Calendar { window: Some(window), interval_ms: Some(interval_ms), repeat, .. } = cake.schedule else {
+        return Err("Cake interval schedule".into());
+    };
+    for (index, (delay, reconcile_first)) in [
+        (0, false),
+        (CHECK_INTERVAL_MS - 1, true),
+        (CHECK_INTERVAL_MS, true),
+        (CHECK_INTERVAL_MS + 1, false),
+    ].into_iter().enumerate() {
+        let fired_at = first_slot + i64::try_from(index)? * i64::from(interval_ms);
+        let firing = id(91 + u8::try_from(index)?);
+        let definition = cake.select(digest, firing).map_err(debug)?.definition;
+        let mut request = RaidSchedulerCheck {
+            world, channel, generation, reset_epoch: 1, now_ms: fired_at, bundle_digest: digest,
+            candidates: vec![RaidScheduleCandidate {
+                key: key.clone(), definition: definition.clone(), eligible: true, calendar: None,
+                firing_id: firing, global_margin_ms: 0, lua: None,
+                calendar_window: Some(CalendarRaidScheduleCandidate {
+                    window: window.window(), cadence: CalendarRaidCadence::Interval { interval_ms, repeat },
+                }),
+            }],
+        };
+        if index == 0 {
+            request.now_ms -= CHECK_INTERVAL_MS;
+            assert!(h.root.check_raid_schedules(&authority, &h.node, request.clone()).await?.firings.is_empty());
+            request.now_ms = fired_at;
+        }
+        let admitted = h.root.check_raid_schedules(&authority, &h.node, request.clone()).await?;
+        assert_eq!(admitted.firings, [(firing, key.clone())]);
+        let claim_at = fired_at + delay;
+        if reconcile_first {
+            request.now_ms = claim_at;
+            request.candidates.clear();
+            h.root.check_raid_schedules(&authority, &h.node, request).await?;
+        }
+        let step = h.root.advance_raid_run(&h.node, firing, channel, generation, definition.clone(), claim_at)
+            .await?.ok_or("Cake claim outcome")?;
+        if delay < CHECK_INTERVAL_MS {
+            let CommittedRaidAction::Wave { creatures, .. } = step.action else {
+                return Err(format!("Cake claim at offset {delay} should deliver the wave, got {:?}", step.action).into());
+            };
+            let outcomes = creatures.into_iter().map(|creature| RaidPlacementOutcome {
+                identity: creature.identity, placed: true,
+            }).collect();
+            h.root.acknowledge_raid_effect(&h.node, step.identity, outcomes, claim_at).await?;
+            let complete = h.root.advance_raid_run(&h.node, firing, channel, generation, definition, claim_at)
+                .await?.ok_or("Cake completion")?;
+            assert_eq!(complete.action, CommittedRaidAction::Complete { cleanup: false });
+            h.root.acknowledge_raid_effect(&h.node, complete.identity, vec![], claim_at).await?;
+        } else {
+            assert_eq!(step.action, CommittedRaidAction::Lost, "Cake claim at offset {delay}");
+        }
+        let stored: (i64, i64) = sqlx::query_as(
+            "SELECT fired_at_ms,deadline_ms FROM game_world_raid_firings WHERE firing_id=encode($1,'hex')::uuid",
+        ).bind(firing.as_slice()).fetch_one(&h.pool).await?;
+        assert_eq!(stored, (fired_at, fired_at + CHECK_INTERVAL_MS));
+    }
     Ok(())
 }
 
@@ -558,7 +720,7 @@ fn source_schedule_case(case: SourceScheduleCase) -> TestResult {
 async fn exercise_source_schedule(h: &Harness, case: SourceScheduleCase) -> TestResult {
     use crate::bestiary_postgres_harness::CHANNEL;
     use crate::durability::raid_schedule::{
-        CalendarRaidScheduleCandidate, LuaRaidScheduleCandidate, RaidScheduleCandidate, RaidSchedulerCheck,
+        CalendarRaidCadence, CalendarRaidScheduleCandidate, LuaRaidScheduleCandidate, RaidScheduleCandidate, RaidSchedulerCheck,
     };
     use crate::foundation::{ChannelId, ScopeOwnershipGeneration};
     use oteryn_gameplay_encounter_rules::raid::{LuaRaidPolicy, LuaRaidState, RaidCalendarWindow};
@@ -592,8 +754,10 @@ async fn exercise_source_schedule(h: &Harness, case: SourceScheduleCase) -> Test
             calendar_window: match case {
                 SourceScheduleCase::Calendar => Some(CalendarRaidScheduleCandidate {
                     window: RaidCalendarWindow { start_month: 1, start_day: 2, end_month: 1, end_day: 2 },
-                    interval_ms: 120_000,
-                    repeat: false,
+                    cadence: CalendarRaidCadence::Interval {
+                        interval_ms: 120_000,
+                        repeat: false,
+                    },
                 }),
                 SourceScheduleCase::Lua | SourceScheduleCase::LuaInstance => None,
             },

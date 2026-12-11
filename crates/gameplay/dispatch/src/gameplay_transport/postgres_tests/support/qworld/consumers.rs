@@ -10,6 +10,8 @@ use oteryn_gameplay_quests::quest::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack, QuestTransition,
 };
 
+pub(crate) const RAT_COUNT: u16 = 4;
+
 #[allow(
     clippy::too_many_arguments,
     reason = "The fixture passes independent owner, actor and occurrence proofs explicitly."
@@ -121,8 +123,25 @@ pub(crate) async fn qualify(
             .install_companion_policies(&mut runtime)
             .map_err(debug)?;
     }
+    let granary_watch = async |expected: &str| -> TestResult {
+        let board = h
+            .root
+            .world_board_announcements(owner.character, owner.holder, fence.item_fence(), epoch)
+            .await
+            .map_err(debug)?;
+        assert!(
+            board.iter().any(|line| line.as_ref() == expected),
+            "{board:?}"
+        );
+        Ok(())
+    };
+    granary_watch(
+        "Granary Watch: defeat rats anywhere on this world before the next save. Cleared 0/3.",
+    )
+    .await?;
+    let mut completed_granary_revision = None;
     let mut combat_clock = owner.owner_now();
-    for death in 1_u16..=2 {
+    for death in 1..=RAT_COUNT {
         let rat = {
             let mut runtime = owner.runtime.lock().await;
             runtime
@@ -136,7 +155,7 @@ pub(crate) async fn qualify(
                         floor: -7,
                     },
                 )
-                .map_err(debug)?;
+                .map_err(|error| format!("spawn QWorld rat {death}: {error:?}"))?;
             let creature = runtime
                 .visible_entities()
                 .creatures
@@ -204,12 +223,12 @@ pub(crate) async fn qualify(
             }
             tokio::task::yield_now().await;
         }
-        assert_eq!(h.root.world_change_active(world, key).await?, death == 2);
+        assert_eq!(h.root.world_change_active(world, key).await?, death >= 2);
         assert_eq!(
             h.root
                 .world_change_active(world, "qworld_rat_exhaustion")
                 .await?,
-            death != 2
+            death < 2
         );
         {
             let mut runtime = owner.runtime.lock().await;
@@ -237,14 +256,49 @@ pub(crate) async fn qualify(
         .bind(world.as_bytes().as_slice()).bind(epoch.to_string()).bind(key).fetch_one(&h.pool).await?;
         assert_eq!(
             count,
-            i64::from(death),
-            "sealed death replay must not increment twice"
+            i64::from(death.min(2)),
+            "the cull counter saturates at its goal and sealed death replay cannot increment it twice"
         );
         assert_eq!(
             h.root.world_change_active(world, key).await?,
-            death == 2,
+            death >= 2,
             "the first replay cannot cross the two-kill threshold"
         );
+        let expected = if death < 3 {
+            format!(
+                "Granary Watch: defeat rats anywhere on this world before the next save. Cleared {death}/3."
+            )
+        } else {
+            "Granary Watch complete: 3/3 rats cleared. The granaries are secure until the next save.".into()
+        };
+        granary_watch(&expected).await?;
+        let completed_revision: Option<String> = sqlx::query_scalar(
+            "SELECT xmin::text FROM game_world_change_states
+             WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric
+               AND change_key='granary_watch' AND counter=kill_goal",
+        )
+        .bind(world.as_bytes().as_slice())
+        .bind(epoch.to_string())
+        .fetch_optional(&h.pool)
+        .await?;
+        if completed_granary_revision.is_some() {
+            assert_eq!(
+                completed_revision, completed_granary_revision,
+                "a fresh post-goal kill must leave the completed Granary Watch row untouched"
+            );
+            let death_key = crate::durability::party_kill_xp::encode_death_key(replay.0.death);
+            let rewarded: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM game_party_kill_xp_receipts WHERE death_key=$1)",
+            )
+            .bind(death_key)
+            .fetch_one(&h.pool)
+            .await?;
+            assert!(
+                rewarded,
+                "a post-goal kill still commits its reward receipt"
+            );
+        }
+        completed_granary_revision = completed_revision;
     }
     let fence = owner
         .current_quest_fence(session)

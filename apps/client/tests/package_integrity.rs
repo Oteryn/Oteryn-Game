@@ -36,6 +36,8 @@ impl Fixture {
             .env_clear()
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        #[cfg(target_os = "linux")]
+        command.env("XDG_RUNTIME_DIR", self.0.path());
         if let Some(path) = std::env::var_os("LD_LIBRARY_PATH") {
             command.env("LD_LIBRARY_PATH", path);
         }
@@ -241,6 +243,57 @@ fn launcher_diagnosis_runs_the_active_release_verifier() -> TestResult {
             "{}",
             String::from_utf8_lossy(&output.stdout)
         );
+    }
+    Ok(())
+}
+
+#[cfg(all(target_os = "linux", feature = "bevy-shell"))]
+#[test]
+fn linux_desktop_binaries_share_the_lock_and_package_checks_bypass_it() -> TestResult {
+    let fixture = seeded()?;
+    let home = fixture.0.path();
+    let state = home.join(".local/state/oteryn");
+    std::fs::create_dir_all(&state)?;
+    let guard = std::fs::File::create(state.join("oteryn-client.lock"))?;
+    fs2::FileExt::try_lock_exclusive(&guard)?;
+    let sources = [
+        ("oteryn-client", env!("CARGO_BIN_EXE_oteryn-client")),
+        (
+            "oteryn-client-bevy",
+            env!("CARGO_BIN_EXE_oteryn-client-bevy"),
+        ),
+    ];
+    for (name, source) in sources {
+        let executable = home.join(name);
+        publish_executable(std::path::Path::new(source), &executable)?;
+        for runtime in [false, true] {
+            let run = |argument: &str| {
+                let mut command = Command::new(&executable);
+                command
+                    .env_remove("DISPLAY")
+                    .env_remove("WAYLAND_DISPLAY")
+                    .env_remove("XDG_RUNTIME_DIR")
+                    .env("HOME", home)
+                    .arg(argument);
+                if runtime {
+                    command.env("XDG_RUNTIME_DIR", home);
+                }
+                command.output()
+            };
+            let player = run("--smoke")?;
+            assert_eq!(player.status.code(), Some(3), "{name}: {:?}", player.stderr);
+            assert!(String::from_utf8_lossy(&player.stderr).contains("already running"));
+            let diagnostic = run("--check-packages")?;
+            assert!(
+                diagnostic.status.success(),
+                "{name}: {:?}",
+                diagnostic.stderr
+            );
+            assert!(
+                String::from_utf8_lossy(&diagnostic.stdout)
+                    .contains("Verified 1 presentation package(s), 3 bytes.")
+            );
+        }
     }
     Ok(())
 }

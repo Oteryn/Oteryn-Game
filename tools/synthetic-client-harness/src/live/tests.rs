@@ -168,6 +168,7 @@ fn vitals(health: u32) -> ActorVitals {
         soul: 100,
         harmony: 0,
         serene: false,
+        death_occurrence_id: None,
     }
 }
 
@@ -778,6 +779,7 @@ fn cast_notice_preserves_the_actual_disposition_without_inventing_world_changes(
                 CommandStatus::Accepted
             },
             disposition,
+            refusal_detail: None,
             result_server_sequence: 41,
             actor_vitals_delta: None,
         });
@@ -911,6 +913,7 @@ fn test_vitals(mana: u32) -> ActorVitals {
         soul: 100,
         harmony: 0,
         serene: false,
+        death_occurrence_id: None,
     }
 }
 

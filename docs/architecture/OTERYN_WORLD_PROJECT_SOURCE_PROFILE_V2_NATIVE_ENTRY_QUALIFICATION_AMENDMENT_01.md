@@ -140,6 +140,10 @@ This binding is immutable expected evidence, not current activation authority. P
 
 ## 6. Resource and executable-release gates
 
+The native Item profile allocation is governed by the
+[Native Item provider resource contract v2](../contracts/OTERYN_NATIVE_ITEM_PROVIDER_RESOURCE_CONTRACT.md).
+It supplies the accepted Item section and composed record limits for ITEMCAP.
+
 The source-pipeline allocation trigger named by FirstProduction §5.3 and Amendment02 §3 is now material. This amendment selects the bounded representation/consumer; it **does not close the resource gate**.
 
 Physical source/manifest bytes, file/enumeration counts, nesting, parse/qualification work, reports and variable-size qualified-binding retention remain DEFERRED pending accepted applicable bounds and failure behavior. Reuse an existing bound only after exact applicability is demonstrated. Caller-selected WorldProject evidence limits are not production defaults. There is no registry append in this task.

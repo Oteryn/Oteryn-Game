@@ -55,8 +55,8 @@ fn award(occurrence: u8, original: u64, before: (i64, i64), after: (i64, i64)) -
     )
 }
 
-/// The vocation choice `none` -> `vocation` at r3 (level 60), with its build row.
-fn choose_vocation(occurrence: u8, vocation: &str) -> String {
+/// The vocation choice `none` -> `vocation` at r3, with its build row.
+fn choose_vocation(occurrence: u8, vocation: &str, level: i64) -> String {
     let columns = "magic_level{s}, mana_spent{s}, fist_level{s}, fist_tries{s}, club_level{s}, \
                    club_tries{s}, sword_level{s}, sword_tries{s}, axe_level{s}, axe_tries{s}, \
                    distance_level{s}, distance_tries{s}, shielding_level{s}, shielding_tries{s}, \
@@ -71,13 +71,13 @@ fn choose_vocation(occurrence: u8, vocation: &str) -> String {
            ruleset_revision, content_revision, simulation_revision, evidence_revision, \
            declaration_revision, policy_revision, reward_revision, committed_at) \
          VALUES ({occurrence}, '\\x{binding}'::bytea, '\\x{digest}'::bytea, {character}, 2, 3, \
-           'vocation_choice', {LEVEL}, {LEVEL}, {EXPERIENCE}, {EXPERIENCE}, 'none', {seed}, \
+           'vocation_choice', {level}, {level}, {EXPERIENCE}, {EXPERIENCE}, 'none', {seed}, \
            '{vocation}', {seed}, NULL, NULL, 'profile-1', 'ruleset-1', 'content-1', \
            'simulation-1', 'evidence-1', 'declaration-1', 'policy-1', 'reward-1', 2); \
          INSERT INTO game_character_build_state(character_id, vocation, {plain}, \
            committed_character_revision, last_build_occurrence_id) \
          VALUES ({character}, '{vocation}', {seed}, 3, {occurrence});",
-        advance = advance(2, LEVEL, EXPERIENCE),
+        advance = advance(2, level, EXPERIENCE),
         before = columns.replace("{s}", "_before"),
         after = columns.replace("{s}", "_after"),
         plain = columns.replace("{s}", ""),
@@ -89,9 +89,16 @@ fn choose_vocation(occurrence: u8, vocation: &str) -> String {
 }
 
 pub(in crate::gameplay_transport) async fn eligible(pool: &sqlx::PgPool) -> TestResult {
+    eligible_at_level(pool, LEVEL).await
+}
+
+pub(in crate::gameplay_transport) async fn eligible_at_level(
+    pool: &sqlx::PgPool,
+    level: i64,
+) -> TestResult {
     for statement in [
-        award(90, 1, (50, 1000), (LEVEL, EXPERIENCE)),
-        choose_vocation(91, "sorcerer"),
+        award(90, 1, (50, 1000), (level, EXPERIENCE)),
+        choose_vocation(91, "sorcerer", level),
     ] {
         sqlx::raw_sql(sqlx::AssertSqlSafe(statement))
             .execute(pool)

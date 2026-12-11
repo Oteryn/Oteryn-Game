@@ -153,7 +153,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return entered;
         };
-        let optional_pvp = self.special_movement_policy(permit, actor, session).await;
+        let optional_pvp = match self.special_movement_policy(permit, actor, session).await {
+            Ok(policy) => policy,
+            Err(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                return entered;
+            }
+        };
         let locks = tokio::time::timeout(std::time::Duration::from_secs(10), async {
             loop {
                 let runtime = self.runtime.lock().await;

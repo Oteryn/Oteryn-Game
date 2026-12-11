@@ -2,6 +2,7 @@
 use super::state::Panel;
 use oteryn_client_runtime::raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult};
 use oteryn_session::property_services::staff as wire;
+use std::fmt::Write as _;
 
 pub(super) fn command(panel: &Panel, receipt: bool) -> Result<FeatureCommand, &'static str> {
     let signature = panel.fields[2].as_bytes();
@@ -86,6 +87,10 @@ pub(in crate::play) fn apply(
         reply.control_seq,
         reply.mute_until_ms
     );
+    panel.summary.push_str("\nAudit link (SHA-256): ");
+    for byte in reply.link_sha256 {
+        let _ = write!(panel.summary, "{byte:02x}");
+    }
     // Authorization material is not retained after a confirmed result.
     panel.fields = Default::default();
 }

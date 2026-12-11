@@ -132,7 +132,13 @@ pub(super) fn build(
             "My vocation",
             320.,
         );
-        for kind in [Kind::Vocation, Kind::Premium, Kind::Group, Kind::Castable] {
+        for kind in [
+            Kind::Vocation,
+            Kind::Premium,
+            Kind::Group,
+            Kind::LearnedOnly,
+            Kind::Castable,
+        ] {
             let button = action(commands, skin, left, key, kind, "", 320.);
             let caption = commands
                 .spawn((
@@ -232,7 +238,14 @@ pub(super) fn build(
             (Kind::Pin, "Pin / unpin selected quest"),
             (Kind::HideQuest, "Hide / restore selected quest"),
             (Kind::ShowHidden, "Toggle hidden quests"),
-            (Kind::CleanTracker, "Remove completed tracked quests"),
+            (
+                Kind::CleanTracker,
+                if quest.state.mission_tracking {
+                    "Remove completed tracked missions"
+                } else {
+                    "Remove completed tracked quests"
+                },
+            ),
             (Kind::ClearTracker, "Clear tracker"),
         ] {
             action(commands, skin, left, key, kind, label, 320.);
@@ -292,7 +305,11 @@ pub(super) fn build(
             controls,
             key,
             Kind::Track,
-            "Track / Untrack quest",
+            if quest.state.mission_tracking {
+                "Track / Untrack mission"
+            } else {
+                "Track / Untrack quest"
+            },
             150.,
         );
     } else {
@@ -317,6 +334,16 @@ pub(super) fn build(
         .insert(TextLayout::default())
         .id();
     commands.entity(root).add_child(status);
+    if key.tab == Tab::Spells {
+        let validation = commands
+            .spawn((
+                source::text("", source::font(skin.font.clone(), false)),
+                Validation,
+            ))
+            .insert(TextLayout::default())
+            .id();
+        commands.entity(root).add_child(validation);
+    }
     let footer = row(commands, root);
     action(commands, skin, footer, key, Kind::Previous, "Previous", 90.);
     action(commands, skin, footer, key, Kind::Next, "Next", 90.);

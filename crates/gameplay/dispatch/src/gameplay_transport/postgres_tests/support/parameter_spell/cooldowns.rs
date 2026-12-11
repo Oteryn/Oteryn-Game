@@ -164,7 +164,7 @@ pub(super) async fn exercise(
         });
         let readback = async {
             barrier.committed.notified().await;
-            let held = owner.root.try_issue_semantic_pass();
+            let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass());
             barrier.readback_release.notify_one();
             held
         };
@@ -490,7 +490,7 @@ async fn rejoin(
 ) -> TestResult<(u64, wire::ActorCooldowns)> {
     let held = if hold_durability {
         owner.root.await_ready().await?;
-        Some(owner.root.try_issue_background_semantic_pass()?)
+        Some(crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass())?)
     } else {
         None
     };

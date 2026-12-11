@@ -29,6 +29,8 @@ type Tick = fn(&mut Mailbox, &UnboundedSender<PlayCommand>);
 pub struct FeatureForm {
     build: fn(&PlayLink) -> Form,
     tick: Option<Tick>,
+    suspend: Option<fn(&Mailbox) -> bool>,
+    localized_captions: bool,
 }
 
 /// What a form window shows on this frame.
@@ -38,9 +40,14 @@ pub struct FormView {
     pub labels: &'static [&'static str],
     pub buttons: &'static [&'static str],
     pub open: bool,
+    /// Temporarily hidden while retaining the form's position in the window stack.
+    pub suspended: bool,
+    pub localized_captions: bool,
     pub pending: bool,
     pub fields: Vec<String>,
     pub text: String,
+    #[cfg(bevy_shell)]
+    pub(crate) cooldown_cursor: Option<String>,
 }
 
 /// One trimmed field value; a missing field reads as empty.
@@ -49,7 +56,12 @@ pub(in crate::play) fn field(values: &[String], index: usize) -> &str {
 }
 
 const fn entry(build: fn(&PlayLink) -> Form, tick: Option<Tick>) -> FeatureForm {
-    FeatureForm { build, tick }
+    FeatureForm {
+        build,
+        tick,
+        suspend: None,
+        localized_captions: false,
+    }
 }
 
 /// The forms the shared frontend presents with its generic form window, in feature order.
@@ -82,12 +94,9 @@ const FORMS: &[FeatureForm] = &[
     ),
     entry(crate::play::feature_0086_house_transfer::view::form, None),
     entry(crate::play::feature_0097_character_info::view::form, None),
-    entry(
-        crate::play::feature_0097_character_info::view::titles_form,
-        None,
-    ),
+    FeatureForm::CHARACTER_TITLES,
     entry(crate::play::feature_0099_guildhall::view::form, None),
-    entry(crate::play::feature_0103_guild_war::view::form, None),
+    entry(crate::play::feature_0103_guild_war::view::form, None).with_localized_captions(),
     entry(
         crate::play::feature_0115_mail::view::form_window,
         Some(crate::play::feature_0115_mail::input::tick),
@@ -97,14 +106,15 @@ const FORMS: &[FeatureForm] = &[
         None,
     ),
     entry(crate::play::feature_0147_exiva_settings::view::form, None),
-    entry(crate::play::feature_0149_raid_schedule::view::form, None),
+    entry(crate::play::feature_0149_raid_schedule::view::form, None).with_localized_captions(),
     entry(crate::play::feature_0150_house_podium::view::form, None),
     entry(crate::play::feature_0151_daily_boost::view::form, None),
     entry(
         crate::play::feature_0154_store::view::premium_game::premium_form,
         None,
     ),
-    entry(crate::play::feature_0165_hireling::view::form, None),
+    entry(crate::play::feature_0165_hireling::view::form, None)
+        .suspend_while(|mailbox| mailbox.hireling_picking),
     entry(crate::play::feature_0168_animus_mastery::view::form, None),
     entry(crate::play::feature_0170_arena::view::form, None),
     entry(crate::play::feature_0179_hotkey_equip::view::form, None),
@@ -130,9 +140,19 @@ const FORMS: &[FeatureForm] = &[
     entry(
         crate::play::feature_0250_hireling_management::view::form,
         None,
-    ),
+    )
+    .suspend_while(|mailbox| mailbox.hireling_picking),
     entry(
         crate::play::feature_0259_chat_public_channels::view::form,
+        None,
+    ),
+    entry(
+        crate::play::feature_0276_condition_status::protocol::form,
+        Some(crate::play::feature_0276_condition_status::protocol::tick),
+    ),
+    entry(crate::play::feature_0277_rest_status::protocol::form, None),
+    entry(
+        crate::play::feature_0278_battle_instinct_status::protocol::form,
         None,
     ),
     entry(
@@ -146,16 +166,41 @@ const FORMS: &[FeatureForm] = &[
         None,
     ),
     entry(
+        crate::play::feature_0384_mechanics_status::protocol::form,
+        Some(crate::play::feature_0384_mechanics_status::protocol::tick),
+    ),
+    entry(
         crate::play::feature_0445_house_furniture_rotation::view::form,
         None,
     ),
     entry(
         crate::play::feature_local_account_achievements::view::form,
         Some(crate::play::feature_local_account_achievements::view::tick),
-    ),
+    )
+    .with_localized_captions(),
 ];
 
 impl FeatureForm {
+    const fn with_localized_captions(mut self) -> Self {
+        self.localized_captions = true;
+        self
+    }
+
+    const fn suspend_while(mut self, predicate: fn(&Mailbox) -> bool) -> Self {
+        self.suspend = Some(predicate);
+        self
+    }
+
+    fn is_suspended(self, mailbox: &Mailbox) -> bool {
+        self.suspend.is_some_and(|predicate| predicate(mailbox))
+    }
+
+    pub(crate) const CHARACTER_TITLES: Self = entry(
+        crate::play::feature_0097_character_info::view::titles_form,
+        None,
+    );
+    pub(crate) const COOLDOWN_TRACKER_TITLE: &str = "Boss cooldown tracker";
+
     /// Every form the generic window presents.
     #[must_use]
     pub fn all() -> &'static [FeatureForm] {
@@ -173,15 +218,32 @@ impl PlayLink {
     #[must_use]
     pub fn feature_form_view(&self, form: FeatureForm) -> FormView {
         let built = (form.build)(self);
-        let (open, pending, fields, text) = (built.snapshot)(&lock(&self.mailbox));
+        let mailbox = lock(&self.mailbox);
+        let (open, pending, fields, text) = (built.snapshot)(&mailbox);
+        let suspended = open && form.is_suspended(&mailbox);
+        #[cfg(bevy_shell)]
+        let cooldown_cursor = if open && built.title == FeatureForm::COOLDOWN_TRACKER_TITLE {
+            crate::play::feature_0117_boss_encounter::input::cooldown_cursor(
+                &mailbox.boss_encounter,
+            )
+            .map(str::to_owned)
+        } else {
+            None
+        };
         FormView {
             title: built.title,
             labels: built.labels,
             buttons: built.buttons,
-            open,
+            open: open && !suspended,
+            suspended,
+            localized_captions: form.localized_captions
+                && (built.title != crate::play::feature_0149_raid_schedule::view::TITLE
+                    || mailbox.properties.raid_schedule.announcements.is_some()),
             pending,
             fields,
             text,
+            #[cfg(bevy_shell)]
+            cooldown_cursor,
         }
     }
 
@@ -192,20 +254,29 @@ impl PlayLink {
         };
         let built = (form.build)(self);
         let mut mailbox = lock(&self.mailbox);
-        if (built.snapshot)(&mailbox).0 {
+        if !form.is_suspended(&mailbox) && (built.snapshot)(&mailbox).0 {
             tick(&mut mailbox, &self.commands);
         }
     }
 
     /// Submits one button with the field values; refused while the form waits for the server.
     pub fn feature_form_submit(&self, form: FeatureForm, action: usize, values: Vec<String>) {
+        self.submit_form(form, action, values, false);
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn embedded_titles_submit(&self, action: usize, values: Vec<String>) {
+        self.submit_form(FeatureForm::CHARACTER_TITLES, action, values, true);
+    }
+
+    fn submit_form(&self, form: FeatureForm, action: usize, values: Vec<String>, embedded: bool) {
         let built = (form.build)(self);
         if action >= built.buttons.len() {
             return;
         }
         let mut mailbox = lock(&self.mailbox);
         let (open, pending, _, _) = (built.snapshot)(&mailbox);
-        if !open || pending {
+        if pending || form.is_suspended(&mailbox) || (!open && !embedded) {
             return;
         }
         (built.submit)(&mut mailbox, &self.commands, action, values);
@@ -253,6 +324,10 @@ impl crate::play::Outbox {
         mailbox.boss_difficulty.pending = false;
         mailbox.store.pending = false;
         mailbox.store.confirmed_purchase = None;
+    }
+
+    pub(crate) fn bevy_boss_difficulty_result(&self, result: &oteryn_session::GatedCommandResult) {
+        self.boss_difficulty_result(result);
     }
 
     /// The private-channel list the server reports: own channel `own`, an invitation to `invited`.
@@ -328,23 +403,23 @@ impl crate::play::Outbox {
     /// Delivers an account-achievements page through the session's result route.
     pub(crate) fn bevy_achievements_result(
         &self,
+        commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
         response: &oteryn_client_runtime::account_achievements::Response,
     ) {
-        self.achievements_result(response);
+        self.achievements_result(commands, response);
     }
 
     /// The owned hireling's identity the configuration tests seed: a UUIDv7 of ones.
-    pub(crate) const BEVY_HIRELING: [u8; 16] = [1, 1, 1, 1, 1, 1, 0x70, 1, 0x80, 1, 1, 1, 1, 1, 1, 1];
+    pub(crate) const BEVY_HIRELING: [u8; 16] =
+        [1, 1, 1, 1, 1, 1, 0x70, 1, 0x80, 1, 1, 1, 1, 1, 1, 1];
 
     /// One owned hireling named Alice and the six configuration offers priced.
     pub(crate) fn bevy_hireling_configuration_priced(&self) {
         use oteryn_client_runtime::cui3::store;
         let mut mailbox = lock(&self.0);
         mailbox.hireling_management.pending = None;
-        mailbox
-            .hireling_management
-            .entries
-            .push(oteryn_client_ui::hireling_management::wire::Entry {
+        mailbox.hireling_management.entries.push(
+            oteryn_client_ui::hireling_management::wire::Entry {
                 hireling: Self::BEVY_HIRELING,
                 name: "Alice".into(),
                 sex: 2,
@@ -353,7 +428,8 @@ impl crate::play::Outbox {
                 skills: 0,
                 outfits: 0,
                 position: None,
-            });
+            },
+        );
         mailbox.store.selected = true;
         mailbox.store.catalogue_category = "houses.hirelings".into();
         let offers = ["25438", "25437", "1001", "1002", "1003", "1004"]

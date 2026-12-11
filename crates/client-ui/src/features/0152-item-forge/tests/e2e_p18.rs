@@ -112,19 +112,44 @@ fn e2e_p18_replays_forge_history_and_operation_receipts() -> Result<(), Box<dyn 
             reason,
             "{name} reason"
         );
+        let label = match *name {
+            "fusion" => "Fusion",
+            "dust_to_slivers" => "Dust conversion",
+            "dust_limit" => "Dust limit increase",
+            _ => return Err(format!("unknown operation {name}").into()),
+        };
+        let reason_text = match reason {
+            "" => "",
+            "WRONG_ITEMS" => "The selected items do not meet this Forge operation's requirements.",
+            "INSUFFICIENT_DUST" => "You do not have enough Forge dust.",
+            "INSUFFICIENT_GOLD" => "You do not have enough gold.",
+            "INSUFFICIENT_CORES" => "You do not have enough exalted cores.",
+            "INSUFFICIENT_SLIVERS" => "You do not have enough slivers.",
+            "MAXIMUM_LIMIT" => "Your dust limit is already at its maximum.",
+            "STAGE_CHANGED" => "Your dust limit changed. Refresh your Forge resources.",
+            "INVALID_INPUT" => {
+                "The Forge request was invalid. Check the selected items and options."
+            }
+            "INVALID_ITEM_HANDLE" | "REVISION_CHANGED" => {
+                "The selected item is no longer available. Refresh your items."
+            }
+            "UNSUPPORTED_ITEM" => "The selected item cannot be used in the Forge.",
+            "NO_ROOM" => "Make room in your inventory for the Forge result.",
+            "OVERWEIGHT" => "You cannot carry the weight of the Forge result.",
+            _ => "The server refused the Forge action.",
+        };
         let header = format!(
-            "{:?}: {}; {}{}",
-            operation(name)?,
+            "{label}: {}; {}{}",
             if succeeded { "succeeded" } else { "failed" },
             if applied {
                 "attempt applied"
             } else {
                 "no changes applied"
             },
-            if reason.is_empty() {
+            if reason_text.is_empty() {
                 String::new()
             } else {
-                format!(" ({reason})")
+                format!(" ({reason_text})")
             }
         );
         assert_eq!(panel_text(&panel).lines().nth(3), Some(header.as_str()));
@@ -139,7 +164,7 @@ fn e2e_p18_replays_forge_history_and_operation_receipts() -> Result<(), Box<dyn 
     assert_eq!(panel.decoded, kept);
     assert_eq!(
         panel.feedback.as_deref(),
-        Some("Server refused forge action: Rejected")
+        Some("The server refused the Forge action.")
     );
     panel.pending = true;
     apply_result(

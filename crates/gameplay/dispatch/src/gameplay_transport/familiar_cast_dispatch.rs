@@ -342,7 +342,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let permit = match lane {
             Some(permit) => permit,
             None => {
-                let Some(permit) = self.spell_lane_permit().await else {
+                let Some(permit) = self.optional_spell_lane_permit().await else {
                     return NativeCastDispatch::Pending;
                 };
                 acquired = permit;
@@ -462,6 +462,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let runtime = self.runtime.lock().await;
                 let states = self.states.spell_states.lock().await;
                 Some(NativeCastDispatch::Outcome(SpellCastOutcome {
+                    refusal_detail: None,
                     disposition: SpellCastDisposition::Cast,
                     vitals: super::super::observe_vitals(&runtime, &states, actor, session),
                 }))
@@ -652,6 +653,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 super::super::commit_owner_batch(&mut runtime, &mut states, staged, None).ok()?;
                 return Some(SpellCastOutcome {
+                    refusal_detail: None,
                     disposition: SpellCastDisposition::Cast,
                     vitals: super::super::observe_vitals(&runtime, &states, actor, session),
                 });
@@ -936,7 +938,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 /// not re-read on every 1000 ms cadence tick.
 const FAMILIAR_RETURN_RETRY_MICROS: u64 = 10_000_000;
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
     use super::*;

@@ -6,13 +6,14 @@ impl Outbox {
     }
     #[cfg(test)]
     pub(in crate::play) fn vip_result(&self, response: &oteryn_client_runtime::vip::VipResponse) {
-        self.publish_vip(response, None);
+        self.publish_vip(response, None, false);
     }
 
     fn publish_vip(
         &self,
         response: &oteryn_client_runtime::vip::VipResponse,
         membership: Option<std::collections::BTreeSet<String>>,
+        refresh_failed: bool,
     ) {
         let mut mailbox = lock(&self.0);
         if let Some(names) = membership
@@ -25,6 +26,10 @@ impl Outbox {
         }
         let changed = mailbox.vip.revision != response.result.revision;
         oteryn_client_ui::vip::apply_result(&mut mailbox.vip, response);
+        if refresh_failed {
+            mailbox.vip.feedback =
+                Some("VIP change saved; list refresh failed. Refresh to try again.".into());
+        }
         if mailbox.vip_membership_revision != Some(response.result.revision)
             && mailbox.vip_presence_confirmed_at.is_none()
             && response.result.code == 1
@@ -82,15 +87,53 @@ pub(in crate::play) async fn send_vip<T: crate::play::Stepper>(
     outbox: &Outbox,
     command: &oteryn_client_runtime::vip::VipCommand,
 ) -> Result<(), oteryn_session::SessionError> {
+    use oteryn_client_runtime::vip::vip::{self, Operation};
     let response = session.vip(command).await?;
+    if matches!(
+        response.status,
+        oteryn_session::CommandStatus::Accepted | oteryn_session::CommandStatus::DuplicateReplay
+    ) && response.result.code == 1
+        && let Ok(request) = vip::decode_request(command.kind, &command.payload)
+    {
+        let message = match request.operation {
+            Operation::Add => Some(tr!("VIP contact added.")),
+            Operation::Remove => Some(tr!("VIP contact removed.")),
+            _ => None,
+        };
+        if let Some(message) = message {
+            lock(&outbox.0).connection.notices.confirm(
+                crate::play::mailbox::logout::ExchangeSlot::Vip,
+                message,
+            );
+        }
+    }
     let refresh = refresh_after(command, &response);
-    let (page_command, response) = if let Some(refresh) = &refresh {
-        (refresh, session.vip(refresh).await?)
+    if let Some(refresh) = &refresh {
+        let refreshed = async {
+            let mut page = session.vip(refresh).await?;
+            if page.result.code != 1 {
+                page = session.vip(refresh).await?;
+            }
+            if page.result.code != 1 {
+                return Ok::<_, oteryn_session::SessionError>(None);
+            }
+            let membership = sync_membership(session, outbox, refresh, &page).await?;
+            Ok(Some((page, membership)))
+        }
+        .await;
+        if let Ok(Some((page, membership))) = refreshed {
+            outbox.publish_vip(&page, membership, false);
+        } else {
+            if let Err(error @ oteryn_session::SessionError::LogoutInterrupted { .. }) = refreshed {
+                return Err(error);
+            }
+            outbox.publish_vip(&response, None, true);
+            refreshed?;
+        }
     } else {
-        (command, response)
-    };
-    let membership = sync_membership(session, outbox, page_command, &response).await?;
-    outbox.publish_vip(&response, membership);
+        let membership = sync_membership(session, outbox, command, &response).await?;
+        outbox.publish_vip(&response, membership, false);
+    }
     Ok(())
 }
 

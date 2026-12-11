@@ -24,13 +24,14 @@ diagnostics = [
 qualification-clock = ["oteryn-gameplay-dispatch/qualification-clock", "oteryn-gameplay-world/qualification-clock"]
 # Disposable node-boot builds only: the root-only `spawn` control command reaches the
 # test-support owners that place a creature (`qualification_wild_spawn`); absent from production.
-qualification-spawn = ["dep:time", "oteryn-gameplay-durability/test-support", "oteryn-gameplay-entities/test-support"]
+qualification-spawn = ["oteryn-gameplay-durability/test-support", "oteryn-gameplay-entities/test-support"]
 # Disposable node-boot run without sudo, with an explicit runtime opt-in.
 qualification-unprivileged = ["qualification-spawn"]
 # Recognized by the remaining path-loaded integration fixtures.
 test-support = ["oteryn-gameplay-entities/test-support"]
 
 [dependencies]
+oteryn-admin-contracts = { version = "=0.1.0", path = "../../crates/admin/contracts" }
 oteryn-gameplay-world-change = { version = "=0.1.0", path = "../../crates/gameplay/world-change" }
 oteryn-gameplay-characters = { version = "=0.1.0", path = "../../crates/gameplay/characters" }
 oteryn-gameplay-progression = { version = "=0.1.0", path = "../../crates/gameplay/progression" }
@@ -58,6 +59,7 @@ oteryn-gameplay-domain = { version = "=0.1.0", path = "../../crates/gameplay/dom
 base64.workspace = true
 console-subscriber = { workspace = true, optional = true }
 ed25519-dalek.workspace = true
+httparse = "=1.10.1"
 oteryn-error-codes = { version = "=0.1.0", path = "../../crates/error-codes" }
 oteryn-task-supervisor = { version = "=0.1.0", path = "../../crates/task-supervisor" }
 oteryn-foundation = { version = "=0.1.0", path = "../../crates/foundation" }
@@ -77,15 +79,19 @@ sha2.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 rustls.workspace = true
 webpki = { package = "rustls-webpki", version = "=0.103.16", default-features = false, features = ["alloc"] }
-sqlx.workspace = true
-time = { version = "=0.3.55", optional = true }
+sqlx = { workspace = true, features = ["json"] }
+time = { version = "=0.3.55", features = ["parsing"] }
 tokio = { workspace = true, features = ["macros", "signal"] }
 tokio-rustls.workspace = true
 toml.workspace = true
 tracing-subscriber = { workspace = true, optional = true }
 
 [dev-dependencies]
+# CLIDIR drives the native client inside the archived PostgreSQL test.
+oteryn-client = { version = "=0.1.0", path = "../client" }
+oteryn-admin-agent = { version = "=0.1.0", path = "../../crates/admin/agent" }
 # Standalone server tests must not rely on another package enabling these features.
+oteryn-game-server = { version = "=0.1.0", path = ".", features = ["test-support"] }
 tokio = { workspace = true, features = ["test-util", "macros"] }
 oteryn-gameplay-content-promotion = { version = "=0.1.0", path = "../../crates/gameplay/content-promotion" }
 reqwest.workspace = true
@@ -106,6 +112,7 @@ oteryn-dev-client = { version = "=0.1.0", path = "../../tools/dev-client" }
 # Test-only (MAP-LOAD-1): the map_load tests compile their fixture bundle with the compiler.
 oteryn-world-bundle-compiler = { version = "=0.1.0", path = "../../tools/world-bundle-compiler" }
 rcgen.workspace = true
+tempfile = "=3.27.0"
 # Test-only: a TLS 1.2-constrained client proves the seam rejects TLS 1.2.
 rustls = { workspace = true, features = ["tls12"] }
 # Test-only (MAP-LOAD-1): the map_load tests assemble and reseal bundles byte by byte.

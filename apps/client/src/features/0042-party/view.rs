@@ -8,7 +8,6 @@ impl PlayLink {
     }
 }
 
-
 #[cfg(bevy_shell)]
 #[derive(Clone, Copy)]
 pub(crate) enum PartyViewAction {
@@ -16,6 +15,16 @@ pub(crate) enum PartyViewAction {
     Invitation(u64),
     Request(oteryn_client_ui::party::Intent),
 }
+#[cfg(bevy_shell)]
+fn same_party_view(panel: &PartyPanel, expected: &PartyPanel) -> bool {
+    panel.selected
+        && expected.selected
+        && panel.pending.is_none()
+        && panel.state == expected.state
+        && panel.own_character_name == expected.own_character_name
+        && panel.chat_selected == expected.chat_selected
+}
+
 impl PlayLink {
     #[must_use]
     pub fn party_is_open(&self) -> bool {
@@ -34,13 +43,7 @@ impl PlayLink {
         use oteryn_client_ui::party::Intent;
         let mut mailbox = lock(&self.mailbox);
         let panel = &mut mailbox.party;
-        if !panel.selected
-            || !expected.selected
-            || panel.pending.is_some()
-            || panel.state != expected.state
-            || panel.own_character_name != expected.own_character_name
-            || panel.chat_selected != expected.chat_selected
-        {
+        if !same_party_view(panel, expected) {
             return false;
         }
         if !panel.open && !matches!(action, PartyViewAction::Request(Intent::Invite(_))) {
@@ -75,21 +78,13 @@ impl PlayLink {
                 {
                     return false;
                 }
-                let Some(command) = oteryn_client_ui::party::request(panel, intent) else {
-                    return false;
-                };
-                if self
-                    .commands
-                    .send(crate::combat_input::PlayCommand::Party(command))
-                    .is_err()
-                {
-                    panel.pending = None;
-                    panel.feedback = Some(tr!("The session has ended"));
+                if !super::protocol::submit(&mut mailbox, &self.commands, intent) {
                     return false;
                 }
-                if matches!(intent, Intent::Invite(_)) {
+                if matches!(intent, Intent::Invite(_)) && !mailbox.party.open {
+                    mailbox.party.open = true;
                     drop(mailbox);
-                    self.open_shared_party();
+                    self.start_party_refresh();
                 }
             }
         }
@@ -98,6 +93,66 @@ impl PlayLink {
 }
 #[cfg(bevy_shell)]
 impl crate::play::PlayView {
+    /// A Party List member row can resolve an armed item crosshair.
+    pub(crate) fn party_member_use_with(
+        &self,
+        link: &PlayLink,
+        expected: &PartyPanel,
+        handle: u64,
+    ) -> bool {
+        use oteryn_client_runtime::world_interaction::Target;
+
+        let mut mailbox = lock(&link.mailbox);
+        if mailbox.world_context.pending
+            && (mailbox.use_with_pending || mailbox.world_context.targeting_action().is_some())
+        {
+            return true;
+        }
+        let Some(action) = mailbox.world_context.targeting_action() else {
+            return false;
+        };
+        if !mailbox.party.open || !same_party_view(&mailbox.party, expected) {
+            return true;
+        }
+        let row = expected
+            .state
+            .as_ref()
+            .and_then(|state| state.members.iter().find(|member| member.handle == handle))
+            .and_then(|member| member.list.iter().find(|row| !row.summon));
+        if let Some(row) = row
+            && self.context_creature_position(row.entity).is_some()
+        {
+            PlayLink::submit_use_with(
+                &mut mailbox,
+                &link.commands,
+                action,
+                Target::Creature(row.entity),
+                None,
+            );
+        } else {
+            mailbox
+                .world_context
+                .set_feedback(tr!("Target changed").into(), std::time::Instant::now());
+        }
+        true
+    }
+
+    /// Resolve the party icon's generation against the currently drawn player.
+    pub(crate) fn party_outgoing_name(&self, target: oteryn_session::EntityRef) -> Option<&str> {
+        self.entities
+            .iter()
+            .find(|entry| {
+                entry.entity == target
+                    && entry.kind == oteryn_session::EntityKind::Player
+                    && entry.position.floor == self.floor
+                    && Some(entry.entity.identity) != self.scene.own_identity()
+            })?
+            .display_name
+            .as_ref()?
+            .as_str()
+            .ok()
+    }
+
     /// A context label is only the exact visible player's server-supplied display name.
     pub(crate) fn party_context_target(
         &self,

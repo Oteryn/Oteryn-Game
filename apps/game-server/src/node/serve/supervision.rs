@@ -7,6 +7,8 @@ pub(super) struct Serving<'a, 'f, 's> {
     pub(super) listener_config: GameplayListenerConfig,
     pub(super) owners: GameplaySeamOwners<'a, 'f, 's>,
     pub(super) material: &'a Material,
+    pub(super) journal: Option<journal_worker::PreparedJournal>,
+    pub(super) worker_coins: Option<crate::native_admission_source::coins::CoinClient>,
     pub(super) readiness: &'a Readiness<'a>,
     pub(super) reporter: Option<super::super::runtime_status::Reporter<SystemClock>>,
     pub(super) shutdown: &'a CancellationToken,
@@ -19,6 +21,18 @@ pub(super) struct Serving<'a, 'f, 's> {
     pub(super) spawn_room: &'a crate::content::QualifiedNativeEntryRoom,
 }
 
+/// Each supervised family is one future of this task. A spell lane permit forbids holder waits
+/// for its owner, so the families take their own holder owners: otherwise a permit held by
+/// gameplay startup would forbid the control socket's bootstrap retry from queueing, and that
+/// retry would refuse in a loop that starves the permit's own pass for its whole window.
+/// A family arrives boxed so the wrapper moves a pointer, not the loop future: by-value moves
+/// widen this task's poll frame, and a player's command runs nested under it on the node stack.
+fn holder_family<F: Future>(
+    future: std::pin::Pin<Box<F>>,
+) -> std::pin::Pin<Box<impl Future<Output = F::Output>>> {
+    Box::pin(DurabilityRoot::with_holder_owner(future))
+}
+
 pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootError> {
     let Serving {
         listener,
@@ -26,6 +40,8 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         listener_config,
         owners,
         material,
+        journal,
+        worker_coins,
         readiness,
         reporter,
         shutdown,
@@ -45,21 +61,23 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         .active_generation
         .and_then(|active| active.native_gameplay());
     let runtime = owners.runtime;
+    let movement_cells = owners.movement_cells;
     let premium = owners.premium_coordinator;
     let config = &material.config;
     let (active_layers_epoch, active_layers) =
         super::super::raid_scheduler::world_change_layers(owners.movement_cells);
+    let map = match owners.movement_cells.index() {
+        crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) => {
+            Some(index.map())
+        }
+        _ => None,
+    };
     let raids = super::super::raid_scheduler::RaidScheduler {
         root,
         character: authority,
         node: proof,
         runtime,
-        map: match owners.movement_cells.index() {
-            crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) => {
-                Some(index.map())
-            }
-            _ => None,
-        },
+        map,
         movement_cells: owners.movement_cells,
         world: material.world,
         channel: material.channel,
@@ -77,15 +95,15 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     // Box each long-lived family before the supervisor retains it. Inline loop
     // futures also inflate the enclosing boot/run construction and poll frames,
     // leaving too little of the node stack for a player's first command.
-    let mut gameplay = Box::pin(world_reset::serve_watching_reset(
+    let mut gameplay = holder_family(Box::pin(world_reset::serve_watching_reset(
         listener,
         listener_config,
         owners,
         shutdown,
         &reset_watch,
         reset_epoch,
-    ));
-    let mut control_task = Box::pin(control_loop(
+    )));
+    let mut control_task = holder_family(Box::pin(control_loop(
         control,
         root,
         authority,
@@ -100,17 +118,61 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         }),
         premium,
         shutdown,
-    ));
-    let mut expiry = Box::pin(both(
+    )));
+    use super::super::admin_socket;
+    let rescue_map = {
+        let channel = runtime.lock().await;
+        let pin = channel.content_pin();
+        admin_socket::RescuePlacementMap {
+            world: material.world,
+            channel: material.channel,
+            registration: proof.fact(),
+            generation,
+            cells: movement_cells,
+            activation_sequence: pin.activation_sequence(),
+            frame_digest: pin.frame_binding_digest(),
+            client_digest: pin.client_artifact_digest(),
+            map_digest: channel.map_revision_digest(),
+            reset_epoch,
+        }
+    };
+    let value_changes = config
+        .admin
+        .as_ref()
+        .and_then(|admin| admin.value_changes.as_ref())
+        .and_then(|policy| admin_socket::adm_g10::Owner::capture(root, authority, native, policy));
+    let mut admin = holder_family(Box::pin(admin_socket::serve(
+        config.admin.as_ref(),
+        root,
+        admin_socket::staff_rename::StaffRenameRoute::new(
+            root,
+            authority,
+            proof,
+            material.world,
+            material.channel,
+            generation,
+        )
+        .into_scope(value_changes),
+        rescue_map,
+        &loops_stop,
+    )));
+    let mut expiry = holder_family(Box::pin(both(
         both(
             audit_expiry_loop(root, authority, &loops_stop),
             online_statistics_retention_loop(root, authority, &loops_stop),
         ),
         both(
-            coin_worker::run(root, authority, proof, material.world, &loops_stop),
-            journal_worker::run(root, authority, config, &loops_stop),
+            coin_worker::run(
+                root,
+                authority,
+                proof,
+                material.world,
+                worker_coins,
+                &loops_stop,
+            ),
+            journal_worker::run(root, authority, journal, &loops_stop),
         ),
-    ));
+    )));
     // Never gates serving; its end is not a shutdown reason. The public
     // projections run beside it, disabled unless configured and enabled.
     let collector = audit_collector::Collector {
@@ -124,7 +186,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             .ok()
             .and_then(|value| value.as_ref().and_then(|value| value.audit_key_id.clone())),
     };
-    let mut projection = Box::pin(both(
+    let mut projection = holder_family(Box::pin(both(
         both(
             both(
                 both(
@@ -195,10 +257,10 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
                 &loops_stop,
             ),
         ),
-    ));
+    )));
     let mut projection_done = false;
     // Never gates serving either; disabled unless configured.
-    let mut commands = Box::pin(both(
+    let mut commands = holder_family(Box::pin(both(
         character_commands_loop(
             root,
             authority,
@@ -225,7 +287,25 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
                 &loops_stop,
             ),
             both(
-                timed_npc_loop(root, material.world, runtime, timed_npcs, &loops_stop),
+                timed_npc_loop(
+                    runtime,
+                    timed_npcs,
+                    map.map(|map| &map.facts),
+                    &loops_stop,
+                    crate::world_clock::now_utc_ms,
+                    async |contact_events| {
+                        // Crystal a_piece_of_cake_config.lua:456-483 uses a committed next-save
+                        // flag for Brutus. Read errors keep the last known presence.
+                        let brutus = root.cake_brutus_present(material.world).await;
+                        let contacts = bundle_npcs::TimedNpcSpawns::read_event_contacts(
+                            root,
+                            material.world,
+                            contact_events,
+                        )
+                        .await;
+                        (brutus, contacts)
+                    },
+                ),
                 account_closure_offline_loop(
                     root,
                     authority,
@@ -236,10 +316,11 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
                 ),
             ),
         ),
-    ));
+    )));
     let mut commands_done = false;
     let mut signal = pin!(signalled.cancelled());
     let mut serve_error = None;
+    let mut admin_done = false;
     // A loop that ended is never polled again.
     let (mut gameplay_done, mut control_done, mut expiry_done) = (false, false, false);
     let reason = poll_fn(|context| {
@@ -250,6 +331,15 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             serve_error = result.err();
             gameplay_done = true;
             return Poll::Ready("gameplay loop ended");
+        }
+        if !admin_done && let Poll::Ready(result) = admin.as_mut().poll(context) {
+            admin_done = true;
+            if let Err(error) = result {
+                event(&format!(
+                    "event=channel_runtime state=admin_socket_disabled reason={:?}",
+                    error.kind()
+                ));
+            }
         }
         if control_task.as_mut().poll(context).is_ready() {
             control_done = true;
@@ -268,6 +358,8 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         Poll::Pending
     })
     .await;
+    // Drop an unfinished admin transaction before flush or withdrawal needs its holder.
+    drop(admin);
     event(&format!("event=shutdown reason=\"{reason}\""));
     if let Some(reporter) = &reporter {
         reporter.stop_heartbeats();
@@ -372,52 +464,85 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     world_reset::classify_exit(&reset_watch, serve_error)
 }
 
-async fn timed_npc_loop(
-    root: &DurabilityRoot,
-    world: WorldId,
+pub(super) async fn timed_npc_loop(
     runtime: &Mutex<ChannelRuntimeV1>,
     mut timed_npcs: bundle_npcs::TimedNpcSpawns,
+    effects: Option<&crate::map::facts::BundleFacts>,
     stop: &CancellationToken,
+    now_utc_ms: impl Fn() -> Option<u64>,
+    refresh_presence: impl AsyncFn(
+        std::collections::BTreeSet<&'static str>,
+    ) -> (
+        Result<bool, DurabilityError>,
+        Result<bundle_npcs::EventContactPresence, DurabilityError>,
+    ),
 ) {
     if timed_npcs.is_empty() {
         return;
     }
     let mut tick =
         tokio::time::interval(Duration::from_millis(crate::world_clock::TIBIAN_MINUTE_MS));
+    let mut arrival = None;
+    let mut refresh = pin!(None);
     loop {
-        if first(tick.tick(), stop.cancelled()).await.is_none() {
-            return;
-        }
-        let Some(now) = crate::world_clock::now_utc_ms() else {
-            continue;
+        let arrival_tick = async {
+            match arrival {
+                Some(deadline) => tokio::time::sleep_until(deadline).await,
+                None => std::future::pending().await,
+            }
         };
-        // Crystal data-global/scripts/lib/a_piece_of_cake_config.lua:456-483: a committed next-save
-        // flag controls appearance/removal; transient read failure keeps known state.
-        match root.cake_brutus_present(world).await {
-            Ok(present) => timed_npcs.set_brutus_present(present),
-            Err(_) => event("event=cake_brutus_projection state=retry"),
-        }
-        if timed_npcs
-            .refresh_event_contacts(root, world)
-            .await
-            .is_err()
-        {
-            event("event=npc_event_presence state=retry");
+        let refresh_done = async {
+            match refresh.as_mut().as_pin_mut() {
+                Some(read) => read.await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            biased;
+            () = stop.cancelled() => {
+                // Let the in-flight durability read release its holder before shutdown.
+                if let Some(read) = refresh.as_mut().as_pin_mut() {
+                    let _ = read.await;
+                }
+                return;
+            }
+            () = arrival_tick => {}
+            (brutus, contacts) = refresh_done => {
+                refresh.set(None);
+                match brutus {
+                    Ok(present) => timed_npcs.set_brutus_present(present),
+                    Err(_) => event("event=cake_brutus_projection state=retry"),
+                }
+                match contacts {
+                    Ok(active) => timed_npcs.set_event_contacts_active(&active),
+                    Err(_) => event("event=npc_event_presence state=retry"),
+                }
+            }
+            _ = tick.tick() => {
+                // Reconcile on every tick, with at most one presence read in flight.
+                if refresh.is_none() {
+                    refresh.set(Some(refresh_presence(timed_npcs.event_contact_events())));
+                }
+            }
         }
         let mut runtime = runtime.lock().await;
-        if let Some(Err(error)) = timed_npcs.tick(&mut runtime, now) {
+        let Some(now) = now_utc_ms() else {
+            arrival = None;
+            continue;
+        };
+        if let Some(Err(error)) = timed_npcs.tick_with_effects(&mut runtime, now, effects) {
             event(&format!(
                 "event=timed_npc_tick state=retry reason={error:?}"
             ));
         }
+        arrival = timed_npcs
+            .pending_arrival(now)
+            .map(|deadline| tokio::time::Instant::now() + Duration::from_millis(deadline - now));
     }
 }
 
 #[path = "coin_worker.rs"]
 mod coin_worker;
-
-#[path = "journal_worker.rs"]
-mod journal_worker;
 
 #[cfg(test)]
 mod tests {
@@ -440,5 +565,74 @@ mod tests {
             bytes <= 1024 * 1024,
             "supervisor future retained {bytes} bytes of inline state"
         );
+    }
+
+    /// Staging node boot (PvP bootstrap): a spell lane permit held by gameplay startup must not
+    /// forbid holder waits for the control socket family polled in the same task.
+    #[test]
+    fn sibling_families_keep_their_own_holder_wait() -> Result<(), Box<dyn std::error::Error>> {
+        use crate::durability::{DurabilityRoot, spell_owner_commit::SpellLane};
+        use crate::foundation::{ChannelId, WorldId};
+        use std::future::{Future, poll_fn};
+        use std::task::Poll;
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        runtime.block_on(async {
+            let _root = DurabilityRoot::connect_test_runtime("postgres://node@127.0.0.1:1/game")?;
+            let identity = |seed| {
+                [
+                    seed, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, seed,
+                ]
+            };
+            let lane = SpellLane::new(
+                WorldId::decode(&identity(1)).map_err(|error| format!("{error:?}"))?,
+                ChannelId::decode(&identity(2)).map_err(|error| format!("{error:?}"))?,
+            );
+            let (held_tx, held_rx) = tokio::sync::oneshot::channel::<()>();
+            let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
+            let mut gameplay = super::holder_family(Box::pin(async {
+                let permit = lane.try_acquire_unparked().ok_or("test lane is not idle")?;
+                if !crate::durability::holder_wait_forbidden() {
+                    return Err("a permit holder may wait for the holder");
+                }
+                let _ = held_tx.send(());
+                let _ = release_rx.await;
+                drop(permit);
+                Ok(())
+            }));
+            let mut control = super::holder_family(Box::pin(async {
+                held_rx.await.map_err(|_| "permit never held")?;
+                let forbidden = crate::durability::holder_wait_forbidden();
+                let _ = release_tx.send(());
+                if forbidden {
+                    return Err("the sibling family inherited the permit's holder wait ban");
+                }
+                Ok(())
+            }));
+            let (mut gameplay_result, mut control_result) = (None, None);
+            poll_fn(|context| {
+                if gameplay_result.is_none()
+                    && let Poll::Ready(result) = gameplay.as_mut().poll(context)
+                {
+                    gameplay_result = Some(result);
+                }
+                if control_result.is_none()
+                    && let Poll::Ready(result) = control.as_mut().poll(context)
+                {
+                    control_result = Some(result);
+                }
+                if gameplay_result.is_some() && control_result.is_some() {
+                    Poll::Ready(())
+                } else {
+                    Poll::Pending
+                }
+            })
+            .await;
+            control_result.ok_or("control family did not finish")??;
+            gameplay_result.ok_or("gameplay family did not finish")??;
+            Ok(())
+        })
     }
 }

@@ -3,6 +3,8 @@
 import hashlib
 import json
 
+from quest_native_witness import source_shard_digest
+
 QUEST = "oteryn:quest.grave_danger_quest"
 TRACK = "oteryn:quest-progress/questpc7/grave/programme"
 VISITS = "oteryn:quest-progress/questpc7/grave/visits"
@@ -99,7 +101,7 @@ def build(root):
         ("complete", 1),
     ]:
         raise ValueError("QUESTPC7_GRAVE_RECIPE_DRIFT")
-    canonical = f"canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}"
+    canonical = f"canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}"
 
     def sources(p):
         path = f"content/world/placements/region-z{-p[2]:02}-x{p[0] // 256}-y{p[1] // 256}.b3"

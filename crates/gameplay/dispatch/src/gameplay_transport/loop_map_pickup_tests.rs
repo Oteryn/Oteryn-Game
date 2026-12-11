@@ -1,5 +1,62 @@
 //! MAP-PICKUP-1 through the production command-9 dispatch, composed authority and PostgreSQL.
+
 //! Reuses the existing fresh-session Harness, Dependencies and activated production generation.
+
+#[test]
+fn non_mint_command_9_sql_exhaustion_returns_replayable_rejection() {
+    let route = include_str!("connection/routing/item_move.rs");
+    let compact = route.split_whitespace().collect::<String>();
+    // Only a command with no durable write may be refused; after a committed MINT the
+    // retry resumes from the receipt (#3760 slice D).
+    assert!(compact.contains(concat!(
+        "ItemMoveStep::Deferred|ItemMoveStep::RetryPrecommitSql=>",
+        "{Dispatch::Interrupted(WriteState::not_issued())}"
+    )));
+    assert!(compact.contains(concat!(
+        "ItemMoveStep::RetryReceiptSql|ItemMoveStep::ReceiptUnavailable=>Dispatch::Interrupted(",
+        "WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable)"
+    )));
+    assert!(compact.contains(
+        "ItemMoveStep::IssuedUnknown=>Dispatch::Interrupted(WriteState::IssuedUnknown(original))"
+    ));
+    let exit = include_str!("connection/serve/wake_exit.rs");
+    assert!(exit.contains("WriteState::NotIssued | WriteState::ReceiptReadFailed(_) => {}"));
+    assert!(exit.contains("WriteState::IssuedUnknown(pending) =>"));
+    assert!(exit.contains("pending.matches(admitted.game_session_id, command)"));
+    assert!(exit.contains("ServeEnd::CommandRecovery(\"command_receipt_unresolved\")"));
+}
+
+#[test]
+fn non_mint_command_9_only_parks_for_holder_contention() {
+    let route = include_str!("connection/routing/item_move.rs");
+    // Holder contention dispatches Retry; serve/command.rs parks it (staging #3809).
+    assert!(route.contains("ItemMoveStep::HolderBusy(busy) => Dispatch::Retry(busy)"));
+    let serve = include_str!("connection/serve/command.rs");
+    assert!(serve.contains(
+        "Dispatch::Retry(busy) => {\n                    crate::gameplay_transport::park_command(busy);"
+    ));
+    let compact: String = route.split_whitespace().collect();
+    assert!(compact.contains(concat!(
+        "ItemMoveStep::Deferred|ItemMoveStep::RetryPrecommitSql|ItemMoveStep::RetryReceiptSql",
+        "ifretry_item_move_until(retry_deadline).await"
+    )));
+    assert!(!compact.contains("ItemMoveStep::RetryPrecommitSql=>Dispatch::Retry"));
+    assert!(!compact.contains("ItemMoveStep::RetryPrecommitSql|ItemMoveStep::IssuedUnknown"));
+}
+
+#[test]
+fn non_mint_command_9_busy_exhaustion_parks_instead_of_disconnects() {
+    let route = include_str!("connection/routing/item_move.rs");
+    // Holder contention dispatches Retry; serve/command.rs parks it (staging #3809).
+    assert!(route.contains("ItemMoveStep::HolderBusy(busy) => Dispatch::Retry(busy)"));
+    let serve = include_str!("connection/serve/command.rs");
+    assert!(serve.contains(
+        "Dispatch::Retry(busy) => {\n                    crate::gameplay_transport::park_command(busy);"
+    ));
+    let owner = include_str!("item_move.rs");
+    assert!(owner.contains("LoopMoveResult::Busy => ItemMoveStep::Result(ItemMoveOutcome::Stale"));
+    assert!(owner.contains("LoopMoveResult::HolderBusy(busy) => ItemMoveStep::HolderBusy(busy)"));
+}
 
 use super::fixture::{Harness, debug, id};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async as run;
@@ -18,7 +75,7 @@ use crate::gameplay_transport::world_map::{MapUpdate, SessionMapView};
 use crate::map::boot::{BootPins, boot, tests as bundle_fixture};
 use crate::map::facts::ItemDefinition;
 use oteryn_protocol_oteryn::item_view::{
-    ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome, ItemMoveSelection,
+    ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome, ItemMoveSelection, WorldTilePosition,
     encode_item_move_intent_for,
 };
 
@@ -29,22 +86,177 @@ const SELECTION: ItemMoveSelection = ItemMoveSelection {
     manual_sort: false,
 };
 
+const LONG_CHAIN_END: u16 = 208;
+
 #[test]
 fn map_pickup_dispatch_mints_moves_rehides_resends_and_replays_after_a_crash() -> TestResult {
-    scenario(true, false, 0)
+    scenario(true, false, 0, None)
+}
+
+#[test]
+fn m06_holder_fifo_map_pickup_after_mint_queues_when_holder_is_busy() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario_after_mint(AfterMint::BusyHolder, false, 0, None)
+}
+
+// #3760 slice D: once the MINT committed, a failed Ground read on the resend is a receipt
+// retry, never the precommit rejection; the next resend replays without a second MINT.
+#[test]
+fn committed_map_mint_with_unavailable_ground_retries_receipt_not_rejection() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario_after_mint(AfterMint::UnavailableGround, false, 0, None)
+}
+
+#[test]
+fn m06_holder_fifo_uncertain_mint_keeps_origin_and_retries_receipt() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario_after_mint(AfterMint::BusyReceipt, false, 0, None)
 }
 
 #[test]
 fn map_pickup_dispatch_refusals_write_nothing_and_preserve_the_handle() -> TestResult {
-    scenario(false, true, 0)
+    scenario(false, true, 0, None)
 }
 
 #[test]
 fn map_pickup_dispatch_to_main_backpack_resends_its_tile() -> TestResult {
-    scenario(false, false, 0)
+    scenario(false, false, 0, None)
 }
 
-fn scenario(crash: bool, full: bool, epoch: u64) -> TestResult {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Teleport {
+    Chain,
+    Full,
+    FullEntry,
+    Cycle,
+    LongCycleCarried,
+    LongCycleAuthored,
+    LongChain,
+    RollbackGround,
+    RollbackPortal,
+    InterleavedCarried,
+    InterleavedAuthored,
+    InterleavedPlain,
+    UnavailableGround,
+    UnavailablePortal,
+    StaleLanding,
+    Blocked,
+}
+
+#[test]
+fn item_teleport_chain_commits_and_replays() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::Chain))
+}
+
+#[test]
+fn item_teleport_full_landing_keeps_the_entry() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::Full))
+}
+
+#[test]
+fn item_teleport_blocked_landing_writes_nothing() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::Blocked))
+}
+
+#[test]
+fn item_teleport_full_entry_preserves_the_map_source() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::FullEntry))
+}
+
+#[test]
+fn item_teleport_cycle_keeps_the_entry() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::Cycle))
+}
+
+#[test]
+fn item_teleport_long_cycle_keeps_carried_item_at_entry() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::LongCycleCarried))
+}
+
+#[test]
+fn item_teleport_long_cycle_keeps_authored_item_at_entry() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::LongCycleAuthored))
+}
+
+#[test]
+fn item_teleport_long_chain_moves_carried_and_authored_items_to_the_end() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::LongChain))
+}
+
+#[test]
+fn item_teleport_commit_rollback_restores_authored_item_at_plain_destination() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::RollbackGround))
+}
+
+#[test]
+fn item_teleport_commit_rollback_restores_authored_item_at_portal_destination() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::RollbackPortal))
+}
+
+#[test]
+fn item_teleport_carried_drop_rechecks_the_actor_after_staging() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::InterleavedCarried))
+}
+
+#[test]
+fn item_teleport_authored_drop_rechecks_the_actor_after_staging() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::InterleavedAuthored))
+}
+
+#[test]
+fn item_teleport_plain_authored_drop_rechecks_the_actor_after_staging() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::InterleavedPlain))
+}
+
+#[test]
+fn item_teleport_busy_drop_restores_authored_item_at_plain_destination() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::UnavailableGround))
+}
+
+#[test]
+fn item_teleport_busy_drop_restores_authored_item_at_portal_destination() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::UnavailablePortal))
+}
+
+#[test]
+fn item_teleport_unreconciled_landing_refuses_the_move() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::StaleLanding))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AfterMint {
+    Continue,
+    /// The move receipt fails after MINT, as at a process boundary.
+    Crash,
+    /// The holder is checked out between MINT and the Ground reread.
+    BusyHolder,
+    BusyReceipt,
+    /// As `Crash`, then the resend's first Ground read fails without holder contention.
+    UnavailableGround,
+}
+
+fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> TestResult {
+    let after_mint = if crash {
+        AfterMint::Crash
+    } else {
+        AfterMint::Continue
+    };
+    scenario_after_mint(after_mint, full, epoch, teleport)
+}
+
+fn scenario_after_mint(
+    after_mint: AfterMint,
+    full: bool,
+    epoch: u64,
+    teleport: Option<Teleport>,
+) -> TestResult {
+    let crash = matches!(after_mint, AfterMint::Crash | AfterMint::UnavailableGround);
     // These three full database bootstraps share the test cluster. Serialize this fixture's
     // setup/teardown so concurrent migrations cannot exhaust the owner's fixed DB deadlines.
     static DATABASE_BOOT: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -112,10 +324,93 @@ fn scenario(crash: bool, full: bool, epoch: u64) -> TestResult {
             .ok_or("coin id")?
             .get()
             - 1;
-        let (bytes, bundle_pins) = bundle_fixture::bundle_with_item_ids(
+        let (mut bytes, mut bundle_pins) = bundle_fixture::bundle_with_item_ids(
             (&backpack_definition.production_key, box_id),
             (&coin_definition.production_key, coin_id),
         );
+        if teleport.is_some() {
+            let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
+            bundle.manifest.palette[0].key = "oteryn:terrain.tibia.i100".into();
+            let portal = "oteryn:item.tibia.i37001";
+            let palette = u32::try_from(bundle.manifest.palette.len())?;
+            bundle
+                .manifest
+                .palette
+                .push(oteryn_world_bundle::writer::PaletteEntry {
+                    key: portal.into(),
+                    family: oteryn_world_bundle::writer::Family::Item,
+                    id: index
+                        .definition_ref("Item", portal, "definition-r1")
+                        .ok_or("portal ref")?
+                        .get()
+                        - 1,
+                    terrain: None,
+                });
+            let tiles = &mut bundle.sectors[0].tiles;
+            let mut plain = tiles
+                .iter()
+                .find(|tile| tile.x == 7)
+                .ok_or("grass tile")?
+                .clone();
+            plain.items.truncate(1);
+            tiles.retain(|tile| tile.x != 6);
+            let last_hop = (teleport == Some(Teleport::Cycle)).then_some(8);
+            let portals = match teleport {
+                Some(Teleport::LongCycleCarried | Teleport::LongCycleAuthored) => (8..=24)
+                    .map(|x| (x, Some(if x == 24 { 8 } else { x + 1 })))
+                    .collect(),
+                Some(Teleport::LongChain) => {
+                    bundle.manifest.world.max_x = LONG_CHAIN_END + 1;
+                    (8..=LONG_CHAIN_END)
+                        .map(|x| (x, (x < LONG_CHAIN_END).then_some(x + 1)))
+                        .collect()
+                }
+                Some(
+                    Teleport::UnavailableGround
+                    | Teleport::RollbackGround
+                    | Teleport::InterleavedPlain,
+                ) => vec![(8, None)],
+                _ => vec![(6, Some(11)), (8, Some(9)), (9, Some(10)), (10, last_hop)],
+            };
+            for (x, to) in portals {
+                let mut tile = plain.clone();
+                tile.x = x;
+                if let Some(to) = to {
+                    tile.items.push(oteryn_world_bundle::sector::Item {
+                        palette,
+                        depth: 0,
+                        attrs: oteryn_world_bundle::sector::Attrs {
+                            teleport: Some((to, 0, (-7_i8).to_ne_bytes()[0])),
+                            ..Default::default()
+                        },
+                    });
+                }
+                tiles.push(tile);
+            }
+            tiles.sort_by_key(|tile| (tile.y, tile.x));
+            if teleport == Some(Teleport::LongChain) {
+                use oteryn_world_bundle::{bundle::Sector, sector::SECTOR_SIZE};
+                let sector_x = |x| x / SECTOR_SIZE;
+                bundle.sectors = tiles
+                    .chunk_by(|a, b| sector_x(a.x) == sector_x(b.x))
+                    .map(|tiles| Sector {
+                        floor: -7,
+                        sx: sector_x(tiles[0].x),
+                        sy: 0,
+                        tiles: tiles.to_vec(),
+                    })
+                    .collect();
+            }
+            bytes = oteryn_world_bundle::writer::write(
+                &bundle.manifest,
+                &bundle.sectors,
+                &bundle.spawns,
+            )
+            .map_err(debug)?;
+            bundle_pins.digest = oteryn_world_bundle::bundle::read(&bytes)
+                .map_err(debug)?
+                .digest;
+        }
         let base = crate::map::load(&bytes, &bundle_pins).map_err(debug)?;
         let world = boot(
             &bytes,
@@ -144,6 +439,16 @@ fn scenario(crash: bool, full: bool, epoch: u64) -> TestResult {
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
+        if teleport == Some(Teleport::Cycle) {
+            use crate::content::LogicalCell;
+            for (x, target) in [(8, 9), (9, 10), (10, 8)] {
+                let from = LogicalCell { x, y: 0, z: 7 };
+                assert_eq!(
+                    crate::map::floor::resolve_teleport_arrival(&cells, from).map_err(debug)?,
+                    LogicalCell { x: target, ..from },
+                );
+            }
+        }
         if epoch != 0 {
             // An already activated pointer models boot after step 4. This is
             // map-consumer qualification, not evidence for the activation writer.
@@ -207,6 +512,14 @@ fn scenario(crash: bool, full: bool, epoch: u64) -> TestResult {
         .current_session_at(session)
         .await?
         .0;
+        // Production first entry binds the admitted lease to the player slot
+        // (composed_admission/first_entry.rs); the item-move recheck requires it.
+        owner
+            .runtime
+            .lock()
+            .await
+            .bind_attacker_lease(deps.actor, session, current.current_character_lease())
+            .map_err(debug)?;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
         let command_ref = |n| -> TestResult<CommandRef> {
             Ok(CommandRef::new(session, CommandId::new(n).map_err(debug)?))
@@ -260,7 +573,7 @@ fn scenario(crash: bool, full: bool, epoch: u64) -> TestResult {
                 )
                 .await
                 .map_err(debug)?;
-            let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
             let backpack = match harness
                 .root
                 .commit_item_mint(&permit, &authority, &harness.node, &mut seed)
@@ -351,6 +664,240 @@ fn scenario(crash: bool, full: bool, epoch: u64) -> TestResult {
             .ok_or("key")?,
             reset_epoch: epoch,
         };
+        if let Some(teleport) = teleport {
+            use crate::durability::map_item_mint_audit::map_item_spatial_position as cell;
+            if matches!(
+                teleport,
+                Teleport::Full | Teleport::FullEntry | Teleport::StaleLanding
+            ) {
+                let cell_x = if teleport == Teleport::FullEntry {
+                    8
+                } else {
+                    9
+                };
+                let stale = teleport == Teleport::StaleLanding;
+                let roots = if stale {
+                    1
+                } else {
+                    crate::durability::ground_cell_limit::GROUND_CELL_ROOT_LIMIT
+                };
+                let generation = if stale { 2_i32 } else { 1 };
+                let revision = format!(
+                    "sha256:{}",
+                    native
+                        .source_digest()
+                        .iter()
+                        .map(|byte| format!("{byte:02x}"))
+                        .collect::<String>()
+                );
+                let mut tx = harness.pool.begin().await?;
+                sqlx::query("SET LOCAL session_replication_role = replica")
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query("WITH roots AS (
+                    INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
+                    SELECT game_character_uuid_v7(),encode($1,'hex')::uuid,'Item',$2,'definition-r1',1,1,game_character_uuid_v7()
+                    FROM generate_series(1,$3) RETURNING item_instance_id,world_id
+                ) INSERT INTO game_item_ground_locations(item_instance_id,world_id,channel_id,runtime_scope_ownership_generation,spatial_position,corpse_ref,map_revision,content_revision,native_room_placement_context,stack_ordinal)
+                  SELECT item_instance_id,world_id,encode($4,'hex')::uuid,$9,$5,convert_to('fixture','UTF8'),$6,$7,$8,nextval('game_item_ground_stack_ordinal_seq') FROM roots")
+                    .bind(id(42).as_slice()).bind(&coin_definition.production_key)
+                    .bind(i32::try_from(roots)?)
+                    .bind(id(43).as_slice()).bind(cell(cell_x,0,-7)).bind(world.map_revision())
+                    .bind(revision).bind(activated_pin.frame_binding().digest().as_slice())
+                    .bind(generation).execute(&mut *tx).await?;
+                tx.commit().await?;
+            }
+            let before = footprint(&harness.pool).await?;
+            eprintln!("POSTGRES_DATABASE_READY item_teleport");
+            for (command_id, source) in [
+                (20, ItemKey::Instance(carried.ok_or("carried bag")?)),
+                (21, key),
+            ] {
+                match teleport {
+                    Teleport::LongCycleCarried | Teleport::InterleavedCarried if source == key => {
+                        continue;
+                    }
+                    Teleport::FullEntry
+                    | Teleport::LongCycleAuthored
+                    | Teleport::UnavailableGround
+                    | Teleport::UnavailablePortal
+                    | Teleport::RollbackGround
+                    | Teleport::RollbackPortal
+                    | Teleport::InterleavedAuthored
+                    | Teleport::InterleavedPlain
+                        if source != key =>
+                    {
+                        continue;
+                    }
+                    _ => {}
+                }
+                let command = UseCommand {
+                    game_session_id: session,
+                    command_id,
+                    item_fence: Some(fence),
+                };
+                let x = if teleport == Teleport::Blocked { 6 } else { 8 };
+                let handle = items.table().handle(&source).ok_or("source handle")?;
+                let drop_payload = |handle| {
+                    encode_item_move_intent_for(
+                        &ItemMoveIntent {
+                            source: handle,
+                            destination: ItemMoveDestination::Ground(WorldTilePosition {
+                                x,
+                                y: 0,
+                                floor: 7,
+                            }),
+                        },
+                        SELECTION,
+                    )
+                    .map_err(debug)
+                };
+                let mut payload = drop_payload(handle)?;
+                if matches!(
+                    teleport,
+                    Teleport::InterleavedCarried
+                        | Teleport::InterleavedAuthored
+                        | Teleport::InterleavedPlain
+                ) {
+                    assert_eq!(
+                        lose_control_while_staging_drop(
+                            &harness, &owner, deps.actor, command, &payload, &mut items,
+                        )
+                        .await?,
+                        ItemMoveStep::Result(ItemMoveOutcome::Stale, vec![]),
+                    );
+                    let after = footprint(&harness.pool).await?;
+                    assert_eq!(after[0], before[0]);
+                    assert_eq!(after[3..], before[3..]);
+                    assert_eq!(items.resolve(handle), Some(source));
+                    break;
+                }
+                let rollback = matches!(
+                    teleport,
+                    Teleport::RollbackGround | Teleport::RollbackPortal
+                );
+                let busy = matches!(
+                    teleport,
+                    Teleport::UnavailableGround | Teleport::UnavailablePortal
+                );
+                let retry = busy || rollback;
+                if retry {
+                    if busy {
+                        refuse_ground_drop_checkout(
+                            &harness, &owner, deps.actor, command, &payload, &mut items,
+                        )
+                        .await?;
+                    } else {
+                        rollback_ground_drop_at_commit(
+                            &harness, &owner, deps.actor, command, &payload, &mut items,
+                        )
+                        .await?;
+                    }
+                    let after = footprint(&harness.pool).await?;
+                    assert_eq!(after[0], before[0]);
+                    assert_eq!(after[1..3], [before[1] + 1, before[2] + 1]);
+                    assert_eq!(after[3..], before[3..]);
+
+                    // A fresh projection and a different command must be able to take the source.
+                    let mut refreshed_map = SessionMapView::default();
+                    let mut refreshed_items =
+                        SessionItemView::resume(ItemViewContinuity::default())
+                            .with_equip_drop()
+                            .with_container_tree()
+                            .with_map_view();
+                    owner
+                        .observe_world_map(deps.actor, &mut refreshed_map, &mut refreshed_items)
+                        .await
+                        .ok_or("map after recovery")?
+                        .map_err(debug)?;
+                    let refreshed_handle = refreshed_items
+                        .table()
+                        .handle(&key)
+                        .ok_or("authored source still hidden after rollback")?;
+                    payload = drop_payload(refreshed_handle)?;
+                    items = refreshed_items;
+                }
+                let command = UseCommand {
+                    command_id: command_id + u64::from(retry),
+                    ..command
+                };
+                let mut replay = SessionItemView::resume(ItemViewContinuity::default());
+                for view in [&mut items, &mut replay] {
+                    super::maintain_ready(owner.root).await?;
+                    let result = item_move(
+                        &owner, deps.actor, command, &payload, SELECTION, false, view,
+                    )
+                    .await;
+                    if matches!(teleport, Teleport::FullEntry | Teleport::StaleLanding) {
+                        let outcome = if teleport == Teleport::FullEntry {
+                            ItemMoveOutcome::NoRoom
+                        } else {
+                            ItemMoveOutcome::Blocked
+                        };
+                        assert_eq!(result, ItemMoveStep::Result(outcome, vec![]));
+                        let after = footprint(&harness.pool).await?;
+                        if teleport == Teleport::StaleLanding && source == key {
+                            // The reserved work is charged, but the MINT and move roll back.
+                            assert_eq!(after[0], before[0]);
+                            assert_eq!(after[1..3], [before[1] + 1, before[2] + 1]);
+                            assert_eq!(after[3..], before[3..]);
+                        } else {
+                            assert_eq!(after, before);
+                        }
+                        assert_eq!(view.resolve(handle), Some(source));
+                        break;
+                    }
+                    if teleport == Teleport::Blocked {
+                        assert!(
+                            matches!(
+                                result,
+                                ItemMoveStep::Result(ItemMoveOutcome::Blocked, _)
+                                    | ItemMoveStep::Refused(ItemMoveOutcome::Blocked, _)
+                            ),
+                            "{result:?}"
+                        );
+                        assert_eq!(footprint(&harness.pool).await?, before);
+                        break;
+                    }
+                    assert!(
+                        matches!(result, ItemMoveStep::Result(ItemMoveOutcome::Moved, _)),
+                        "{result:?}"
+                    );
+                    let positions: Vec<Vec<u8>> = sqlx::query_scalar(
+                        "SELECT g.spatial_position FROM game_item_loop_move_receipts r
+                         JOIN game_item_loop_move_lines l USING(transaction_id)
+                         JOIN game_item_ground_locations g USING(item_instance_id)
+                         WHERE r.command_id=$1::bigint AND l.to_spatial_position=g.spatial_position",
+                    ).bind(i64::try_from(command.command_id)?).fetch_all(&harness.pool).await?;
+                    assert_eq!(
+                        positions,
+                        [cell(
+                            if matches!(
+                                teleport,
+                                Teleport::Full
+                                    | Teleport::Cycle
+                                    | Teleport::LongCycleCarried
+                                    | Teleport::LongCycleAuthored
+                                    | Teleport::UnavailableGround
+                                    | Teleport::RollbackGround
+                            ) {
+                                8
+                            } else if teleport == Teleport::LongChain {
+                                LONG_CHAIN_END
+                            } else {
+                                10
+                            },
+                            0,
+                            -7
+                        )]
+                    );
+                }
+            }
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         let handle = items.table().handle(&key).ok_or("map handle")?;
         if epoch != 0 {
             assert!(matches!(
@@ -362,7 +909,8 @@ fn scenario(crash: bool, full: bool, epoch: u64) -> TestResult {
                     &items,
                     handle,
                 )
-                .await,
+                .await
+                .result,
                 oteryn_protocol_oteryn::item_look::ItemLookResult::Text(_)
             ));
         }
@@ -480,7 +1028,8 @@ fn scenario(crash: bool, full: bool, epoch: u64) -> TestResult {
                             &items,
                             handle,
                         )
-                        .await,
+                        .await
+                        .result,
                         oteryn_protocol_oteryn::item_look::ItemLookResult::Refused(
                             oteryn_protocol_oteryn::item_look::ItemLookRefusal::NotAvailable
                         )
@@ -498,7 +1047,7 @@ fn scenario(crash: bool, full: bool, epoch: u64) -> TestResult {
                         &owner, deps.actor, command, &payload, SELECTION, false, &mut items
                     )
                     .await,
-                    ItemMoveStep::Disconnect
+                    ItemMoveStep::IssuedUnknown
                 );
                 assert_eq!(mint_and_move_counts(&harness.pool).await?, (1, 0, 1));
                 // Rebuild the cache, just as after process loss: the base stays hidden and the one
@@ -527,13 +1076,91 @@ fn scenario(crash: bool, full: bool, epoch: u64) -> TestResult {
                 );
                 sqlx::raw_sql("DROP TRIGGER test_map_pickup_crash ON game_item_loop_move_receipts; DROP FUNCTION test_map_pickup_crash()") .execute(&harness.pool).await?;
             }
-            assert!(matches!(
-                item_move(
-                    &owner, deps.actor, command, &payload, SELECTION, false, &mut items
+            if after_mint == AfterMint::UnavailableGround {
+                // The receipt checkout finds the committed MINT; the Ground read after it
+                // fails without holder contention (a table only that read joins is locked
+                // until the pass ends), so the loop owner returns Retry inside the lane.
+                std::sync::Arc::get_mut(&mut owner.states)
+                    .ok_or("isolated fixture state")?
+                    .loop_ground = Default::default();
+                use crate::gameplay_transport::loop_move::map_pickup::AFTER_MAP_MINT;
+                use std::sync::Arc;
+                use tokio::sync::Notify;
+
+                let barrier = Arc::new((Notify::new(), Notify::new()));
+                use crate::gameplay_transport::{
+                    PendingCommand, WriteState, with_command_identity, with_command_write,
+                };
+                let original = PendingCommand::from_wire(
+                    session,
+                    oteryn_protocol_oteryn::ClientCommandView {
+                        command_id: command.command_id,
+                        command_type:
+                            oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
+                        payload: &payload,
+                    },
                 )
-                .await,
-                ItemMoveStep::Result(ItemMoveOutcome::Moved, _)
-            ));
+                .ok_or("pickup identity")?;
+                let retry = with_command_identity(
+                    original,
+                    with_command_write(
+                        WriteState::not_issued(),
+                        AFTER_MAP_MINT.scope(
+                            std::cell::RefCell::new(Some(Arc::clone(&barrier))),
+                            item_move(
+                                &owner, deps.actor, command, &payload, SELECTION, false, &mut items,
+                            ),
+                        ),
+                    ),
+                );
+                tokio::pin!(retry);
+                tokio::select! {
+                    result = &mut retry => return Err(format!(
+                        "pickup ended before its committed MINT was observed: {result:?}"
+                    ).into()),
+                    () = barrier.0.notified() => {}
+                }
+                let mut lock = harness.pool.begin().await?;
+                sqlx::raw_sql(
+                    "LOCK TABLE game_elemental_energy_field_receipts IN ACCESS EXCLUSIVE MODE",
+                )
+                .execute(&mut *lock)
+                .await?;
+                barrier.1.notify_one();
+                let (step, write) = retry.await;
+                lock.rollback().await?;
+                assert_eq!(
+                    step,
+                    ItemMoveStep::RetryReceiptSql,
+                    "a committed MINT must not be refused as a precommit failure"
+                );
+                assert_eq!(write, WriteState::IssuedUnknown(original));
+                assert_eq!(mint_and_move_counts(&harness.pool).await?, (1, 0, 1));
+                println!("map pickup slice D: committed MINT retried from its receipt");
+            }
+            if matches!(after_mint, AfterMint::BusyHolder | AfterMint::BusyReceipt) {
+                let ItemKey::MapBase { placement_key, .. } = key else {
+                    return Err("expected a map placement".into());
+                };
+                busy_holder_after_mint(
+                    &owner,
+                    &harness.pool,
+                    (placement_key, command),
+                    after_mint,
+                    item_move(
+                        &owner, deps.actor, command, &payload, SELECTION, false, &mut items,
+                    ),
+                )
+                .await?;
+            }
+            let step = item_move(
+                &owner, deps.actor, command, &payload, SELECTION, false, &mut items,
+            )
+            .await;
+            assert!(
+                matches!(step, ItemMoveStep::Result(ItemMoveOutcome::Moved, _)),
+                "pickup retry returned {step:?}"
+            );
             assert_eq!(mint_and_move_counts(&harness.pool).await?, (1, 1, 0));
             let moved = footprint(&harness.pool).await?;
             assert!(matches!(
@@ -608,6 +1235,211 @@ fn scenario(crash: bool, full: bool, epoch: u64) -> TestResult {
         drop(seal);
         harness.cleanup().await
     })
+}
+
+async fn lose_control_while_staging_drop(
+    harness: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    command: UseCommand,
+    payload: &[u8],
+    items: &mut SessionItemView,
+) -> TestResult<ItemMoveStep> {
+    super::maintain_ready(owner.root).await?;
+    super::ground_move_interleaving::while_receipt_staged(
+        &harness.pool,
+        item_move(owner, actor, command, payload, SELECTION, false, items),
+        async {
+            owner
+                .runtime
+                .lock()
+                .await
+                .record_control_loss(
+                    actor,
+                    command.game_session_id,
+                    oteryn_gameplay_entities::ControlLossMark {
+                        epoch: 1,
+                        grace_deadline: i64::MAX,
+                    },
+                )
+                .map_err(debug)?;
+            Ok(())
+        },
+    )
+    .await
+}
+
+async fn rollback_ground_drop_at_commit(
+    harness: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    command: UseCommand,
+    payload: &[u8],
+    items: &mut SessionItemView,
+) -> TestResult {
+    use crate::durability::{DurabilityRoot, with_commit_transport_loss};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    super::maintain_ready(owner.root).await?;
+    let armed = Arc::new(AtomicBool::new(false));
+    let mut competitor = None;
+    let operation = DurabilityRoot::with_holder_owner(with_commit_transport_loss(
+        Arc::clone(&armed),
+        item_move(owner, actor, command, payload, SELECTION, false, items),
+    ));
+    let result =
+        super::ground_move_interleaving::while_receipt_staged(&harness.pool, operation, async {
+            // Reserve the next holder turn for a different caller so the
+            // disconnected command cannot reconcile inline.
+            competitor = Some(
+                owner
+                    .root
+                    .holder_waiter()
+                    .ok_or("competing holder waiter")?,
+            );
+            armed.store(true, Ordering::Release);
+            Ok(())
+        })
+        .await?;
+    assert_eq!(result, ItemMoveStep::IssuedUnknown);
+    assert!(
+        !armed.load(Ordering::Acquire),
+        "the drop reached the COMMIT transport fault"
+    );
+    drop(competitor);
+    super::maintain_ready(owner.root).await
+}
+
+async fn refuse_ground_drop_checkout(
+    harness: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    command: UseCommand,
+    payload: &[u8],
+    items: &mut SessionItemView,
+) -> TestResult {
+    use crate::durability::DurabilityRoot;
+    use crate::gameplay_transport::{WriteState, with_command_write};
+
+    // Park the work charge while the root holder is checked out. Queue another owner
+    // before returning it, so the subsequent mint-and-move checkout is refused.
+    sqlx::raw_sql(
+        "CREATE FUNCTION wait_for_drop_checkout() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN PERFORM pg_advisory_xact_lock(8040); RETURN NEW; END $$;
+         CREATE TRIGGER wait_for_drop_checkout BEFORE UPDATE OF work_units_used
+         ON game_map_item_mint_reservations FOR EACH ROW EXECUTE FUNCTION wait_for_drop_checkout()",
+    )
+    .execute(&harness.pool)
+    .await?;
+    let mut gate = harness.pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(8040)")
+        .execute(&mut *gate)
+        .await?;
+    super::maintain_ready(owner.root).await?;
+    let operation = DurabilityRoot::with_holder_owner(with_command_write(
+        WriteState::not_issued(),
+        item_move(owner, actor, command, payload, SELECTION, false, items),
+    ));
+    tokio::pin!(operation);
+    tokio::select! {
+        result = &mut operation => return Err(format!("drop finished before the work charge: {result:?}").into()),
+        waiting = super::ground_move_interleaving::wait_for_drop_gate(&harness.pool, 8040) => waiting?,
+    }
+    assert!(matches!(
+        crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()),
+        Err(crate::durability::DurabilityError::RootNotReady)
+    ));
+    let waiter = owner
+        .root
+        .holder_waiter()
+        .ok_or("competing holder waiter")?;
+    gate.commit().await?;
+    let (outcome, write) = operation.await;
+    assert!(matches!(outcome, ItemMoveStep::HolderBusy(_)));
+    assert_eq!(
+        write,
+        WriteState::not_issued(),
+        "refused checkout issued no MINT"
+    );
+    drop(waiter);
+    super::maintain_ready(owner.root).await
+}
+
+/// A busy holder after a committed MINT is retried through the holder FIFO; the
+/// replay resumes from the MINT receipt instead of disconnecting.
+async fn busy_holder_after_mint(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    pool: &sqlx::PgPool,
+    (placement_key, command): (u64, UseCommand),
+    phase: AfterMint,
+    moving: impl Future<Output = ItemMoveStep>,
+) -> TestResult {
+    use crate::durability::DurabilityRoot;
+    use crate::gameplay_transport::{
+        HOLDER_TICKET_REGISTERED,
+        loop_move::map_pickup::{AFTER_MAP_MINT, MAP_MINT_ACK_LOST},
+    };
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    let registered = Arc::new(Notify::new());
+    let hook = if phase == AfterMint::BusyReceipt {
+        &MAP_MINT_ACK_LOST
+    } else {
+        &AFTER_MAP_MINT
+    };
+    let moving = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
+        Arc::clone(&registered),
+        hook.scope(std::cell::RefCell::new(Some(Arc::clone(&barrier))), moving),
+    ));
+    tokio::pin!(moving);
+    tokio::select! {
+        result = &mut moving => return Err(format!("pickup ended before its MINT: {result:?}").into()),
+        () = barrier.0.notified() => {}
+    }
+    assert_eq!(mint_and_move_counts(pool).await?, (1, 0, 1));
+    owner.states.loop_ground.invalidate();
+    let holder = tokio::time::timeout(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        owner.root.issue_ready_semantic_pass(),
+    )
+    .await??;
+    barrier.1.notify_one();
+    tokio::select! {
+        biased;
+        result = &mut moving => return Err(format!(
+            "pickup ended before queueing behind the holder: {result:?}"
+        ).into()),
+        () = registered.notified() => {}
+    }
+    if phase == AfterMint::BusyReceipt {
+        let command = CommandRef::new(
+            command.game_session_id,
+            CommandId::new(command.command_id).map_err(debug)?,
+        );
+        assert_eq!(
+            owner.states.loop_ground.pending_origin(placement_key),
+            Some(Some(command))
+        );
+        assert_eq!(mint_and_move_counts(pool).await?, (1, 0, 1));
+    }
+    drop(
+        owner
+            .spell_lane
+            .try_acquire()
+            .ok_or("map pickup waited for the holder while holding the Channel lane")?,
+    );
+    holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    assert!(matches!(
+        moving.await,
+        ItemMoveStep::Result(ItemMoveOutcome::Moved, _)
+    ));
+    assert_eq!(mint_and_move_counts(pool).await?, (1, 1, 0));
+    Ok(())
 }
 
 async fn mint_and_move_counts(pool: &sqlx::PgPool) -> TestResult<(i64, i64, i64)> {

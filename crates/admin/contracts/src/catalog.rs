@@ -1,4 +1,13 @@
-use crate::{RiskClass, WireError};
+use crate::adm_g10::{GmGrantParams, GmGrantResult, StatsSetParams, StatsSetResult};
+use crate::node_identity::valid_node_identity_target;
+use crate::{
+    BroadcastPublishParams, BroadcastPublishResult, CharacterDisconnectParams,
+    CharacterDisconnectResult, CharacterRescueParams, CharacterRescueResult, CompensationParams,
+    CompensationResult, ConfiscationParams, ConfiscationResult, DbQueryReadParams,
+    DbQueryReadResult, EnforcementId as CanonicalId, NodeEnrollResult, NodeIdentityParams,
+    NodeRemoveResult, PlacementParams, PlacementResult, RiskClass, StaffRenameParams,
+    StaffRenameResult, WireError,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -10,15 +19,64 @@ macro_rules! closed {
         pub struct $name { $($(#[$meta])* pub $field: $ty),* }
     };
 }
+#[path = "adm_g14.rs"]
+mod adm_g14;
+#[path = "adm_g14_house.rs"]
+mod adm_g14_house;
+#[path = "bazaar_custody.rs"]
+mod bazaar_custody;
+mod incident;
+pub use incident::*;
+
 #[path = "phase2.rs"]
 mod phase2;
+pub use adm_g14::*;
+pub use adm_g14_house::*;
+pub use bazaar_custody::*;
 pub use phase2::*;
+#[path = "restore_lifecycle.rs"]
+mod restore_lifecycle;
+pub use restore_lifecycle::*;
+
+closed!(CharacterDeletionStatusParams {
+    #[schemars(regex(
+        pattern = "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    ))]
+    schedule_operation_id: String,
+    #[schemars(regex(pattern = "^[A-Za-z0-9._:-]{1,128}$"))]
+    case_ref: String
+});
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(
+    tag = "lifecycle",
+    rename_all = "SCREAMING_SNAKE_CASE",
+    deny_unknown_fields
+)]
+pub enum CharacterDeletionStatus {
+    DeletionPending {
+        deletion_effective_at: String,
+        character_revision: String,
+        projection_epoch: String,
+        projection_revision: String,
+        source_observed_at: String,
+    },
+    Deleted {
+        deletion_effective_at: String,
+        character_revision: String,
+        projection_epoch: String,
+        projection_revision: String,
+        source_observed_at: String,
+        tombstone_ref: String,
+        finalized_at: String,
+    },
+}
 
 closed!(ReadParams { preview_digest: Option<String> });
 closed!(Page { #[schemars(range(min = 1, max = 100))] limit: u16, cursor: Option<String> });
 closed!(PlayerSearch { #[schemars(range(min = 1, max = 100))] limit: u16, cursor: Option<String>, name_prefix: Option<String>, character_id: Option<String>, account_ref: Option<String>, ip_hash: Option<String> });
 closed!(LedgerQuery { #[schemars(range(min = 1, max = 100))] limit: u16, cursor: Option<String>, admin_id: Option<String>, operation: Option<String>, world_id: Option<String>, character_id: Option<String>, from: String, to: String });
-closed!(World { world_id: String, name: String, state: String, channels: Vec<String>, ruleset_revision: String, content_revision: String, map_revision: String, policy_revision: String });
+closed!(World { world_id: String, name: String, state: String, channels: Vec<String>, ruleset_revision: String, content_revision: String, map_revision: String, policy_revision: String, #[serde(default, skip_serializing)] #[schemars(skip)] admission_revision: Option<String> });
 closed!(Node { node_id: String, host: String, build: String, uptime_seconds: u32, worlds: Vec<String>, ready: bool, cpu_percent: f64, memory_bytes: String });
 closed!(Agent {
     agent_id: String,
@@ -47,12 +105,20 @@ closed!(Migration {
     checksum_drift: bool
 });
 closed!(MigrationPage { migrations: Vec<Migration>, next_cursor: Option<String> });
+closed!(OnlineSession {
+    game_session_id: EnforcementId,
+    session_generation: SessionGeneration,
+    node_id: String
+});
 closed!(PlayerSummary {
     character_id: String,
     name: String,
     world_id: String,
     level: u32,
-    online: bool
+    online: bool,
+    #[serde(default, skip_serializing)]
+    #[schemars(skip)]
+    live_session: Option<OnlineSession>
 });
 closed!(PlayerPage { players: Vec<PlayerSummary>, next_cursor: Option<String> });
 closed!(Skill {
@@ -124,50 +190,76 @@ macro_rules! operations {
 
             pub(crate) fn insert_schemas(out: &mut std::collections::BTreeMap<String, String>) -> Result<(), WireError> {
                 $(crate::schema::insert_pair::<$params, $result>(out, $name)?;)+
-                economy_schemas(out)
+                economy_schemas(out)?;
+                crate::schema::insert_pair::<HouseOccupancyParams, HouseOccupancyResult>(
+                    out, "analytics.query.house_occupancy",
+                )?;
+                crate::schema::insert_pair::<KillsByCreatureParams, KillsByCreatureResult>(
+                    out, "analytics.query.kills_by_creature",
+                )
             }
         }
 
         #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
         #[serde(untagged)]
         pub enum OperationResult {
-            $($variant($result)),+
+            $($variant($result)),+,
+            PlayerInventoryV2(crate::ItemCorrectionCandidate),
         }
     };
 }
 
 operations! {
-    OpsOverviewGet => ("ops.overview.get", 1, Query, R0, "game.ops.read", ReadParams, Overview),
-    WorldList => ("world.list", 1, Query, R0, "game.world.read", Page, WorldPage),
-    WorldGet => ("world.get", 1, Query, R0, "game.world.read", ReadParams, World),
-    NodeList => ("node.list", 1, Query, R0, "game.node.read", Page, NodePage),
-    NodeGet => ("node.get", 1, Query, R0, "game.node.read", ReadParams, Node),
-    DbStatus => ("db.status", 1, Query, R0, "game.db.read", ReadParams, DatabaseStatus),
-    DbMigrationsList => ("db.migrations.list", 1, Query, R0, "game.db.read", Page, MigrationPage),
-    PlayerSearch => ("player.search", 1, Query, R1, "game.player.read", PlayerSearch, PlayerPage),
-    PlayerCharacterGet => ("player.character.get", 1, Query, R1, "game.player.read", ReadParams, Character),
-    PlayerInventoryGet => ("player.inventory.get", 1, Query, R1, "game.player.read", Page, Inventory),
-    SanctionList => ("sanction.list", 1, Query, R1, "game.sanction.read", Page, SanctionPage),
+    AdminAgentList => ("admin.agent.list", 1, Query, R0, "game.ops.read", Page, AgentPage),
     AdminLedgerQuery => ("admin.ledger.query", 1, Query, R1, "game.audit.read", LedgerQuery, LedgerPage),
     AdminPolicyGet => ("admin.policy.get", 1, Query, R0, "game.ops.read", ReadParams, PolicyView),
-    AdminAgentList => ("admin.agent.list", 1, Query, R0, "game.ops.read", Page, AgentPage),
     AnalyticsCatalog => ("analytics.catalog", 1, Query, R0, "game.analytics.read", ReadParams, AnalyticsCatalog),
     AnalyticsQuery => ("analytics.query", 2, Query, R0, "game.analytics.read", AnalyticsQueryParams, AnalyticsQueryResult),
+    BazaarCustodyStatusGet => ("bazaar.custody.status.get", 3, Query, R1, "game.bazaar.custody.read", BazaarCustodyParams, BazaarCustodyStatus),
+    CharacterDeletionStatusGet => ("character.deletion.status.get", 1, Query, R1, "game.player.deletion.status.read", CharacterDeletionStatusParams, CharacterDeletionStatus),
+    CharacterItemCompensate => ("character.item.compensate", 3, Command, R3, "game.player.item.compensate", CompensationParams, CompensationResult),
+    CharacterItemConfiscate => ("character.item.confiscate", 3, Command, R4, "game.player.item.confiscate", ConfiscationParams, ConfiscationResult),
+    CharacterRenameStaff => ("character.rename.staff", 3, Command, R3, "game.player.rename.staff", StaffRenameParams, StaffRenameResult),
+    CharacterRescueTeleport => ("character.rescue.teleport", 3, Command, R3, "game.player.rescue", CharacterRescueParams, CharacterRescueResult),
+    CharacterSessionDisconnect => ("character.session.disconnect", 3, Command, R3, "game.player.session.disconnect", CharacterDisconnectParams, CharacterDisconnectResult),
+    CharacterTransferPlacement => ("character.transfer.placement", 2, Command, R4, "game.player.transfer.placement", PlacementParams, PlacementResult),
+    DbBackupList => ("db.backup.list", 2, Query, R0, "game.db.read", BackupListParams, BackupListResult),
+    DbMigrationsApply => ("db.migrations.apply", 4, Command, R4, "game.db.admin", ApplyMigrationsParams, ApplyMigrationsResult),
+    DbMigrationsList => ("db.migrations.list", 1, Query, R0, "game.db.read", Page, MigrationPage),
+    DbQueryRead => ("db.query.read", 3, Query, R1, "game.db.query", DbQueryReadParams, DbQueryReadResult),
+    DbRestore => ("db.restore", 4, Command, R4, "game.db.admin", DatabaseRestoreParams, DatabaseRestoreResult),
+    DbStatus => ("db.status", 1, Query, R0, "game.db.read", ReadParams, DatabaseStatus),
+    IncidentEvidenceTimelineList => ("incident.evidence.timeline.list", 1, Query, R1, "game.incident.evidence.read", IncidentTimelineParams, IncidentTimelinePage),
     NodeDrain => ("node.drain", 2, Command, R2, "game.node.ops", ReadParams, DrainResult),
+    NodeEnroll => ("node.enroll", 4, Command, R4, "game.node.admin", NodeIdentityParams, NodeEnrollResult),
+    NodeGet => ("node.get", 1, Query, R0, "game.node.read", ReadParams, Node),
+    NodeList => ("node.list", 1, Query, R0, "game.node.read", Page, NodePage),
+    NodeRemove => ("node.remove", 4, Command, R4, "game.node.admin", NodeIdentityParams, NodeRemoveResult),
     OpsAlertsAck => ("ops.alerts.ack", 2, Command, R2, "game.ops.write", AlertAckParams, AlertAckResult),
     OpsAlertsList => ("ops.alerts.list", 2, Query, R0, "game.ops.read", AlertsParams, AlertsResult),
     OpsLogsTail => ("ops.logs.tail", 2, Query, R1, "game.ops.logs.read", LogsParams, LogsResult),
     OpsMetricsSeries => ("ops.metrics.series", 2, Query, R0, "game.ops.read", MetricsParams, MetricsResult),
+    OpsOverviewGet => ("ops.overview.get", 1, Query, R0, "game.ops.read", ReadParams, Overview),
+    PlayerCharacterGet => ("player.character.get", 1, Query, R1, "game.player.read", ReadParams, Character),
+    PlayerCharacterRestore => ("player.character.restore", 4, Command, R4, "game.player.value.write", CharacterRestoreParams, CharacterRestoreResult),
+    PlayerGmGrant => ("player.gm.grant", 3, Command, R3, "game.staff.admin", GmGrantParams, GmGrantResult),
+    PlayerInventoryGet => ("player.inventory.get", 1, Query, R1, "game.player.read", Page, Inventory),
     PlayerKick => ("player.kick", 2, Command, R2, "game.player.moderate", KickParams, KickResult),
     PlayerMessage => ("player.message", 2, Command, R2, "game.player.moderate", MessageParams, MessageResult),
+    PlayerSearch => ("player.search", 1, Query, R1, "game.player.read", PlayerSearch, PlayerPage),
+    PlayerStatsSet => ("player.stats.set", 3, Command, R3, "game.player.value.write", StatsSetParams, Box<StatsSetResult>),
     PlayerTeleport => ("player.teleport", 2, Command, R2, "game.player.moderate", TeleportParams, TeleportResult),
     SanctionBanAccount => ("sanction.ban.account", 2, Command, R3, "game.sanction.ban", BanParams, BanAccountResult),
     SanctionBanCharacter => ("sanction.ban.character", 2, Command, R3, "game.sanction.ban", BanParams, BanCharacterResult),
+    SanctionList => ("sanction.list", 1, Query, R1, "game.sanction.read", Page, SanctionPage),
     SanctionMute => ("sanction.mute", 2, Command, R2, "game.sanction.write", MuteParams, MuteResult),
     SanctionNotationAdd => ("sanction.notation.add", 2, Command, R2, "game.sanction.write", NotationParams, NotationResult),
     SanctionRevoke => ("sanction.revoke", 2, Command, R3, "game.sanction.ban", RevokeParams, RevokeResult),
     SanctionUnmute => ("sanction.unmute", 2, Command, R2, "game.sanction.write", UnmuteParams, UnmuteResult),
     WorldBroadcast => ("world.broadcast", 2, Command, R2, "game.world.ops", MessageParams, BroadcastResult),
+    WorldBroadcastPublish => ("world.broadcast.publish", 3, Command, R3, "game.world.broadcast", BroadcastPublishParams, BroadcastPublishResult),
+    WorldGet => ("world.get", 1, Query, R0, "game.world.read", ReadParams, World),
+    WorldList => ("world.list", 1, Query, R0, "game.world.read", Page, WorldPage),
     WorldMotdSet => ("world.motd.set", 2, Command, R2, "game.world.ops", MotdParams, MotdResult),
     WorldRestart => ("world.restart", 2, Command, R3, "game.world.ops", RestartParams, RestartResult),
     WorldSaveNow => ("world.save_now", 2, Command, R2, "game.world.ops", ReadParams, SaveReceipt),
@@ -189,27 +281,101 @@ impl Operation {
         if self == Self::AnalyticsQuery {
             return Ok(serde_json::from_value::<AnalyticsQueryParams>(params.clone())?.minimum());
         }
+        if self == Self::CharacterItemCompensate {
+            return Ok(
+                serde_json::from_value::<CompensationParams>(params.clone())?.minimum_risk(),
+            );
+        }
         Ok(self.minimum())
     }
 
     pub fn is_global_read(self) -> bool {
         matches!(
             self,
-            Self::AdminPolicyGet | Self::DbMigrationsList | Self::DbStatus
+            Self::AdminPolicyGet | Self::DbBackupList | Self::DbMigrationsList | Self::DbStatus
+        )
+    }
+
+    pub fn is_item_correction(self) -> bool {
+        matches!(
+            self,
+            Self::CharacterItemCompensate | Self::CharacterItemConfiscate
+        )
+    }
+
+    pub fn is_sanction_write(self) -> bool {
+        matches!(
+            self,
+            Self::SanctionBanAccount
+                | Self::SanctionBanCharacter
+                | Self::SanctionMute
+                | Self::SanctionNotationAdd
+                | Self::SanctionRevoke
+                | Self::SanctionUnmute
         )
     }
 
     pub fn validate_target(self, target: &crate::Target) -> Result<(), WireError> {
+        if self == Self::BazaarCustodyStatusGet {
+            return bazaar_custody::validate_target(target);
+        }
+        if self == Self::CharacterRenameStaff {
+            return crate::staff_rename::validate_staff_rename_target(target);
+        }
         let present = |id: &Option<String>| id.as_deref().is_some_and(|s| !s.trim().is_empty());
         let valid = match self {
+            Self::WorldBroadcastPublish => target
+                .world_id
+                .as_ref()
+                .is_some_and(|world| CanonicalId::try_from(world.clone()).is_ok()),
+            Self::CharacterRescueTeleport => {
+                [&target.world_id, &target.character_id, &target.account_ref]
+                    .into_iter()
+                    .all(|id| {
+                        id.as_ref()
+                            .is_some_and(|id| EnforcementId::try_from(id.clone()).is_ok())
+                    })
+                    && target.node_id.is_none()
+            }
+            Self::CharacterSessionDisconnect => {
+                [&target.account_ref, &target.character_id, &target.world_id]
+                    .into_iter()
+                    .all(|id| {
+                        id.as_ref()
+                            .is_some_and(|s| EnforcementId::try_from(s.clone()).is_ok())
+                    })
+            }
+            Self::PlayerGmGrant | Self::PlayerStatsSet => {
+                present(&target.account_ref)
+                    && present(&target.character_id)
+                    && present(&target.world_id)
+            }
             Self::AnalyticsQuery
+            | Self::DbQueryRead
             | Self::WorldGet
             | Self::WorldMotdSet
             | Self::WorldRestart
             | Self::WorldSaveNow
             | Self::WorldStateSet => present(&target.world_id),
+            Self::CharacterDeletionStatusGet => {
+                present(&target.world_id)
+                    && present(&target.account_ref)
+                    && present(&target.character_id)
+            }
+            Self::CharacterTransferPlacement => {
+                present(&target.world_id)
+                    && present(&target.character_id)
+                    && present(&target.account_ref)
+            }
+            op if op.is_item_correction() => {
+                present(&target.account_ref)
+                    && present(&target.character_id)
+                    && present(&target.world_id)
+            }
             Self::NodeDrain | Self::NodeGet => present(&target.node_id),
+            Self::NodeEnroll | Self::NodeRemove => valid_node_identity_target(target),
             Self::PlayerCharacterGet
+            | Self::PlayerCharacterRestore
             | Self::PlayerInventoryGet
             | Self::PlayerKick
             | Self::PlayerMessage
@@ -227,9 +393,23 @@ impl Operation {
             return Err("required operation target missing".into());
         }
         let incompatible = match self {
-            Self::AdminPolicyGet | Self::DbMigrationsList | Self::DbStatus => {
+            Self::PlayerGmGrant | Self::PlayerStatsSet => target.node_id.is_some(),
+            op if op.is_sanction_write() || op.is_item_correction() => target.node_id.is_some(),
+            Self::WorldBroadcastPublish => {
+                target.node_id.is_some()
+                    || target.character_id.is_some()
+                    || target.account_ref.is_some()
+            }
+            op if op.is_global_read()
+                || matches!(op, Self::DbMigrationsApply | Self::DbRestore) =>
+            {
                 target.world_id.is_some()
                     || target.node_id.is_some()
+                    || target.character_id.is_some()
+                    || target.account_ref.is_some()
+            }
+            Self::DbQueryRead => {
+                target.node_id.is_some()
                     || target.character_id.is_some()
                     || target.account_ref.is_some()
             }
@@ -243,7 +423,11 @@ impl Operation {
                     || (matches!(self, Self::WorldGet | Self::WorldList)
                         && target.node_id.is_some())
             }
-            Self::PlayerCharacterGet
+            Self::PlayerCharacterRestore => {
+                target.node_id.is_some() || target.account_ref.is_some()
+            }
+            Self::CharacterDeletionStatusGet
+            | Self::PlayerCharacterGet
             | Self::PlayerInventoryGet
             | Self::PlayerSearch
             | Self::SanctionList => target.node_id.is_some(),
@@ -255,8 +439,65 @@ impl Operation {
         Ok(())
     }
 
+    /// Payload schemas in the contract catalog. Executor support is advertised separately.
+    pub fn versions(self) -> &'static [u32] {
+        match self {
+            Self::AdminLedgerQuery | Self::PlayerInventoryGet | Self::PlayerKick => &[1, 2],
+            _ => &[1],
+        }
+    }
+
+    pub fn supports_version(self, version: u32) -> bool {
+        self.versions().contains(&version)
+    }
+
+    pub fn validate_versioned_params(self, version: u32, value: &Value) -> Result<(), WireError> {
+        if !self.supports_version(version) {
+            return Err("unknown operation version".into());
+        }
+        if self == Self::PlayerInventoryGet && version == 2 {
+            return decode::<crate::ItemCorrectionLookup>(value);
+        }
+        if self == Self::PlayerKick && version == 2 {
+            return decode::<KickV2Params>(value);
+        }
+        self.validate_params(value)
+    }
+
+    pub fn validate_versioned_result(self, version: u32, value: &Value) -> Result<(), WireError> {
+        if !self.supports_version(version) {
+            return Err("unknown operation version".into());
+        }
+        if self == Self::PlayerInventoryGet && version == 2 {
+            return decode::<crate::ItemCorrectionCandidate>(value);
+        }
+        if self == Self::AdminLedgerQuery && version == 1 {
+            let page: LedgerPage = serde_json::from_value(value.clone())?;
+            if page
+                .entries
+                .iter()
+                .filter_map(|entry| entry.error_code)
+                .any(|code| code != code.legacy_result_code())
+            {
+                return Err("ledger result requires operation version 2".into());
+            }
+        }
+        self.validate_result(value)
+    }
+
     pub fn validate_params(self, value: &Value) -> Result<(), WireError> {
-        self.decode_params(value)?;
+        if self == Self::CharacterRenameStaff {
+            return serde_json::from_value::<StaffRenameParams>(value.clone())?.validate();
+        }
+        match self {
+            Self::PlayerGmGrant => GmGrantParams::decode(value.clone())
+                .map(|_| ())
+                .map_err(|_| "invalid GM grant params")?,
+            Self::PlayerStatsSet => StatsSetParams::decode(value.clone())
+                .map(|_| ())
+                .map_err(|_| "invalid stats params")?,
+            _ => self.decode_params(value)?,
+        }
         let integer = |key| value.get(key).and_then(Value::as_u64);
         if integer("effective_at_ms")
             .zip(integer("expires_at_ms"))

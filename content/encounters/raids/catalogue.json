@@ -666,26 +666,22 @@
       ]
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
       },
-      "inactive_reasons": [
-        "calendar_firing_anchor_unbound:immediate_post_save"
-      ],
+      "inactive_reasons": [],
       "key": "oteryn:raid.kazordoon_raids.the_halloween_hare",
       "kind": "calendar",
       "name": "The Halloween Hare",
       "schedule": {
-        "interval_ms": null,
-        "kind": "calendar",
+        "kind": "post_save",
         "observations": {
           "date": "October 31",
           "frequency": "annual"
         },
-        "repeat": false,
         "window": {
           "end_day": 31,
           "end_month": 10,
@@ -41443,7 +41439,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y121.b3",
-                        "sha256": "dc3b3dd8a9d5c063ebac026dc679af66d45617838b8453a3b3d786bfc7b2326e"
+                        "sha256": "56979fff734aed4fcefd89d3e65494e68beae6c70205fef5215cefa79b0627b2"
                       }
                     ],
                     "to": {
@@ -42299,7 +42295,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y121.b3",
-                        "sha256": "dc3b3dd8a9d5c063ebac026dc679af66d45617838b8453a3b3d786bfc7b2326e"
+                        "sha256": "56979fff734aed4fcefd89d3e65494e68beae6c70205fef5215cefa79b0627b2"
                       }
                     ],
                     "to": {
@@ -43223,7 +43219,7 @@
                     "regions": [
                       {
                         "path": "content/world/placements/region-z07-x126-y121.b3",
-                        "sha256": "dc3b3dd8a9d5c063ebac026dc679af66d45617838b8453a3b3d786bfc7b2326e"
+                        "sha256": "56979fff734aed4fcefd89d3e65494e68beae6c70205fef5215cefa79b0627b2"
                       }
                     ],
                     "to": {
@@ -50876,7 +50872,7 @@
       "total": 88
     },
     "calendar": {
-      "active": 2,
+      "active": 3,
       "total": 6
     },
     "city": {

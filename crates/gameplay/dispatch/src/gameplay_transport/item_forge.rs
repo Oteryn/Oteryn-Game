@@ -3,10 +3,38 @@ use super::{
     ComposedFreshAdmission,
     connection::AdmittedSession,
     item_view::{ItemKey, SessionItemView},
+    session_ingress::UseReceipt,
 };
-use crate::durability::character_forge_dust::{ForgeDustLimitError, ForgeResolvedItems};
+use crate::durability::{
+    DurabilityError,
+    character_forge_dust::{ForgeDustLimitError, ForgeRecovery, ForgeReply, ForgeResolvedItems},
+    command_replay::{CommandReceipt, ReceiptKey},
+    item_transfer::CurrentCharacterItemFence,
+};
 use crate::foundation::{CommandId, CommandRef};
-use oteryn_protocol_oteryn::item_forge::{CAPABILITY_ITEM_FORGE_V1, Operation, Request};
+use oteryn_protocol_oteryn::{
+    item_forge::{CAPABILITY_ITEM_FORGE_V1, COMMAND_TYPE_FORGE_DUST_QUERY, COMMAND_TYPE_ITEM_FORGE, Operation, RefusalReason, Request},
+    refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1,
+};
+
+pub(super) fn refusal_detail(admitted: &AdmittedSession, reason: RefusalReason) -> Option<Vec<u8>> {
+    admitted
+        .continuity
+        .selected_capabilities
+        .contains(CAPABILITY_REFUSAL_DETAIL_V1)
+        .then(|| reason.encode().to_vec())
+}
+
+pub(super) fn is_command(command_type: u32) -> bool {
+    matches!(command_type, COMMAND_TYPE_ITEM_FORGE | COMMAND_TYPE_FORGE_DUST_QUERY)
+}
+
+pub(super) fn result_bytes(admitted: &AdmittedSession, result: ForgeReply) -> Vec<u8> {
+    if let Some(detail) = result.refusal.and_then(|reason| refusal_detail(admitted, reason)) {
+        return detail;
+    }
+    result.payload.to_string().into_bytes()
+}
 
 macro_rules! authority_methods {
     () => {
@@ -65,12 +93,13 @@ pub(super) async fn balance(
     admitted: AdmittedSession,
     command_id: u64,
 ) -> Option<Vec<u8>> {
+    let refused = |reason| Some(refusal_detail(&admitted, reason).unwrap_or_default());
     let (Some(fence), Some(actor), Ok(id)) = (
         admitted.item_fence,
         admitted.runtime_actor,
         CommandId::new(command_id),
     ) else {
-        return Some(Vec::new());
+        return refused(RefusalReason::SessionStale);
     };
     if !admitted
         .continuity
@@ -79,7 +108,7 @@ pub(super) async fn balance(
         || fence.game_session_id != admitted.game_session_id
         || fence.connection_generation.get() != admitted.continuity.connection_generation
     {
-        return Some(Vec::new());
+        return refused(RefusalReason::InvalidRequest);
     }
     {
         let runtime = owner.runtime.lock().await;
@@ -93,7 +122,7 @@ pub(super) async fn balance(
                 .player_control_facts(actor, admitted.game_session_id)
                 .is_err()
         {
-            return Some(Vec::new());
+            return refused(RefusalReason::SessionStale);
         }
     }
     match owner
@@ -106,9 +135,9 @@ pub(super) async fn balance(
         )
         .await
     {
-        Ok(value) => serde_json::to_vec(&value).ok(),
-        Err(ForgeDustLimitError::Unavailable(_)) => None,
-        Err(_) => Some(Vec::new()),
+        Ok(value) => Some(value.to_string().into_bytes()),
+        Err(ForgeDustLimitError::Unavailable(_)) => refused(RefusalReason::Busy),
+        Err(error) => refused(domain_refusal(&error)),
     }
 }
 
@@ -119,25 +148,75 @@ pub(super) async fn execute(
     request: Request,
     item_view: Option<&SessionItemView>,
 ) -> Option<Vec<u8>> {
-    let (Some(fence), Some(actor), Ok(id)) = (
-        admitted.item_fence,
-        admitted.runtime_actor,
-        CommandId::new(command_id),
-    ) else {
-        return Some(Vec::new());
+    let refused = |reason| Some(refusal_detail(&admitted, reason).unwrap_or_default());
+    let (Some(fence), Ok(id)) = (admitted.item_fence, CommandId::new(command_id)) else {
+        return refused(RefusalReason::SessionStale);
     };
-    if !request.is_canonical()
-        || !admitted
-            .continuity
-            .selected_capabilities
-            .contains(CAPABILITY_ITEM_FORGE_V1)
+    let Some(intent) = request.encode() else {
+        return refused(RefusalReason::InvalidRequest);
+    };
+    if !admitted.continuity.selected_capabilities.contains(CAPABILITY_ITEM_FORGE_V1)
         || fence.game_session_id != admitted.game_session_id
         || fence.connection_generation.get() != admitted.continuity.connection_generation
     {
-        return Some(Vec::new());
+        return refused(RefusalReason::InvalidRequest);
     }
+    let command = CommandRef::new(admitted.game_session_id, id);
+    // A direct owner caller may share the holder with another command. Retry
+    // only the read under the existing command budget, before acquiring the lane.
+    let receipt = super::AdmissionRetryBudget::for_command(owner.root)
+        .retry_command_guard(async || {
+            owner
+                .probe_owner_receipt(command, COMMAND_TYPE_ITEM_FORGE, &intent, fence)
+                .await
+        })
+        .await;
+    match receipt {
+        Ok(Some(CommandReceipt::Forge(Ok(result)))) => return Some(result_bytes(&admitted, result)),
+        Ok(Some(CommandReceipt::Forge(Err(reason)))) => return refused(reason),
+        Ok(Some(CommandReceipt::Stale)) => return refused(RefusalReason::SessionStale),
+        Ok(None) => {}
+        Ok(Some(_)) | Err(_) => return refused(RefusalReason::Busy),
+    }
+    // A reservation COMMIT with an unknown outcome that the receipt read proves
+    // prepared, but not applied, finishes on a fresh lane with its own issuance
+    // window. The rerun reuses the stored reservation and its charged attempt.
+    let attempt = async |remember| {
+        on_lane(owner, &admitted, fence, command, request, &intent, item_view, remember).await
+    };
+    match attempt(true).await {
+        Ok(reply) => reply,
+        Err(ReservationPrepared) => match super::with_fresh_command_window(attempt(false)).await {
+            Ok(reply) => reply,
+            // As in recovery: only preparation committed, and a new ordinal can finish it.
+            Err(ReservationPrepared) => refused(RefusalReason::Busy),
+        },
+    }
+}
+
+/// The receipt read proved that only the reservation of this command committed.
+struct ReservationPrepared;
+
+// The lane attempt keeps the caller's checked command identity instead of re-deriving it.
+#[allow(clippy::too_many_arguments)]
+async fn on_lane(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    fence: CurrentCharacterItemFence,
+    command: CommandRef,
+    request: Request,
+    intent: &[u8],
+    item_view: Option<&SessionItemView>,
+    remember: bool,
+) -> Result<Option<Vec<u8>>, ReservationPrepared> {
+    let refused = |reason| Ok(Some(refusal_detail(admitted, reason).unwrap_or_default()));
+    let Some(actor) = admitted.runtime_actor else {
+        return refused(RefusalReason::SessionStale);
+    };
     // The item mutation lane precedes Channel and database locks.
-    let permit = owner.spell_lane_permit().await?;
+    let Some(permit) = owner.optional_spell_lane_permit().await else {
+        return refused(RefusalReason::Busy);
+    };
     {
         let runtime = owner.runtime.lock().await;
         let binding = runtime.binding();
@@ -147,24 +226,10 @@ pub(super) async fn execute(
             || fence.scope_ownership_generation != binding.scope_generation()
             || runtime.owner_fence().is_err()
         {
-            return Some(Vec::new());
+            return refused(RefusalReason::SessionStale);
         }
     }
-    let command = CommandRef::new(admitted.game_session_id, id);
-    // A consumed item, changed content, new trade or cooldown must not change a retained reply.
-    // The read independently proves current session, lease, scope and node authority.
-    match owner
-        .root
-        .read_item_forge_reply(owner.character, owner.holder, fence, command, request)
-        .await
-    {
-        Ok(Some(result)) => return serde_json::to_vec(&result).ok(),
-        Ok(None) => {}
-        Err(ForgeDustLimitError::Unavailable(_)) => return None,
-        Err(_) => return Some(Vec::new()),
-    }
-    // Resolve only after receipt lookup. A reconnect has new handles, and a
-    // consumed source no longer has a live handle, but both must still replay.
+    // Resolve transient handles only after the durable historical probe.
     let resolved_items = request
         .first_item
         .zip(request.second_item)
@@ -180,19 +245,30 @@ pub(super) async fn execute(
     if request.operation != Operation::QueryHistory
         && owner.states.spell_states.lock().await.is_dead(actor)
     {
-        return Some(Vec::new());
+        return refused(RefusalReason::CharacterDead);
     }
-    let native = {
+    let Some(native) = owner.active_generation.and_then(|generation| generation.native_gameplay()) else {
+        return refused(RefusalReason::CapabilityUnavailable);
+    };
+    let index = {
         let runtime = owner.runtime.lock().await;
         if !runtime
             .player_control_facts(actor, admitted.game_session_id)
             .is_ok_and(|facts| facts.control_loss.is_none())
-            || super::item_ref_admission::pinned_index(&runtime, owner.active_generation).is_none()
         {
-            return Some(Vec::new());
+            return refused(RefusalReason::ControlUnavailable);
         }
-        owner.active_generation?.native_gameplay()?
+        let Some(index) = super::item_ref_admission::pinned_index(&runtime, owner.active_generation)
+        else {
+            return refused(RefusalReason::ControlUnavailable);
+        };
+        index
     };
+    if request.operation != Operation::QueryHistory
+        && let Err(reason) = super::forge_world_open::within_reach(owner, &permit, actor, index).await
+    {
+        return refused(reason);
+    }
     // The service resolves coins and cores internally, so it cannot consume an offered trade item.
     if request.operation.changes_inventory()
         && !owner
@@ -200,7 +276,13 @@ pub(super) async fn execute(
             .player_trades
             .physical_service(admitted.game_session_id)
     {
-        return Some(Vec::new());
+        return refused(RefusalReason::Busy);
+    }
+    // Record the original wire and fence before the writer can issue COMMIT.
+    // A direct in-process call can have no transport reservation to remember.
+    let ingress = &owner.states.command_ingress;
+    if remember && ingress.remember_use_wire(command, intent).is_some() {
+        ingress.set_use_receipt(command, Some(UseReceipt::Forge(fence)));
     }
     match owner
         .root
@@ -213,14 +295,71 @@ pub(super) async fn execute(
             request,
             resolved_items,
             native,
-            &super::item_ref_admission::NativeItemWeights(native)
-                .with_wheel(owner.premium_coordinator),
+            &super::item_ref_admission::NativeItemWeights(native).for_admission(owner),
         )
         .await
     {
-        Ok(result) => serde_json::to_vec(&result).ok(),
-        Err(ForgeDustLimitError::Unavailable(_)) => None,
-        Err(_) => Some(Vec::new()),
+        Ok(result) => Ok(Some(result_bytes(admitted, result))),
+        Err(ForgeDustLimitError::Unavailable(
+            DurabilityError::CommitOutcomeUnknown,
+        )) => {
+            // The receipt reader serializes with the writer on the occurrence.
+            // Release the spell lane before waiting for the receipt holder.
+            drop(permit);
+            let key = ReceiptKey { command, command_type: COMMAND_TYPE_ITEM_FORGE, payload: intent };
+            // A failed read or missing evidence leaves the outcome unknown: disconnect.
+            match owner.root.recover_issued_item_forge(key, fence).await {
+                Ok(Some(ForgeRecovery::Reply(result))) => Ok(Some(result_bytes(admitted, result))),
+                Ok(Some(ForgeRecovery::Prepared)) => Err(ReservationPrepared),
+                Ok(None) | Err(_) => Ok(None),
+            }
+        }
+        Err(error) => refused(domain_refusal(&error)),
+    }
+}
+
+pub(super) async fn recover_pending(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    lost: &AdmittedSession,
+) -> Option<()> {
+    let ingress = &owner.states.command_ingress;
+    let Some((command, wire, UseReceipt::Forge(fence))) =
+        ingress.pending_use_receipt(lost.game_session_id, lost.item_fence)?
+    else {
+        return Some(());
+    };
+    let request = Request::decode(&wire)?;
+    let bytes = if request.operation == Operation::QueryHistory {
+        // History is read-only. A lost reply can be retried without an effect.
+        refusal_detail(lost, RefusalReason::Busy).unwrap_or_default()
+    } else {
+        let key = ReceiptKey { command, command_type: COMMAND_TYPE_ITEM_FORGE, payload: &wire };
+        match owner.root.recover_issued_item_forge(key, fence).await.ok()?? {
+            ForgeRecovery::Reply(reply) => result_bytes(lost, reply),
+            // The owner serialized with the effect transaction and proved that
+            // only preparation committed. A new ordinal can finish this occurrence.
+            ForgeRecovery::Prepared => refusal_detail(lost, RefusalReason::Busy).unwrap_or_default(),
+        }
+    };
+    ingress.complete_reconciled(command, is_refused(&bytes), &bytes)
+}
+
+pub(super) fn is_refused(bytes: &[u8]) -> bool {
+    bytes.is_empty() || RefusalReason::decode(bytes).is_some()
+}
+
+fn domain_refusal(error: &ForgeDustLimitError) -> RefusalReason {
+    match error {
+        ForgeDustLimitError::InsufficientDust => RefusalReason::InsufficientDust,
+        ForgeDustLimitError::MaximumLimitReached => RefusalReason::MaximumDustLimit,
+        ForgeDustLimitError::StageChanged => RefusalReason::DustLimitChanged,
+        ForgeDustLimitError::CapacityExceeded | ForgeDustLimitError::Unavailable(_) => RefusalReason::Busy,
+        ForgeDustLimitError::InvalidInput | ForgeDustLimitError::ConflictingOccurrence => {
+            RefusalReason::InvalidRequest
+        }
+        ForgeDustLimitError::AuthorityRejected | ForgeDustLimitError::MissingActiveContent => {
+            RefusalReason::SessionStale
+        }
     }
 }
 
@@ -236,6 +375,10 @@ pub(super) fn offered(
         .collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_forge_tests.rs"]
 mod tests;
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+#[path = "item_forge_contract_tests.rs"]
+mod contract_tests;

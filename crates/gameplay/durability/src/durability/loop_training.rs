@@ -17,7 +17,9 @@ use oteryn_gameplay_content::content::{
     character_progression_content::CharacterProgressionContent,
     training_formula::CompiledTrainingFormula,
 };
-use oteryn_gameplay_progression::loop_training::{TrainingRates, add_gain, plan_offline};
+use oteryn_gameplay_progression::loop_training::{
+    TrainingRates, add_gain, plan_offline,
+};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row, Transaction};
 use std::sync::Arc;
@@ -25,6 +27,10 @@ use std::sync::Arc;
 #[path = "loop_training/house_logout.rs"]
 mod house_logout;
 pub(super) use house_logout::HouseLogout;
+
+#[cfg(test)]
+#[path = "loop_training/scheduled_skill_tests.rs"]
+mod scheduled_skill_tests;
 
 #[derive(Clone)]
 pub struct TrainingContext {
@@ -269,25 +275,11 @@ impl DurabilityRoot {
             let (settled_at,elapsed)=interval.unwrap_or_default();
             let elapsed=u64::try_from(elapsed).map_err(unavailable)?;
             let plan=plan_offline(offline.pool_seconds,offline.skill,elapsed).map_err(unavailable)?;
-            let mut after=before.clone();
-            if let Some(family)=offline.skill.filter(|_| plan.training_seconds>=60) {
-                use oteryn_gameplay_foundation::scheduled_events::{rates_at, scale_gain};
-                let rate = rates_at(settled_at).skill;
-                let gain=context.rates.offline_gain(before.vocation(),family,plan.training_seconds).map_err(unavailable)?;
-                let gain=scale_gain(gain,rate);
-                if gain>0 {
-                    after=add_gain(&before,&context.formula,family,gain).map_err(unavailable)?;
-                    let old=if family==0 { before.magic() } else { before.skills()[family-1] };
-                    let new=if family==0 { after.magic() } else { after.skills()[family-1] };
-                    let percent=|pair:(u16,u64)| -> Result<u64,DurabilityError> {
-                        let required=context.formula.required(before.vocation(),family,pair.0+1).ok_or(DurabilityError::Unavailable)?;
-                        u64::try_from(u128::from(pair.1)*u128::from(context.rates.percent_scale)/u128::from(required.max(1))).map_err(unavailable)
-                    };
-                    if old.0!=new.0 || percent(old)?!=percent(new)? {
-                        after=add_gain(&after,&context.formula,6,scale_gain(u64::from(plan.training_seconds/context.rates.offline_divisors[6]),rate)).map_err(unavailable)?;
-                    }
-                }
-            }
+            let after=if let Some(family)=offline.skill.filter(|_| plan.training_seconds>=60) {
+                settle_offline_gain(&before,&context,family,settled_at,plan.training_seconds)?
+            } else {
+                before.clone()
+            };
             let stamina=oteryn_gameplay_characters::stamina::regenerate_stamina_minutes(u32::from(offline.stamina_minutes),elapsed).map_err(unavailable)?;
             let after_offline=OfflineTrainingState { stamina_minutes:u16::try_from(stamina).map_err(unavailable)?, pool_seconds:plan.pool_after,skill:None };
             let occurrence=occurrence(fence.character_id,fence.character_lease_generation,"offline_settlement")?;
@@ -297,6 +289,51 @@ impl DurabilityRoot {
             Ok(result)
         }) }).await
     }
+}
+
+fn settle_offline_gain(
+    before: &DurableBuildState,
+    context: &TrainingContext,
+    family: usize,
+    settled_at: i64,
+    training_seconds: u32,
+) -> Result<DurableBuildState, DurabilityError> {
+    use oteryn_gameplay_foundation::scheduled_events::{rates_at, scale_gain};
+
+    let rate = rates_at(settled_at).skill;
+    let gain = context
+        .rates
+        .offline_gain(before.vocation(), family, training_seconds)
+        .map_err(unavailable)?;
+    let gain = scale_gain(gain, rate);
+    if gain == 0 {
+        return Ok(before.clone());
+    }
+    let mut after = add_gain(before, &context.formula, family, gain).map_err(unavailable)?;
+    let skill = |state: &DurableBuildState| {
+        if family == 0 {
+            state.magic()
+        } else {
+            state.skills()[family - 1]
+        }
+    };
+    let old = skill(before);
+    let new = skill(&after);
+    let percent = |pair: (u16, u64)| -> Result<u64, DurabilityError> {
+        let required = context
+            .formula
+            .required(before.vocation(), family, pair.0 + 1)
+            .ok_or(DurabilityError::Unavailable)?;
+        u64::try_from(
+            u128::from(pair.1) * u128::from(context.rates.percent_scale) / u128::from(required.max(1)),
+        )
+        .map_err(unavailable)
+    };
+    if old.0 != new.0 || percent(old)? != percent(new)? {
+        let shield = scale_gain(u64::from(training_seconds / context.rates.offline_divisors[6]), rate);
+        after = add_gain(&after, &context.formula, 6, shield).map_err(unavailable)?;
+    }
+    Ok(after)
 }
 
 impl TrainingLogout {

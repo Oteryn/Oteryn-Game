@@ -38,7 +38,7 @@ fn a_contended_holder_retries_soon_and_other_failures_back_off_an_interval() {
 #[test]
 fn only_a_busy_holder_counts_as_contention() {
     assert!(contended(&SnapshotError::Unavailable(
-        DurabilityError::RootUnavailable
+        DurabilityError::RootNotReady
     )));
     assert!(!contended(&SnapshotError::Unavailable(
         DurabilityError::Unavailable
@@ -75,7 +75,7 @@ fn only_a_confirmed_success_ends_the_prompt_reset_retry() {
         DurabilityError::Migration(MigrationFailureClass::Source),
         DurabilityError::SchemaIncompatible(SchemaCompatibility::Incompatible),
         DurabilityError::InvalidConfiguration,
-        DurabilityError::RootUnavailable,
+        DurabilityError::RootNotReady,
         DurabilityError::RootPassDeadlineExceeded,
         DurabilityError::CommitRejected,
         DurabilityError::CommitOutcomeUnknown,
@@ -103,7 +103,7 @@ fn snapshot_checkout_retries_a_busy_holder_before_the_next_scheduled_pass() -> s
     let result = runtime.block_on(super::super::issue_snapshot_pass(
         || {
             if holder_busy.get() {
-                Err(DurabilityError::RootUnavailable)
+                Err(DurabilityError::RootNotReady)
             } else {
                 Ok(42)
             }
@@ -117,6 +117,29 @@ fn snapshot_checkout_retries_a_busy_holder_before_the_next_scheduled_pass() -> s
         },
     ));
     assert!(matches!(result, Ok(42)), "{result:?}");
+    Ok(())
+}
+
+#[test]
+fn snapshot_checkout_does_not_spin_when_its_owner_may_not_wait() -> std::io::Result<()> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()?;
+    let issued = std::cell::Cell::new(0_u32);
+    let result = runtime.block_on(async {
+        let _spell_lane = crate::durability::db::NoHolderWait::enter();
+        super::super::issue_snapshot_pass(
+            || {
+                issued.set(issued.get() + 1);
+                Err::<(), _>(DurabilityError::RootNotReady)
+            },
+            // The production waiter returns at once for a forbidden owner.
+            |_, _| async {},
+        )
+        .await
+    });
+    assert!(matches!(result, Err(DurabilityError::RootNotReady)), "{result:?}");
+    assert_eq!(issued.get(), 1);
     Ok(())
 }
 

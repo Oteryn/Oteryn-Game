@@ -1,0 +1,22 @@
+[
+  {
+    "mechanic": "0692-death-outcome",
+    "kind": "handlers",
+    "id": "0692-death-outcome-server-wire",
+    "status": "supported",
+    "commands": [],
+    "direction": "client_to_server",
+    "not_applicable": {
+      "state": "The native death state retains loss details for the matching death receipt.",
+      "view": "The native death screen displays the committed item and skill losses.",
+      "input": "The extension uses the existing death report request.",
+      "settings": "The extension is selected at session negotiation."
+    },
+    "shared_commands": [
+      6331
+    ],
+    "capability": 692,
+    "entry": "protocol.rs::decode",
+    "test": "tests.rs::death_outcome_decodes_full_and_empty_replies"
+  }
+]

@@ -11,7 +11,8 @@ pub fn cycle_day(lane_day: u8) -> u8 {
 pub fn streak_bonus_percent(streak: u32) -> u8 {
     streak.min(7) as u8
 }
-fn streak_bonus_text(streak: u32) -> String {
+#[must_use]
+pub fn streak_bonus_text(streak: u32) -> String {
     let mut text = String::from("Reward Streak Bonus\n");
     match streak_bonus_percent(streak) {
         0 => text.push_str("You currently have no Reward Streak Bonus.\n"),
@@ -44,7 +45,6 @@ pub fn panel_text(panel: &DailyRewardPanel) -> String {
                 tr!("not available")
             }
         ));
-        text.push_str(&streak_bonus_text(w.streak));
         text.push_str("Seven-day reward cycle (Free / Premium)\n");
         text.push_str(&super::details::cycle_text(
             panel,

@@ -1,18 +1,64 @@
+#[cfg(all(test, bevy_shell))]
+use super::protocol::receipt::SubmissionStamp;
+use super::protocol::receipt::{registered, submission_stamp};
 use crate::combat_input::PlayCommand;
-use crate::play::{PlayLink, mailbox::lock};
-use oteryn_client_ui::weapon_proficiency::{Intent, request};
+use crate::play::{PlayLink, mailbox::{Mailbox, lock}, activity_scope::PanelRead};
+use tokio::sync::mpsc::UnboundedSender;
+use oteryn_client_runtime::raw_feature::FeatureCommand;
+#[cfg(all(test, bevy_shell))]
+use oteryn_client_runtime::raw_feature::GatedCommandResult;
+#[cfg(all(test, bevy_shell))]
+use oteryn_client_runtime::weapon_proficiency::CAPABILITY_WEAPON_PROFICIENCY_V1;
+use oteryn_client_ui::weapon_proficiency::{Intent, WeaponProficiencyPanel, request};
 use oteryn_input_actions::NormalizedInputEvent;
+
+/// A proficiency mutation and the device generation at submission.
+#[cfg(all(test, bevy_shell))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProficiencySubmission {
+    pub(in crate::play) command: FeatureCommand,
+    pub(in crate::play) stamp: SubmissionStamp,
+}
+
+#[cfg(all(test, bevy_shell))]
+impl ProficiencySubmission {
+    pub(in crate::play) fn queued(
+        command: FeatureCommand,
+        stamp: Option<SubmissionStamp>,
+    ) -> PlayCommand {
+        if let Some(stamp) = stamp
+            && command.capability == CAPABILITY_WEAPON_PROFICIENCY_V1
+            && GatedCommandResult::is_proficiency_mutation(command.kind)
+        {
+            PlayCommand::ProficiencySubmission(Self { command, stamp })
+        } else {
+            PlayCommand::Feature(command)
+        }
+    }
+}
+
 impl PlayLink {
     pub fn weapon_proficiency_tick(&self, now: std::time::Instant) {
         let mut mailbox = lock(&self.mailbox);
-        if let Some(command) =
-            oteryn_client_ui::weapon_proficiency::tick(&mut mailbox.weapon_proficiency, now)
-            && self.commands.send(PlayCommand::Feature(command)).is_err()
-        {
-            mailbox.weapon_proficiency.pending = false;
-            mailbox.weapon_proficiency.feedback = Some(tr!("The session has ended"));
-        }
+        let mut prepared = mailbox.weapon_proficiency.clone();
+        let command = oteryn_client_ui::weapon_proficiency::tick(&mut prepared, now);
+        Self::submit_proficiency(&mut mailbox, &self.commands, prepared, command);
     }
+
+    fn submit_proficiency(
+        mailbox: &mut Mailbox,
+        commands: &UnboundedSender<PlayCommand>,
+        prepared: WeaponProficiencyPanel,
+        command: Option<FeatureCommand>,
+    ) -> bool {
+        let Some(command) = command else {
+            mailbox.weapon_proficiency = prepared;
+            return false;
+        };
+        let stamp = submission_stamp();
+        registered::register(mailbox, Some(commands), command, prepared, stamp)
+    }
+
     /// Both the advancement icon and the HUD progress bar use this exact weapon identity.
     pub fn weapon_proficiency_open_track(&self, advancement: bool) {
         {
@@ -42,8 +88,7 @@ impl PlayLink {
             let weapon = p.weapon;
             p.advancements.retain(|definition| *definition != weapon);
         }
-        lock(&self.mailbox).weapon_proficiency.open = true;
-        self.weapon_proficiency_request(Intent::State);
+        self.open_proficiency_state(&mut lock(&self.mailbox));
     }
     #[cfg(bevy_shell)]
     pub(crate) fn open_equipped_proficiency(&self, definition: u32) {
@@ -71,45 +116,48 @@ impl PlayLink {
             .as_ref()
             .and_then(|page| page.entries.iter().position(|e| e.definition == definition));
         if panel.selected && row.is_some_and(|r| panel.select_equipped_weapon(r)) {
-            panel.open = true;
-            drop(mailbox);
-            self.weapon_proficiency_request(Intent::State);
+            self.open_proficiency_state(&mut mailbox);
         }
     }
+    fn open_proficiency_state(&self, mailbox: &mut Mailbox) {
+        mailbox.weapon_proficiency.open = true;
+        mailbox.request_panel_read(PanelRead::Proficiency, &self.commands, |mailbox, commands| {
+            Self::submit_proficiency_intent(mailbox, commands, Intent::State);
+        });
+    }
+
     pub fn weapon_proficiency_select_weapon(&self, row: usize) {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.weapon_proficiency.select_weapon(row)
-            && let Some(command) = request(&mut mailbox.weapon_proficiency, Intent::State)
-            && self.commands.send(PlayCommand::Feature(command)).is_err()
-        {
-            mailbox.weapon_proficiency.pending = false;
-            mailbox.weapon_proficiency.feedback = Some(tr!("The session has ended"));
+        let mut prepared = mailbox.weapon_proficiency.clone();
+        if prepared.select_weapon(row) {
+            let command = request(&mut prepared, Intent::State);
+            Self::submit_proficiency(&mut mailbox, &self.commands, prepared, command);
         }
     }
     pub fn weapon_proficiency_request(&self, intent: Intent) {
-        let mut mailbox = lock(&self.mailbox);
-        if let Some(command) = request(&mut mailbox.weapon_proficiency, intent)
-            && self.commands.send(PlayCommand::Feature(command)).is_err()
-        {
-            mailbox.weapon_proficiency.pending = false;
-            mailbox.weapon_proficiency.feedback = Some(tr!("The session has ended"));
-        }
+        Self::submit_proficiency_intent(&mut lock(&self.mailbox), &self.commands, intent);
     }
+
+    fn submit_proficiency_intent(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>, intent: Intent) {
+        let mut prepared = mailbox.weapon_proficiency.clone();
+        let command = request(&mut prepared, intent);
+        Self::submit_proficiency(mailbox, commands, prepared, command);
+    }
+
     pub fn weapon_proficiency_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if !oteryn_client_ui::weapon_proficiency::open_key(events) {
             return false;
         }
-        {
-            let mut mailbox = lock(&self.mailbox);
-            let panel = &mut mailbox.weapon_proficiency;
-            panel.open = true;
-            // Restart the catalogue walk without invalidating an in-flight page reply.
-            if !panel.pending {
-                panel.catalogue_offset = 0;
-            }
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.weapon_proficiency;
+        panel.open = true;
+        // Restart the catalogue walk without invalidating an in-flight page reply.
+        if !panel.pending {
+            panel.catalogue_offset = 0;
         }
-        // The request takes the mailbox lock itself; holding it here would self-deadlock.
-        self.weapon_proficiency_request(Intent::Catalogue);
+        mailbox.request_panel_read(PanelRead::Proficiency, &self.commands, |mailbox, commands| {
+            Self::submit_proficiency_intent(mailbox, commands, Intent::Catalogue);
+        });
         true
     }
 }
@@ -134,6 +182,8 @@ impl PlayLink {
         if !p.selected || p.pending {
             return false;
         }
+        let mut prepared = p.clone();
+        let p = &mut prepared;
         let intent = match action {
             ProficiencyAction::Close => return false,
             ProficiencyAction::Slot(slot) => {
@@ -143,6 +193,7 @@ impl PlayLink {
                 p.clear_confirmation = None;
                 p.slot = slot;
                 p.shaping_choice = 0;
+                mailbox.weapon_proficiency = prepared;
                 return true;
             }
             ProficiencyAction::Offer(choice) => {
@@ -150,12 +201,14 @@ impl PlayLink {
                     current_slot(p).is_some_and(|slot| usize::from(choice) < slot.offers.len());
                 if valid {
                     p.shaping_choice = choice;
+                    mailbox.weapon_proficiency = prepared;
                 }
                 return valid;
             }
             ProficiencyAction::Shape(intent @ (Intent::Clear | Intent::CancelClear)) => {
                 // Both only open or close the local confirmation; no command is sent yet.
                 request(p, intent);
+                mailbox.weapon_proficiency = prepared;
                 return true;
             }
             ProficiencyAction::Shape(Intent::ConfirmClear) => Intent::ConfirmClear,
@@ -165,13 +218,15 @@ impl PlayLink {
                     .and_then(|entry| entry.levels.get(level))
                     .and_then(|row| row.selected)
                 else {
-                    p.feedback = Some(tr!("Apply the selected perk before modifying it"));
+                    mailbox.weapon_proficiency.feedback =
+                        Some(tr!("Apply the selected perk before modifying it"));
                     return false;
                 };
                 let Ok(level) = u8::try_from(level) else {
                     return false;
                 };
                 if !committed_revision(p) {
+                    mailbox.weapon_proficiency.feedback = prepared.feedback;
                     return false;
                 }
                 p.level = level;
@@ -187,13 +242,15 @@ impl PlayLink {
                 | Intent::DeclineOffer),
             ) => {
                 if !committed_revision(p) {
+                    mailbox.weapon_proficiency.feedback = prepared.feedback;
                     return false;
                 }
                 if intent == Intent::ReshapeChoose
                     && current_slot(p)
                         .is_none_or(|slot| usize::from(p.shaping_choice) >= slot.offers.len())
                 {
-                    p.feedback = Some(tr!("Select one of the server's current reshape offers"));
+                    mailbox.weapon_proficiency.feedback =
+                        Some(tr!("Select one of the server's current reshape offers"));
                     return false;
                 }
                 intent
@@ -208,6 +265,7 @@ impl PlayLink {
                     return false;
                 }
                 if !p.state_selected {
+                    mailbox.weapon_proficiency = prepared;
                     return true;
                 }
                 Intent::State
@@ -239,15 +297,8 @@ impl PlayLink {
                 Intent::SelectPerk
             }
         };
-        let Some(command) = request(p, intent) else {
-            return false;
-        };
-        if self.commands.send(PlayCommand::Feature(command)).is_err() {
-            p.pending = false;
-            p.feedback = Some(tr!("The session has ended"));
-            return false;
-        }
-        true
+        let command = request(p, intent);
+        Self::submit_proficiency(&mut mailbox, &self.commands, prepared, command)
     }
 }
 

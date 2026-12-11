@@ -1,0 +1,99 @@
+{
+  "schema": "OTERYN_MUSK_CATCHER_APPEARANCE_RECEIPT/v1",
+  "authority": "SOURCE_OBSERVATION_ONLY",
+  "live": {
+    "build": "15.40.ba705a",
+    "appearances": {
+      "file": "appearances-815cd7ca51193520cb314adf83e54e0d26c54440b165192292fafe5121e8eabf.dat",
+      "bytes": 5111630,
+      "sha256": "815cd7ca51193520cb314adf83e54e0d26c54440b165192292fafe5121e8eabf"
+    },
+    "catalog": {
+      "file": "catalog-content.json",
+      "bytes": 1060352,
+      "sha256": "4fefd181f9a30d19aa1811cfd1697aba5a1663b19bea1078955e60c7713c05bc"
+    },
+    "object": {
+      "id": 54769,
+      "name": "musk catcher",
+      "record_sha256": "8c95cb681f30b481547b106e40de44041d5125e965a1fb9d4900595b9ec39c89",
+      "flags": {
+        "flags.usable": true,
+        "flags.multiuse": true,
+        "flags.take": true,
+        "flags.cyclopediaitem": true,
+        "cyclopediaitem.cyclopedia_type": 54769
+      },
+      "frame": {
+        "fixed_frame_group": 2,
+        "geometry": {
+          "pattern_width": 1,
+          "pattern_height": 1,
+          "pattern_depth": 1,
+          "layers": 1,
+          "phase_count": 1,
+          "is_opaque": false
+        },
+        "sprite_ids": [
+          215646
+        ]
+      }
+    },
+    "sprite": {
+      "sprite_id": 215646,
+      "sheet_file": "sprites-aff68131badca9bd77ad43bbc643cd0cce7b19f5b6881ebdcfb1d0b25ebb35a0.bmp.lzma",
+      "sheet_bytes": 30867,
+      "sheet_sha256": "278c461b76103401b9f38d82dd860a674e1e688853c775b7b3e11cdb7786b19f",
+      "range": [
+        215590,
+        215733
+      ],
+      "sprite_type": 0,
+      "slot": 56,
+      "cell_xywh": [
+        256,
+        128,
+        32,
+        32
+      ]
+    }
+  },
+  "pinned_15_30": {
+    "appearances": {
+      "file": "appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat",
+      "bytes": 5017996,
+      "sha256": "2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2"
+    },
+    "catalog": {
+      "file": "catalog-content.json",
+      "bytes": 1042224,
+      "sha256": "4921ef60464a0baea0aa25e02c5c7843a42196767951c453400e81a67cc3b424"
+    },
+    "object_id_present": false,
+    "appearance_ids_with_same_sprite": [
+      17670,
+      17672,
+      17673,
+      17674,
+      17675
+    ],
+    "sprite": {
+      "sprite_id": 212653,
+      "sheet_file": "sprites-aff68131badca9bd77ad43bbc643cd0cce7b19f5b6881ebdcfb1d0b25ebb35a0.bmp.lzma",
+      "sheet_bytes": 30867,
+      "sheet_sha256": "278c461b76103401b9f38d82dd860a674e1e688853c775b7b3e11cdb7786b19f",
+      "range": [
+        212597,
+        212740
+      ],
+      "sprite_type": 0,
+      "slot": 56,
+      "cell_xywh": [
+        256,
+        128,
+        32,
+        32
+      ]
+    }
+  }
+}

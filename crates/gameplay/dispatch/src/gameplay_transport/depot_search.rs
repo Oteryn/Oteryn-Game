@@ -2,11 +2,25 @@
 //! depot and Inbox items through the item-loop batch owner.
 use super::item_ref_admission::NativeItemWeights;
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
-use crate::durability::character_stash::StashRequest;
+use crate::durability::{DurabilityError, character_stash::StashRequest};
+use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
 use crate::durability::item_loop_move::DepotSearchRetrieval;
 use crate::foundation::{CommandId, CommandRef};
-use oteryn_protocol_oteryn::depot_search::{Outcome, Reply, Request, SearchResult, TierCount};
+use oteryn_protocol_oteryn::depot_search::{
+    CAPABILITY_DEPOT_SEARCH_LOCATIONS_V1, Outcome, Reply, Request, SearchResult, TierCount,
+};
 use oteryn_protocol_oteryn::stash::{StashAction, StashIntent, StashOutcome};
+
+pub(super) fn offer_locations(
+    offers: &[super::capabilities::OfferedCapability],
+    available: bool,
+) -> Vec<super::capabilities::OfferedCapability> {
+    offers
+        .iter()
+        .copied()
+        .filter(|offer| available || offer.id != CAPABILITY_DEPOT_SEARCH_LOCATIONS_V1)
+        .collect()
+}
 
 fn retrieval_amount(available: u32, all: bool) -> Option<u32> {
     (available > 0).then_some(if all { available } else { 1 })
@@ -14,6 +28,10 @@ fn retrieval_amount(available: u32, all: bool) -> Option<u32> {
 
 macro_rules! authority_methods {
     () => {
+        fn depot_search_locations_available(&self) -> bool {
+            false
+        }
+
         fn depot_search_command(
             &self,
             _actor: $crate::foundation::ExactActorRef,
@@ -21,13 +39,20 @@ macro_rules! authority_methods {
             _command: u64,
             _request: oteryn_protocol_oteryn::depot_search::Request,
         ) -> impl std::future::Future<Output = oteryn_protocol_oteryn::depot_search::Reply> {
-            async {
-                oteryn_protocol_oteryn::depot_search::Reply {
-                    outcome: oteryn_protocol_oteryn::depot_search::Outcome::Rejected,
-                    retrieved: 0,
-                    results: Vec::new(),
-                }
-            }
+            async { $crate::gameplay_transport::depot_search::rejected() }
+        }
+
+        fn depot_search_on_wire(
+            &self,
+            actor: $crate::foundation::ExactActorRef,
+            admitted: $crate::gameplay_transport::connection::AdmittedSession,
+            command: u64,
+            request: oteryn_protocol_oteryn::depot_search::Request,
+            _wire: &[u8],
+        ) -> impl std::future::Future<
+            Output = Result<oteryn_protocol_oteryn::depot_search::Reply, $crate::durability::DurabilityError>,
+        > {
+            async move { Ok(self.depot_search_command(actor, admitted, command, request).await) }
         }
     };
 }
@@ -35,6 +60,10 @@ pub(super) use authority_methods;
 
 macro_rules! composed_methods {
     () => {
+        fn depot_search_locations_available(&self) -> bool {
+            self.bundle_map().is_some()
+        }
+
         async fn depot_search_command(
             &self,
             actor: $crate::foundation::ExactActorRef,
@@ -42,11 +71,69 @@ macro_rules! composed_methods {
             command: u64,
             request: oteryn_protocol_oteryn::depot_search::Request,
         ) -> oteryn_protocol_oteryn::depot_search::Reply {
-            depot_search::execute(self, actor, admitted, command, request).await
+            depot_search::execute(self, actor, admitted, command, request, None)
+                .await
+                .unwrap_or_else(|_| depot_search::rejected())
+        }
+
+        async fn depot_search_on_wire(
+            &self,
+            actor: $crate::foundation::ExactActorRef,
+            admitted: $crate::gameplay_transport::connection::AdmittedSession,
+            command: u64,
+            request: oteryn_protocol_oteryn::depot_search::Request,
+            wire: &[u8],
+        ) -> Result<oteryn_protocol_oteryn::depot_search::Reply, crate::durability::DurabilityError> {
+            depot_search::execute(self, actor, admitted, command, request, Some(wire)).await
         }
     };
 }
 pub(super) use composed_methods;
+
+pub(super) fn rejected() -> Reply {
+    Reply { outcome: Outcome::Rejected, retrieved: 0, results: Vec::new() }
+}
+
+fn retrieval_reply(outcome: Outcome, retrieved: u32) -> Reply {
+    Reply { outcome, retrieved, results: Vec::new() }
+}
+
+fn custody_retrieval(retrieval: DepotSearchRetrieval) -> Reply {
+    match retrieval {
+        DepotSearchRetrieval::Retrieved(0) => retrieval_reply(Outcome::NoRoom, 0),
+        DepotSearchRetrieval::Retrieved(amount) => retrieval_reply(Outcome::Retrieved, amount),
+        DepotSearchRetrieval::NotFound => retrieval_reply(Outcome::NotFound, 0),
+    }
+}
+
+pub(super) async fn recover_retrieval(
+    root: &crate::durability::DurabilityRoot,
+    key: ReceiptKey<'_>,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> Result<Option<Vec<u8>>, DurabilityError> {
+    let reply = match root.probe_stash_receipt(key, fence).await? {
+        Some(CommandReceipt::DepotStash(outcome, amount)) => stash_retrieval(outcome, amount),
+        None => {
+            let Some(retrieval) = root.probe_depot_search_retrieval(key, fence).await? else {
+                return Ok(None);
+            };
+            custody_retrieval(retrieval)
+        }
+        Some(_) => return Err(DurabilityError::InvalidStoredState),
+    };
+    Ok(Some(oteryn_protocol_oteryn::depot_search::encode_reply(&reply)
+        .map_err(|_| DurabilityError::InvalidStoredState)?))
+}
+
+fn stash_retrieval(outcome: StashOutcome, amount: u32) -> Reply {
+    match outcome {
+        StashOutcome::Committed => retrieval_reply(Outcome::Retrieved, amount),
+        StashOutcome::NoRoom | StashOutcome::NoBackpack | StashOutcome::Overweight => {
+            retrieval_reply(Outcome::NoRoom, 0)
+        }
+        _ => rejected(),
+    }
+}
 
 pub(super) async fn execute(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -54,29 +141,25 @@ pub(super) async fn execute(
     admitted: AdmittedSession,
     command: u64,
     request: Request,
-) -> Reply {
-    let rejected = || Reply {
-        outcome: Outcome::Rejected,
-        retrieved: 0,
-        results: Vec::new(),
-    };
+    wire: Option<&[u8]>,
+) -> Result<Reply, DurabilityError> {
     let Some(fence) = admitted.item_fence else {
-        return rejected();
+        return Ok(rejected());
     };
     let current = match super::FreshAdmissionStore::from_root(owner.root.clone())
         .current_session_at(admitted.game_session_id)
         .await
     {
         Ok(value) => value.0,
-        Err(_) => return rejected(),
+        Err(_) => return Ok(rejected()),
     };
     if current.session_state() != super::GameSessionState::Active
         || super::item_fence_of(current) != Some(fence)
     {
-        return rejected();
+        return Ok(rejected());
     }
-    let Some(_permit) = owner.spell_lane_permit().await else {
-        return rejected();
+    let Some(_permit) = owner.optional_spell_lane_permit().await else {
+        return Ok(rejected());
     };
     {
         let mut runtime = owner.runtime.lock().await;
@@ -93,15 +176,15 @@ pub(super) async fn execute(
                 .and_then(super::depot::locker)
                 .is_none()
         {
-            return rejected();
+            return Ok(rejected());
         }
     }
     if let Request::Retrieve { client_id, all } = request {
         let Ok(command_id) = CommandId::new(command) else {
-            return rejected();
+            return Ok(rejected());
         };
         let Some(native) = owner.active_generation.and_then(|g| g.native_gameplay()) else {
-            return rejected();
+            return Ok(rejected());
         };
         // Supply-stash value remains owned by `stash_conversion`: depot search only
         // resolves the server-issued row and selects one unit or the complete balance.
@@ -117,42 +200,28 @@ pub(super) async fn execute(
             // Without a stash balance, retrieval moves the depot and Inbox items, nested
             // entries included, as one batch of conserved item-loop moves.
             Ok(None) => {
-                let retrieval = owner
-                    .root
-                    .commit_depot_search_retrieval(
-                        &_permit,
-                        owner.character,
-                        owner.holder,
-                        fence,
+                let retrieval = match wire {
+                    Some(wire) => owner.root.commit_depot_search_wire_retrieval(
+                        &_permit, owner.character, owner.holder, fence,
                         CommandRef::new(admitted.game_session_id, command_id),
-                        &NativeItemWeights(native).with_wheel(owner.premium_coordinator),
-                        client_id,
-                        all,
-                    )
-                    .await;
+                        &NativeItemWeights(native).for_admission(owner), client_id, all, wire,
+                    ).await,
+                    None => owner.root.commit_depot_search_retrieval(
+                        &_permit, owner.character, owner.holder, fence,
+                        CommandRef::new(admitted.game_session_id, command_id),
+                        &NativeItemWeights(native).for_admission(owner), client_id, all,
+                    ).await,
+                };
                 return match retrieval {
-                    Ok(Ok(DepotSearchRetrieval::Retrieved(0))) => Reply {
-                        outcome: Outcome::NoRoom,
-                        retrieved: 0,
-                        results: Vec::new(),
-                    },
-                    Ok(Ok(DepotSearchRetrieval::Retrieved(retrieved))) => Reply {
-                        outcome: Outcome::Retrieved,
-                        retrieved,
-                        results: Vec::new(),
-                    },
-                    Ok(Ok(DepotSearchRetrieval::NotFound)) => Reply {
-                        outcome: Outcome::NotFound,
-                        retrieved: 0,
-                        results: Vec::new(),
-                    },
-                    _ => rejected(),
+                    Ok(Ok(retrieval)) => Ok(custody_retrieval(retrieval)),
+                    Err(DurabilityError::CommitOutcomeUnknown) => Err(DurabilityError::CommitOutcomeUnknown),
+                    _ => Ok(rejected()),
                 };
             }
-            Err(_) => return rejected(),
+            Err(_) => return Ok(rejected()),
         };
         let Some(amount) = retrieval_amount(row.quantity, all) else {
-            return rejected();
+            return Ok(rejected());
         };
         let receipt = owner
             .root
@@ -170,41 +239,28 @@ pub(super) async fn execute(
                         },
                         page: 0,
                     },
+                    wire: wire.map(|wire| (
+                        oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH, wire.to_vec(),
+                    )),
                     source: None,
                     row_open: true,
                     access_refusal: None,
                 },
                 native,
-                &NativeItemWeights(native).with_wheel(owner.premium_coordinator),
-                false,
+                &NativeItemWeights(native).for_admission(owner),
             )
             .await;
         return match receipt {
-            Ok(Some(receipt)) if receipt.outcome == StashOutcome::Committed => Reply {
-                outcome: Outcome::Retrieved,
-                retrieved: amount,
-                results: Vec::new(),
-            },
-            Ok(Some(receipt))
-                if matches!(
-                    receipt.outcome,
-                    StashOutcome::NoRoom | StashOutcome::NoBackpack | StashOutcome::Overweight
-                ) =>
-            {
-                Reply {
-                    outcome: Outcome::NoRoom,
-                    retrieved: 0,
-                    results: Vec::new(),
-                }
-            }
-            _ => rejected(),
+            Ok(receipt) => Ok(stash_retrieval(receipt.outcome, amount)),
+            Err(DurabilityError::CommitOutcomeUnknown) => Err(DurabilityError::CommitOutcomeUnknown),
+            Err(_) => Ok(rejected()),
         };
     }
     let (client_id, tier, after) = match request {
         Request::Open { after } => (None, None, after),
         Request::Search { client_id } => (Some(client_id), None, 0),
         Request::Detail { client_id, tier } => (Some(client_id), Some(tier), 0),
-        Request::Retrieve { .. } => return rejected(),
+        Request::Retrieve { .. } => return Ok(rejected()),
     };
     let result = if let Request::Search { client_id } = request {
         owner
@@ -213,9 +269,21 @@ pub(super) async fn execute(
             .await
             .map(|row| row.into_iter().collect())
     } else {
+        let locations_requested = tier.is_some()
+            && admitted
+                .continuity
+                .selected_capabilities
+                .contains(CAPABILITY_DEPOT_SEARCH_LOCATIONS_V1);
         owner
             .root
-            .read_depot_holdings(owner.character, fence.character_id, client_id, tier, after)
+            .read_depot_holdings(
+                owner.character,
+                fence.character_id,
+                client_id,
+                tier,
+                after,
+                locations_requested,
+            )
             .await
     };
     let current = match super::FreshAdmissionStore::from_root(owner.root.clone())
@@ -223,7 +291,7 @@ pub(super) async fn execute(
         .await
     {
         Ok(value) => value.0,
-        Err(_) => return rejected(),
+        Err(_) => return Ok(rejected()),
     };
     if current.session_state() != super::GameSessionState::Active
         || super::item_fence_of(current) != Some(fence)
@@ -234,9 +302,9 @@ pub(super) async fn execute(
             .player_control_facts(actor, admitted.game_session_id)
             .is_err()
     {
-        return rejected();
+        return Ok(rejected());
     }
-    match result {
+    Ok(match result {
         Ok(mut results) => {
             let outcome = if matches!(request, Request::Open { .. }) {
                 if results.len() > oteryn_protocol_oteryn::depot_search::MAX_RESULTS {
@@ -252,6 +320,8 @@ pub(super) async fn execute(
                         depot: 0,
                         stash: 0,
                         inbox: 0,
+                        locations: Vec::new(),
+                        locations_truncated: false,
                         tiers: vec![TierCount { tier, count: 0 }],
                     });
                 }
@@ -268,10 +338,10 @@ pub(super) async fn execute(
             }
         }
         Err(_) => rejected(),
-    }
+    })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::retrieval_amount;
 

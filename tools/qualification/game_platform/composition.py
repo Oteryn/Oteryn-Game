@@ -16,6 +16,7 @@ def node_documents(report, text, base):
     for section, role, extra in [
         ("runtime_status", "runtime-status", 'assignment_epoch = 1\n'),
         ("bootstrap_intents", "bootstrap-intents", ''),
+        ("store", "store", ''),
         ("account_characters", "lcfa", f'source_authority = "oteryn-game-e2e"\nepoch_fence_file = {q(str(base / "run/lcfa-epoch-fence"))}\n'),
     ]:
         text += f'\n[platform.{section}]\nclient_certificate_file = {q(str(base / "node/secrets" / (role + ".crt")))}\nclient_key_file = {q(str(base / "node/secrets" / (role + ".key")))}\n{extra}'
@@ -47,7 +48,7 @@ def configure(work, node, base, uid, unprivileged=False):
         ownership = [] if unprivileged else ["-o", owner]
         subprocess.run([*operator, "install", *ownership, "-m", mode, str(source), str(destination)],
                        check=True, capture_output=True)
-    for role in ["runtime-status", "lcfa", "bootstrap-intents"]:
+    for role in ["runtime-status", "lcfa", "bootstrap-intents", "store"]:
         for key, ext in [("cert", "crt"), ("key", "key")]:
             install(report["clients"][role][key], base / "node/secrets" / f"{role}.{ext}", uid, "0600")
     for role in ["runtime-status", "lcfa", "bootstrap-intents", "scope-assignment"]:

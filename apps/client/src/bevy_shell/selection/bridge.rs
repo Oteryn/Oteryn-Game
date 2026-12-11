@@ -1,6 +1,7 @@
 //! Bounded handoff from the existing blocking selector callback to the UI thread.
 use crate::character_selection::{
-    CharacterRow, CharacterSelector, SelectionAction, select_preselected_character,
+    CharacterRow, CharacterSelector, SelectionAction, TopologySelection, TopologySelector,
+    TrainingSelection, WorldChoice, select_preselected_character,
 };
 use oteryn_foundation::CancellationToken;
 use std::sync::{
@@ -18,7 +19,24 @@ pub struct SelectionRequest {
     pub rows: Vec<CharacterRow>,
     pub preselect: String,
     cancellation: CancellationToken,
-    reply: SyncSender<SelectionAction>,
+    reply: Option<SyncSender<SelectionAction>>,
+    epoch: u64,
+    expires_at: Instant,
+}
+
+impl SelectionRequest {
+    pub(in crate::bevy_shell) fn training_only(&self) -> bool {
+        self.reply.is_none()
+    }
+}
+
+pub struct TopologyRequest {
+    pub id: u64,
+    pub worlds: Vec<WorldChoice>,
+    pub suggested_world: String,
+    pub invalid: bool,
+    cancellation: CancellationToken,
+    reply: SyncSender<TopologySelection>,
     epoch: u64,
     expires_at: Instant,
 }
@@ -26,9 +44,15 @@ pub struct SelectionRequest {
 /// Receiver stays on the UI thread. The callback owns no core or mailbox lock.
 pub struct SelectionBridge {
     requests: Receiver<SelectionRequest>,
+    topology_sender: SyncSender<TopologyRequest>,
+    topology_requests: Receiver<TopologyRequest>,
+    topology_pending: Option<TopologyRequest>,
+    timeout: Duration,
     pending: Option<SelectionRequest>,
     responses_paused: bool,
     submit_preselection: bool,
+    sequence: Arc<AtomicU64>,
+    training_result: Option<Vec<TrainingSelection>>,
     worlds: Vec<(String, String)>,
     closed: Arc<AtomicBool>,
     epoch: Arc<AtomicU64>,
@@ -39,11 +63,13 @@ impl SelectionBridge {
     }
     fn with_timeout(timeout: Duration) -> (Self, CharacterSelector) {
         let (sender, requests) = mpsc::sync_channel(1);
+        let (topology_sender, topology_requests) = mpsc::sync_channel(1);
         let closed = Arc::new(AtomicBool::new(false));
         let callback_closed = closed.clone();
         let epoch = Arc::new(AtomicU64::new(1));
         let callback_epoch = epoch.clone();
-        let sequence = AtomicU64::new(1);
+        let sequence = Arc::new(AtomicU64::new(1));
+        let callback_sequence = sequence.clone();
         let callback: CharacterSelector = Arc::new(move |rows, preselect, cancellation| {
             if callback_closed.load(Ordering::Acquire)
                 || cancellation.is_cancelled()
@@ -55,18 +81,16 @@ impl SelectionBridge {
             let expires_at = Instant::now()
                 .checked_add(timeout)
                 .unwrap_or_else(Instant::now);
-            let id = sequence.fetch_add(1, Ordering::Relaxed);
-            if id == 0 || id == u64::MAX {
-                callback_closed.store(true, Ordering::Release);
+            let Some(id) = next_id(&callback_sequence, &callback_closed) else {
                 return SelectionAction::Cancel;
-            }
+            };
             let (reply, result) = mpsc::sync_channel(1);
             let request = SelectionRequest {
                 id,
                 rows: rows.to_vec(),
                 preselect: preselect.into(),
                 cancellation: cancellation.clone(),
-                reply,
+                reply: Some(reply),
                 epoch: current_epoch,
                 expires_at,
             };
@@ -101,9 +125,15 @@ impl SelectionBridge {
         (
             Self {
                 requests,
+                topology_sender,
+                topology_requests,
+                topology_pending: None,
+                timeout,
                 pending: None,
                 responses_paused: false,
                 submit_preselection: false,
+                sequence,
+                training_result: None,
                 worlds: Vec::new(),
                 closed,
                 epoch,
@@ -111,6 +141,110 @@ impl SelectionBridge {
             callback,
         )
     }
+    pub(in crate::bevy_shell) fn topology_selector(&self) -> TopologySelector {
+        let sender = self.topology_sender.clone();
+        let closed = self.closed.clone();
+        let epoch = self.epoch.clone();
+        let sequence = self.sequence.clone();
+        let timeout = self.timeout;
+        Arc::new(move |worlds, suggested_world, invalid, cancellation| {
+            let id = next_id(&sequence, &closed)?;
+            let current_epoch = epoch.load(Ordering::Acquire);
+            let expires_at = Instant::now().checked_add(timeout)?;
+            let active = || {
+                !closed.load(Ordering::Acquire)
+                    && !cancellation.is_cancelled()
+                    && epoch.load(Ordering::Acquire) == current_epoch
+                    && Instant::now() < expires_at
+            };
+            if !active() {
+                return None;
+            }
+            let (reply, result) = mpsc::sync_channel(1);
+            sender
+                .try_send(TopologyRequest {
+                    id,
+                    worlds: worlds.to_vec(),
+                    suggested_world: suggested_world.into(),
+                    invalid,
+                    cancellation: cancellation.clone(),
+                    reply,
+                    epoch: current_epoch,
+                    expires_at,
+                })
+                .ok()?;
+            while active() {
+                match result.recv_timeout(POLL) {
+                    Ok(selection) => return active().then_some(selection),
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+                }
+            }
+            None
+        })
+    }
+
+    fn topology_active(&self, request: &TopologyRequest) -> bool {
+        !request.cancellation.is_cancelled()
+            && request.epoch == self.epoch.load(Ordering::Acquire)
+            && Instant::now() < request.expires_at
+    }
+
+    pub(in crate::bevy_shell) fn topology_pending(&self) -> Option<&TopologyRequest> {
+        self.topology_pending
+            .as_ref()
+            .filter(|request| self.topology_active(request))
+    }
+
+    pub(in crate::bevy_shell) fn respond_topology(
+        &mut self,
+        id: u64,
+        world: usize,
+        channel: usize,
+    ) {
+        if self.responses_paused {
+            return;
+        }
+        let Some(request) = self.topology_pending().filter(|request| request.id == id) else {
+            return;
+        };
+        let Some(world) = request.worlds.get(world) else {
+            return;
+        };
+        let Some(channel) = world.channels.get(channel) else {
+            return;
+        };
+        let selection = TopologySelection {
+            world_id: world.id.clone(),
+            channel_id: channel.id.clone(),
+        };
+        if let Some(request) = self.topology_pending.take() {
+            let _ = request.reply.try_send(selection);
+        }
+    }
+
+    pub(in crate::bevy_shell) fn open_training(&mut self, rows: &[CharacterRow], preselect: &str) {
+        if self.pending.is_some() || rows.is_empty() || rows.len() > MAX_ROWS {
+            return;
+        }
+        let Some(id) = next_id(&self.sequence, &self.closed) else {
+            return;
+        };
+        self.pending = Some(SelectionRequest {
+            id,
+            rows: rows.to_vec(),
+            preselect: preselect.into(),
+            cancellation: CancellationToken::new(),
+            reply: None,
+            epoch: self.epoch.load(Ordering::Acquire),
+            expires_at: Instant::now() + Duration::from_secs(300),
+        });
+    }
+
+    pub(in crate::bevy_shell) fn take_training(&mut self) -> Option<Vec<TrainingSelection>> {
+        self.training_result.take()
+    }
+
     /// Names from the accepted character picker, retained until the character scope ends.
     pub fn known_worlds(&self) -> &[(String, String)] {
         &self.worlds
@@ -137,6 +271,14 @@ impl SelectionBridge {
     /// Returns whether visible request identity changed; canceled rows never enter the UI.
     pub fn poll(&mut self) -> bool {
         let before = self.pending().map(|r| r.id);
+        if self.topology_pending().is_none() {
+            self.topology_pending = None;
+        }
+        while let Ok(request) = self.topology_requests.try_recv() {
+            if self.topology_pending.is_none() && self.topology_active(&request) {
+                self.topology_pending = Some(request);
+            }
+        }
         if self
             .pending
             .as_ref()
@@ -160,9 +302,12 @@ impl SelectionBridge {
             && !self.responses_paused
             && let Some(request) = self.current_request()
         {
-            let action = select_preselected_character(&request.rows, &request.preselect);
+            let action = (!request.rows.is_empty())
+                .then(|| select_preselected_character(&request.rows, &request.preselect));
             self.submit_preselection = false;
-            self.reply(action);
+            if let Some(action) = action {
+                self.reply(action);
+            }
         }
         before != self.pending().map(|r| r.id)
     }
@@ -187,6 +332,12 @@ impl SelectionBridge {
         let Some(request) = self.pending.take() else {
             return false;
         };
+        let Some(reply) = request.reply else {
+            if let SelectionAction::TrainMany { characters } = action {
+                self.training_result = Some(characters);
+            }
+            return true;
+        };
         let mut worlds = Vec::new();
         if matches!(action, SelectionAction::Play { .. }) {
             for row in &request.rows {
@@ -199,7 +350,7 @@ impl SelectionBridge {
             }
             worlds.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
         }
-        if request.reply.try_send(action).is_err() {
+        if reply.try_send(action).is_err() {
             return false;
         }
         self.worlds = worlds;
@@ -214,7 +365,10 @@ impl SelectionBridge {
             self.closed.store(true, Ordering::Release);
         }
         self.pending = None;
+        self.training_result = None;
         while self.requests.try_recv().is_ok() {}
+        self.topology_pending = None;
+        while self.topology_requests.try_recv().is_ok() {}
     }
 }
 impl Drop for SelectionBridge {
@@ -223,7 +377,27 @@ impl Drop for SelectionBridge {
         self.cancel();
     }
 }
+fn next_id(sequence: &AtomicU64, closed: &AtomicBool) -> Option<u64> {
+    if closed.load(Ordering::Acquire) {
+        return None;
+    }
+    let id = sequence.fetch_add(1, Ordering::Relaxed);
+    if id == 0 || id == u64::MAX {
+        closed.store(true, Ordering::Release);
+        return None;
+    }
+    Some(id)
+}
+
 fn allowed(request: &SelectionRequest, action: &SelectionAction) -> bool {
+    if request.training_only()
+        && !matches!(
+            action,
+            SelectionAction::TrainMany { .. } | SelectionAction::Cancel
+        )
+    {
+        return false;
+    }
     match action {
         SelectionAction::Play {
             character_id,
@@ -297,6 +471,48 @@ mod tests {
         }
         Err("selector request did not reach UI")
     }
+    #[test]
+    fn in_world_training_picker_only_confirms_owned_batches_and_cancel_stays_in_play() -> TestResult
+    {
+        let (mut bridge, _) = SelectionBridge::new();
+        let mut characters = rows();
+        let mut second = characters[0].clone();
+        second.character.character_id = "second".into();
+        characters.push(second);
+        bridge.open_training(&characters, "character");
+        let id = bridge.pending().ok_or("training picker")?.id;
+        assert!(!bridge.respond(
+            id,
+            SelectionAction::Play {
+                character_id: "character".into(),
+                channel_id: None,
+            }
+        ));
+        assert!(bridge.respond(id, SelectionAction::Cancel));
+        assert!(bridge.take_training().is_none());
+
+        bridge.open_training(&characters, "character");
+        let fresh = bridge.pending().ok_or("fresh training picker")?.id;
+        let batch = vec![
+            TrainingSelection {
+                character_id: "second".into(),
+                channel_id: None,
+            },
+            TrainingSelection {
+                character_id: "character".into(),
+                channel_id: Some("channel".into()),
+            },
+        ];
+        let action = SelectionAction::TrainMany {
+            characters: batch.clone(),
+        };
+        assert!(!bridge.respond(id, action.clone()));
+        assert!(bridge.respond(fresh, action));
+        assert_eq!(bridge.take_training(), Some(batch));
+        assert!(bridge.take_training().is_none());
+        Ok(())
+    }
+
     #[test]
     fn accepted_picker_worlds_are_sorted_deduplicated_and_scoped() -> TestResult {
         let (mut bridge, callback) = SelectionBridge::new();

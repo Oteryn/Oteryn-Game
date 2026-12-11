@@ -3,6 +3,7 @@ use super::{EntityRef, PartyCommand, party};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Intent {
     Invite(EntityRef),
+    Revoke(EntityRef),
     Join,
     // PARTY_V1 has no decline intent; incoming invitations expire on the server.
     Leave,
@@ -28,10 +29,13 @@ pub struct PartyPanel {
     pub received_at: Option<std::time::Instant>,
     pub selected_member: Option<u64>,
     pub selected_invitation: Option<u64>,
+    /// Exact visible invitees from the observer-relative party icons query.
+    pub outgoing_invitations: Vec<EntityRef>,
     pub pending: Option<PartyCommand>,
     pub awaiting_shared_feedback: bool,
     pub server_feedback: Option<String>,
     pub feedback: Option<&'static str>,
+    pub refresh_feedback: Option<String>,
     /// chsw (capability 513): the own Channel and the names of the World's Channels, so a
     /// member row names its Channel and a member on another Channel is shown apart.
     pub own_channel: Option<[u8; 16]>,
@@ -47,6 +51,14 @@ impl PartyPanel {
                     member.leader && member.name.eq_ignore_ascii_case(&self.own_character_name)
                 })
             })
+    }
+
+    #[must_use]
+    pub fn can_revoke(&self, target: EntityRef) -> bool {
+        self.selected
+            && self.pending.is_none()
+            && self.is_leader()
+            && self.outgoing_invitations.contains(&target)
     }
 
     #[must_use]

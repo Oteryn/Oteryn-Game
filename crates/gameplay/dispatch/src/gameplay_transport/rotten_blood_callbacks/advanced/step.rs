@@ -114,7 +114,9 @@ pub(in crate::gameplay_transport) async fn step_in(
             .push(portals::Pending::from_callback(callback));
         states.owner_wake.notify_one();
     }
-    owner.resolve_rotten_portal_callbacks(permit).await;
+    if let Err(error) = owner.resolve_rotten_portal_callbacks(permit).await {
+        error.report();
+    }
 }
 
 pub(super) fn committed(

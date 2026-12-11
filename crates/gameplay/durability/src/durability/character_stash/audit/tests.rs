@@ -43,6 +43,7 @@ fn maximum_stash_outputs_and_named_house_fit_existing_audit_rows() {
                 amount: MAX_STASH_OUTPUTS * 100,
             },
         },
+        wire: None,
         source: None,
         row_open: true,
         access_refusal: None,

@@ -100,6 +100,7 @@ fn scenario(nested: bool) -> TestResult {
             .map_err(|()| "fence")?
             .ok_or("fence")?;
         admitted.item_fence = Some(fence.item_fence());
+        deps.bind_lease(fence.item_fence()).await?;
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(generation.identity().server_artifact_digest().as_slice()).bind(generation.identity().client_artifact_digest().as_slice()).bind(activated.frame_binding().digest().as_slice()).execute(&h.pool).await?;
         let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
@@ -252,7 +253,7 @@ fn scenario(nested: bool) -> TestResult {
             )
             .await?;
             let (book,bag):(Vec<u8>,Vec<u8>)=sqlx::query_as("SELECT uuid_send(i.item_instance_id),uuid_send(c.item_instance_id) FROM game_item_instances i CROSS JOIN game_item_instances c JOIN game_item_container_entries e ON e.item_instance_id=c.item_instance_id WHERE i.lifecycle=1 AND i.definition_production_key='oteryn:item.tibia.i51977' AND c.lifecycle=1 AND c.definition_production_key='oteryn:item.tibia.i2854'").fetch_one(&h.pool).await?;
-            let permit = owner.spell_lane_permit().await.ok_or("permit")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("permit")?;
             let moved = h
                 .root
                 .commit_item_loop_move(

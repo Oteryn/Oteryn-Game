@@ -159,8 +159,8 @@ fn pointer_drop_dispatches_real_move_without_predicting_inventory() -> TestResul
         hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
     });
     assert_eq!(
-        commands.try_recv()?,
-        crate::combat_input::PlayCommand::MoveItem(oteryn_client_runtime::inventory::MoveRequest {
+        outbox.fixture_item_move(&commands.try_recv()?),
+        Some(oteryn_client_runtime::inventory::MoveRequest {
             source: item.handle,
             destination: ItemMoveDestination::MainBackpack,
             count: None
@@ -396,8 +396,8 @@ fn split_buttons_dispatch_selected_count_once_and_reject_an_old_prompt() -> Test
         .id();
     app.world_mut().trigger(Activate { entity: confirm });
     assert_eq!(
-        commands.try_recv()?,
-        crate::combat_input::PlayCommand::MoveItem(oteryn_client_runtime::inventory::MoveRequest {
+        outbox.fixture_item_move(&commands.try_recv()?),
+        Some(oteryn_client_runtime::inventory::MoveRequest {
             source: item.handle,
             destination: ItemMoveDestination::MainBackpack,
             count: Some(7)
@@ -448,8 +448,9 @@ fn modal_fence_context_menu_blocks_background_and_keeps_its_own_open_command() -
                 &skins,
                 slot,
                 Vec2::ZERO,
-                (false, false),
+                (false, false, false),
                 None,
+                false,
             )
         })
         .map_err(|error| format!("context menu fixture: {error:?}"))?;
@@ -931,6 +932,56 @@ fn left_smart_inventory_click_looks_at_a_blocking_item() -> TestResult {
     });
     assert!(
         matches!(commands.try_recv()?,crate::combat_input::PlayCommand::WorldContext(cmd) if cmd.action==Action::Look)
+    );
+    Ok(())
+}
+
+include!("quick_loot_tests.rs");
+
+#[test]
+fn reconnect_container_snapshot_replaces_stale_tree_without_duplicate_items() -> TestResult {
+    // audit row L12-184
+    let (link, _commands, outbox) = play_channel();
+    let item = entry(77, 1)?;
+    crate::play::PlayLink::bevy_items_fixture(
+        &outbox,
+        Some(CharacterInventory {
+            main_backpack: Some(item),
+            entries: vec![item],
+            equipment: vec![],
+        }),
+        Some(Default::default()),
+        false,
+        true,
+    );
+    // The dropped mutation is superseded by the re-entry snapshot, which places the handle once.
+    crate::play::PlayLink::bevy_items_fixture(
+        &outbox,
+        Some(CharacterInventory {
+            main_backpack: Some(item),
+            entries: vec![],
+            equipment: vec![],
+        }),
+        Some(Default::default()),
+        false,
+        true,
+    );
+    let inventory = link
+        .inventory_panel()
+        .inventory
+        .ok_or("inventory snapshot")?;
+    assert_eq!(
+        inventory
+            .entries
+            .iter()
+            .filter(|entry| entry.handle == item.handle)
+            .count()
+            + usize::from(
+                inventory
+                    .main_backpack
+                    .is_some_and(|entry| entry.handle == item.handle)
+            ),
+        1
     );
     Ok(())
 }

@@ -12,10 +12,14 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from collections import Counter
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -92,16 +96,16 @@ def load(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def write(relative: str, value: Any) -> None:
-    path = ROOT / relative
+def write(relative: str, value: Any, *, root: Path | None = None) -> None:
+    path = (root or ROOT) / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(canonical_bytes(value))
 
 
-def write_registry(relative: str, value: Any) -> None:
+def write_registry(relative: str, value: Any, *, root: Path | None = None) -> None:
     # One key per line, so PRs that register different families merge without a textual conflict.
     text = json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
-    (ROOT / relative).write_text(text, encoding="utf-8", newline="\n")
+    ((root or ROOT) / relative).write_text(text, encoding="utf-8", newline="\n")
 
 
 def refresh_bestiary_inventory(root: Path) -> None:
@@ -152,14 +156,34 @@ def refresh_bestiary_inventory(root: Path) -> None:
     target = root / "crates/gameplay/content/src/content/project/bestiary.rs"
     text = target.read_text()
     replacements = (
-        (r"const SHARDS: \[\(&str, &\[u8\]\); [0-9]+\] = \[[\s\S]*?\n\];\nconst CREATURE_COUNT: usize = [0-9_]+;\nconst CREATURE_BINDING_COUNT: usize = [0-9_]+;\nconst BESTIARY_COUNT: usize = [0-9_]+;", body),
-        (r"assert_eq!\(catalogue\.bestiary\.len\(\), [0-9_]+\);", f"assert_eq!(catalogue.bestiary.len(), {bestiary_count:_});"),
-        (r"assert_eq!\(catalogue\.bosstiary\.len\(\), [0-9_]+\);",
-         f"assert_eq!(catalogue.bosstiary.len(), {sum(boss_counts.values()):_});"),
-        *((rf'\("{category}", [0-9_]+\)', f'("{category}", {boss_counts[category]:_})')
-          for category in ("bane", "archfoe", "nemesis")),
-        (r"assert_eq!\(limits\(\)\.max_reference_records, [0-9_]+\);", f"assert_eq!(limits().max_reference_records, {count:_});"),
-        (r"fn canonical_projection_retains_all_[0-9]+_admitted_bestiary_blocks", f"fn canonical_projection_retains_all_{bestiary_count}_admitted_bestiary_blocks"),
+        (
+            r"const SHARDS: \[\(&str, &\[u8\]\); [0-9]+\] = \[[\s\S]*?\n\];\nconst CREATURE_COUNT: usize = [0-9_]+;\nconst CREATURE_BINDING_COUNT: usize = [0-9_]+;\nconst BESTIARY_COUNT: usize = [0-9_]+;",
+            body,
+        ),
+        (r"max_documents: [0-9_]+,", f"max_documents: {len(shards) + 1},"),
+        (
+            r"assert_eq!\(catalogue\.bestiary\.len\(\), [0-9_]+\);",
+            f"assert_eq!(catalogue.bestiary.len(), {bestiary_count:_});",
+        ),
+        (
+            r"assert_eq!\(catalogue\.bosstiary\.len\(\), [0-9_]+\);",
+            f"assert_eq!(catalogue.bosstiary.len(), {sum(boss_counts.values()):_});",
+        ),
+        *(
+            (
+                rf'\("{category}", [0-9_]+\)',
+                f'("{category}", {boss_counts[category]:_})',
+            )
+            for category in ("bane", "archfoe", "nemesis")
+        ),
+        (
+            r"assert_eq!\(limits\(\)\.max_reference_records, [0-9_]+\);",
+            f"assert_eq!(limits().max_reference_records, {count:_});",
+        ),
+        (
+            r"fn canonical_projection_retains_all_[0-9]+_admitted_bestiary_blocks",
+            f"fn canonical_projection_retains_all_{bestiary_count}_admitted_bestiary_blocks",
+        ),
     )
     for pattern, replacement in replacements:
         text, replaced = re.subn(pattern, lambda _, value=replacement: value, text)
@@ -184,6 +208,14 @@ def refresh_bestiary_inventory(root: Path) -> None:
         )
     elif pinned != 1:
         raise RuntimeError("BESTIARY_VALIDATOR_PIN_SEAM")
+    validator_text, binding_pinned = re.subn(
+        r"^LEGACY_CREATURE_BINDING_COUNT = [0-9_]+$",
+        f"LEGACY_CREATURE_BINDING_COUNT = {binding_count:_}",
+        validator_text,
+        flags=re.MULTILINE,
+    )
+    if binding_pinned != 1:
+        raise RuntimeError("BESTIARY_VALIDATOR_BINDING_PIN_SEAM")
     validator_text, guarded = re.subn(
         r"""require\(counts\[(['"])Creature\1\] == (?:[0-9_]+|LEGACY_CREATURE_COUNT), (['"])LEGACY_CREATURE_COUNT\2\)""",
         'require(counts["Creature"] == LEGACY_CREATURE_COUNT, "LEGACY_CREATURE_COUNT")',
@@ -194,10 +226,20 @@ def refresh_bestiary_inventory(root: Path) -> None:
     golden = root / "tools/content-migration/test_world_project_v2_to_tree.py"
     golden_text = golden.read_text()
     for pattern, expected in (
-        (r'''(?m)^([ \t]*assert family_counts\[(?:'Creature'|"Creature")\] == )[0-9_]+$''', count),
-        (r'(?m)^([ \t]*assert lock\["source_binding_counts"\] == \{[^{}]*?"Creature":\s*)[0-9_]+', binding_count),
+        (
+            r"""(?m)^([ \t]*assert family_counts\[(?:'Creature'|"Creature")\] == )[0-9_]+$""",
+            count,
+        ),
+        (
+            r'(?m)^([ \t]*assert lock\["source_binding_counts"\] == \{[^{}]*?"Creature":\s*)[0-9_]+',
+            binding_count,
+        ),
     ):
-        golden_text, guarded = re.subn(pattern, lambda match: match.group(1) + f"{expected:_}", golden_text)
+        golden_text, guarded = re.subn(
+            pattern,
+            lambda match, expected=expected: match.group(1) + f"{expected:_}",
+            golden_text,
+        )
         if guarded != 1:
             raise RuntimeError("BESTIARY_CORPUS_GOLDEN_SEAM")
     charm = (
@@ -211,12 +253,41 @@ def refresh_bestiary_inventory(root: Path) -> None:
     )
     if charm_pinned != 1:
         raise RuntimeError("BESTIARY_CHARM_GOLDEN_SEAM")
+    # The embedded source occupies one index plus the generated Creature shards.
+    # Keep caller limits exact without raising their other decoding budgets.
+    document_limits = {}
+    for relative, expected in (
+        ("apps/game-server/src/qualification/client_phases/full_row_p02.rs", 1),
+        ("apps/game-server/src/qualification/client_phases/full_row_p05.rs", 1),
+        ("apps/game-server/src/qualification/client_phases/full_row_w22b.rs", 1),
+        ("crates/gameplay/content/src/content/creature_reward.rs", 1),
+        ("crates/gameplay/dispatch/src/gameplay_transport/charm_progression.rs", 2),
+        ("crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/echo_warden.rs", 1),
+        ("crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/support/character_title_sources_fixtures.rs", 1),
+        ("crates/gameplay/durability/src/durability/bestiary_progress.rs", 1),
+        ("crates/gameplay/durability/src/durability/character_title/completion.rs", 1),
+        ("crates/gameplay/durability/src/durability/charm_state.rs", 1),
+        ("crates/gameplay/progression/src/bestiary_charm_crystal_parity_tests.rs", 1),
+    ):
+        path = root / relative
+        if not path.is_file():
+            continue
+        updated, matches = re.subn(
+            r"max_documents: [0-9_]+,(\s+max_document_bytes: 2_500_000,\s+max_total_bytes: 8_000_000,)",
+            rf"max_documents: {len(shards) + 1},\1",
+            path.read_text(),
+        )
+        if matches != expected:
+            raise RuntimeError(f"BESTIARY_DOCUMENT_LIMIT_SEAM:{relative}")
+        document_limits[path] = updated
     # Validate every source and replacement seam before publishing the strict
     # reader, validator and record/binding/charm population pins together.
     target.write_text(text)
     validator.write_text(validator_text)
     golden.write_text(golden_text)
     charm.write_text(charm_text)
+    for path, updated in document_limits.items():
+        path.write_text(updated)
 
 
 def retained_quest_registration(root: Path) -> tuple[dict[str, Any], list[str]]:
@@ -363,7 +434,10 @@ def apply_encounter_corpse_admissions(definitions, root=ROOT):
     import questpc2_rotten_loot_items
 
     questpc2_rotten_loot_items.apply_admissions(definitions, root)
-    from outfit_reward_item_profiles import apply_admissions as apply_outfit_item_admissions
+    from outfit_reward_item_profiles import (
+        apply_admissions as apply_outfit_item_admissions,
+    )
+
     apply_outfit_item_admissions(definitions, root)
 
 
@@ -392,7 +466,15 @@ def item_projection_tables(item_records, authoring):
     }
 
 
-def materialize_item_tree(reference, declarations, editor, sources):
+def materialize_item_tree(
+    reference,
+    declarations,
+    editor,
+    sources,
+    *,
+    output_root=None,
+    unlowered_candidates=None,
+):
     """Write the complete Item cohort through the normal admission owners."""
     authoring_by_target = {
         target_id(row["item"]): row for row in declarations.get("item_authoring", [])
@@ -435,7 +517,10 @@ def materialize_item_tree(reference, declarations, editor, sources):
     )
 
     extend_corpse_terminal_reference(item_records, ROOT)
-    from fourth_quarter_corpses import extend_item_references as extend_fourth_quarter_references
+    from fourth_quarter_corpses import (
+        extend_item_references as extend_fourth_quarter_references,
+    )
+
     extend_fourth_quarter_references(ROOT, item_records)
     from qready1_cradle_item_profiles import extend_records as extend_cradle_references
 
@@ -480,17 +565,59 @@ def materialize_item_tree(reference, declarations, editor, sources):
 
     apply_global_potions(item_records)
     from crystal_equipment_profiles import apply_admissions as apply_crystal_equipment
+
     apply_crystal_equipment(item_records, ROOT)
     from writable_item_profiles import old_paper_definition
+
     item_records.append(old_paper_definition(ROOT))
     from crystal_ordinary_items import extend_references as extend_door_references
+
     extend_door_references(item_records, ROOT)
     from ordinary_corpse_profiles import extend_definitions as extend_corpse_definitions
+
     extend_corpse_definitions(ROOT, item_records)
-    from ordinary_corpse_slice2 import extend_references as extend_ordinary_corpse_references
+    from ordinary_corpse_slice2 import (
+        extend_references as extend_ordinary_corpse_references,
+    )
+
     extend_ordinary_corpse_references(item_records, ROOT)
-    from ordinary_corpse_cohort import extend_item_references as extend_third_quarter_references
+    from ordinary_corpse_cohort import (
+        extend_item_references as extend_third_quarter_references,
+    )
+
     extend_third_quarter_references(item_records, ROOT)
+    from lower_global_item_admissions import apply_admissions as apply_global_admissions
+
+    if unlowered_candidates is not None:
+        # Retain the authored candidates before reading any native provider.
+        unlowered_candidates.extend(
+            dict(row) for row in item_records if not row["materializable"]
+        )
+        seed_item_prerequisites(item_records)
+    else:
+        apply_global_admissions(item_records, ROOT)
+    return write_item_tree(
+        reference,
+        editor,
+        sources,
+        item_records,
+        authoring_by_target,
+        editors,
+        bindings,
+        output_root or ROOT,
+    )
+
+
+def write_item_tree(
+    reference,
+    editor,
+    sources,
+    item_records,
+    authoring_by_target,
+    editors,
+    bindings,
+    root,
+):
     item_shards: list[str] = []
     for start in range(0, len(item_records), ITEM_SHARD_SIZE):
         rows = []
@@ -526,23 +653,26 @@ def materialize_item_tree(reference, declarations, editor, sources):
                 },
                 "records": rows,
             },
+            root=root,
         )
 
     # Ranged projection scans canonical Item shards directly. Remove only this
     # owner's superseded numeric shards before it reads the new complete cohort.
     retained = set(item_shards)
-    for stale in sorted((ROOT / "content/items/definitions").glob("items-*.json")):
+    for stale in sorted((root / "content/items/definitions").glob("items-*.json")):
         if (
             re.fullmatch(r"items-[0-9]{5}-[0-9]{5}\.json", stale.name)
-            and stale.relative_to(ROOT).as_posix() not in retained
+            and stale.relative_to(root).as_posix() not in retained
         ):
             stale.unlink()
 
     from ranged_item_profiles import RANGED_PROFILES
     from ranged_item_profiles import outputs as ranged_outputs
 
-    ranged_generated = ranged_outputs(ROOT)
-    (ROOT / RANGED_PROFILES).write_bytes(ranged_generated[RANGED_PROFILES])
+    ranged_generated = (
+        ranged_outputs(root) if root == ROOT else ranged_outputs(root, source_root=ROOT)
+    )
+    (root / RANGED_PROFILES).write_bytes(ranged_generated[RANGED_PROFILES])
 
     item_bindings = [
         row
@@ -550,11 +680,11 @@ def materialize_item_tree(reference, declarations, editor, sources):
         if row["target"]["family"] == "Item"
     ]
     index_path = "content/items/index.json"
-    prior_index = load(ROOT / index_path) if (ROOT / index_path).is_file() else {}
+    prior_index = load(root / index_path) if (root / index_path).is_file() else {}
     index = {
         "schema": "OTERYN_FAMILY_INDEX/v1",
         "family": "Item",
-        **item_index_fields(ROOT, item_shards),
+        **item_index_fields(root, item_shards),
         "legacy_source": {
             "path": "content/world/definitions/reference.json",
             "git_blob_sha": git_blob_sha(LEGACY / "definitions" / "reference.json"),
@@ -570,13 +700,13 @@ def materialize_item_tree(reference, declarations, editor, sources):
     }
     if "spell_imports" in prior_index:
         index["spell_imports"] = prior_index["spell_imports"]
-    write(index_path, index)
+    write(index_path, index, root=root)
     tables = item_projection_tables(item_records, authoring_by_target)
     for relative, table in tables.items():
-        write(relative, table)
+        write(relative, table, root=root)
     lock_path = "content/content.lock.json"
-    if (ROOT / lock_path).is_file():
-        lock = load(ROOT / lock_path)
+    if (root / lock_path).is_file():
+        lock = load(root / lock_path)
         lock["item_authoring_counts"] = {
             "authoring": len(authoring_by_target),
             "taxonomy": len(tables["content/items/taxonomy/items.json"]["records"]),
@@ -584,20 +714,293 @@ def materialize_item_tree(reference, declarations, editor, sources):
                 tables["content/items/relations/items.json"]["records"]
             ),
         }
-        write_registry(lock_path, lock)
+        write_registry(lock_path, lock, root=root)
     return item_records, item_shards, authoring_by_target, editors, bindings, tables
 
 
-def main(*, items_only: bool = False) -> int:
+def seed_item_prerequisites(items):
+    """Retain accepted canonical headers for native source qualification in staging."""
+    from grizzly_shop_profiles import accepted_first, known_conflict
+    from lower_global_item_admissions import (
+        PORTABLE_CUSTODY_GROUPS,
+        portable_custody_keys,
+    )
+
+    portable = portable_custody_keys(ROOT)
+    pending = {
+        target_id(row["identity"]): row for row in items if not row["materializable"]
+    }
+    for path in (ROOT / "content/items/definitions").glob("items-*.json"):
+        for entry in load(path)["records"]:
+            prior = entry["definition"]
+            row = pending.get(target_id(prior["identity"]))
+            if row is None or not prior["materializable"]:
+                continue
+            groups = ("physical", "stack")
+            if prior["identity"]["key"] in portable:
+                groups += PORTABLE_CUSTODY_GROUPS
+            if row["stack_class"] not in ("Unknown", prior["stack_class"]) or any(
+                known_conflict(row["semantics"][g], prior["semantics"][g])
+                for g in groups
+            ):
+                continue
+            row["semantics"] = dict(row["semantics"])
+            for group in groups:
+                row["semantics"][group] = accepted_first(
+                    row["semantics"][group], prior["semantics"][group]
+                )
+            row["materializable"] = True
+            row["stack_class"] = prior["stack_class"]
+
+
+ITEM_STAGE_COPIES = {
+    "content/items",
+    "content/content.lock.json",
+    "content/manifest.json",
+    "content/project.json",
+    "content/creatures/prey-tiers.json",
+    "content/creatures/prey-slot-values.json",
+    "docs/balance",
+    "tools/content-schema/native-gameplay",
+}
+
+
+@contextmanager
+def staged_item_registration(root):
+    """Give native readers private Item shards and writable proof/Prey outputs."""
+    # The custody reader rejects escaped paths, including symlinks. Copy its
+    # exact pinned inputs without adding them to the writable output set.
+    copies = set(ITEM_STAGE_COPIES)
+    intent = (
+        root / "tools/content-schema/native-gameplay/authored-npc-item-custody.json"
+    )
+    if intent.is_file():
+        for entry in load(intent)["inputs"]:
+            relative = Path(entry["path"])
+            if (
+                relative.is_absolute()
+                or ".." in relative.parts
+                or not (root / relative).resolve().is_relative_to(root.resolve())
+            ):
+                raise ValueError("AUTHORED_NPC_CUSTODY_PATH")
+            copies.add(relative.as_posix())
+    with tempfile.TemporaryDirectory(
+        prefix=".item-registration-", dir=root
+    ) as directory:
+        stage = Path(directory)
+
+        def populate(source, target):
+            for child in source.iterdir():
+                if child == stage or child.name == ".git":
+                    continue
+                relative = child.relative_to(root).as_posix()
+                destination = target / child.name
+                if relative in copies:
+                    if child.is_dir():
+                        shutil.copytree(child, destination)
+                    else:
+                        shutil.copy2(child, destination)
+                elif any(path.startswith(relative + "/") for path in copies):
+                    destination.mkdir()
+                    populate(child, destination)
+                else:
+                    destination.symlink_to(child, target_is_directory=child.is_dir())
+
+        populate(root, stage)
+        yield stage
+
+
+def finalise_item_admissions(root, generated, item_records, candidates):
+    from lower_global_item_admissions import apply_admissions
+    from srx1_profile_updates import CONDITION_RINGS
+
+    apply_admissions(candidates, root, native_outputs=generated)
+    replacements = {row["identity"]["key"]: row for row in candidates}
+    rings = {f"oteryn:item.tibia.i{item}" for item in CONDITION_RINGS}
+    changed = False
+    for row in item_records:
+        key = row["identity"]["key"]
+        replacement = replacements.get(key)
+        if replacement is not None and row != replacement:
+            row.update(replacement)
+            changed = True
+        if key in rings and not row["materializable"]:
+            raise ValueError(f"CONDITION_RING_ITEM_NOT_ADMITTED:{key}")
+    return changed
+
+
+def refresh_item_registration_inputs(stage):
+    """Refresh whole-shard pins through their existing source qualification owners."""
+    import questpc2_soul_loot_items
+    from grizzly_shop_profiles import refresh_canonical_input_pins
+
+    # The merge regenerator seeds derived profiles from the incoming package.
+    # Prove their selected rows against that exact Git parent before repinning.
+    incoming = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", "MERGE_HEAD^{commit}"],
+        cwd=stage,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    if not incoming:
+        questpc2_soul_loot_items.refresh_input_pins(stage)
+    profile_baseline = incoming or "ed788c4bb1e2b420c8bfbd7a9bd68e36ea8ebfeb"
+    refresh_canonical_input_pins(stage, profile_baseline)
+    import condition_potion_profiles
+
+    refresh_canonical_input_pins(
+        stage,
+        profile_baseline,
+        packet_path=condition_potion_profiles.PATH,
+        keys={f"oteryn:item.tibia.i{i}" for i in condition_potion_profiles.IDS},
+    )
+    # Weight imports may change a shared shard without changing the qualified rod.
+    import gathering_item_profiles
+
+    gathering_item_profiles.refresh_qualified_proof(stage)
+    # Existing captures still prove selected rows. The quest batch also has
+    # exact captured custody facts for a subset of the newly admitted cohort.
+    from lower_global_item_admissions import portable_custody_keys
+    from refresh_item_overlay_inputs import refresh
+
+    portable = portable_custody_keys(stage)
+    for name in (
+        "monk-reward-profiles.json",
+        "qnpcfx-item-profiles.json",
+        "quest-batch3-item-profiles.json",
+        "quests-2-emperor-item-profiles.json",
+    ):
+        relative = "tools/content-schema/native-gameplay/" + name
+        options = (
+            {"portable_custody_keys": portable}
+            if name == "quest-batch3-item-profiles.json"
+            else {}
+        )
+        try:
+            packet = refresh(relative, root=stage, base=incoming or "HEAD", **options)
+        except ValueError as error:
+            if not incoming or str(error) != "ITEM_OVERLAY_SELECTED_FACT_DRIFT":
+                raise
+            # Some selected rows retain Item admissions from the current parent.
+            # The refresher still proves the exact capture and every selected row.
+            packet = refresh(relative, root=stage, base="HEAD", **options)
+        (stage / relative).write_bytes(packet)
+    import m42_cooking_canonical
+    from build_full_spell_artifact import ITEM_KEYS, LIMITS, item_keys
+
+    keys = item_keys(stage / "content/items/definitions")
+    if len(keys) > LIMITS["item_keys"]:
+        raise ValueError("Native input exceeds bounded provider size: item_keys")
+    (stage / ITEM_KEYS.relative_to(ROOT)).write_bytes(keys)
+    m42_cooking_canonical.refresh(stage)
+
+
+def register_item_tree(
+    stage,
+    reference,
+    editor,
+    sources,
+    item_records,
+    authoring_by_target,
+    editors,
+    bindings,
+    unlowered_candidates,
+):
+    from register_spell_families import outputs as spell_outputs
+
+    refresh_item_registration_inputs(stage)
+
+    def finalise(generated):
+        if finalise_item_admissions(
+            stage, generated, item_records, unlowered_candidates
+        ):
+            write_item_tree(
+                reference,
+                editor,
+                sources,
+                item_records,
+                authoring_by_target,
+                editors,
+                bindings,
+                stage,
+            )
+            # Source pins must be refreshed from the real predecessor, never
+            # from an intermediate digest that has not been published.
+            relative = "tools/content-schema/native-gameplay"
+            shutil.copytree(ROOT / relative, stage / relative, dirs_exist_ok=True)
+            refresh_item_registration_inputs(stage)
+
+    generated = spell_outputs(stage, finalise_items=finalise)
+    # All validation is complete before any canonical Item or provider output
+    # is replaced. The registrar's registered Item index and lock take priority.
+    for relative in sorted(ITEM_STAGE_COPIES):
+        path = stage / relative
+        for source in sorted(path.rglob("*")) if path.is_dir() else (path,):
+            if not source.is_file() or source.suffix not in (".json", ".md"):
+                continue
+            locator = source.relative_to(stage).as_posix()
+            destination = ROOT / locator
+            if locator not in generated:
+                data = source.read_bytes()
+                if not destination.is_file() or destination.read_bytes() != data:
+                    generated[locator] = data
+    for relative, data in generated.items():
+        destination = ROOT / relative
+        if not destination.is_file() or destination.read_bytes() != data:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(data)
+    for path in (ROOT / "content/items/definitions").glob("items-*.json"):
+        relative = path.relative_to(ROOT)
+        if (
+            re.fullmatch(r"items-[0-9]{5}-[0-9]{5}\.json", path.name)
+            and not (stage / relative).is_file()
+        ):
+            path.unlink()
+
+
+def main(*, items_only: bool = False, output_root=None, register_only=False) -> int:
     if items_only:
         records, shards, _, _, _, _ = materialize_item_tree(
             load(LEGACY / "definitions/reference.json"),
             load(LEGACY / "definitions/declarations.json"),
             load(LEGACY / "editor/author.json"),
             load(LEGACY / "provenance/sources.json"),
+            output_root=output_root,
+            unlowered_candidates=[] if output_root is not None else None,
         )
         print(f"PASS Item prerequisites items={len(records)} item_shards={len(shards)}")
         return 0
+    with staged_item_registration(ROOT) as stage:
+        if register_only:
+            reference = load(LEGACY / "definitions/reference.json")
+            editor = load(LEGACY / "editor/author.json")
+            sources = load(LEGACY / "provenance/sources.json")
+            candidates = []
+            items, _, authoring, editors, bindings, _ = materialize_item_tree(
+                reference,
+                load(LEGACY / "definitions/declarations.json"),
+                editor,
+                sources,
+                output_root=stage,
+                unlowered_candidates=candidates,
+            )
+            register_item_tree(
+                stage,
+                reference,
+                editor,
+                sources,
+                items,
+                authoring,
+                editors,
+                bindings,
+                candidates,
+            )
+            return 0
+        return convert_tree(stage)
+
+
+def convert_tree(stage) -> int:
     # D1093: canonical cosmetics are tree-first. Validate before writing any derived output;
     # historical identity-only Mount/Outfit packets are never reinterpreted as authored facts.
     cosmetics_source = ROOT / "content/cosmetics/outfits/authoring.json"
@@ -625,8 +1028,16 @@ def main(*, items_only: bool = False) -> int:
 
     wave1 = load(WAVE1_STAGED)
     item_aliases = item_alias_targets()
+    unlowered_candidates = []
     item_records, item_shards, authoring_by_target, editors, bindings, tables = (
-        materialize_item_tree(reference, declarations, editor, sources)
+        materialize_item_tree(
+            reference,
+            declarations,
+            editor,
+            sources,
+            output_root=stage,
+            unlowered_candidates=unlowered_candidates,
+        )
     )
     replay_world_loot(
         reference["records"],
@@ -927,7 +1338,7 @@ def main(*, items_only: bool = False) -> int:
     npc_declarations = [
         row for row in declarations["records"] if row.get("kind") == "NPC"
     ]
-    if len(npc_declarations) != 1292:
+    if len(npc_declarations) != 1296:
         raise RuntimeError(f"NPC_SOURCE_COUNT_MISMATCH:{len(npc_declarations)}")
 
     npc_rows = []
@@ -1057,7 +1468,7 @@ def main(*, items_only: bool = False) -> int:
     dialogue_declarations = [
         row for row in declarations["records"] if row.get("kind") == "Dialogue"
     ]
-    if len(dialogue_declarations) != 855:
+    if len(dialogue_declarations) != 859:
         raise RuntimeError(
             f"DIALOGUE_SOURCE_COUNT_MISMATCH:{len(dialogue_declarations)}"
         )
@@ -1153,7 +1564,7 @@ def main(*, items_only: bool = False) -> int:
     service_records = [
         row for row in declarations["records"] if row.get("kind") == "Service"
     ]
-    if len(service_records) != 402:
+    if len(service_records) != 404:
         raise RuntimeError(f"SERVICE_SOURCE_COUNT_MISMATCH:{len(service_records)}")
 
     service_shards: dict[str, list[str]] = {}
@@ -1289,7 +1700,11 @@ def main(*, items_only: bool = False) -> int:
     shard_name = re.compile(r"-\d{5}-\d{5}\.json$")
     managed_set = set(managed)
     for directory in sorted(
-        {(ROOT / path).parent for path in managed if shard_name.search(path)}
+        {
+            (ROOT / path).parent
+            for path in managed
+            if shard_name.search(path) and path not in item_shards
+        }
     ):
         for stale in sorted(directory.glob("*.json")):
             relative = stale.relative_to(ROOT).as_posix()
@@ -1362,6 +1777,7 @@ def main(*, items_only: bool = False) -> int:
                 "runtime_switch_authorized": False,
             },
         },
+        root=stage,
     )
     write_registry(
         "content/content.lock.json",
@@ -1417,6 +1833,7 @@ def main(*, items_only: bool = False) -> int:
                 ),
             },
         },
+        root=stage,
     )
     write_registry(
         "content/project.json",
@@ -1455,83 +1872,44 @@ def main(*, items_only: bool = False) -> int:
                 if family not in quest_families
             ],
         },
+        root=stage,
     )
-    # ITEMHOLD-Q changes shared shards, but no selected shop/potion record.
-    # Repin only after proving the old digest and every selected row against
-    # the exact pre-change base; ordinary source-capture validation stays strict.
-    import questpc2_soul_loot_items
-
-    from grizzly_shop_profiles import refresh_canonical_input_pins
-
-    # The merge regenerator seeds derived profiles from the incoming package.
-    # Prove their selected rows against that exact Git parent before repinning.
-    incoming = subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", "MERGE_HEAD^{commit}"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    ).stdout.strip()
-    if not incoming:
-        questpc2_soul_loot_items.refresh_input_pins(ROOT)
-    profile_baseline = incoming or "ed788c4bb1e2b420c8bfbd7a9bd68e36ea8ebfeb"
-    refresh_canonical_input_pins(ROOT, profile_baseline)
-    import condition_potion_profiles
-
-    refresh_canonical_input_pins(
-        ROOT,
-        profile_baseline,
-        packet_path=condition_potion_profiles.PATH,
-        keys={f"oteryn:item.tibia.i{i}" for i in condition_potion_profiles.IDS},
-    )
-    # Weight imports may change a shared shard without changing the qualified rod.
-    import gathering_item_profiles
-
-    gathering_item_profiles.refresh_qualified_proof(ROOT)
-    # These recipe captures select unchanged records from the same shared shards.
-    from refresh_item_overlay_inputs import refresh
-
-    for name in ("quest-batch3-item-profiles.json", "qnpcfx-item-profiles.json"):
-        relative = "tools/content-schema/native-gameplay/" + name
-        (ROOT / relative).write_bytes(refresh(relative, root=ROOT, base=incoming or "HEAD"))
     refresh_bestiary_inventory(ROOT)
-    # Reference-only source successors (including the approved Cake bridge) must
-    # enter the sorted native lookup without implying an inventory Item policy.
+    # The model hashes the spawn corpus; compile it against the new Creature shards.
     subprocess.run(
-        [
-            sys.executable,
-            str(
-                ROOT
-                / "tools/content-schema/native-gameplay/build_full_spell_artifact.py"
-            ),
-            "--refresh-item-keys",
-        ],
+        [sys.executable, str(ROOT / "tools/world-bundle-compiler/convert_spawns.py")],
         cwd=ROOT,
         check=True,
     )
-    # Model against the source shards just written, then register the same fresh
-    # native provider with its generated Prey rules and value table.
-    # The model hashes the spawn corpus, so compile it against the new Creature shards first.
-    subprocess.run([sys.executable, str(ROOT / "tools/world-bundle-compiler/convert_spawns.py")],
-                   cwd=ROOT, check=True)
-    import m42_cooking_canonical
-
-    m42_cooking_canonical.refresh(ROOT)
-    import prey_difficulty
-
-    prey_difficulty.regenerate(ROOT)
-    # Preserve independently authored spell collections on every regeneration.
-    from register_spell_families import outputs as spell_outputs
-
-    for relative, data in spell_outputs(ROOT).items():
-        destination = ROOT / relative
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(data)
+    register_item_tree(
+        stage,
+        reference,
+        editor,
+        sources,
+        item_records,
+        authoring_by_target,
+        editors,
+        bindings,
+        unlowered_candidates,
+    )
     print(
         f"PASS items={len(item_records)} creatures={creature_counts['Creature']} creature_records={sum(creature_counts.values())} creature_profiles={len(profiles)} item_shards={len(item_shards)} mounts={len(mount_rows)} authoring={len(authoring_by_target)} taxonomy={len(taxonomy_rows)} relation_sources={len(relation_rows)} relations={sum(len(row['relations']) for row in relation_rows)} npcs={len(npc_rows)} encounters={len(encounter_rows)} npc_bindings={len(npc_bindings)} dialogues={len(dialogue_rows)} service_trade={service_counts['Service.Trade']} service_travel={service_counts['Service.Travel']}"
     )
     # Static rulesets are outside the legacy DefinitionFamily registry. Restore
     # their separately qualified registration after rebuilding the legacy tree.
+    # Imbuement bindings pin the admitted Item definitions, including their
+    # custody headers. Rebuild that evidence from the published Item tree.
+    imbuement = ROOT / "tools/content-schema/imbuement-authoring"
+    subprocess.run(
+        [sys.executable, str(imbuement / "refresh_binding_evidence_pin.py")],
+        cwd=ROOT,
+        check=True,
+    )
+    subprocess.run(
+        [sys.executable, str(imbuement / "imbuement_authoring.py"), "build"],
+        cwd=ROOT,
+        check=True,
+    )
     subprocess.run(
         [
             sys.executable,
@@ -1567,7 +1945,8 @@ def cli(argv=None) -> int:
         refresh_bestiary_inventory(ROOT)
         print("PASS canonical Creature/Bestiary reader inventory refreshed")
         return 0
-    return main(items_only=args.items_only)
+    stage = os.environ.get("OTERYN_STAGED_ITEM_ROOT") if args.items_only else None
+    return main(items_only=args.items_only, output_root=Path(stage) if stage else None)
 
 
 if __name__ == "__main__":

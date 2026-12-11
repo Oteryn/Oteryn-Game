@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 pub(super) struct Material {
     pub(super) audit_key_id: Option<String>,
     descriptor: Option<LeagueDescriptor>,
+    pub(super) client_leaf: Option<CertificateDer<'static>>,
     authority: String,
     fence: std::path::PathBuf,
     defaults: crate::native_admission_source::world_event_outcomes::ProducerDefaults,
@@ -38,8 +39,9 @@ pub(super) fn material(
     };
     // Invalid/missing T94 identity refuses only this transport. Source capture and
     // the Game authority remain functional; no fallback certificate is allowed.
-    let descriptor = (|| -> Result<LeagueDescriptor, BootError> {
+    let prepared = (|| -> Result<_, BootError> {
         let own = read_chain(&c.client_certificate_file)?;
+        let leaf = platform_client_leaf(&own, "platform.world_event_outcomes")?;
         let key = private_key(
             "platform.world_event_outcomes.client_key_file",
             &secret(
@@ -73,15 +75,20 @@ pub(super) fn material(
             key,
             &references,
         )
+        .map(|descriptor| (descriptor, leaf))
         .map_err(|_| invalid("platform.world_event_outcomes"))
     })()
     .ok();
+    let (descriptor, client_leaf) = prepared
+        .map(|(descriptor, leaf)| (Some(descriptor), Some(leaf)))
+        .unwrap_or_default();
     if descriptor.is_none() {
         event("event=t94 family=all operation=connect result=PLATFORM_UNAVAILABLE timing_ms=0");
     }
     Ok(Some(Material {
         audit_key_id: descriptor.as_ref().map(audit_key_id),
         descriptor,
+        client_leaf,
         authority: c.source_authority.clone(),
         fence: c.epoch_fence_file.clone(),
         defaults: c.defaults.clone(),

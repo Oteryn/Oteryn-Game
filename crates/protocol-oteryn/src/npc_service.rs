@@ -19,7 +19,10 @@ use crate::charm_wire::{
     WireResult, push_message_field, push_nonzero_varint_field, push_varint_field, read_bytes,
     read_result_enum, read_uint32, read_varint, set_once,
 };
-pub use crate::trade_details::NpcQuoteDetails;
+pub use crate::trade_details::{
+    CAPABILITY_NPC_PACKED_QUOTES_V1, CAPABILITY_TRADE_DETAILS_V1, NPC_SHOPPING_BAG_PRICE,
+    NpcQuoteDetails,
+};
 use crate::world_spatial_entities::{ENTITY_IDENTITY_BYTES, EntityRef};
 
 /// Registered capability `NPC_SERVICE_V1`: command types 7 and 8, state domains 7 and 8.
@@ -109,16 +112,22 @@ pub enum NpcIntentDisposition {
     RateLimited = 4,
     Stale = 5,
     Rejected = 6,
+    /// The packed BUY price, including shopping bags, is not covered.
+    InsufficientFunds = 7,
+    /// The packed BUY and its shopping bags cannot fit or be carried.
+    InsufficientCapacity = 8,
 }
 
 impl NpcIntentDisposition {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Ok,
         Self::NotInRange,
         Self::NoConversation,
         Self::RateLimited,
         Self::Stale,
         Self::Rejected,
+        Self::InsufficientFunds,
+        Self::InsufficientCapacity,
     ];
 }
 
@@ -515,6 +524,14 @@ pub fn encode_npc_trade_window(window: &NpcTradeWindow) -> WireResult<Vec<u8>> {
 
 /// Capability 501 adds index-aligned quote metadata; legacy bytes remain unchanged.
 pub fn encode_npc_trade_window_for(window: &NpcTradeWindow, details: bool) -> WireResult<Vec<u8>> {
+    encode_npc_trade_window_selected(window, details, false)
+}
+
+pub fn encode_npc_trade_window_selected(
+    window: &NpcTradeWindow,
+    details: bool,
+    packed_quotes: bool,
+) -> WireResult<Vec<u8>> {
     check_window(window)?;
     let mut output = Vec::with_capacity(MAX_NPC_TRADE_WINDOW_BYTES);
     if let Some((npc, revision)) = &window.open {
@@ -525,18 +542,22 @@ pub fn encode_npc_trade_window_for(window: &NpcTradeWindow, details: bool) -> Wi
         push_message_field(&mut output, 3, &encode_offer(offer)?);
     }
     if details {
-        check_quote_details(window)?;
+        check_quote_details(window, packed_quotes)?;
         for detail in &window.details {
             let mut body = Vec::new();
             push_message_field(&mut body, 1, detail.name.as_bytes());
             push_varint_field(&mut body, 2, u64::from(detail.maximum_quantity));
+            if packed_quotes && let Some(packed) = detail.packed {
+                push_varint_field(&mut body, 3, u64::from(packed.maximum_quantity));
+                push_varint_field(&mut body, 4, u64::from(packed.stack_maximum.get()));
+            }
             push_message_field(&mut output, 4, &body);
         }
     }
     Ok(output)
 }
 
-fn check_quote_details(window: &NpcTradeWindow) -> WireResult<()> {
+fn check_quote_details(window: &NpcTradeWindow, packed_quotes: bool) -> WireResult<()> {
     if !window.details.is_empty() && window.details.len() != window.offers.len() {
         return malformed();
     }
@@ -545,6 +566,14 @@ fn check_quote_details(window: &NpcTradeWindow) -> WireResult<()> {
             || detail.name.len() > 128
             || detail.name.contains('\0')
             || detail.maximum_quantity.saturating_mul(offer.count) > 10_000
+        {
+            return malformed();
+        }
+        if packed_quotes
+            && let Some(packed) = detail.packed
+            && (offer.side != NpcTradeSide::Buy
+                || packed.maximum_quantity.saturating_mul(offer.count) > 10_000
+                || packed.stack_maximum.get() > 100)
         {
             return malformed();
         }
@@ -560,6 +589,14 @@ pub fn decode_npc_trade_window(payload: &[u8]) -> WireResult<NpcTradeWindow> {
 pub fn decode_npc_trade_window_for(
     payload: &[u8],
     details_selected: bool,
+) -> WireResult<NpcTradeWindow> {
+    decode_npc_trade_window_selected(payload, details_selected, false)
+}
+
+pub fn decode_npc_trade_window_selected(
+    payload: &[u8],
+    details_selected: bool,
+    packed_quotes: bool,
 ) -> WireResult<NpcTradeWindow> {
     check_size(
         payload,
@@ -588,7 +625,8 @@ pub fn decode_npc_trade_window_for(
                 }
                 let body = read_bytes(input, cursor)?;
                 check_size(body, 140)?;
-                let (mut name, mut maximum) = (None, None);
+                let (mut name, mut maximum, mut packed_maximum, mut stack_maximum) =
+                    (None, None, None, None);
                 read_fields(body, |number, wire, body, cursor| match (number, wire) {
                     (1, 2) => set_once(
                         &mut name,
@@ -597,11 +635,28 @@ pub fn decode_npc_trade_window_for(
                             .to_owned(),
                     ),
                     (2, 0) => set_once(&mut maximum, read_uint32(body, cursor)?),
+                    (3, 0) if packed_quotes => {
+                        set_once(&mut packed_maximum, read_uint32(body, cursor)?)
+                    }
+                    (4, 0) if packed_quotes => {
+                        set_once(&mut stack_maximum, read_uint32(body, cursor)?)
+                    }
                     _ => malformed(),
                 })?;
                 let detail = crate::trade_details::NpcQuoteDetails {
                     name: name.ok_or(NpcServiceWireError::Malformed)?,
                     maximum_quantity: maximum.unwrap_or_default(),
+                    packed: match (packed_maximum, stack_maximum) {
+                        (None, None) => None,
+                        (Some(maximum_quantity), Some(stack_maximum)) => {
+                            Some(crate::trade_details::NpcPackedQuote {
+                                maximum_quantity,
+                                stack_maximum: core::num::NonZeroU32::new(stack_maximum)
+                                    .ok_or(NpcServiceWireError::Malformed)?,
+                            })
+                        }
+                        _ => return malformed(),
+                    },
                 };
                 details.push(detail);
                 Ok(())
@@ -619,7 +674,7 @@ pub fn decode_npc_trade_window_for(
         offers,
     };
     check_window(&window)?;
-    check_quote_details(&window)?;
+    check_quote_details(&window, packed_quotes)?;
     Ok(window)
 }
 

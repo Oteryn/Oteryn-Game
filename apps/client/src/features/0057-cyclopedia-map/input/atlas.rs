@@ -3,6 +3,7 @@ use crate::{
     play::{
         PlayLink,
         mailbox::{Mailbox, lock},
+        activity_scope::PanelRead,
     },
 };
 use oteryn_client_runtime::{
@@ -13,12 +14,29 @@ use oteryn_client_ui::cyclopedia_map::Panel;
 use tokio::sync::mpsc::UnboundedSender;
 impl PlayLink {
     pub fn cyclopedia_atlas_open(&self) {
-        self.cyclopedia_atlas_action(0);
-        lock(&self.mailbox).properties.cyclopedia_map.geometry.open = true;
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.properties.cyclopedia_map.geometry.open = true;
+        mailbox.request_panel_read(PanelRead::Atlas, &self.commands, |mailbox, commands| {
+            submit(mailbox, commands, 0);
+        });
     }
     pub fn cyclopedia_atlas_action(&self, action: usize) {
         submit(&mut lock(&self.mailbox), &self.commands, action);
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn cyclopedia_atlas_page(&self, displayed: &Panel, next: bool) {
+        let mut mailbox = lock(&self.mailbox);
+        let live = &mailbox.properties.cyclopedia_map.geometry;
+        if !mailbox.world_input_blocked() && !mailbox.scope_initialize && !mailbox.activity_reset_commands
+            && live.open
+            && live.parent == displayed.geometry.parent
+            && live.after == displayed.geometry.after
+            && (!next || live.next_areas == displayed.geometry.next_areas)
+        {
+            submit(&mut mailbox, &self.commands, if next { 12 } else { 13 });
+        }
+    }
+
     pub fn cyclopedia_atlas_pump(&self) {
         let mut mailbox = lock(&self.mailbox);
         let panel = &mut mailbox.properties.cyclopedia_map;
@@ -32,7 +50,7 @@ impl PlayLink {
             return;
         };
         let floor = panel.geometry.floor;
-        send(panel, &self.commands, wire::Request { area, floor, after });
+        send(&mut mailbox, &self.commands, wire::Request { area, floor, after });
     }
     pub fn cyclopedia_atlas_input(
         &self,
@@ -47,27 +65,21 @@ impl PlayLink {
         true
     }
 }
-fn send(panel: &mut Panel, commands: &UnboundedSender<PlayCommand>, request: wire::Request) {
+fn send(mailbox: &mut Mailbox, commands: &UnboundedSender<PlayCommand>, request: wire::Request) {
     let Ok(payload) = wire::encode_request(request) else {
-        panel.geometry.feedback = "Invalid atlas selection".into();
+        mailbox.properties.cyclopedia_map.geometry.feedback = "Invalid atlas selection".into();
         return;
     };
-    if !panel.begin(72) {
-        return;
-    }
-    panel.geometry.pending = Some(request);
-    if commands
-        .send(PlayCommand::Feature(FeatureCommand {
-            capability: 57,
-            kind: 72,
-            payload,
-        }))
-        .is_err()
-    {
-        panel.geometry.pending = None;
-        panel.geometry.auto_load = false;
-        panel.failed(tr!("The session has ended"));
-    }
+    let kind = if request.after > 0 {
+        crate::play::mailbox::logout::ExchangeKind::ReadContinuation
+    } else {
+        crate::play::mailbox::logout::ExchangeKind::Read
+    };
+    super::exchange::register(mailbox, commands, FeatureCommand {
+        capability: 57,
+        kind: 72,
+        payload,
+    }, kind, false, Some(request));
 }
 pub(in crate::play) fn submit(
     mailbox: &mut Mailbox,
@@ -185,7 +197,7 @@ pub(in crate::play) fn submit(
     if request.floor == wire::AREA_LIST {
         panel.geometry.auto_load = false;
     }
-    send(panel, commands, request);
+    send(mailbox, commands, request);
 }
 pub(in crate::play) fn apply(
     panel: &mut Panel,

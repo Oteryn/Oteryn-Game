@@ -245,12 +245,7 @@ fn pc04_guildhall_scenario() -> Result<(), Error> {
                     assert!(!ended.pending && !ended.selected && !ended.open);
                     assert!(ended.summary.is_empty() && ended.fields.iter().all(String::is_empty));
                     assert!(ended.feedback.contains("ended"));
-                    let (commands, receiver) = tokio::sync::mpsc::unbounded_channel();
-                    let reconnected = PlayLink {
-                        owns_session: true,
-                        commands,
-                        mailbox: Arc::clone(&link.mailbox),
-                    };
+                    let (reconnected, receiver, outbox) = play_channel();
                     let reconnect = tokio::spawn(run_session(
                         Peer {
                             exchanges: Arc::clone(&exchanges),
@@ -296,4 +291,26 @@ impl<T, E: std::fmt::Debug> Checked<T> for Result<T, E> {
     fn checked(self) -> Result<T, Error> {
         self.map_err(|error| format!("{error:?}").into())
     }
+}
+
+mod confirmed_roster {
+    include!("confirmed_roster.rs");
+}
+
+#[test]
+fn guildhall_transfer_picks_successor_from_confirmed_roster() -> Result<(), Error> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), Error> {
+            let runtime = oteryn_client_runtime::ClientRuntime::new().checked()?;
+            runtime
+                .block_on(async {
+                    tokio::time::timeout(Duration::from_secs(10), confirmed_roster::scenario())
+                        .await
+                })
+                .checked()?
+                .checked()?
+        })?
+        .join()
+        .map_err(|_| "confirmed roster test thread panicked")?
 }

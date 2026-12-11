@@ -2,6 +2,8 @@
 import hashlib
 import json
 
+from quest_native_witness import source_shard_digest
+
 
 def worlds(root):
     path = 'content/quests/definitions/quests-00200-00299.json'
@@ -25,7 +27,7 @@ def worlds(root):
                 'minimum_level':None,'experience':None,'monk_reward':None,'offerings':[],
                 'item_on_target':None,'return_on_failure':False,'failure_message':None,
                 'success_message':'You have surveyed the concealed Corym chamber. Defeat five Coryms before searching its valuables.',
-                'sources':[f'canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}']}
+                'sources':[f'canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}']}
             chest = dict(entry, key='oteryn:quest-callback/questpc7-hidden-valuables', trigger='use',
                 selector={'position':{'x':33080,'y':32014,'floor':-13},'appearance':2469,'unique':None,'action':None},
                 storage=[{'track':'oteryn:quest-progress/questpc7/hidden/programme','minimum':1,'maximum':1,'set':2},

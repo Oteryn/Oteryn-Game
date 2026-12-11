@@ -1,7 +1,9 @@
 //! One World's HIGHSCORES0 job. The composition root owns its dedicated projection-role Root
 //! and the actual planned-reset notifications. No client command can start or force this job.
 
-use super::{CutLimits, DurabilityError, DurabilityRoot, SnapshotCatalogues, SnapshotError, SnapshotInfo, SnapshotRefresh};
+use super::{CutLimits, DurabilityRoot, SnapshotCatalogues, SnapshotError, SnapshotInfo, SnapshotRefresh};
+#[cfg(test)]
+use super::DurabilityError;
 use crate::foundation::WorldId;
 use std::sync::Arc;
 use std::time::Duration;
@@ -47,7 +49,20 @@ impl HighscoreWorldJob {
     /// An ordinary periodic publication failure backs off one interval. A failed forced reset
     /// preserves the pending periodic deadline, and a contended forced reset retries as a reset.
     /// A message on `planned_resets` forces one complete cut. Closing the channel stops the job.
-    pub async fn run(&self, mut planned_resets: mpsc::Receiver<()>) {
+    pub async fn run(&self, planned_resets: mpsc::Receiver<()>) {
+        Self::holder_scope(self.run_scheduled(planned_resets)).await;
+    }
+
+    /// Gives the job its own holder owner. Polled inline beside other node families, it would
+    /// otherwise share their task or thread owner, and a sibling's spell-lane `NoHolderWait`
+    /// would forbid this job's holder waits. The owner stays in the FIFO, so a live ticket
+    /// (the World-reset watcher's) keeps the idle holder ahead of the job.
+    pub(crate) fn holder_scope<F: Future>(future: F) -> impl Future<Output = F::Output> {
+        // Boxed before the scope: a task-local future stores its argument in its own layout.
+        DurabilityRoot::with_holder_owner(Box::pin(future))
+    }
+
+    async fn run_scheduled(&self, mut planned_resets: mpsc::Receiver<()>) {
         let interval = Duration::from_secs(30 * 60);
         let mut due = Instant::now();
         let mut retry_reset = false;
@@ -115,10 +130,7 @@ fn retry_soon_after_pass(
 
 /// Whether a failed pass only found the shared Root's single holder busy.
 fn contended(error: &SnapshotError) -> bool {
-    matches!(
-        error,
-        SnapshotError::Unavailable(DurabilityError::RootUnavailable)
-    )
+    matches!(error, SnapshotError::Unavailable(error) if error.is_holder_unavailable())
 }
 
 /// The next pass after one failed at `now`. Any failure of a periodic pass, or of a reset whose

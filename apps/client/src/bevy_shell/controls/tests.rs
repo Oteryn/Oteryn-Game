@@ -172,10 +172,11 @@ fn autowalk_bevy_wasd_and_arrows_cancel_before_manual_step()
         assert_eq!(stop.payload, [16, 1]);
         let play = host.play.as_mut().ok_or("play")?;
         play.view.tick(&play.link).map_err(|e| format!("{e:?}"))?;
-        assert!(matches!(
-            commands.try_recv()?,
-            crate::combat_input::PlayCommand::Step(_)
-        ));
+        assert!(
+            play.link
+                .fixture_step_command(commands.try_recv()?)
+                .is_some()
+        );
         assert!(commands.try_recv().is_err());
     }
     Ok(())

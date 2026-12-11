@@ -1,411 +1,322 @@
-use super::super::fixture::{Harness, debug, id, run};
-use super::super::{Dependencies, prepare_current_session, reset};
 use super::TestResult;
-use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, MovementLocalPosition};
-use crate::gameplay_transport::ComposedFreshAdmission;
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
-use crate::gameplay_transport::connection::{
-    AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority,
-};
+use super::fixture::{debug, id};
+use crate::gameplay_transport::{ComposedFreshAdmission, connection::{AdmittedSession, FreshAdmissionAuthority}};
 use oteryn_protocol_oteryn as wire;
 
-#[derive(Clone, Copy, Debug)]
-pub(super) enum Case {
-    BrowseField,
-    DailyBoost,
-    DepotSearch,
-    Hireling,
-    HotkeyEquip,
-    HotkeyEquipLeatherHelmet,
-    HotkeyEquipOpenPvp,
-    ItemForge,
-    Store,
-}
-
-pub(super) fn scenario(case: Case) -> TestResult {
-    let started = std::time::Instant::now();
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        eprintln!(
-            "CLIENT-E2E-1 {case:?}: elapsed={:?}; SKIPPED (no PostgreSQL admin route); no database evidence",
-            started.elapsed()
-        );
-        return Ok(());
-    };
-    scenario_with_admin(case, admin)
-}
-
-pub(super) fn scenario_with_admin(case: Case, admin: String) -> TestResult {
-    let started = std::time::Instant::now();
-    let result = std::thread::Builder::new()
-        .name(format!("client-e2e-{case:?}"))
-        .stack_size(256 << 20)
-        .spawn(move || {
-            if !matches!(case, Case::HotkeyEquipOpenPvp) {
-                return body(case, admin).map_err(|error| error.to_string());
-            }
-            let mut result = Ok(());
-            let lines = oteryn_error_codes::capture(|| {
-                result = body(case, admin).map_err(|error| error.to_string());
-            });
-            result?;
-            assert!(
-                lines.iter().any(|line| {
-                    line.contains("event=hotkey_equip_rejected")
-                        && line.contains("stage=payload")
-                        && line.contains("command_id=2")
-                }),
-                "the rejected command emits its operator event"
-            );
-            eprintln!("POSTGRES_CASE_COMPLETED hotkey_equip_open_pvp");
-            Ok(())
-        })?
-        .join()
-        .unwrap_or_else(|_| Err("CLIENT-E2E-1 scenario panicked".to_owned()));
-    eprintln!(
-        "CLIENT-E2E-1 {case:?}: elapsed={:?}, result={result:?}",
-        started.elapsed()
-    );
-    result.map_err(Into::into)
-}
-
-fn body(case: Case, admin: String) -> TestResult {
-    run(async move |_| {
-        reset();
-        let h = Harness::create_with_admission_seed(admin, "client_e2e", true, false).await?;
-        prepare_current_session(&h).await?;
-        let seal = h.recovery.seal_current().map_err(debug)?;
-        let authority = h
-            .root
-            .open_character_authority(&seal)
-            .await
-            .map_err(debug)?;
-        let mut deps = Dependencies::new()?;
-        let (controller, activation) =
-            super::super::death_ml_loss_composed::production_generation_with_pin(
-                deps.admitted.world_id,
-                "content-1",
-            )?;
-        deps.room = activation.qualified_room().clone();
-        let generation = controller.active().ok_or("active generation")?;
-        let native = generation.native_gameplay().ok_or("native gameplay")?;
-        let index = native.item_index().ok_or("item index")?;
-        let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
-        // Reuse E2E-WORLD-1's actual bundle fixture, including the locker at x=6.
-        let (bytes, mut pins) = crate::map::boot::tests::bundle_with_item_ids(
-            (
-                "oteryn:item.tibia.i2854",
-                reference("oteryn:item.tibia.i2854").ok_or("bag")?.get() - 1,
-            ),
-            (
-                "oteryn:item.tibia.i3031",
-                reference("oteryn:item.tibia.i3031").ok_or("gold")?.get() - 1,
-            ),
-        );
-        // E2E-WORLD-1 authors the depot town on the fixture's locker before boot.
-        let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
-        bundle.sectors.first_mut().ok_or("bundle sector")?
-            .tiles.iter_mut().find(|tile| tile.x == 6).ok_or("locker tile")?
-            .items.get_mut(1).ok_or("locker item")?.attrs.depot = Some(0);
-        let bytes = oteryn_world_bundle::writer::write(
-            &bundle.manifest, &bundle.sectors, &bundle.spawns,
-        ).map_err(debug)?;
-        pins.digest = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?.digest;
-        let base = crate::map::load(&bytes, &pins).map_err(debug)?;
-        let world = crate::map::boot::boot(
-            &bytes,
-            &crate::map::boot::BootPins {
-                map_revision: crate::map::overlay::map_revision(&base),
-                bundle: pins,
-                start: crate::map::overlay::TilePos {
-                    x: 7,
-                    y: 0,
-                    floor: -7,
-                },
-            },
-            deps.admitted.world_id,
-            deps.admitted.channel_id,
-            |key| {
-                let policy = native.item_policy(key, "definition-r1")?.record();
-                let crate::content::ReferenceItemField::Known(physical) =
-                    &policy.semantics.physical
-                else {
-                    return None;
-                };
-                Some(crate::map::facts::ItemDefinition {
-                    reference: reference(key)?,
-                    solid: policy.attributes.blocks_movement,
-                    blocks_projectile: policy.attributes.blocks_projectile.unwrap_or(true),
-                    pickupable: physical.pickupable
-                        == crate::content::ReferenceItemField::Known(true),
-                    door: false,
-                })
-            },
-        )
-        .map_err(debug)?;
-        let cells = world
-            .movement_cells(deps.room.movement_cells())
-            .map_err(debug)?;
-        let pin = ChannelContentPin::from_activation(
-            deps.admitted.world_id,
-            1,
-            generation.identity().server_artifact_digest(),
-            generation.identity().client_artifact_digest(),
-            activation.frame_binding().digest(),
-            world.map_revision_digest(),
-            (7, 0, 7),
-        );
-        sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
-        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
-            .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(generation.identity().server_artifact_digest().as_slice())
-            .bind(generation.identity().client_artifact_digest().as_slice()).bind(activation.frame_binding().digest().as_slice()).execute(&h.pool).await?;
-        // Initialize epoch zero from the same issued generation, before seeding value.
-        // The cyclopedia seed uses placeholder digests and cannot precede this activation.
-        sqlx::query("SELECT game_world_reset_initialize(encode($1,'hex')::uuid,$2,$3,$4,$5,$6,'TIBIA_SERVER_SAVE_BERLIN_06',1)")
-            .bind(id(42).as_slice()).bind(world.base().digest().as_slice())
-            .bind("client-e2e-bundle")
-            .bind(generation.identity().server_artifact_digest().as_slice())
-            .bind(generation.identity().client_artifact_digest().as_slice())
-            .bind(activation.frame_binding().digest().as_slice()).execute(&h.pool).await?;
-        seed_values(&h).await?;
-        let mut runtime = ChannelRuntimeV1::from_committed_assignment(
-            deps.admitted.world_id,
-            deps.admitted.channel_id,
-            crate::foundation::NodeId::decode(&id(1)).map_err(debug)?,
-            1,
-            1,
-            1,
-            "runtime-scope-assignment:1",
-            4,
-            pin,
-        )
-        .map_err(debug)?;
-        if matches!(case, Case::Hireling) {
-            deps.actor =
-                super::hireling::prepare(h.pool.clone(), &mut runtime, deps.admitted).await?;
-        } else {
-            let reservation = runtime
-                .reserve_fresh_session(deps.admitted.game_session_id)
-                .map_err(debug)?;
-            deps.actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
-            runtime
-                .initialize_pinned_test_position(
-                    deps.actor,
-                    MovementLocalPosition {
-                        x: 7,
-                        y: 0,
-                        floor: 7,
-                    },
-                )
-                .map_err(debug)?;
-        }
-        deps.runtime = tokio::sync::Mutex::new(runtime);
-        let mut owner = deps.owner(&h, &authority);
-        owner.active_generation = Some(generation);
-        owner.movement_cells = (&cells).into();
-        if !matches!(case, Case::Hireling) {
-            deps.initialize(&owner).await;
-        }
-        let current =
-            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
-                .current_session_at(deps.admitted.game_session_id)
-                .await?
-                .0;
-        let mut admitted = deps.admitted;
-        admitted.runtime_actor = Some(deps.actor);
-        admitted.first_entry = FirstEntryOutcome::Positioned;
-        admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
-        sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&h.pool).await?;
-        if matches!(case, Case::Store) {
-            owner.store = Some(super::super::store_fixtures::platform(admitted.world_id.as_bytes()));
-        }
-        let mut offers = owner.offered_capabilities().to_vec();
-        offers =
-            crate::gameplay_transport::daily_boost::offered(&offers, owner.daily_boost_available());
-        let capability = match case {
-            Case::BrowseField => 230,
-            Case::DailyBoost => 151,
-            Case::DepotSearch => 153,
-            Case::Hireling => 165,
-            Case::HotkeyEquip | Case::HotkeyEquipLeatherHelmet => {
-                wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1
-            }
-            Case::HotkeyEquipOpenPvp => {
-                wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1
-            }
-            Case::ItemForge => 152,
-            Case::Store => 154,
-        };
-        // Use the registry's real prerequisite closure; never manufacture an offer.
-        let mut supported = vec![capability];
-        let mut at = 0;
-        while at < supported.len() {
-            if let Some(offer) = offers.iter().find(|offer| offer.id == supported[at]) {
-                for required in offer.requires {
-                    if !supported.contains(required) {
-                        supported.push(*required);
-                    }
-                }
-            }
-            at += 1;
-        }
-        supported.sort_unstable();
-        admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(&offers, &supported).ok_or("selection")?;
-        // Store deliberately stops here until production composition offers it.
-        assert!(
-            admitted
-                .continuity
-                .selected_capabilities
-                .contains(capability),
-            "{case:?} is not offered by composed server"
-        );
-        match case {
-            Case::BrowseField => super::browse_field::exercise(&h, &owner, &mut admitted).await?,
-            Case::DailyBoost => super::daily_boost::exercise(&h, &owner, &mut admitted).await?,
-            Case::DepotSearch => super::depot_search::exercise(&h, &owner, &mut admitted).await?,
-            Case::Hireling => super::hireling::exercise(&h, &owner, &mut admitted).await?,
-            Case::HotkeyEquip => super::hotkey_equip::exercise(&h, &owner, &mut admitted).await?,
-            Case::HotkeyEquipLeatherHelmet => {
-                super::hotkey_equip::exercise_leather_helmet(&h, &owner, admitted).await?;
-            }
-            Case::HotkeyEquipOpenPvp => {
-                super::hotkey_equip::exercise_open_pvp(&h, &owner, admitted).await?;
-            }
-            Case::ItemForge => super::item_forge::exercise(&h, &owner, &mut admitted).await?,
-            Case::Store => super::store::exercise(&h, &owner, &mut admitted).await?,
-        }
-        drop(owner);
-        drop(authority);
-        drop(seal);
-        h.cleanup().await
+// Some shards carry no client-runtime cases.
+#[allow(dead_code)]
+pub(super) async fn play<T>(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    drive: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult<T>,
+) -> TestResult<T> {
+    join(owner, admitted, false, false, async move |result| {
+        drive(result?).await
     })
+    .await
 }
 
-// Value preconditions from the cyclopedia fixture, without its unrelated reset epoch.
-async fn seed_values(h: &Harness) -> TestResult {
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
-        .execute(&mut *tx)
-        .await?;
-    let uuid = |n| crate::durability::item_fee_burn::test_support::uuid(n);
-    let seed = format!(
-        "INSERT INTO game_account_bank_operations(operation_occurrence_id,transaction_id,event_id,kind,request_binding,acting_character_id,account_id,world_id,channel_id,runtime_scope_ownership_generation,amount,outcome,occurred_at,envelope_sha256,committed_at,planned_platinum_item_instance_id,planned_gold_item_instance_id,backpack_item_instance_id) VALUES({}, {}, {},1,sha256('seed'),{},{},{},{},1,1000,0,1,sha256('seed'),0,{},{},{}); INSERT INTO game_account_bank_entries(entry_id,transaction_id,account_id,world_id,kind,amount,balance_before,balance_after,acting_character_id) VALUES({},{},{},{},1,1000,0,1000,{}); INSERT INTO game_account_bank_balances VALUES({},{},1000,{});",
-        uuid(80),
-        uuid(81),
-        uuid(82),
-        uuid(41),
-        uuid(40),
-        uuid(42),
-        uuid(43),
-        uuid(83),
-        uuid(84),
-        uuid(70),
-        uuid(85),
-        uuid(81),
-        uuid(40),
-        uuid(42),
-        uuid(41),
-        uuid(40),
-        uuid(42),
-        uuid(85)
+// Some shards carry no first-entry cases.
+#[allow(dead_code)]
+pub(super) async fn refused_join(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    join(owner, admitted, true, false, async |result| {
+        assert!(matches!(
+            result,
+            Err(oteryn_session::SessionError::ServerProtocolError { code, .. })
+                if code == wire::FoundationProtocolError::SessionJoinUnavailable.code()
+        ));
+        Ok(())
+    })
+    .await
+}
+
+// The ADD cases offer exactly the capabilities selected by their fixtures.
+#[allow(dead_code)]
+pub(super) async fn play_selected<T>(
+    owner: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    drive: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult<T>,
+) -> TestResult<T> {
+    join_selected(owner, admitted, async move |result| drive(result?).await).await
+}
+
+#[allow(dead_code)]
+pub(super) async fn join_selected<T>(
+    owner: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    drive: impl AsyncFnOnce(
+        Result<oteryn_session::Session<tokio::io::DuplexStream>, oteryn_session::SessionError>,
+    ) -> TestResult<T>,
+) -> TestResult<T> {
+    join(owner, admitted, false, true, drive).await
+}
+
+async fn join<T>(
+    owner: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    refused: bool,
+    selected_only: bool,
+    drive: impl AsyncFnOnce(
+        Result<oteryn_session::Session<tokio::io::DuplexStream>, oteryn_session::SessionError>,
+    ) -> TestResult<T>,
+) -> TestResult<T> {
+    use crate::gameplay_transport::{
+        connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted, serve_admitted_by},
+        tcp_tls::{read_frame, write_frame},
+    };
+    use oteryn_session::{Admission, CLIENT_SUPPORTED_CAPABILITIES, Session};
+    use std::time::Duration;
+
+    let (mut server, client) = tokio::io::duplex(1 << 20);
+    let continuity = admitted.continuity;
+    let serving = async {
+        // The fixture has already acquired the PostgreSQL controller. Only bootstrap
+        // acceptance is supplied here. Dispatch writes every snapshot and gameplay frame.
+        let bootstrap = read_frame(&mut server).await?;
+        assert_eq!(
+            wire::decode_wire_envelope(&bootstrap)?.message_type(),
+            wire::MessageType::ClientBootstrap
+        );
+        let acceptance = wire::encode_server_accepted(&wire::ServerAcceptedValue {
+            game_session_id: admitted.game_session_id,
+            world_id: admitted.world_id,
+            channel_id: admitted.channel_id,
+            connection_generation: continuity.connection_generation,
+            current_server_sequence: continuity.server_sequence,
+            next_command_id: continuity.next_command_id,
+            schema_revision: 1,
+            selected_capabilities: continuity.selected_capabilities.as_slice(),
+        })
+        .map_err(debug)?;
+        write_frame(&mut server, &acceptance).await?;
+        let end = if refused {
+            Box::pin(serve_admitted_by(
+                &mut server,
+                admitted,
+                owner,
+                IDLE_LIVENESS,
+                Some(tokio::time::Instant::now() + Duration::from_secs(10)),
+            ))
+            .await
+        } else {
+            serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await
+        };
+        assert!(
+            matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+            "{end:?}"
+        );
+        Ok::<(), Box<dyn std::error::Error>>(())
+    };
+    let driving = async {
+        let session = Session::admit(
+            client,
+            Admission {
+                appearance_items: None,
+                schema_revision: 1,
+                character_id: wire::CharacterId::decode(
+                    &admitted
+                        .item_fence
+                        .map_or_else(|| id(41), |fence| *fence.character_id.as_bytes()),
+                )
+                .map_err(debug)?,
+                admission_material: if selected_only { b"client-e2e" } else { b"client e2e fixture" },
+                client_build_id: "client-e2e",
+                supported_capabilities: if selected_only { continuity.selected_capabilities.as_slice() } else { CLIENT_SUPPORTED_CAPABILITIES },
+                deadline: Duration::from_secs(10),
+            },
+        )
+        .await;
+        drive(session).await
+    };
+    let timeout = Duration::from_secs(if selected_only { 30 } else { 45 });
+    tokio::time::timeout(timeout, async {
+        let (result, ()) = tokio::try_join!(Box::pin(driving), Box::pin(serving))?;
+        Ok(result)
+    })
+    .await?
+}
+
+// Some client-runtime shards only exercise synchronous command results.
+#[allow(dead_code)]
+pub(super) async fn wait_for(
+    session: &mut oteryn_session::Session<tokio::io::DuplexStream>,
+    ready: impl Fn(&oteryn_session::Session<tokio::io::DuplexStream>) -> bool,
+) -> TestResult {
+    use std::time::Duration;
+
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !ready(session) {
+            session.service_liveness(Duration::from_millis(20)).await?;
+        }
+        Ok(())
+    })
+    .await?
+}
+
+// Some shards carry no combat cases.
+#[allow(dead_code)]
+pub(super) async fn target(
+    client: &mut oteryn_session::Session<tokio::io::DuplexStream>,
+    target: oteryn_session::EntityRef,
+) -> TestResult {
+    use oteryn_client_runtime::{
+        combat::{CombatCommand, CombatReport, run_combat},
+        spell::SpellFeedback,
+    };
+    use oteryn_session::AttackIntentDisposition;
+
+    assert!(
+        client
+            .world_entities()
+            .is_some_and(|entities| entities.get(&target).is_some())
     );
-    sqlx::raw_sql(sqlx::AssertSqlSafe(seed))
-        .execute(&mut *tx)
-        .await?;
-    let seed = format!(
-        "{}{} INSERT INTO game_item_container_slots(character_id,item_instance_id,world_id,placed_transaction_id) VALUES({},{},{},{}); INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id) VALUES({},{},{},{},1,{});",
-        crate::durability::item_fee_burn::test_support::item(
-            70,
-            "oteryn:item.tibia.i2854",
-            "definition-r1",
-            1
-        ),
-        crate::durability::item_fee_burn::test_support::item(
-            72,
-            "oteryn:item.tibia.i3031",
-            "definition-r1",
-            5
-        ),
-        uuid(41),
-        uuid(70),
-        uuid(42),
-        uuid(74),
-        uuid(41),
-        uuid(70),
-        uuid(72),
-        uuid(42),
-        uuid(75)
+    let mut feedback = SpellFeedback::default();
+    let stale = oteryn_session::EntityRef {
+        generation: target.generation + 1,
+        ..target
+    };
+    let refused = run_combat(client, &mut feedback, CombatCommand::Attack(stale)).await?;
+    assert_eq!(
+        refused,
+        CombatReport::Attack(AttackIntentDisposition::TargetNotVisible)
     );
-    sqlx::raw_sql(sqlx::AssertSqlSafe(seed))
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
+    assert_eq!(refused.text(), Some("Target not visible"));
+    assert_eq!(
+        client.combat_state().ok_or("initial combat state")?.target,
+        None
+    );
+    let accepted = run_combat(client, &mut feedback, CombatCommand::Attack(target)).await?;
+    assert_eq!(accepted.text(), Some("Attacking"));
+    assert_eq!(
+        client.combat_state().ok_or("selected combat state")?.target,
+        Some(target)
+    );
     Ok(())
 }
 
-/// Same envelope codec used by the session's gated_command path. The existing fixture
-/// drives serve_admitted over a duplex gameplay connection and decodes COMMAND_RESULT.
-pub(super) async fn exchange(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    command: u64,
-    kind: u32,
-    payload: &[u8],
-) -> TestResult<Vec<u8>> {
-    let (status, bytes) =
-        super::super::cyclopedia_fixtures::support::exchange(owner, admitted, command, kind, payload)
-            .await?;
-    assert!(
-        matches!(
-            status,
-            wire::CommandStatus::Accepted | wire::CommandStatus::DuplicateReplay
-        ),
-        "{kind}/{command}: {status:?}"
-    );
-    Ok(bytes)
+// Some shards carry no rune cases.
+#[allow(dead_code)]
+pub(super) async fn use_rune(
+    client: &mut oteryn_session::Session<tokio::io::DuplexStream>,
+    source: oteryn_session::ItemHandle,
+    target: oteryn_client_runtime::world_interaction::Target,
+    position: oteryn_session::ActorPosition,
+    raw_wire: bool,
+) -> TestResult<String> {
+    use oteryn_client_runtime::world_interaction::{Action, Command, Selection, send_framed};
+    Ok(send_framed(
+        client,
+        &Command {
+            target,
+            action: Action::UseOn(source),
+            selection: Some(Selection {
+                position,
+                binding: None,
+            }),
+        },
+        raw_wire,
+    )
+    .await?)
 }
 
-pub(super) async fn count(h: &Harness, sql: &'static str) -> TestResult<i64> {
-    Ok(sqlx::query_scalar(sql).fetch_one(&h.pool).await?)
-}
-
-/// Retain actual server events as well as replies (rather than inventing a client delta).
-pub(super) async fn events(
+// Some shards carry no player death cases.
+#[allow(dead_code)]
+pub(super) async fn lethal_hit(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
-    commands: &[(u64, u32, Vec<u8>)],
-) -> TestResult<Vec<Vec<u8>>> {
-    let mut input = Vec::new();
-    for (id, kind, payload) in commands {
-        let frame = wire::encode_client_command(
-            admitted.continuity.connection_generation,
-            &wire::ClientCommandValue {
-                command_id: *id,
-                command_type: *kind,
-                payload,
-            },
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("death target")?;
+    let runtime = owner.runtime.lock().await;
+    let mut states = owner.states.spell_states.lock().await;
+    let hit = states
+        .apply_creature_damage_native(
+            &runtime,
+            actor,
+            admitted.game_session_id,
+            100_000,
+            crate::foundation::owner_timer::SemanticTimeMicros::from_micros(owner.owner_now().get()),
         )
-        .map_err(debug)?;
-        input.extend(u32::try_from(frame.len())?.to_be_bytes());
-        input.extend(frame);
-    }
-    let (end, output) = tokio::time::timeout(
-        std::time::Duration::from_secs(30),
-        super::super::weather_wire_fixtures::fixture_access::serve_input(owner, admitted, &input),
-    )
-    .await??;
-    assert!(end.contains("AdmittedThenDisconnected"), "{end}");
-    let mut at = 0;
-    let mut frames = Vec::new();
-    while at < output.len() {
-        let size =
-            u32::from_be_bytes(output.get(at..at + 4).ok_or("frame length")?.try_into()?) as usize;
-        at += 4;
-        frames.push(output.get(at..at + size).ok_or("truncated frame")?.to_vec());
-        at += size;
-    }
-    Ok(frames)
+        .ok_or("lethal creature hit")?;
+    assert_eq!(hit.damage.health_after, 0);
+    Ok(())
+}
+
+// Some shards carry no player death cases.
+#[allow(dead_code)]
+pub(super) async fn death_report(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult<oteryn_client_runtime::death_protection::DeathReport> {
+    use oteryn_client_runtime::raw_feature;
+    use oteryn_session::CommandStatus;
+
+    play(owner, admitted, async |mut client| {
+        let query = oteryn_client_ui::death_and_blessings::request_death_report();
+        let mut malformed = query.clone();
+        malformed.payload.push(1);
+        let refusal = raw_feature::send(&mut client, &malformed).await?;
+        assert_eq!(refusal.status, CommandStatus::Rejected);
+        assert!(refusal.payload.is_empty());
+
+        lethal_hit(owner, admitted).await?;
+        wait_for(&mut client, |client| {
+            client
+                .actor_vitals()
+                .is_some_and(|vitals| vitals.health == 0 && vitals.death_occurrence_id.is_some())
+        })
+        .await?;
+        let occurrence = client
+            .actor_vitals()
+            .and_then(|vitals| vitals.death_occurrence_id)
+            .ok_or("lethal occurrence")?;
+        let accepted = raw_feature::send(&mut client, &query).await?;
+        assert_eq!(accepted.status, CommandStatus::Accepted);
+        let (reply, _) = oteryn_client_ui::death_outcome::decode(&accepted.payload, false)
+            .ok_or("client death report")?;
+        let report = reply.0.ok_or("committed death report")?;
+        assert_eq!(report.protection.occurrence, occurrence);
+        Ok(report)
+    })
+    .await
+}
+
+// Hunting stamina uses the shared party kill fixture.
+pub(super) async fn stamina_page(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    expected: u16,
+) -> TestResult {
+    use oteryn_client_runtime::{cyclopedia_character::CharacterTab, raw_feature};
+    use oteryn_client_ui::cyclopedia_character::{
+        CyclopediaCharacterPanel, Intent, apply_result, request,
+    };
+    use oteryn_session::CommandStatus;
+
+    play(owner, admitted, async move |mut client| {
+        let mut panel = CyclopediaCharacterPanel {
+            selected: true,
+            ..CyclopediaCharacterPanel::default()
+        };
+        let tab = Intent::SelectTab(CharacterTab::GeneralStats);
+        let command = request(&mut panel, tab).ok_or("General Stats refresh")?;
+        let result = raw_feature::send(&mut client, &command).await?;
+        assert_eq!(result.status, CommandStatus::Accepted);
+        assert!(apply_result(&mut panel, &result));
+        assert_eq!(
+            panel.general.ok_or("client stamina")?.stamina_minutes,
+            expected
+        );
+
+        let mut malformed = request(&mut panel, tab).ok_or("second General Stats refresh")?;
+        malformed.payload.push(0xff);
+        let result = raw_feature::send(&mut client, &malformed).await?;
+        assert_eq!(result.status, CommandStatus::Rejected);
+        assert!(!apply_result(&mut panel, &result));
+        assert!(panel.feedback.is_some());
+        Ok(())
+    })
+    .await
 }

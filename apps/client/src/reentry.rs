@@ -48,17 +48,31 @@ pub struct Reentry {
     attempt_cancellation: Option<CancellationToken>,
     browser_delivery: Arc<crate::native_entry::BrowserEpoch>,
     progress: Option<tokio::sync::watch::Receiver<Option<AdmissionWait>>>,
+    world_info: Option<tokio::sync::watch::Receiver<Option<String>>>,
     waiting: Option<(AdmissionWait, QueueWait)>,
     last_wait_text: Option<String>,
     pending: Option<Receiver<Result<AdmittedSession, GameplayEntryError>>>,
     revocations: Vec<device::Revocation>,
+    admitted_target: Option<crate::character_selection::TopologySelection>,
     training_completion: Option<Box<dyn Fn() -> bool + Send>>,
+    #[cfg(bevy_shell)]
+    training_roster: Vec<crate::character_selection::CharacterRow>,
+    #[cfg(bevy_shell)]
+    training_preselect: String,
 }
 
 impl Reentry {
     /// Whether native admission is pending, including a queued training character.
     pub fn is_entering(&self) -> bool {
         self.state == EntryState::Entering
+    }
+
+    #[cfg(all(target_os = "linux", bevy_shell))]
+    pub(crate) fn take_storage_notice(&self) -> bool {
+        self.client
+            .native_login
+            .as_ref()
+            .is_some_and(|config| config.device_sessions.take_storage_notice())
     }
 
     pub fn take_bulletin(&mut self) -> Option<String> {
@@ -72,10 +86,16 @@ impl Reentry {
             attempt_cancellation: None,
             browser_delivery: Arc::default(),
             progress: None,
+            world_info: None,
             waiting: None,
             last_wait_text: None,
             pending: None,
             training_completion: None,
+            admitted_target: None,
+            #[cfg(bevy_shell)]
+            training_roster: Vec::new(),
+            #[cfg(bevy_shell)]
+            training_preselect: String::new(),
             revocations: Vec::new(),
         }
     }
@@ -152,6 +172,13 @@ impl Reentry {
         }
         let (progress, updates) = tokio::sync::watch::channel(None);
         self.progress = Some(updates);
+        let world_info = if cfg!(bevy_shell) {
+            let (sender, receiver) = tokio::sync::watch::channel(None);
+            self.world_info = Some(receiver);
+            Some(sender)
+        } else {
+            None
+        };
         self.waiting = None;
         self.last_wait_text = None;
         // Dropping the sender on a stopped runtime is handled as a public refusal by poll.
@@ -167,6 +194,7 @@ impl Reentry {
                             &config,
                             attempt_cancellation.clone(),
                             Some(progress),
+                            world_info,
                         )
                         .await
                     }
@@ -195,10 +223,15 @@ impl Reentry {
         let Some(config) = self.client.native_login.as_mut() else {
             return false;
         };
+        config.switch_world = self
+            .admitted_target
+            .as_ref()
+            .map(|target| target.world_id.clone());
         config.channel_switch = Some((character_id, channel_id));
         let started = self.request();
         if let Some(config) = self.client.native_login.as_mut() {
             config.channel_switch = None;
+            config.switch_world = None;
         }
         started
     }
@@ -216,6 +249,15 @@ impl Reentry {
             tr!("Cancelling sign-in…").to_owned()
         } else {
             let wait = (*self.progress.as_mut()?.borrow_and_update())?;
+            // Keep the queue and World information together in the login form.
+            // Admission and its retries continue independently of this presentation.
+            if self
+                .world_info
+                .as_ref()
+                .is_some_and(|info| info.has_changed().is_ok() && info.borrow().is_none())
+            {
+                return None;
+            }
             if self
                 .waiting
                 .as_ref()
@@ -241,6 +283,16 @@ impl Reentry {
         }
         self.last_wait_text = Some(text.clone());
         Some(text)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn world_info_text(&self) -> Option<String> {
+        self.world_info.as_ref()?.borrow().clone()
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn take_world_info(&mut self) -> Option<String> {
+        self.world_info.take()?.borrow().clone()
     }
 
     /// Both initial admission and subsequent admissions start play through this same path.
@@ -274,6 +326,7 @@ impl Reentry {
             .as_ref()
             .is_some_and(CancellationToken::is_cancelled)
         {
+            self.world_info = None;
             Err(GameplayEntryError::Rejected(
                 PublicClass::SessionUnavailable,
             ))
@@ -286,8 +339,24 @@ impl Reentry {
         self.last_wait_text = None;
         let result = result.and_then(|admitted| {
             let bulletin = admitted.bulletin().map(str::to_owned);
+            #[cfg(bevy_shell)]
+            {
+                self.training_preselect = admitted.character_id().to_owned();
+                self.training_roster = admitted.roster.clone();
+            }
+            let target = crate::character_selection::TopologySelection {
+                world_id: admitted.world_id().to_owned(),
+                channel_id: admitted.channel_id().to_owned(),
+            };
             let details = project(&admitted);
             let (view, link) = self.client.start_play(admitted)?;
+            self.admitted_target = Some(target);
+            #[cfg(bevy_shell)]
+            if self.world_info_text().is_none()
+                && let Some(updates) = self.world_info.take()
+            {
+                let _ = self.client.runtime.spawn(link.receive_world_info(updates));
+            }
             self.bulletin = bulletin;
             Ok((view, link, details))
         });
@@ -307,6 +376,43 @@ impl Reentry {
         }
         self.state.finish(result.is_ok());
         Some(result)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn training_roster(&self) -> (&[crate::character_selection::CharacterRow], &str) {
+        (&self.training_roster, &self.training_preselect)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn accepts_training_batch(
+        &self,
+        batch: &[crate::character_selection::TrainingSelection],
+    ) -> bool {
+        self.state == EntryState::Playing
+            && self.admitted_target.as_ref().is_some_and(|target| {
+                crate::character_selection::TrainingQueue::valid_batch(
+                    &self.training_roster,
+                    batch,
+                    target,
+                )
+            })
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn start_statue_batch(
+        &mut self,
+        batch: Vec<crate::character_selection::TrainingSelection>,
+    ) -> bool {
+        let Some(target) = self.admitted_target.clone() else {
+            return false;
+        };
+        self.state == EntryState::Offline
+            && self.client.native_login.as_ref().is_some_and(|config| {
+                config
+                    .training_queue
+                    .enqueue(&self.training_roster, batch, target)
+            })
+            && self.request()
     }
 
     pub fn leave_play(&mut self) {

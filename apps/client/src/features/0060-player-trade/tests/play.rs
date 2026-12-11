@@ -50,8 +50,9 @@ impl Stepper for Peer {
             status: CommandStatus::Accepted,
             result: player_trade::decode_result(&player_trade::ResultCode::Accepted.payload())
                 .map_err(|_| SessionError::SessionUnusable)?,
-            state: player_trade::decode_state(&encoded)
-                .map_err(|_| SessionError::SessionUnusable)?,
+            state: Some(
+                player_trade::decode_state(&encoded).map_err(|_| SessionError::SessionUnusable)?,
+            ),
         })
     }
     async fn serve(&mut self, d: Duration) -> Result<(), SessionError> {

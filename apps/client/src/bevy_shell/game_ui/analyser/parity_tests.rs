@@ -257,16 +257,16 @@ fn boss_cooldown_controls_filter_sort_and_open_the_selected_boss() -> TestResult
     click_caption(&mut app, "Sort by name")?;
     app.update();
     let text = report(&mut app)?;
-    assert!(text.find("a:a:").ok_or("a")? < text.find("b:b:").ok_or("b")?);
+    assert!(text.find("A:").ok_or("a")? < text.find("B:").ok_or("b")?);
     click_caption(&mut app, "Sort by cooldown")?;
     app.update();
     let text = report(&mut app)?;
-    assert!(text.find("b:b:").ok_or("b")? < text.find("a:a:").ok_or("a")?);
+    assert!(text.find("B:").ok_or("b")? < text.find("A:").ok_or("a")?);
     tracker_item(&mut app, "B:B")?;
     click_caption(&mut app, "Search bosses")?;
     app.update();
-    assert!(!report(&mut app)?.contains("a:a:"));
-    click_caption(&mut app, "Bosstiary: b:b")?;
+    assert!(!report(&mut app)?.contains("A:"));
+    click_caption(&mut app, "Bosstiary: B")?;
     let owner = app.world().non_send::<HostOwner>();
     assert!(owner.settings.preferences.panel_visible("bosstiary"));
     assert_eq!(
@@ -276,8 +276,9 @@ fn boss_cooldown_controls_filter_sort_and_open_the_selected_boss() -> TestResult
             .ok_or("play")?
             .link
             .boss_encounter_panel()
-            .browser_search,
-        "b:b"
+            .tracker_target
+            .as_deref(),
+        Some("b:b")
     );
     Ok(())
 }
@@ -306,7 +307,7 @@ fn drop_value_threshold_tracks_new_confirmed_currency_at_the_boundary() -> TestR
             coin_worth: if item_type == 202 { 100 } else { 0 },
         })
         .collect::<Vec<_>>();
-    outbox.bevy_analyser_catalogue_result(&oteryn_session::GatedCommandResult {
+    outbox.analyser_catalogue_result(&oteryn_session::GatedCommandResult {
         command_id: 1,
         server_sequence: 2,
         status: oteryn_session::CommandStatus::Accepted,
@@ -619,7 +620,7 @@ fn refused_analyser_catalogue_page_retries_the_same_observed_items() -> TestResu
         })
     };
     let payload = take_query(&mut app).ok_or("first query")?;
-    outbox.bevy_analyser_catalogue_result(&oteryn_session::GatedCommandResult {
+    outbox.analyser_catalogue_result(&oteryn_session::GatedCommandResult {
         command_id: 1,
         server_sequence: 3,
         status: oteryn_session::CommandStatus::Rejected,

@@ -1,7 +1,7 @@
-use tokio::io::AsyncReadExt;
-use tokio::io::AsyncWriteExt;
 use super::*;
 use crate::foundation::{MessageType, decode_wire_envelope};
+use tokio::io::AsyncReadExt;
+use tokio::io::AsyncWriteExt;
 
 pub(super) const TRANSFER_TEST_HOUSE: &str = "oteryn:content.house.admiral_s_avenue_1";
 
@@ -15,11 +15,19 @@ pub(super) async fn prepare_owned_session(h: &Harness) -> TestResult {
 pub(super) async fn prepare_owned_session_request(
     h: &Harness,
 ) -> TestResult<crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1> {
+    prepare_owned_session_on(&h.root, &h.node, &h.pool).await
+}
+
+pub(super) async fn prepare_owned_session_on(
+    root: &crate::durability::DurabilityRoot,
+    node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+    pool: &sqlx::PgPool,
+) -> TestResult<crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1> {
     use crate::durability::admission_authority_guards::AdmissionGuardStore;
     use crate::foundation::admission_authority_publication::*;
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
-            .fetch_one(&h.pool)
+            .fetch_one(pool)
             .await?;
     let mut source = super::fresh_fixture::fresh::Source::new(now)?;
     for row in &mut source.rows {
@@ -39,9 +47,9 @@ pub(super) async fn prepare_owned_session_request(
     runtime
         .rows
         .retain(|r| matches!(r.key, AdmissionAuthorityGuardKeyV1::Runtime(_)));
-    h.root
+    root
         .publish_runtime_readiness(
-            &h.node,
+            node,
             &AdmissionAuthorityPublicationV1::prepare(&runtime, now).map_err(debug)?,
         )
         .await
@@ -53,12 +61,12 @@ pub(super) async fn prepare_owned_session_request(
         .filter(|r| !matches!(r.key, AdmissionAuthorityGuardKeyV1::Runtime(_)))
         .cloned()
         .collect();
-    AdmissionGuardStore::from_root(h.root.clone())
+    AdmissionGuardStore::from_root(root.clone())
         .publish(&AdmissionAuthorityPublicationV1::prepare(&claims, now).map_err(debug)?)
         .await
         .map_err(debug)?;
     let request = source.request()?;
-    let outcome = FreshAdmissionStore::from_root(h.root.clone())
+    let outcome = FreshAdmissionStore::from_root(root.clone())
         .commit(&request)
         .await
         .map_err(debug)?;
@@ -78,7 +86,10 @@ pub(super) async fn create_other_house_owner(
     use crate::gameplay_transport::canonical_uuid;
 
     let account = canonical_uuid(&id(120));
-    evidence.refresh_account(&h.root, &h.node, &account).await.map_err(debug)?;
+    evidence
+        .refresh_account(&h.root, &h.node, &account)
+        .await
+        .map_err(debug)?;
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&h.pool)
@@ -107,11 +118,16 @@ pub(super) async fn create_other_house_owner(
     });
     let intent = bootstrap::decode_producer_response(&serde_json::to_vec(&source)?, operation)
         .map_err(debug)?;
-    let created = h.root.bootstrap_character(authority, &h.node, &intent).await.map_err(debug)?;
+    let created = h
+        .root
+        .bootstrap_character(authority, &h.node, &intent)
+        .await
+        .map_err(debug)?;
     Ok(*created.character_id.as_bytes())
 }
 
 pub(super) struct RecoverySource {
+    pub(super) deny_recovery: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub(super) clock: std::sync::Arc<std::sync::atomic::AtomicU64>,
     pub(super) evidence: crate::gameplay_transport::fresh_evidence::FreshEvidenceSource,
     task: tokio::task::JoinHandle<()>,
@@ -124,11 +140,38 @@ impl Drop for RecoverySource {
 }
 
 impl RecoverySource {
-    pub(super) fn stop_peer(&self) { self.task.abort(); }
+    pub(super) fn stop_peer(&self) {
+        self.task.abort();
+    }
     pub(super) async fn start(h: &Harness) -> TestResult<Self> {
         Self::start_at(h, None).await
     }
     pub(super) async fn start_at(h: &Harness, fixed_now: Option<u64>) -> TestResult<Self> {
+        Self::start_on(&h.root, &h.node, fixed_now).await
+    }
+
+    pub(super) async fn start_on(
+        root: &crate::durability::DurabilityRoot,
+        node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+        fixed_now: Option<u64>,
+    ) -> TestResult<Self> {
+        Self::start_on_with_recovery_account_pause(root, node, fixed_now, None).await
+    }
+
+    pub(super) async fn start_with_recovery_account_pause(
+        h: &Harness,
+        fixed_now: Option<u64>,
+        pause: Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>,
+    ) -> TestResult<Self> {
+        Self::start_on_with_recovery_account_pause(&h.root, &h.node, fixed_now, pause).await
+    }
+
+    async fn start_on_with_recovery_account_pause(
+        root: &crate::durability::DurabilityRoot,
+        node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
+        fixed_now: Option<u64>,
+        pause: Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>,
+    ) -> TestResult<Self> {
         use crate::durability::native_admission_source::{
             DescriptorRegistration, FreshStoreProvenance,
         };
@@ -159,19 +202,22 @@ impl RecoverySource {
             source_authority: "platform-test".into(),
             initialized_at: 1,
         };
-        h.root
+        root
             .record_native_source_descriptor_issuance(
                 "platform-test",
                 registration.clone(),
                 Some(provenance.clone()),
             )
             .await?;
-        h.root
-            .initialize_native_admission_source(&h.node, provenance, registration)
+        root
+            .initialize_native_admission_source(node, provenance, registration)
             .await?;
         let clock = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(fixed_now.unwrap_or(0)));
         let peer_clock = clock.clone();
+        let deny_recovery = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let peer_denial = deny_recovery.clone();
         let task = tokio::spawn(async move {
+            let mut pause = pause;
             let mut revision = 1_u64;
             loop {
                 let Ok((socket, _)) = listener.accept().await else {
@@ -206,8 +252,16 @@ impl RecoverySource {
                 let Ok(input) = serde_json::from_slice::<serde_json::Value>(&body) else {
                     return;
                 };
+                if input["operation"].as_str() == Some("ReadRecoveryAccountSecurityV2")
+                    && let Some(pause) = pause.take()
+                {
+                    pause.0.notify_one();
+                    pause.1.notified().await;
+                }
                 let fixed = peer_clock.load(std::sync::atomic::Ordering::SeqCst);
-                let now = if fixed != 0 { fixed } else {
+                let now = if fixed != 0 {
+                    fixed
+                } else {
                     std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
                         .map(|v| v.as_secs())
@@ -230,7 +284,9 @@ impl RecoverySource {
                         "fresh_admission"
                     }
                     .into();
-                    reply["allowed"] = true.into();
+                    reply["allowed"] = (!(recovery
+                        && peer_denial.load(std::sync::atomic::Ordering::SeqCst)))
+                    .into();
                     reply["minimum_valid_generation"] = "1".into();
                 } else {
                     use base64::Engine;
@@ -281,6 +337,7 @@ impl RecoverySource {
             }
         });
         Ok(Self {
+            deny_recovery,
             clock,
             evidence: crate::gameplay_transport::fresh_evidence::FreshEvidenceSource::new(
                 descriptor,
@@ -322,6 +379,15 @@ impl RecoverySource {
         account: [u8; 16],
         character: [u8; 16],
     ) -> TestResult<String> {
+        Self::fresh_token_for_generation(nonce, account, character, 1)
+    }
+
+    pub(super) fn fresh_token_for_generation(
+        nonce: u8,
+        account: [u8; 16],
+        character: [u8; 16],
+        generation: u64,
+    ) -> TestResult<String> {
         use base64::Engine;
         use ed25519_dalek::Signer;
         let now = std::time::SystemTime::now()
@@ -341,7 +407,7 @@ impl RecoverySource {
             "world_id":"2a020304-0506-7008-800a-0b0c0d0e0f2a",
             "channel_id":"2b020304-0506-7008-800a-0b0c0d0e0f2b",
             "account_security_generation":"1", "route_revision":"route-1",
-            "runtime_observation_revision":"runtime-1", "scope_ownership_generation":"1",
+            "runtime_observation_revision":"runtime-1", "scope_ownership_generation":generation.to_string(),
             "protocol_major":1, "transport_profile":1, "ruleset_revision":"ruleset-1",
             "content_revision":"content-1", "map_revision":"map-1",
             "world_policy_revision":"policy-1", "offer_revision":"offer-1"
@@ -397,6 +463,31 @@ pub(super) async fn resume_same_session(
     Ok(admitted)
 }
 
+/// Verify the resident stayed on the production ENTRY destination.
+pub(super) async fn assert_on_house_entry_threshold(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("House resident")?;
+    let state = owner
+        .runtime
+        .lock()
+        .await
+        .house_actor_state(actor, admitted.game_session_id)
+        .map_err(debug)?;
+    assert_eq!((state.position.x, state.position.y, state.position.floor), (32309, 32804, 7));
+    let cells = owner.movement_cells();
+    assert_eq!(
+        cells.index().lookup(
+            cells.scope(),
+            crate::content::LogicalCell { x: 32309, y: 32804, z: 7 },
+        ),
+        Ok(crate::content::CollisionClass::Blocked),
+        "the real entry threshold must be closed to normal movement"
+    );
+    Ok(())
+}
+
 pub(super) struct RecoveryIdentifiers(pub(super) u8);
 impl crate::gameplay_transport::connection::ConnectionIdentifiers for RecoveryIdentifiers {
     fn game_session_id(&self) -> Option<crate::foundation::GameSessionId> {
@@ -426,16 +517,19 @@ pub(super) fn bytes(out: &mut Vec<u8>, tag: u8, value: &[u8]) {
     out.extend_from_slice(value);
 }
 
-pub(super) async fn prepare_transfer_scene(h: &Harness) -> TestResult<(
+pub(super) async fn prepare_transfer_scene(
+    h: &Harness,
+) -> TestResult<(
     crate::content::ContentActivationController,
     crate::content::NativeEntryMovementCells,
     Dependencies,
 )> {
     let base = Dependencies::new()?;
-    let (controller, native_pin) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
-        base.admitted.world_id,
-        "content-1",
-    )?;
+    let (controller, native_pin) =
+        super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+            base.admitted.world_id,
+            "content-1",
+        )?;
     let room = native_pin.qualified_room().clone();
     let world = transfer_bundle(base.admitted.world_id, base.admitted.channel_id)?;
     let cells = world.movement_cells(room.movement_cells()).map_err(debug)?;
@@ -484,7 +578,8 @@ pub(super) async fn initialize_transfer_source_for_owner(
     house_owner: [u8; 16],
 ) -> TestResult<AdmittedSession> {
     use crate::durability::house_scope_handoff::{
-        HouseId, HouseScopeAssignmentCommand, HouseScopeAssignmentOutcome, HouseScopeAssignmentRequest,
+        HouseId, HouseScopeAssignmentCommand, HouseScopeAssignmentOutcome,
+        HouseScopeAssignmentRequest,
     };
     use crate::durability::runtime_scope_assignment::{ControlActor, OperationKey};
     use crate::foundation::MovementLocalPosition;
@@ -492,6 +587,9 @@ pub(super) async fn initialize_transfer_source_for_owner(
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
     deps.initialize(owner).await;
+    let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
+        .current_session_at(deps.admitted.game_session_id)
+        .await?;
     {
         let mut runtime = owner.runtime.lock().await;
         runtime
@@ -508,11 +606,7 @@ pub(super) async fn initialize_transfer_source_for_owner(
             .bind_attacker_lease(
                 deps.actor,
                 deps.admitted.game_session_id,
-                crate::foundation::CharacterLease::new(
-                    crate::foundation::CharacterId::decode(&id(41)).map_err(debug)?,
-                    2,
-                )
-                .map_err(debug)?,
+                current.current_character_lease(),
             )
             .map_err(debug)?;
     }
@@ -532,7 +626,8 @@ pub(super) async fn initialize_transfer_source_for_owner(
                 actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
                 actor_role: "oteryn_test_admin".into(),
                 command: HouseScopeAssignmentCommand::Assign {
-                    house: HouseId::new(deps.admitted.world_id, TRANSFER_TEST_HOUSE).ok_or("house")?,
+                    house: HouseId::new(deps.admitted.world_id, TRANSFER_TEST_HOUSE)
+                        .ok_or("house")?,
                     target: h.node.fact()
                 }
             })
@@ -540,9 +635,6 @@ pub(super) async fn initialize_transfer_source_for_owner(
             .map_err(debug)?,
         HouseScopeAssignmentOutcome::Committed(_)
     ));
-    let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
-        .current_session_at(deps.admitted.game_session_id)
-        .await?;
     let mut admitted = deps.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
     admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
@@ -588,6 +680,10 @@ fn transfer_bundle(
             tile.house = 3437;
             tile.items.last_mut().ok_or("door")?.attrs.door = Some(42);
         }
+        if tile.x == 7 {
+            tile.house = 3437;
+            tile.items.truncate(1);
+        }
         tile.x += 32303;
         tile.y += 32804;
     }
@@ -625,4 +721,81 @@ fn transfer_bundle(
         fixture::door_items,
     )
     .map_err(debug)
+}
+
+/// Let the first collision callback run while another owner holds runtime.
+pub(super) async fn with_contended_house_collision<T>(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    house: &str,
+    operation: impl std::future::Future<Output = T>,
+) -> TestResult<T> {
+    let mut blocker = h.pool.begin().await?;
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *blocker).await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:house-items:'||encode($1,'hex')::uuid::text||':'||$2,0))")
+        .bind(owner.world_id.as_bytes().as_slice()).bind(house)
+        .execute(&mut *blocker).await?;
+    let mut operation = std::pin::pin!(operation);
+    let waiting = async {
+        loop {
+            let blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid)))")
+                .bind(pid).fetch_one(&h.pool).await?;
+            if blocked {
+                return Ok::<_, sqlx::Error>(());
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    let limit = crate::durability::DB_PASS_DEADLINE;
+    tokio::select! {
+        _ = operation.as_mut() => return Err("operation ended before its House collision read".into()),
+        result = tokio::time::timeout(limit, waiting) => result??,
+    }
+    let runtime = owner.runtime.try_lock().map_err(debug)?;
+    blocker.rollback().await?;
+    let returned = async {
+        loop {
+            let returned = h.root.holder_return_notification();
+            if h.root.is_ready() {
+                break;
+            }
+            returned.await;
+        }
+    };
+    tokio::select! {
+        result = operation.as_mut() => return Ok(result),
+        result = tokio::time::timeout(limit, returned) => result?,
+    }
+    drop(runtime);
+    Ok(operation.await)
+}
+
+/// Force both a database collision retry and a contended native callback.
+pub(super) async fn with_contended_house_step<T>(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    house: &str,
+    operation: impl std::future::Future<Output = T>,
+) -> TestResult<T> {
+    let mut blocker = h.pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:house-items:'||encode($1,'hex')::uuid::text||':'||$2,0))")
+        .bind(owner.world_id.as_bytes().as_slice()).bind(house)
+        .execute(&mut *blocker).await?;
+    let signals = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+    let mut operation = std::pin::pin!(
+        crate::gameplay_transport::house_transfer::HOUSE_STEP_BUSY.scope(signals.clone(), operation)
+    );
+    let limit = crate::durability::DB_PASS_DEADLINE;
+    tokio::select! {
+        _ = operation.as_mut() => return Err("step ended before its database collision retry".into()),
+        result = tokio::time::timeout(limit, signals.0.notified()) => result?,
+    }
+    let runtime = owner.runtime.try_lock().map_err(debug)?;
+    blocker.rollback().await?;
+    tokio::select! {
+        _ = operation.as_mut() => return Err("step ended before checking the busy runtime".into()),
+        result = tokio::time::timeout(limit, signals.1.notified()) => result?,
+    }
+    drop(runtime);
+    Ok(operation.await)
 }

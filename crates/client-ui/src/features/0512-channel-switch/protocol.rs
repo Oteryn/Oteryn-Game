@@ -39,10 +39,16 @@ pub fn request_load(panel: &ChannelSwitchPanel) -> Option<FeatureCommand> {
 
 /// Takes the online counts; a Channel the server did not list shows "—".
 pub fn apply_load(panel: &mut ChannelSwitchPanel, result: &GatedCommandResult) {
-    let counts = (result.status == CommandStatus::Accepted)
-        .then(|| decode_load(&result.payload))
-        .flatten()
-        .unwrap_or_default();
+    let counts = match result.status {
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+            decode_load(&result.payload).ok_or("The server sent invalid channel population counts.")
+        }
+        _ => Err("The server refused to provide channel population counts."),
+    };
+    let counts = counts.unwrap_or_else(|message| {
+        panel.error.get_or_insert_with(|| message.to_owned());
+        Vec::new()
+    });
     for row in &mut panel.rows {
         row.online = counts
             .iter()
@@ -51,16 +57,23 @@ pub fn apply_load(panel: &mut ChannelSwitchPanel, result: &GatedCommandResult) {
     }
 }
 
-/// Takes the server's status; a refusal or an unreadable answer keeps the one shown before.
+/// Takes the server's status, clearing obsolete locks if the refresh fails.
 pub fn apply_status(panel: &mut ChannelSwitchPanel, result: &GatedCommandResult, now_ms: i64) {
     panel.pending = false;
-    match decode_status(&result.payload) {
-        Some(status) if result.status == CommandStatus::Accepted => {
-            panel.status = Some(status);
-            panel.status_at_ms = now_ms;
+    panel.status_at_ms = now_ms;
+    let status = match result.status {
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+            decode_status(&result.payload).ok_or("The server sent an invalid channel status reply.")
         }
-        _ => panel.error = Some(tr!("The server refused the channel change").to_owned()),
-    }
+        _ => Err("The server refused the channel status query."),
+    };
+    panel.status = match status {
+        Ok(status) => Some(status),
+        Err(message) => {
+            panel.error = Some(message.to_owned());
+            None
+        }
+    };
 }
 
 /// A click on a row: the current Channel, a full one or a running lock opens the error dialog,

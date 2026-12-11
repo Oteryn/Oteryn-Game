@@ -679,3 +679,37 @@ impl crate::play::Outbox {
         )]);
     }
 }
+
+#[cfg(bevy_shell)]
+impl crate::play::Outbox {
+    pub(crate) fn bevy_battle_filter_facts(
+        &self,
+        rows: &[oteryn_session::WorldSpatialEntity],
+        non_skull: oteryn_session::EntityRef,
+        party: oteryn_session::EntityRef,
+        guild: oteryn_session::EntityRef,
+        summon: oteryn_session::EntityRef,
+        unknown_guild: oteryn_session::EntityRef,
+    ) {
+        use oteryn_client_runtime::{cui3::battle_metadata::PlayerMetadata, party_skull::PartyIcon};
+        use oteryn_session::EntityKind;
+
+        let mut mailbox = crate::play::mailbox::lock(&self.0);
+        for row in rows.iter().filter(|row| row.kind == EntityKind::Player) {
+            mailbox.properties.party_skull.icons.push(PartyIcon {
+                entity: row.entity,
+                shield: if row.entity == party { 4 } else { 0 },
+                skull: u8::from(row.entity != non_skull),
+            });
+            mailbox.battle.metadata.values.insert(
+                row.entity,
+                PlayerMetadata {
+                    entity: row.entity,
+                    vocation: (row.entity == guild).then_some(4),
+                    same_guild: (row.entity != unknown_guild).then_some(row.entity == guild),
+                },
+            );
+        }
+        std::sync::Arc::make_mut(&mut mailbox.party_summons).insert(summon, party);
+    }
+}

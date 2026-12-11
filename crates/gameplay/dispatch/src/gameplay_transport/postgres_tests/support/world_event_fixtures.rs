@@ -30,6 +30,20 @@ pub(super) fn scenario_with_native_deaths(epochs: u64, creature: &'static str, a
 }
 
 pub(super) fn scenario_run(epochs: u64, seasonal: Option<&str>, consumers: bool, native_deaths: Option<(&'static str, bool)>) -> TestResult {
+    scenario_run_inner(epochs, seasonal, consumers, native_deaths, None)
+}
+
+pub(super) fn scenario_client(clock: &'static str, announcement: &'static str) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new().stack_size(256 << 20)
+        .spawn(move || scenario_run_inner(2, Some(clock), false, None, Some(announcement)).map_err(|error| error.to_string()))?
+        .join().map_err(|_| "world event client E2E panicked")??;
+    Ok(())
+}
+
+fn scenario_run_inner(epochs: u64, seasonal: Option<&str>, consumers: bool, native_deaths: Option<(&'static str, bool)>, client: Option<&str>) -> TestResult {
     run(async move |admin| {
         reset();
         let h =
@@ -139,8 +153,12 @@ pub(super) fn scenario_run(epochs: u64, seasonal: Option<&str>, consumers: bool,
         deps.room = room.clone();
         if consumers || native_deaths.is_some() {
             deps.combat_room = Some(room.clone());
-            // Native death cases retain whole cohorts before draining them; include the player.
-            let capacity = if native_deaths.is_some() { 16 } else { 3 };
+            // Ordinary rat deaths retain their actor slots until respawn. Include the player.
+            let capacity = if native_deaths.is_some() {
+                16
+            } else {
+                1 + usize::from(super::qworld_fixtures::consumers::RAT_COUNT)
+            };
             planned_world_reset_fixtures::reset_fixture::set_runtime_with_capacity(
                 &mut deps, world, channel, &pin, epochs + 1, capacity,
             )?;
@@ -201,6 +219,15 @@ pub(super) fn scenario_run(epochs: u64, seasonal: Option<&str>, consumers: bool,
         }
 
         if let Some((creature, active)) = native_deaths {
+            // The committed admission is the source of the wire and spell transport generation.
+            let current = owner.current_quest_fence(admitted.game_session_id).await
+                .map_err(|()| "native death session fence")?
+                .ok_or("native death live session")?;
+            admitted.item_fence = Some(current.item_fence());
+            admitted.continuity.connection_generation = current.connection_generation.get();
+            owner.states.spell_states.lock().await.replace_cooldown_transport(
+                actor, admitted.game_session_id, admitted.continuity.connection_generation,
+            );
             super::qworld_native_deaths_fixtures::exercise(&h, &mut owner, &mut admitted, creature, active).await?;
         }
         owner
@@ -223,6 +250,20 @@ pub(super) fn scenario_run(epochs: u64, seasonal: Option<&str>, consumers: bool,
         );
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(offered, &[6, 11, 53]).ok_or("capability 53")?;
+        if let Some(announcement) = client {
+            let mut stale = deps.owner(&h, &authority);
+            stale.active_generation = controller.active();
+            stale.reset_epoch = epochs + 1;
+            client_panel(&h, &stale, admitted, None).await?;
+            drop(stale);
+            assert_eq!(receipt_count(&h).await?, 0);
+            client_panel(&h, &owner, admitted, Some((epochs, announcement))).await?;
+            assert_eq!(receipt_count(&h).await?, 1);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let fresh = admitted;
 
         // Malformed query never reaches storage. A valid query commits its exact result.
@@ -271,6 +312,11 @@ pub(super) fn scenario_run(epochs: u64, seasonal: Option<&str>, consumers: bool,
         // The reconstructed fixture owner has no retained ingress. Start with fresh
         // admission continuity and reach the durable receipt IDs in stream order.
         admitted = fresh;
+        if native_deaths.is_some() {
+            restarted.states.spell_states.lock().await.replace_cooldown_transport(
+                actor, admitted.game_session_id, admitted.continuity.connection_generation,
+            );
+        }
         assert_eq!(
             exchange(&restarted, &mut admitted, &[(1, &[0])]).await?,
             [(CommandStatus::Rejected, Vec::new())]
@@ -329,11 +375,35 @@ pub(super) fn scenario_run(epochs: u64, seasonal: Option<&str>, consumers: bool,
                 }
                 _ => forged.item_fence = None,
             }
-            assert_eq!(
-                exchange(&negative, &mut forged, &[(1, &[])]).await?,
-                [(CommandStatus::Rejected, Vec::new())],
-                "negative fence {which} at epoch {epochs}"
-            );
+            if matches!(which, 0 | 4 | 5) {
+                // The connection rejects a controller whose generation or scope
+                // disagrees with the actor. Exercise the query's own refusal too.
+                assert_eq!(
+                    crate::gameplay_transport::world_event::query(
+                        &negative,
+                        crate::gameplay_transport::connection::UseCommand {
+                            game_session_id: forged.game_session_id,
+                            command_id: 1,
+                            item_fence: forged.item_fence,
+                        },
+                    )
+                    .await,
+                    Some(Err(())),
+                    "negative fence {which} at epoch {epochs}"
+                );
+                assert!(
+                    exchange_with_end(&negative, &mut forged, &[(1, &[])], true)
+                        .await?
+                        .is_empty(),
+                    "invalid controller {which} emitted a result at epoch {epochs}"
+                );
+            } else {
+                assert_eq!(
+                    exchange(&negative, &mut forged, &[(1, &[])]).await?,
+                    [(CommandStatus::Rejected, Vec::new())],
+                    "negative fence {which} at epoch {epochs}"
+                );
+            }
         }
         // Stale boot epoch and zero CommandId fail closed at their owning boundaries.
         let mut stale_boot = deps.owner(&h, &authority);
@@ -438,6 +508,42 @@ pub(super) fn scenario_run(epochs: u64, seasonal: Option<&str>, consumers: bool,
     })
 }
 
+async fn client_panel(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    expected: Option<(u64, &str)>,
+) -> TestResult {
+    use oteryn_client_ui::world_event::{WorldEventPanel, apply_result, panel_text, request};
+    use oteryn_dev_client::client_runtime::raw_feature;
+    super::source_boss_handoff_fixtures::with_client_peer(owner, admitted, async |mut peer| {
+        let mut panel = WorldEventPanel {
+            selected: peer.is_selected(wire::CAPABILITY_WORLD_EVENT_V1),
+            ..Default::default()
+        };
+        let command = request(&mut panel).ok_or("world event query")?;
+        let result = raw_feature::send(&mut peer, &command).await?;
+        apply_result(&mut panel, &result);
+        assert!(!panel.pending);
+        if let Some((epoch, announcement)) = expected {
+            assert_eq!(result.status, CommandStatus::Accepted);
+            let rendered = panel_text(&panel);
+            assert!(rendered.contains(&format!("Reset epoch: {epoch}")));
+            assert!(rendered.contains(announcement), "{rendered}");
+            let stored: Vec<u8> = sqlx::query_scalar("SELECT result FROM game_world_event_query_receipts")
+                .fetch_one(&h.pool).await?;
+            let durable = wire::decode_world_event_state(&stored).map_err(debug)?;
+            assert_eq!(panel.state, Some(durable));
+        } else {
+            assert_eq!(result.status, CommandStatus::Rejected);
+            assert_eq!(panel_text(&panel), "The server refused the world-event query");
+            assert!(panel.state.is_none());
+        }
+        Ok(())
+    }).await?;
+    Ok(())
+}
+
 async fn receipt_count(h: &Harness) -> TestResult<i64> {
     Ok(
         sqlx::query_scalar("SELECT count(*) FROM game_world_event_query_receipts")
@@ -450,6 +556,15 @@ async fn exchange(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     commands: &[(u64, &[u8])],
+) -> TestResult<Vec<(CommandStatus, Vec<u8>)>> {
+    exchange_with_end(owner, admitted, commands, false).await
+}
+
+async fn exchange_with_end(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    commands: &[(u64, &[u8])],
+    expect_control_loss: bool,
 ) -> TestResult<Vec<(CommandStatus, Vec<u8>)>> {
     let mut input = Vec::new();
     for (command_id, payload) in commands {
@@ -474,8 +589,17 @@ async fn exchange(
     )
     .await?;
     match end {
+        ConnectionEnd::AdmittedThenControlLost(current) if expect_control_loss => {
+            assert_eq!(
+                current.continuity.next_command_id,
+                admitted.continuity.next_command_id
+            );
+            *admitted = current;
+        }
         ConnectionEnd::AdmittedThenDisconnected(current)
-        | ConnectionEnd::AdmittedThenClosed(current, _) => *admitted = current,
+        | ConnectionEnd::AdmittedThenClosed(current, _) if !expect_control_loss => {
+            *admitted = current;
+        }
         other => return Err(format!("world event connection ended {other:?}").into()),
     }
     drop(server);

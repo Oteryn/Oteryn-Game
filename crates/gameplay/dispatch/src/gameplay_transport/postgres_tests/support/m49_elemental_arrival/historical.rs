@@ -57,7 +57,7 @@ pub(super) async fn seed(
         }),
     };
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("historical arrival lane")?;
     let receipt = owner

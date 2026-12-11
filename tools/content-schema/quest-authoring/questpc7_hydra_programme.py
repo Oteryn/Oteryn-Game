@@ -2,6 +2,8 @@
 import hashlib
 import json
 
+from quest_native_witness import source_shard_digest
+
 QUEST = 'oteryn:quest.hydra_egg_quest'
 TRACK = 'oteryn:quest-progress/questpc7/hydra/programme'
 KILLS = 'oteryn:quest-progress/questpc7/hydra/kills'
@@ -20,7 +22,7 @@ def build(root):
             if [(s['kind'],s['count']) for s in recipe['stages']] != [('explore',1),('kill',1),('use',1),('complete',1)]:
                 raise ValueError('QUESTPC7_HYDRA_RECIPE_DRIFT')
             region='content/world/placements/region-z03-x128-y127.b3'
-            sources=[f'canonical:{path.relative_to(root).as_posix()}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}',
+            sources=[f'canonical:{path.relative_to(root).as_posix()}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}',
                 f'{region}:1#(33004,32664,-3)/2:sha256:{hashlib.sha256((root/region).read_bytes()).hexdigest()}',
                 'tools/content-schema/quest-authoring/samples/wiki-source-all373/source-specs-373.json:149279']
             requirements={'min_level':0,'premium':True,'completed_quests':[]}

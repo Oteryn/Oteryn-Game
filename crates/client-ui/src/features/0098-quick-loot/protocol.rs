@@ -5,7 +5,9 @@ use oteryn_client_runtime::server_mechanic::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     LootAll,
+    Managed(super::DestinationEdit),
     Corpse([u8; 16]),
+    Item(oteryn_client_runtime::inventory::ItemHandle),
     Add {
         mode: QuickLootFilterMode,
         definition: u32,
@@ -23,6 +25,37 @@ pub enum Action {
         fallback: bool,
     },
 }
+
+impl Panel {
+    pub fn apply_stash_filter_edit(&mut self, definition: u32, add: bool) {
+        let Some(mode) = self.active_filter_mode else {
+            self.skipped.remove(&definition);
+            self.accepted.remove(&definition);
+            return;
+        };
+        let list = if mode == QuickLootFilterMode::Accept {
+            &mut self.accepted
+        } else {
+            &mut self.skipped
+        };
+        let action = if add {
+            list.insert(definition);
+            Action::Add { mode, definition }
+        } else {
+            list.remove(&definition);
+            Action::Remove { mode, definition }
+        };
+        self.record_edit(action);
+    }
+
+    fn record_edit(&mut self, action: Action) {
+        if self.confirmed.len() == 100 {
+            self.confirmed.remove(0);
+        }
+        self.confirmed.push(action);
+    }
+}
+
 pub fn request(panel: &mut Panel, action: Action) -> Option<ServerMechanicCommand> {
     if !panel.selected || panel.pending.is_some() {
         return None;
@@ -38,7 +71,9 @@ pub fn request(panel: &mut Panel, action: Action) -> Option<ServerMechanicComman
         filter_definition_ref: None,
     };
     match &action {
+        Action::Managed(_) => return None,
         Action::LootAll => {}
+        Action::Item(_) => wire.action = QuickLootAction::Click,
         Action::Corpse(id) => {
             wire.action = QuickLootAction::Click;
             wire.corpse = Some(*id);
@@ -73,7 +108,11 @@ pub fn request(panel: &mut Panel, action: Action) -> Option<ServerMechanicComman
             wire.fallback_to_main = *fallback;
         }
     }
-    let payload = match encode_quick_loot_request(&wire) {
+    let encoded = match action {
+        Action::Item(handle) => encode_quick_loot_view_request(&wire, handle),
+        _ => encode_quick_loot_request(&wire),
+    };
+    let payload = match encoded {
         Ok(payload) => payload,
         Err(_) => {
             panel.feedback = tr!("Choose valid loot details").into();
@@ -88,24 +127,25 @@ pub fn request(panel: &mut Panel, action: Action) -> Option<ServerMechanicComman
         payload,
     })
 }
-/// Apply a server answer. Returns whether it confirmed a loot run (loot all or one corpse),
+/// Apply a server answer. Returns whether it confirmed a loot run,
 /// whose result line belongs in the Loot tab.
 pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> bool {
     let Some(action) = panel.pending.take() else {
         return false;
     };
-    if matches!(
+    let accepted = matches!(
         response.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) && let Ok(result) = decode_quick_loot_result(&response.payload)
-    {
-        let looted = matches!(action, Action::LootAll | Action::Corpse(_));
-        if !matches!(action, Action::LootAll | Action::Corpse(_)) {
-            if panel.confirmed.len() == 100 {
-                panel.confirmed.remove(0);
-            }
+    );
+    if accepted && let Ok(result) = decode_quick_loot_result(&response.payload) {
+        let looted = matches!(
+            action,
+            Action::LootAll | Action::Corpse(_) | Action::Item(_)
+        );
+        if !looted {
             match &action {
                 Action::Add { mode, definition } => {
+                    panel.active_filter_mode = Some(*mode);
                     let list = if *mode == QuickLootFilterMode::Accept {
                         &mut panel.accepted
                     } else {
@@ -114,6 +154,7 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
                     list.insert(*definition);
                 }
                 Action::Remove { mode, definition } => {
+                    panel.active_filter_mode = Some(*mode);
                     let list = if *mode == QuickLootFilterMode::Accept {
                         &mut panel.accepted
                     } else {
@@ -122,12 +163,14 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
                     list.remove(definition);
                 }
                 Action::Clear(mode) => {
+                    panel.active_filter_mode = Some(*mode);
                     if *mode == QuickLootFilterMode::Accept {
                         panel.accepted.clear();
                     } else {
                         panel.skipped.clear();
                     }
                 }
+                Action::Select(mode) => panel.active_filter_mode = Some(*mode),
                 Action::Destination { category, .. } => {
                     panel.destinations.retain(|previous| {
                         !matches!(previous,
@@ -137,11 +180,14 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) -> boo
                 }
                 _ => {}
             }
-            panel.confirmed.push(action);
+            panel.record_edit(action);
         }
         panel.result = Some(result);
         panel.feedback = tr!("Confirmed by the server").into();
         return looted;
+    }
+    if !accepted {
+        panel.result = None;
     }
     panel.feedback = tr!("Loot request refused or invalid reply; try again").into();
     false

@@ -27,8 +27,10 @@ pub fn authenticate(
     now: i64,
 ) -> Result<Operation, E> {
     let op = Operation::parse(&r.operation)
-        .filter(|_| {
-            r.contract == CONTRACT && r.operation_version == 1 && advertised.contains(&r.operation)
+        .filter(|op| {
+            r.contract == CONTRACT
+                && op.supports_version(r.operation_version)
+                && advertised.contains(&r.operation)
         })
         .ok_or(E::AdmUnknownOperation)?;
     let key = p
@@ -48,7 +50,7 @@ pub fn authenticate(
     } else {
         300
     };
-    if issued > now.saturating_add(30)
+    if issued > now.saturating_add(i64::from(MAX_FUTURE_ISSUE_SECONDS))
         || now >= expires
         || expires <= issued
         || expires.saturating_sub(issued) > max_lifetime
@@ -74,27 +76,29 @@ pub fn authorize(
     {
         return Err(E::AdmInvalidParams);
     }
-    op.validate_params(&r.params)
+    op.validate_versioned_params(r.operation_version, &r.params)
         .map_err(|_| E::AdmInvalidParams)?;
     op.validate_target(&r.target)
         .map_err(|_| E::AdmInvalidParams)?;
-    let uuid7 = |s: &str| {
-        uuid::Uuid::parse_str(s).is_ok_and(|u| {
-            u.get_version_num() == 7
-                && u.get_variant() == uuid::Variant::RFC4122
-                && u.to_string() == s
-        })
-    };
-    if !uuid7(&r.request_id)
-        || !uuid7(&r.admin_operation_id)
-        || r.kind != Kind::Query
-        || r.admin_operation_id != r.request_id
+    if !is_canonical_v7(&r.request_id)
+        || !is_canonical_v7(&r.admin_operation_id)
+        || r.kind != op.kind()
+        || (r.kind == Kind::Query && r.admin_operation_id != r.request_id)
+        || (op == Operation::DbBackupList && r.dry_run)
+    {
+        return Err(E::AdmInvalidParams);
+    }
+    if !r.dry_run
+        && op.is_sanction_write()
+        && r.params
+            .get("operation_id")
+            .is_some_and(|id| id.as_str() != Some(&r.admin_operation_id))
     {
         return Err(E::AdmInvalidParams);
     }
     let rule = p.operations.get(&r.operation).ok_or(E::AdmForbidden)?;
     if !rule.allowed_permissions.contains(&r.actor.permission)
-        || (!op.is_global_read()
+        || (!(op.is_global_read() || op == Operation::DbMigrationsApply)
             && (rule.worlds.is_empty()
                 || r.target
                     .world_id
@@ -103,19 +107,22 @@ pub fn authorize(
     {
         return Err(E::AdmForbidden);
     }
-    let class = rule.min_risk_class.max(op.minimum());
+    let class = rule.min_risk_class.max(
+        op.minimum_for_params(&r.params)
+            .map_err(|_| E::AdmInvalidParams)?,
+    );
     if r.risk_class < class {
         return Err(E::AdmRiskClassMismatch);
     }
     let issued = timestamp(&r.issued_at).ok_or(E::AdmExpired)?;
-    if class >= RiskClass::R2
+    if r.risk_class >= RiskClass::R2
         && r.reason
             .as_ref()
             .is_none_or(|v| v.code.trim().is_empty() || v.text.trim().is_empty())
     {
         return Err(E::AdmControlMissing);
     }
-    if class >= RiskClass::R3
+    if r.risk_class >= RiskClass::R3
         && r.actor
             .step_up_at
             .as_deref()
@@ -124,7 +131,7 @@ pub fn authorize(
     {
         return Err(E::AdmControlMissing);
     }
-    if class == RiskClass::R4 {
+    if r4_approval_required(r) {
         if !r.approvals.iter().any(|a| {
             a.admin_id != r.actor.admin_id
                 && !a.admin_id.is_empty()
@@ -134,22 +141,37 @@ pub fn authorize(
         }) {
             return Err(E::AdmControlMissing);
         }
-        if !r.dry_run
-            && state.preview_digest.as_deref().is_none_or(|expected| {
-                r.params
-                    .get("preview_digest")
-                    .and_then(serde_json::Value::as_str)
-                    != Some(expected)
-            })
-        {
+        if state.preview_digest.as_deref().is_none_or(|expected| {
+            r.params
+                .get("preview_digest")
+                .and_then(serde_json::Value::as_str)
+                != Some(expected)
+        }) {
             return Err(E::AdmPreviewStale);
         }
+    }
+    if op == Operation::CharacterSessionDisconnect {
+        serde_json::from_value::<CharacterDisconnectParams>(r.params.clone())
+            .map_err(|_| E::AdmInvalidParams)?
+            .validate_controls(r)?;
     }
     if let Some(error) = state.precondition_error {
         return Err(error);
     }
     digest(&r.params).map_err(|_| E::AdmInvalidParams)
 }
+pub(crate) fn is_canonical_v7(id: &str) -> bool {
+    uuid::Uuid::parse_str(id).is_ok_and(|parsed| {
+        parsed.get_version_num() == 7
+            && parsed.get_variant() == uuid::Variant::RFC4122
+            && parsed.to_string() == id
+    })
+}
+
+pub(crate) fn r4_approval_required(r: &Request) -> bool {
+    r.risk_class == RiskClass::R4 && !(r.kind == Kind::Command && r.dry_run)
+}
+
 /// Step 9. Called only after operation controls and preconditions succeeded.
 pub fn idempotency(params_digest: &str, prior: Option<&(String, Response)>) -> Result<Decision, E> {
     if let Some((prior_digest, response)) = prior {

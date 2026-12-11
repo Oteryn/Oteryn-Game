@@ -69,7 +69,7 @@ fn seam_control_loss_unknown_ack_keeps_original_through_six_busy_reads_postgres(
             );
             // These failures come from the real root holder, not a synthetic
             // store error. The old five-read loop returns Unknown before six.
-            let held = h.root.try_issue_semantic_pass()?;
+            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
             probe.continue_after_commit.notify_one();
             tokio::time::timeout(Duration::from_secs(10), async {
                 tokio::select! {

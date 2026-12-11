@@ -111,7 +111,12 @@ impl State {
                     items.as_mut(),
                 )
                 .await
-                .ok_or(ServeEnd::Disconnected)?;
+                .map_err(|error| {
+                    operator_event(&format!(
+                        "event=house_join_appearance_refused outcome={error:?}"
+                    ));
+                    ServeEnd::Disconnected
+                })?;
             spatial_revision = spatial_revision
                 .checked_add(1)
                 .ok_or(ServeEnd::Disconnected)?;
@@ -147,7 +152,10 @@ impl State {
         let npc_active = enabled && selected.domain_selected(STATE_DOMAIN_NPC_CONVERSATION);
         if npc_active {
             // NPC-CMD-1a: reconnect and transfer close the old conversation/window.
-            authority.npc_session_open(admitted.game_session_id).await;
+            authority
+                .prepare_snapshot_chat(actor, *admitted, false, true)
+                .await
+                .map_err(|_| ServeEnd::Disconnected)?;
             let conversation_revision = admitted
                 .continuity
                 .npc

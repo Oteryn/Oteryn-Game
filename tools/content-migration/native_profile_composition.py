@@ -1,11 +1,39 @@
 """Combine source knowledge without replacing an already known mechanical fact."""
 
 import copy
+import hashlib
 import json
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+# Match the production v2 Item section bounds in native_gameplay.rs.
+MAX_ITEM_PROFILE_BYTES = 24 * 1024 * 1024
+MAX_ITEM_PROFILE_RECORDS = 12_639
+
 _compact_native_profiles = ContextVar("compact_native_profiles", default=False)
+
+
+def require_item_record_bound(base, updates=None, supplement=None):
+    """Count production keys after replacement updates and starter additions."""
+    keys = {
+        row["production_definition"]["production_key"]
+        for document in (base, updates, supplement)
+        if document is not None
+        for row in document["records"]
+    }
+    if len(keys) > MAX_ITEM_PROFILE_RECORDS:
+        raise ValueError(f"ITEM_PROFILE_RECORD_BOUND {len(keys)} > {MAX_ITEM_PROFILE_RECORDS}")
+
+
+def read_starting_loadout_profiles(root, manifest, raw=None):
+    pin = manifest.get("starting_loadout_item_profiles")
+    if pin is None:
+        return None
+    if raw is None:
+        raw = (root / "content" / pin["path"]).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != pin["sha256"]:
+        raise ValueError("STARTING_LOADOUT_ITEM_PROFILE_PIN")
+    return json.loads(raw)
 
 
 @contextmanager

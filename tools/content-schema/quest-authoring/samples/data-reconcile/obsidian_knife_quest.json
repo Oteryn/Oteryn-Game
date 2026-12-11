@@ -1,0 +1,42 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.obsidian_knife_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "start_keyword": "piece of draconian steel",
+        "offer_if": "ObsidianKnife storage < 1",
+        "confirmation_topic": 15,
+        "consume": [
+          {
+            "item_id": 5889,
+            "count": 1
+          },
+          {
+            "item_id": 3313,
+            "count": 1
+          }
+        ],
+        "requires_both_before_removal": true,
+        "reward": {
+          "item_id": 5908,
+          "count": 1
+        },
+        "completion": {
+          "storage": "Storage.Quest.U7_8.ObsidianKnife",
+          "value": 1
+        },
+        "topic_reset": "After success or if either required item is missing."
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/npc/uzgod.lua",
+        "line": 60
+      }
+    }
+  ],
+  "unresolved": []
+}

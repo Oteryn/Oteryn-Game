@@ -61,6 +61,7 @@ const CLEAR_RESERVE: Duration = Duration::from_millis(1_000);
 pub struct EvidenceUnavailable {
     step: &'static str,
     cause: &'static str,
+    holder_unavailable: bool,
     /// The cause of the last retained-slot replay of this demand that did not
     /// release its slot, when one preceded the failure.
     replay: Option<&'static str>,
@@ -71,19 +72,23 @@ impl EvidenceUnavailable {
         Self {
             step,
             cause,
+            holder_unavailable: false,
             replay: None,
         }
     }
 
     fn durability(step: &'static str, error: &DurabilityError) -> Self {
-        Self::new(step, durability_cause(error))
+        Self {
+            holder_unavailable: error.is_holder_unavailable(),
+            ..Self::new(step, durability_cause(error))
+        }
     }
 
     /// Whether the refresh failed because the durability holder was busy (or not yet ready),
     /// which fails a pass before any SQL runs, so the whole refresh may be run again.
     #[must_use]
     pub fn holder_busy(&self) -> bool {
-        self.cause == durability_cause(&DurabilityError::RootUnavailable)
+        self.holder_unavailable
     }
 
     const fn after(mut self, replay: Option<&'static str>) -> Self {
@@ -114,7 +119,8 @@ const fn durability_cause(error: &DurabilityError) -> &'static str {
         DurabilityError::Migration(_) => "migration",
         DurabilityError::SchemaIncompatible(_) => "schema_incompatible",
         DurabilityError::InvalidConfiguration => "invalid_configuration",
-        DurabilityError::RootUnavailable => "root_unavailable",
+        DurabilityError::RootNotReady => "root_unavailable",
+        DurabilityError::HolderBusy(_) => "holder_busy",
         DurabilityError::RootPassDeadlineExceeded => "pass_deadline",
         DurabilityError::CommitRejected => "commit_rejected",
         DurabilityError::CommitTransactionTimeout => "commit_transaction_timeout",
@@ -195,6 +201,16 @@ impl Drop for SlotReservation {
     }
 }
 
+/// NSRC-QUEUE-WAIT: the publication lane is entered within
+/// `PUBLICATION_QUEUE_WAIT`, inside a join or not; a join deadline never extends it.
+async fn enter_lane(
+    publication: &Arc<Mutex<()>>,
+) -> Result<OwnedMutexGuard<()>, EvidenceUnavailable> {
+    tokio::time::timeout(PUBLICATION_QUEUE_WAIT, publication.clone().lock_owned())
+        .await
+        .map_err(|_| EvidenceUnavailable::new("lane", "queue_wait"))
+}
+
 impl FreshEvidenceSource {
     #[must_use]
     pub fn new(descriptor: ProducerDescriptor) -> Self {
@@ -265,6 +281,23 @@ impl FreshEvidenceSource {
         account_id: &str,
         key_id: &str,
     ) -> Result<(), EvidenceUnavailable> {
+        self.refresh_recovery_account(root, custody, account_id)
+            .await?;
+        let trust = Request::Trust {
+            recovery: true,
+            key_id,
+            key_purpose: RECOVERY_PURPOSE,
+        };
+        self.fetch_and_accept(root, custody, &trust, Operation::ReadRecoverySigningTrustV2)
+            .await
+    }
+
+    pub(super) async fn refresh_recovery_account(
+        &self,
+        root: &DurabilityRoot,
+        custody: &NodeIncarnationProof,
+        account_id: &str,
+    ) -> Result<(), EvidenceUnavailable> {
         let account = Request::Account {
             recovery: true,
             account_id,
@@ -277,14 +310,7 @@ impl FreshEvidenceSource {
             &account,
             Operation::ReadRecoveryAccountSecurityV2,
         )
-        .await?;
-        let trust = Request::Trust {
-            recovery: true,
-            key_id,
-            key_purpose: RECOVERY_PURPOSE,
-        };
-        self.fetch_and_accept(root, custody, &trust, Operation::ReadRecoverySigningTrustV2)
-            .await
+        .await
     }
 
     async fn fetch_and_accept(
@@ -429,12 +455,7 @@ impl FreshEvidenceSource {
     }
 
     async fn enter_publication_lane(&self) -> Result<OwnedMutexGuard<()>, EvidenceUnavailable> {
-        tokio::time::timeout(
-            PUBLICATION_QUEUE_WAIT,
-            self.publication.clone().lock_owned(),
-        )
-        .await
-        .map_err(|_| EvidenceUnavailable::new("lane", "queue_wait"))
+        enter_lane(&self.publication).await
     }
 
     async fn activate(&self) -> Result<QueuePermit<'_>, EvidenceUnavailable> {
@@ -447,7 +468,17 @@ impl FreshEvidenceSource {
                 return Ok(permit);
             }
             if attempt + 1 < ACTIVATION_ATTEMPTS {
-                tokio::time::sleep(ACTIVATION_BACKOFF).await;
+                super::connection::join_leaf_wait(
+                    std::time::Duration::ZERO,
+                    tokio::time::sleep(ACTIVATION_BACKOFF),
+                )
+                .await
+                .ok_or_else(|| EvidenceUnavailable::new("activate", "join_wait"))?;
+                if crate::durability::holder_deadline()
+                    .is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
+                {
+                    return Err(EvidenceUnavailable::new("activate", "join_deadline"));
+                }
             }
         }
         Err(EvidenceUnavailable::new("activate", "no_active_slot"))
@@ -753,7 +784,7 @@ impl PublicationBinding {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 
@@ -815,9 +846,7 @@ mod tests {
         assert!(!outcome_is_ambiguous(&Ok(())));
         assert!(!outcome_is_ambiguous(&Err(DurabilityError::Unavailable)));
         // A pass that was never issued submitted nothing: definite.
-        assert!(!outcome_is_ambiguous(&Err(
-            DurabilityError::RootUnavailable
-        )));
+        assert!(!outcome_is_ambiguous(&Err(DurabilityError::RootNotReady)));
     }
 
     #[test]
@@ -826,7 +855,7 @@ mod tests {
             durability_cause(&DurabilityError::AdmissionGameSessionLedgerExhausted),
             durability_cause(&DurabilityError::Unavailable),
             durability_cause(&DurabilityError::InvalidConfiguration),
-            durability_cause(&DurabilityError::RootUnavailable),
+            durability_cause(&DurabilityError::RootNotReady),
             durability_cause(&DurabilityError::RootPassDeadlineExceeded),
             durability_cause(&DurabilityError::CommitRejected),
             durability_cause(&DurabilityError::CommitOutcomeUnknown),
@@ -870,12 +899,11 @@ mod tests {
 
     #[test]
     fn unavailable_names_its_step_cause_and_prior_replay() {
-        let plain =
-            EvidenceUnavailable::durability("checkpoint", &DurabilityError::RootUnavailable);
+        let plain = EvidenceUnavailable::durability("checkpoint", &DurabilityError::RootNotReady);
         assert_eq!(plain.to_string(), "step=checkpoint cause=root_unavailable");
         assert!(plain.holder_busy());
         assert!(
-            EvidenceUnavailable::durability("pending", &DurabilityError::RootUnavailable)
+            EvidenceUnavailable::durability("pending", &DurabilityError::RootNotReady)
                 .holder_busy()
         );
         assert!(
@@ -960,6 +988,47 @@ mod tests {
             .await;
             assert!(accepted_signal.await.is_ok());
             assert!(started.elapsed() >= Duration::from_millis(20));
+        });
+    }
+
+    #[test]
+    fn join_scoped_lane_wait_keeps_the_queue_wait_bound() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build();
+        assert!(runtime.is_ok());
+        let Ok(runtime) = runtime else {
+            return;
+        };
+        runtime.block_on(async {
+            let publication = Arc::new(Mutex::new(()));
+            // A later and an already expired join deadline: neither changes the bound.
+            for join in [Duration::from_secs(30), Duration::ZERO] {
+                let held = publication.clone().lock_owned().await;
+                let holder = tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(1_500)).await;
+                    drop(held);
+                });
+                let started = Instant::now();
+                let entered = crate::durability::with_holder_deadline(
+                    started + join,
+                    enter_lane(&publication),
+                )
+                .await;
+                let elapsed = started.elapsed();
+                assert_eq!(
+                    entered.err(),
+                    Some(EvidenceUnavailable::new("lane", "queue_wait")),
+                    "a lane held past the queue wait must not be entered"
+                );
+                assert!(
+                    elapsed >= PUBLICATION_QUEUE_WAIT
+                        && elapsed <= PUBLICATION_QUEUE_WAIT + Duration::from_millis(1),
+                    "lane wait ended at {elapsed:?}"
+                );
+                assert!(holder.await.is_ok());
+            }
         });
     }
 

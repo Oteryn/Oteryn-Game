@@ -2,19 +2,23 @@
   {
     "mechanic": "0032-daily-reward",
     "kind": "handlers",
-    "id": "0032-daily-reward-unsupported",
-    "status": "unsupported",
-    "reason": "CLIENT-STRUCT-1 installs guards only; feature migration is pending.",
+    "id": "0032-daily-reward-retired",
+    "status": "retired",
+    "reason": "The native Reward Wall uses the v2 query and claim routes.",
     "commands": [
       32,
       33
     ],
+    "replacement": 182,
+    "entry_owner": "native",
+    "entry": "bevy_shell/game_ui/reward_wall.rs::perform",
+    "test": "bevy_shell/game_ui/reward_wall/tests.rs::cgap_0032_daily_reward",
     "not_applicable": {
-      "state": "Unsupported until the owning mechanic migration.",
-      "protocol": "Unsupported until the owning mechanic migration.",
-      "view": "Unsupported until the owning mechanic migration.",
-      "input": "Unsupported until the owning mechanic migration.",
-      "settings": "Unsupported until the owning mechanic migration."
+      "state": "The v2 Reward Wall owns the daily reward offer state.",
+      "protocol": "The v2 adapter sends the daily reward query and claim.",
+      "view": "The native Reward Wall displays the v2 offer.",
+      "input": "Reward Wall controls act on the v2 offer.",
+      "settings": "This capability adds no client settings."
     }
   }
 ]

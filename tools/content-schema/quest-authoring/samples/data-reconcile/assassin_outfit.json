@@ -1,0 +1,83 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.assassin_outfit",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/assassin_outfit/movements_erayo_house",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "operation": "The rejection predicate requires both a failed inventory lookup for item 3086 (passing the donor deepSearch argument) and absence of CONDITION_INVISIBLE.",
+              "item_id": 3086,
+              "condition": "CONDITION_INVISIBLE",
+              "rejection_destination": [
+                32519,
+                32914,
+                7
+              ]
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/assassin_outfit/movements_erayo_house.lua",
+                "line": 10
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/assassin_outfit/movements_erayo_house.lua",
+        "line": 9
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/assassin_outfit/movements_erayo_house",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "operation": "The rejection predicate requires both a failed inventory lookup for item 3086 (passing the donor deepSearch argument) and absence of CONDITION_INVISIBLE.",
+              "item_id": 3086,
+              "condition": "CONDITION_INVISIBLE",
+              "rejection_destination": [
+                32519,
+                32914,
+                7
+              ]
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/assassin_outfit/movements_erayo_house.lua",
+                "line": 10
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/assassin_outfit/movements_erayo_house.lua",
+        "line": 9
+      }
+    }
+  ],
+  "unresolved": []
+}

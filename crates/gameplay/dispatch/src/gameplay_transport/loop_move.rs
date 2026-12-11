@@ -17,7 +17,10 @@
 mod dreamer_ring;
 pub(super) mod elemental_arrival;
 mod floor_assembly;
+mod ground_teleport;
 mod house_container;
+#[cfg(test)]
+pub(super) use house_container::{HOUSE_MOVE_COMMIT_FAULT, HouseMoveCommitFault};
 #[path = "loop_map_pickup.rs"]
 pub(super) mod map_pickup;
 mod map_sources;
@@ -38,7 +41,7 @@ use crate::durability::item_loop_move::{
 };
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{CurrentCharacterItemFence, ItemDefinitionFacts};
-use crate::foundation::{CommandId, CommandRef, ExactActorRef};
+use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef};
 use crate::map::WorldBase;
 use crate::map::overlay::{AddedItem, ChannelOverlay, EntryId, TilePos, map_revision};
 use crate::map::view::{self, EntryFacts, MapFacts};
@@ -623,6 +626,7 @@ struct CacheState {
     current: Option<Arc<LoopGroundOverlay>>,
     cask_collision: Option<CaskCollisionPin>,
     pending_origins: std::collections::BTreeMap<u64, CommandRef>,
+    uncertain_origins: std::collections::BTreeMap<u64, Arc<map_pickup::UncertainOrigin>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -755,7 +759,10 @@ impl LoopGroundCache {
 /// A view may overlap the same connection's inventory refresh on the bounded
 /// durability holder. Retry only that temporary resource refusal, within one
 /// deadline; stored-state and authority errors still close the view.
-async fn projection_read<T, E, F, Fut>(mut read: F, busy: impl Fn(&E) -> bool) -> Option<T>
+async fn projection_read<T, E, F, Fut>(
+    mut read: F,
+    busy: impl Fn(&E) -> Option<super::HolderBusy>,
+) -> Option<T>
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<T, E>>,
@@ -764,10 +771,14 @@ where
         loop {
             match read().await {
                 Ok(value) => return Some(value),
-                Err(error) if busy(&error) => {
-                    tokio::time::sleep(std::time::Duration::from_millis(5)).await
+                Err(error) => {
+                    let busy = busy(&error)?;
+                    if crate::durability::holder_wait_forbidden() || super::holder_wait_guarded() {
+                        super::flag_busy(busy);
+                        return None;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
                 }
-                Err(_) => return None,
             }
         }
     })
@@ -779,9 +790,11 @@ where
 /// Movement shares the runtime's static collision index with Ground USE-WITH.
 pub(super) async fn reconcile_cask_collision(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
-) -> Option<()> {
+) -> super::CheckoutOutcome<(), crate::durability::map_item_mint::MapItemMintError> {
+    use super::CheckoutOutcome::{Acquired, Busy, Failed};
+    use crate::durability::map_item_mint::MapItemMintError;
     let Some(map) = admission.bundle_map() else {
-        return Some(());
+        return Acquired(());
     };
     let base = map.overlay.base();
     let (scope, generation) = {
@@ -796,11 +809,13 @@ pub(super) async fn reconcile_cask_collision(
         channel_id,
     } = scope
     else {
-        return Some(());
+        return Acquired(());
     };
     let cache = &admission.states.loop_ground;
     let pin = {
-        let state = cache.state.lock().ok()?;
+        let Ok(state) = cache.state.lock() else {
+            return Failed(crate::durability::DurabilityError::RootTaskFailed.into());
+        };
         let pin = CaskCollisionPin {
             scope,
             generation,
@@ -809,45 +824,68 @@ pub(super) async fn reconcile_cask_collision(
             cache_epoch: state.epoch,
         };
         if state.cask_collision.as_ref() == Some(&pin) {
-            return Some(());
+            return Acquired(());
         }
         pin
     };
-    let retired = projection_read(
-        || {
-            admission.root.read_retired_map_cask_placements(
+    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    let mut exhausted = None;
+    let retired = loop {
+        let read = super::within_operation(
+            budget.deadline,
+            admission.root.checkout_retired_map_cask_placements(
                 world_id,
                 channel_id,
                 pin.bundle,
                 pin.reset_epoch,
                 base.entry_count(),
-            )
-        },
-        |error| {
-            matches!(
-                error,
-                crate::durability::map_item_mint::MapItemMintError::Unavailable(
-                    crate::durability::DurabilityError::RootUnavailable
-                )
-            )
-        },
-    )
-    .await?;
+            ),
+        )
+        .await;
+        match read {
+            Ok(read) => match read.checkout_outcome() {
+                Acquired(placements) => break placements,
+                Busy(busy) => {
+                    exhausted = Some(busy);
+                    if !budget
+                        .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        return Busy(busy);
+                    }
+                }
+                Failed(error) => return Failed(error),
+            },
+            Err(_) => {
+                return match exhausted {
+                    Some(busy) => Busy(busy),
+                    None => {
+                        Failed(crate::durability::DurabilityError::RootPassDeadlineExceeded.into())
+                    }
+                };
+            }
+        }
+    };
+    drop(budget);
     let runtime = admission.runtime.lock().await;
     if runtime.owner_fence().is_err()
         || runtime.binding().runtime_scope() != scope
         || runtime.binding().scope_generation().get() != generation
     {
-        return None;
+        return Failed(MapItemMintError::AuthorityRejected);
     }
     for key in retired {
-        map_sources::hide_retired_cask(map, key)?;
+        if map_sources::hide_retired_cask(map, key).is_none() {
+            return Failed(crate::durability::DurabilityError::InvalidStoredState.into());
+        }
     }
-    let mut state = cache.state.lock().ok()?;
+    let Ok(mut state) = cache.state.lock() else {
+        return Failed(crate::durability::DurabilityError::RootTaskFailed.into());
+    };
     if state.epoch == pin.cache_epoch {
         state.cask_collision = Some(pin);
     }
-    Some(())
+    Acquired(())
 }
 
 /// The Channel's loop Ground overlay over the bundle `base`; `None` without a pinned index or
@@ -856,6 +894,45 @@ pub async fn loop_ground(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     base: &Arc<WorldBase>,
     index: Option<&ItemDefinitionIndex>,
+) -> Option<Arc<LoopGroundOverlay>> {
+    loop_ground_with_policy(admission, base, index, false).await
+}
+
+/// A writer that owns the Channel lane must decline or retry outside the lane.
+pub(super) async fn loop_ground_in_lane(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    _permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+    base: &Arc<WorldBase>,
+    index: &ItemDefinitionIndex,
+) -> Result<Arc<LoopGroundOverlay>, LaneGroundError> {
+    let read = super::without_holder_wait(async {
+        Ok(loop_ground_with_policy(admission, base, Some(index), true).await)
+    })
+    .await;
+    match read {
+        Ok(Some(ground)) => Ok(ground),
+        Ok(None) => Err(LaneGroundError::Unavailable),
+        Err(busy) => {
+            // An enclosing guarded phase observes the same busy holder.
+            Err(LaneGroundError::HolderBusy(busy))
+        }
+    }
+}
+
+/// Why a lane-held Ground read returned no projection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LaneGroundError {
+    /// Retry outside the lane through the holder FIFO.
+    HolderBusy(super::HolderBusy),
+    /// The projection cannot be built for this scope or pin.
+    Unavailable,
+}
+
+async fn loop_ground_with_policy(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    base: &Arc<WorldBase>,
+    index: Option<&ItemDefinitionIndex>,
+    lane_held: bool,
 ) -> Option<Arc<LoopGroundOverlay>> {
     let (scope, field_pin) = {
         let runtime = admission.runtime.lock().await;
@@ -877,6 +954,16 @@ pub async fn loop_ground(
         return Some(cached);
     }
     let index = index?;
+    let retry_busy = |busy| {
+        if let Some(busy) = busy
+            && lane_held
+        {
+            super::flag_busy(busy);
+            None
+        } else {
+            busy
+        }
+    };
     let items = projection_read(
         || async {
             if synchronize_sculpture {
@@ -888,7 +975,7 @@ pub async fn loop_ground(
                 admission.root.read_item_loop_ground_for_scope(scope).await
             }
         },
-        |error| matches!(error, crate::durability::DurabilityError::RootUnavailable),
+        |error| retry_busy(super::checkout_outcome(error)),
     )
     .await?;
     let taken = if let crate::foundation::RuntimeScopeRefV1::Channel {
@@ -907,12 +994,12 @@ pub async fn loop_ground(
                 )
             },
             |error| {
-                matches!(
-                    error,
-                    crate::durability::map_item_mint::MapItemMintError::Unavailable(
-                        crate::durability::DurabilityError::RootUnavailable
-                    )
-                )
+                retry_busy(match error {
+                    crate::durability::map_item_mint::MapItemMintError::Unavailable(error) => {
+                        super::checkout_outcome(error)
+                    }
+                    _ => None,
+                })
             },
         )
         .await?
@@ -997,40 +1084,165 @@ pub async fn loop_ground(
     admission.states.loop_ground.store(epoch, &built);
     Some(built)
 }
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static DREAMER_REPLAY_OFFERING_READ:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
 /// The loop item receipt of command 9's CommandRef. A session without an item fence has none.
 pub(super) async fn committed_loop_move(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,
-) -> Option<LoopMoveReplay> {
+) -> super::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome> {
+    match probe_loop_move_receipt(admission, command).await {
+        Ok(replay) => replay,
+        Err(busy) => {
+            super::park_command(busy);
+            super::ReceiptOutcome::ReceiptReadFailed(super::ReceiptReadFailure::Unavailable)
+        }
+    }
+}
+
+/// A busy checkout before the receipt verdict can park for a bounded retry.
+pub(super) async fn probe_loop_move_receipt(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    command: UseCommand,
+) -> Result<
+    super::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>,
+    super::HolderBusy,
+> {
     let Some(fence) = command.item_fence else {
-        return Some(LoopMoveReplay::Absent);
+        return Ok(crate::gameplay_transport::ReceiptOutcome::not_issued());
     };
-    let command_id = CommandId::new(command.command_id).ok()?;
+    let Ok(command_id) = CommandId::new(command.command_id) else {
+        return Ok(super::ReceiptOutcome::not_issued());
+    };
     let command = CommandRef::new(command.game_session_id, command_id);
-    let (replay, corpse) = super::AdmissionRetryBudget::for_command(admission.root)
-        .retry_command_guard(async || {
-            admission
-                .root
-                .read_item_loop_move_receipt_with_corpse(
-                    admission.character,
-                    fence.character_id,
-                    command,
-                )
-                .await
-        })
-        .await
-        .ok()?;
+    let budget = super::AdmissionRetryBudget::for_item_command(admission.root);
+    let (replay, corpse) = match read_loop_move_receipt(admission, &budget, fence, command).await {
+        Ok(super::ReceiptOutcome::Committed(receipt)) => receipt,
+        Ok(super::ReceiptOutcome::NotIssued) => return Ok(super::ReceiptOutcome::not_issued()),
+        Ok(super::ReceiptOutcome::ReceiptReadFailed(error)) => {
+            return Ok(super::ReceiptOutcome::ReceiptReadFailed(error));
+        }
+        Ok(super::ReceiptOutcome::IssuedUnknown(pending)) => {
+            return Ok(super::ReceiptOutcome::IssuedUnknown(pending));
+        }
+        Err(busy) => return Err(busy),
+    };
+    if replay == LoopMoveReplay::Moved {
+        super::record_committed();
+    }
+    if replay == LoopMoveReplay::Moved {
+        admission
+            .states
+            .command_ingress
+            .record_write(command, super::session_ingress::WriteState::Committed);
+    }
     // A committed Dreamer offering whose acknowledgement was lost publishes before the replay.
     if replay == LoopMoveReplay::Moved
-        && !dreamer_ring::reconcile(admission, fence.character_id, command).await
+        && !dreamer_ring::reconcile(admission, &budget, fence.character_id, command).await
     {
-        return None;
+        return Ok(
+            crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            ),
+        );
     }
     if let Some(item) = corpse {
-        let _permit = admission.spell_lane_permit().await?;
-        publish_current_corpse_custody(admission, fence, item).await?;
+        match retry_corpse_custody_publication(admission, &budget, fence, item).await {
+            Ok(Some(())) => {}
+            Ok(None) => super::operator_event("event=item_move_projection_failed stage=corpse"),
+            Err(busy) => {
+                super::park_command(busy);
+                return Ok(
+                    crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                        crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+                    ),
+                );
+            }
+        }
     }
-    Some(replay)
+    Ok(match replay {
+        LoopMoveReplay::Moved => super::ReceiptOutcome::Committed(
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
+        ),
+        LoopMoveReplay::Conflicting => super::ReceiptOutcome::Committed(
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Rejected,
+        ),
+        LoopMoveReplay::Absent => super::ReceiptOutcome::not_issued(),
+    })
+}
+
+async fn read_loop_move_receipt(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    budget: &super::AdmissionRetryBudget<'_>,
+    fence: CurrentCharacterItemFence,
+    command: CommandRef,
+) -> Result<super::ReceiptOutcome<(LoopMoveReplay, Option<[u8; 16]>)>, super::HolderBusy> {
+    loop {
+        match admission
+            .root
+            .read_item_loop_move_receipt_with_corpse(
+                admission.character,
+                fence.character_id,
+                command,
+            )
+            .await
+            .checkout_outcome()
+        {
+            super::CheckoutOutcome::Acquired((LoopMoveReplay::Absent, _)) => {
+                return Ok(super::ReceiptOutcome::not_issued());
+            }
+            super::CheckoutOutcome::Acquired(receipt) => {
+                return Ok(super::ReceiptOutcome::Committed(receipt));
+            }
+            super::CheckoutOutcome::Busy(_)
+                if budget
+                    .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
+                    .await => {}
+            super::CheckoutOutcome::Busy(busy) => return Err(busy),
+            super::CheckoutOutcome::Failed(error)
+                if retryable_move_error(&error) && budget.retries_changed_snapshot().await => {}
+            super::CheckoutOutcome::Failed(error) => {
+                super::report_checkout_failure(&error);
+                return Ok(
+                    crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                        crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+                    ),
+                );
+            }
+        }
+    }
+}
+
+async fn retry_corpse_custody_publication(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    budget: &super::AdmissionRetryBudget<'_>,
+    fence: CurrentCharacterItemFence,
+    item: [u8; 16],
+) -> Result<Option<()>, super::HolderBusy> {
+    loop {
+        let result = match admission.try_spell_lane_permit().await.checkout_outcome() {
+            super::CheckoutOutcome::Acquired(_permit) => {
+                super::without_holder_wait(publish_current_corpse_custody(admission, fence, item))
+                    .await
+            }
+            super::CheckoutOutcome::Busy(busy) => Err(busy),
+            super::CheckoutOutcome::Failed(error) => {
+                super::report_checkout_failure(&error);
+                return Ok(None);
+            }
+        };
+        match result {
+            Err(_)
+                if budget
+                    .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
+                    .await => {}
+            result => return result,
+        }
+    }
 }
 
 /// Reconcile under the item lane. A later command may have changed custody
@@ -1039,12 +1251,31 @@ async fn publish_current_corpse_custody(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     fence: CurrentCharacterItemFence,
     item: [u8; 16],
-) -> Option<()> {
-    let schedule = admission
+) -> Result<Option<()>, super::HolderBusy> {
+    let schedule = match admission
         .root
-        .read_corpse_schedule_page(admission.character, fence.runtime_scope, Some(item))
+        .checkout_corpse_schedule_page(admission.character, fence.runtime_scope, Some(item))
         .await
-        .ok()?;
+        .checkout_outcome()
+    {
+        super::CheckoutOutcome::Acquired(schedule) => schedule,
+        super::CheckoutOutcome::Busy(busy) => return Err(busy),
+        super::CheckoutOutcome::Failed(error) => {
+            crate::gameplay_transport::operator_event(&format!(
+                "event=holder_checkout_failed error={error:?}"
+            ));
+            return Ok(None);
+        }
+    };
+    Ok(project_current_corpse_custody(admission, fence, item, schedule).await)
+}
+
+async fn project_current_corpse_custody(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    fence: CurrentCharacterItemFence,
+    item: [u8; 16],
+    schedule: crate::durability::item_decay_retire::CorpseDecaySchedule,
+) -> Option<()> {
     let current = schedule
         .corpses
         .iter()
@@ -1107,13 +1338,31 @@ fn sha256_revision(digest: [u8; 32]) -> String {
 /// Channel generation, a fixture World for a Ground move, a session without an item fence or a
 /// unsupported source is refused before any durable write; a Ground cell out
 /// of reach is `TooFar`; a durable failure is `Unknown`.
+/// A transient durability error other than a refused holder checkout, which is
+/// [`super::checkout_outcome`]'s alone.
+pub(super) fn retryable_move_error(error: &crate::durability::DurabilityError) -> bool {
+    use crate::durability::{DurabilityError, SqlxFailureClass};
+    matches!(
+        error,
+        DurabilityError::RootPassDeadlineExceeded
+            | DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+    )
+}
+
+#[cfg(test)]
 pub(super) async fn move_loop_item(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     command: UseCommand,
     request: LoopMove,
 ) -> LoopMoveResult {
-    move_loop_item_with_house_capacity(admission, actor, command, request, false).await
+    let probe = super::quest_collections::collect_probe(admission, &command);
+    crate::durability::quest_state::collect_outcome::with_collect_probe(
+        probe,
+        move_loop_item_with_receipt_owner(admission, actor, command, request, false, None),
+    )
+    .await
+    .0
 }
 
 pub(super) async fn move_loop_item_with_house_capacity(
@@ -1122,17 +1371,119 @@ pub(super) async fn move_loop_item_with_house_capacity(
     command: UseCommand,
     request: LoopMove,
     house_capacity_v2: bool,
+    binding: Option<crate::durability::item_loop_move::HouseMoveBinding<'_>>,
+) -> LoopMoveResult {
+    let probe = super::quest_collections::collect_probe(admission, &command);
+    let (result, receipt_owner) =
+        crate::durability::quest_state::collect_outcome::with_collect_probe(
+            probe,
+            move_loop_item_with_receipt_owner(
+                admission,
+                actor,
+                command,
+                request,
+                house_capacity_v2,
+                binding,
+            ),
+        )
+        .await;
+    if result == LoopMoveResult::Committed
+        && receipt_owner == LoopMoveReceiptOwner::Inventory
+        && !super::quest_collections::after_move(admission, actor, command).await
+    {
+        return LoopMoveResult::Unknown;
+    }
+    result
+}
+
+#[derive(PartialEq, Eq)]
+enum LoopMoveReceiptOwner {
+    Inventory,
+    House,
+    Mail,
+}
+
+async fn move_loop_item_with_receipt_owner(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    request: LoopMove,
+    house_capacity_v2: bool,
+    binding: Option<crate::durability::item_loop_move::HouseMoveBinding<'_>>,
+) -> (LoopMoveResult, LoopMoveReceiptOwner) {
+    let budget = super::AdmissionRetryBudget::for_item_command(admission.root);
+    loop {
+        let mut receipt_owner = LoopMoveReceiptOwner::Inventory;
+        let result = Box::pin(move_loop_item_attempt(
+            admission,
+            actor,
+            command,
+            request,
+            house_capacity_v2,
+            binding,
+            &budget,
+            &mut receipt_owner,
+        ))
+        .await;
+        let retry = match result {
+            LoopMoveResult::HolderBusy(_) => {
+                budget
+                    .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                    .await
+            }
+            LoopMoveResult::Busy => budget.retries_changed_snapshot().await,
+            _ => false,
+        };
+        if !retry {
+            return (result, receipt_owner);
+        }
+    }
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static GROUND_MOVE_READ: (
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>,
+        std::cell::Cell<bool>,
+    );
+    pub(super) static FAIL_GROUND_MOVE_READ_ONCE: std::cell::Cell<bool>;
+    /// Pause a fresh corpse move after COMMIT and before its projection reads the holder.
+    pub(in crate::gameplay_transport) static BEFORE_FRESH_CORPSE_PUBLICATION:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+    pub(super) static DOOR_RELOCATION_PROOF: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn move_loop_item_attempt(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    request: LoopMove,
+    house_capacity_v2: bool,
+    binding: Option<crate::durability::item_loop_move::HouseMoveBinding<'_>>,
+    budget: &super::AdmissionRetryBudget<'_>,
+    receipt_owner: &mut LoopMoveReceiptOwner,
 ) -> LoopMoveResult {
     let refused = LoopMoveResult::Refused;
     // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard; the move is a key-33
     // writer. `None` is retryable with no side effect while the lane is fenced.
-    let Some(mut permit) = admission.spell_lane_permit().await else {
-        return LoopMoveResult::Unknown;
+    let permit = match admission.try_spell_lane_permit().await.checkout_outcome() {
+        crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
+        crate::gameplay_transport::CheckoutOutcome::Busy(busy) => {
+            return LoopMoveResult::HolderBusy(busy);
+        }
+        crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
+            crate::gameplay_transport::report_checkout_failure(&error);
+            return refused(LoopMoveRefusal::Stale);
+        }
     };
+    if admission.source_boss_publishing(command.game_session_id) {
+        return LoopMoveResult::Busy;
+    }
     if !admission.states.player_trades.physical(
         command.game_session_id,
         match request.item {
-            ItemKey::Instance(id) => Some(id),
+            ItemKey::Instance(id) | ItemKey::InboxEntry(id) => Some(id),
             _ => None,
         },
     ) {
@@ -1150,6 +1501,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
         .house_actor_state(actor, command.game_session_id)
         .is_ok();
     if named_house {
+        *receipt_owner = LoopMoveReceiptOwner::House;
         return house_container::move_item(
             admission,
             actor,
@@ -1157,6 +1509,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
             request,
             &permit,
             house_capacity_v2,
+            binding,
         )
         .await;
     }
@@ -1171,12 +1524,13 @@ pub(super) async fn move_loop_item_with_house_capacity(
         }
         return result;
     }
-    let ItemKey::Instance(item) = request.item else {
-        return refused(LoopMoveRefusal::NotSupported);
+    let (item, inbox_entry) = match request.item {
+        ItemKey::Instance(item) => (item, false),
+        ItemKey::InboxEntry(item) => (item, true),
+        _ => return refused(LoopMoveRefusal::NotSupported),
     };
-    let (native, pins, index, mailbox, ring_target, seed_target, assembly_target) = {
-        let mut runtime = admission.runtime.lock().await;
-        let states = admission.states.spell_states.lock().await;
+    let (native, pins, index, expected, encounter_pending) = {
+        let (mut runtime, states) = ground_teleport::move_guards(admission).await;
         let dead = states.is_dead(actor);
         let pending = states.has_pending_spell_commit(actor, command.game_session_id);
         drop(states);
@@ -1184,45 +1538,22 @@ pub(super) async fn move_loop_item_with_house_capacity(
         let index = pinned_index(&runtime, admission.active_generation);
         let pin = runtime.content_pin();
         let content_digest = pin.server_artifact_digest();
-        let content_revision = sha256_revision(content_digest);
-        let placement_context = pin.frame_binding_digest().to_vec();
-        let mut mailbox = None;
-        let mut ring_target = None;
-        let mut seed_target = None;
-        let mut assembly_target = None;
+        let frame_digest = pin.frame_binding_digest();
         let pins =
             super::bundle_map_position(&mut runtime, admission.movement_cells(), actor).map(|at| {
-                // MAIL: a move onto a tile holding a mailbox posts into it.
-                if let (LoopTarget::Ground(to), Some(index)) = (&request.target, index)
-                    && let (Ok(x), Ok(y), Ok(floor)) = (
-                        u16::try_from(to.x),
-                        u16::try_from(to.y),
-                        i8::try_from(to.floor),
-                    )
-                {
-                    mailbox = super::mail::mailbox_at(at.map, index, TilePos { x, y, floor });
-                    ring_target =
-                        dreamer_ring::target(at.map, *to, content_digest, admission.reset_epoch);
-                    seed_target =
-                        seed_drop::target(at.map, *to, content_digest, admission.reset_epoch);
-                    assembly_target =
-                        floor_assembly::target(at.map, *to, content_digest, admission.reset_epoch);
-                }
                 (
                     at.map.overlay.base().clone(),
                     (at.at.x, at.at.y, at.at.floor),
-                    content_revision,
-                    placement_context,
+                    frame_digest,
+                    content_digest,
                 )
             });
         (
             native,
             pins,
             index,
-            mailbox,
-            ring_target,
-            seed_target,
-            assembly_target,
+            runtime.read_actor_position(actor),
+            admission.has_pending_quest_callback(command.game_session_id),
         )
     };
     let Some(native) = native else {
@@ -1234,11 +1565,84 @@ pub(super) async fn move_loop_item_with_house_capacity(
     let Ok(command_id) = CommandId::new(command.command_id) else {
         return refused(LoopMoveRefusal::Rejected);
     };
+    if inbox_entry {
+        if request.target != LoopTarget::MainBackpack
+            || request.count.is_some()
+            || request.slot.is_some()
+        {
+            return refused(LoopMoveRefusal::NotSupported);
+        }
+        if !super::inbox_container::at_locker(admission, actor, fence).await {
+            return LoopMoveResult::TooFar;
+        }
+        use crate::durability::item_loop_move::DepotSearchRetrieval;
+        let reference = CommandRef::new(command.game_session_id, command_id);
+        admission.mark_item_mutation(
+            reference,
+            super::session_ingress::ItemMutationReceipt::InboxWithdrawal(item),
+        );
+        let result = admission
+            .root
+            .withdraw_mail_root(
+                &permit,
+                admission.character,
+                admission.holder,
+                fence,
+                reference,
+                &NativeItemWeights(native).for_admission(admission),
+                item,
+            )
+            .await;
+        return match result {
+            Ok(Ok(DepotSearchRetrieval::NotFound)) => refused(LoopMoveRefusal::Stale),
+            Ok(Ok(DepotSearchRetrieval::Retrieved(0))) => refused(LoopMoveRefusal::NoRoom),
+            Ok(Ok(DepotSearchRetrieval::Retrieved(_))) => LoopMoveResult::Committed,
+            Ok(Err(error)) => refused(error),
+            Err(error) => super::checkout_outcome(&error)
+                .map_or(LoopMoveResult::Unknown, LoopMoveResult::HolderBusy),
+        };
+    }
+    drop(permit);
+    // The overlay is read outside the lane. Ground moves recheck its epoch
+    // when they regain the lane.
+    let has_ground_projection = pins.is_some() && index.is_some();
+    let ground_epoch = admission.states.loop_ground.epoch();
+    let ground_current = || {
+        !has_ground_projection
+            || (ground_epoch.is_some() && ground_epoch == admission.states.loop_ground.epoch())
+    };
     // ITEM-MOVE-2b: an item the map view shows on the Ground is a pickup from its cell.
     let ground = match &pins {
-        Some((base, ..)) => loop_ground(admission, base, index).await,
+        Some((base, ..)) => match super::without_holder_wait(async {
+            Ok(loop_ground(admission, base, index).await)
+        })
+        .await
+        {
+            Ok(ground) => ground,
+            Err(busy) => return LoopMoveResult::HolderBusy(busy),
+        },
         None => None,
     };
+    #[cfg(test)]
+    let ground = if FAIL_GROUND_MOVE_READ_ONCE
+        .try_with(|fail| fail.replace(false))
+        .unwrap_or(false)
+    {
+        None
+    } else {
+        ground
+    };
+    #[cfg(test)]
+    if let Ok(Some(barrier)) = GROUND_MOVE_READ
+        .try_with(|(barrier, paused)| (!paused.replace(true)).then(|| barrier.clone()))
+    {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
+    // An unavailable projection cannot establish that an item is carried.
+    if has_ground_projection && ground.is_none() {
+        return LoopMoveResult::Busy;
+    }
     let pickup = ground
         .as_ref()
         .and_then(|ground| ground.ground_entry(&item))
@@ -1263,6 +1667,39 @@ pub(super) async fn move_loop_item_with_house_capacity(
             if physical.movable == Known(true) && physical.pickupable == Known(false))
             })
     });
+    let mut permit = if pickup.is_some() || matches!(request.target, LoopTarget::Ground(_)) {
+        let permit = match admission.try_spell_lane_permit().await.checkout_outcome() {
+            crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
+            crate::gameplay_transport::CheckoutOutcome::Busy(busy) => {
+                return LoopMoveResult::HolderBusy(busy);
+            }
+            crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return refused(LoopMoveRefusal::Stale);
+            }
+        };
+        let (runtime, states) = ground_teleport::move_guards(admission).await;
+        if admission.source_boss_publishing(command.game_session_id)
+            || !item_move_current(
+                admission,
+                &runtime,
+                &states,
+                actor,
+                fence,
+                native,
+                encounter_pending,
+            )
+            || runtime.read_actor_position(actor) != expected
+        {
+            return refused(LoopMoveRefusal::Stale);
+        }
+        if !ground_current() {
+            return LoopMoveResult::Busy;
+        }
+        Some(permit)
+    } else {
+        None
+    };
     let actor_at = pins.as_ref().map(|(_, at, ..)| *at);
     let pickup_cell = match (pickup, actor_at) {
         (Some(cell), Some(at)) if in_reach(at, cell) => {
@@ -1271,6 +1708,28 @@ pub(super) async fn move_loop_item_with_house_capacity(
         (Some(_), _) => return LoopMoveResult::TooFar,
         (None, _) => None,
     };
+    let mut teleport_hops = None;
+    // Terrain transforms share the lane. Resolve every destination mechanic
+    // against the live map after reacquiring it.
+    let (mailbox, ring_target, seed_target, assembly_target) =
+        if let (LoopTarget::Ground(to), Some(index), Some(map), Some((.., digest))) =
+            (request.target, index, admission.bundle_map(), &pins)
+            && let (Ok(x), Ok(y), Ok(floor)) = (
+                u16::try_from(to.x),
+                u16::try_from(to.y),
+                i8::try_from(to.floor),
+            )
+        {
+            (
+                super::mail::mailbox_at(map, index, TilePos { x, y, floor }),
+                dreamer_ring::target(map, to, *digest, admission.reset_epoch),
+                seed_drop::target(map, to, *digest, admission.reset_epoch),
+                floor_assembly::target(map, to, *digest, admission.reset_epoch),
+            )
+        } else {
+            (None, None, None, None)
+        };
+    let command_ref = CommandRef::new(command.game_session_id, command_id);
     let destination = match request.target {
         LoopTarget::MainBackpack => LoopDestination::MainBackpack,
         LoopTarget::Container(ItemKey::Instance(container)) => {
@@ -1278,22 +1737,10 @@ pub(super) async fn move_loop_item_with_house_capacity(
         }
         LoopTarget::Container(_) => return refused(LoopMoveRefusal::NotSupported),
         LoopTarget::Ground(to) => {
-            let Some((base, at, content_revision, placement_context)) = &pins else {
+            let Some((base, at, frame_digest, content_digest)) = &pins else {
                 return refused(LoopMoveRefusal::NotSupported);
             };
-            if !floor_only_corpse && let Some(mailbox) = mailbox {
-                if !in_reach(*at, (to.x, to.y, to.floor)) {
-                    return LoopMoveResult::TooFar;
-                }
-                if let Some(posted) =
-                    super::mail::post_moved(admission, fence, command.command_id, item, mailbox)
-                        .await
-                {
-                    drop(permit);
-                    return posted;
-                }
-            }
-            let cell = if floor_only_corpse {
+            let position = if floor_only_corpse {
                 // Crystal 201189f8 item.hpp:331 and game.cpp:2054: floor-only
                 // items have a two-tile throw range, with a clear source-to-target path.
                 const THROW_RANGE: u32 = 2;
@@ -1312,18 +1759,30 @@ pub(super) async fn move_loop_item_with_house_capacity(
                     return refused(LoopMoveRefusal::Blocked);
                 }
                 source_drop_cell(base, *at, to)
+                    .and_then(|_| ground_teleport::route(admission.movement_cells(), to))
             } else {
-                drop_cell(base, *at, to)
+                ground_teleport::drop_position(base, admission.movement_cells(), *at, to)
             };
-            match cell {
-                Ok(spatial_position) => LoopDestination::Ground(LoopGround {
-                    spatial_position,
-                    map_revision: map_revision(base),
-                    content_revision: content_revision.clone(),
-                    placement_context: placement_context.clone(),
-                }),
+            teleport_hops = match position {
+                Ok(hops) => hops,
                 Err(result) => return result,
+            };
+            if teleport_hops.is_none()
+                && !floor_only_corpse
+                && let Some(mailbox) = mailbox
+                && let Some(posted) =
+                    super::mail::post_moved(admission, fence, command_ref, item, mailbox).await
+            {
+                *receipt_owner = LoopMoveReceiptOwner::Mail;
+                drop(permit);
+                return posted;
             }
+            LoopDestination::Ground(LoopGround {
+                spatial_position: ground_cell(to.x, to.y, to.floor),
+                map_revision: map_revision(base),
+                content_revision: sha256_revision(*content_digest),
+                placement_context: frame_digest.to_vec(),
+            })
         }
     };
     let touches_ground = pickup_cell.is_some() || matches!(destination, LoopDestination::Ground(_));
@@ -1335,7 +1794,65 @@ pub(super) async fn move_loop_item_with_house_capacity(
         pickup_cell,
         destination,
     };
-    let command_ref = CommandRef::new(command.game_session_id, command_id);
+    // Native tile teleports take precedence over the entry tile's AddItem scripts.
+    let (ring_target, seed_target, assembly_target) = if teleport_hops.is_some() {
+        (None, None, None)
+    } else {
+        (ring_target, seed_target, assembly_target)
+    };
+    let Some(mut permit) = permit.take() else {
+        let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
+        let reprove = || {
+            use crate::durability::DurabilityError;
+            let Some(_permit) = admission.spell_lane.try_acquire_unparked() else {
+                return Err(DurabilityError::RootNotReady);
+            };
+            let (Ok(runtime), Ok(states)) = (
+                admission.runtime.try_lock(),
+                admission.states.spell_states.try_lock(),
+            ) else {
+                return Err(DurabilityError::RootNotReady);
+            };
+            if admission.source_boss_publishing(fence.game_session_id) {
+                return Err(DurabilityError::RootNotReady);
+            }
+            Ok(item_move_current(
+                admission,
+                &runtime,
+                &states,
+                actor,
+                fence,
+                native,
+                encounter_pending,
+            ))
+        };
+        let committed = admission
+            .root
+            .commit_carried_item_loop_move(
+                admission.character,
+                admission.holder,
+                (&fence, command_ref),
+                &weights,
+                (loop_request, request.slot),
+                &reprove,
+            )
+            .await;
+        if matches!(committed, Ok(Ok(_))) {
+            admission
+                .states
+                .attack
+                .lock()
+                .await
+                .forget_weapon(actor, command.game_session_id);
+        }
+        let result = loop_move_commit_result(committed);
+        // The writer proves carried custody in SQL. If it refused and the
+        // projection changed, retry the source lookup for a possible pickup.
+        if result == refused(LoopMoveRefusal::Stale) && !ground_current() {
+            return LoopMoveResult::Busy;
+        }
+        return result;
+    };
     let seed_target = if seed_target.is_some() {
         match admission
             .root
@@ -1344,7 +1861,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
                 admission.character,
                 admission.holder,
                 fence,
-                &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                &NativeItemWeights(native).for_admission(admission),
                 crate::durability::item_loop_move::SeedDropProbe {
                     command: command_ref,
                     item,
@@ -1354,22 +1871,29 @@ pub(super) async fn move_loop_item_with_house_capacity(
         {
             Ok(true) => seed_target,
             Ok(false) => None,
-            Err(_) => return LoopMoveResult::Unknown,
+            Err(error) => {
+                return super::checkout_outcome(&error)
+                    .map_or(LoopMoveResult::Unknown, LoopMoveResult::HolderBusy);
+            }
         }
     } else {
         None
     };
     let mut ground_change = GroundChange(touches_ground.then_some(&admission.states.loop_ground));
-    let elemental_result = admission
-        .commit_elemental_arrival(
-            &mut permit,
-            actor,
-            command,
-            native,
-            &loop_request,
-            ground.as_deref(),
-        )
-        .await;
+    let elemental_result = if teleport_hops.is_none() {
+        admission
+            .commit_elemental_arrival(
+                &mut permit,
+                actor,
+                command,
+                native,
+                &loop_request,
+                ground.as_deref(),
+            )
+            .await
+    } else {
+        None
+    };
     let ordinary_move = elemental_result.is_none();
     let mut ring_opened = false;
     let ring_result = match (elemental_result.is_none(), ring_target.as_ref()) {
@@ -1382,7 +1906,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
                     admission.holder,
                     fence,
                     command_ref,
-                    &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                    &NativeItemWeights(native).for_admission(admission),
                     loop_request.clone(),
                     prepared.target.clone(),
                 )
@@ -1409,7 +1933,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
                             admission.holder,
                             fence,
                             CommandRef::new(command.game_session_id, command_id),
-                            &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                            &NativeItemWeights(native).for_admission(admission),
                             loop_request.clone(),
                             target,
                         )
@@ -1419,6 +1943,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
             },
         },
     };
+    let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
     let committed = match seed_result {
         Ok(Some(result)) => Ok(result),
         Ok(None) if assembly_target.is_some() => {
@@ -1433,12 +1958,41 @@ pub(super) async fn move_loop_item_with_house_capacity(
                     admission.holder,
                     fence,
                     command_ref,
-                    &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                    &NativeItemWeights(native).for_admission(admission),
                     native,
                     loop_request,
                     target,
                 )
                 .await
+        }
+        Ok(None)
+            if let (Some(hops), LoopTarget::Ground(entry), Some((base, origin, frame, _))) =
+                (teleport_hops.as_deref(), request.target, &pins) =>
+        {
+            let proof = ground_teleport::GroundDropProof {
+                actor,
+                fence,
+                origin: *origin,
+                entry,
+                hops: Some(hops),
+                script: None,
+                control_lost: None,
+                corpse_source: pickup.zip(ground.as_deref()).filter(|_| floor_only_corpse),
+                bundle: base.digest(),
+                frame: *frame,
+            };
+            ground_teleport::commit(
+                admission,
+                &permit,
+                &fence,
+                command_ref,
+                &weights,
+                loop_request,
+                request.slot,
+                hops,
+                &|| proof.current(admission),
+            )
+            .await
         }
         // Capability 510: the placed entry takes the requested slot in the same transaction.
         Ok(None) => match request.slot {
@@ -1450,8 +2004,8 @@ pub(super) async fn move_loop_item_with_house_capacity(
                         admission.character,
                         admission.holder,
                         &fence,
-                        CommandRef::new(command.game_session_id, command_id),
-                        &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                        command_ref,
+                        &weights,
                         loop_request,
                         slot,
                     )
@@ -1465,8 +2019,8 @@ pub(super) async fn move_loop_item_with_house_capacity(
                         admission.character,
                         admission.holder,
                         &fence,
-                        CommandRef::new(command.game_session_id, command_id),
-                        &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                        command_ref,
+                        &weights,
                         loop_request,
                     )
                     .await
@@ -1474,6 +2028,24 @@ pub(super) async fn move_loop_item_with_house_capacity(
         },
         Err(error) => Err(error),
     };
+    if matches!(committed, Ok(Ok(_))) {
+        super::record_committed();
+    }
+    use super::session_ingress::WriteState;
+    if matches!(committed, Ok(Ok(_))) {
+        admission
+            .states
+            .command_ingress
+            .record_write(command_ref, WriteState::Committed);
+    } else if matches!(
+        committed,
+        Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
+    ) {
+        admission
+            .states
+            .command_ingress
+            .record_write(command_ref, WriteState::IssuedUnknown);
+    }
     #[cfg(test)]
     if ring_opened
         && dreamer_ring::interrupted_after_commit(command.game_session_id, command.command_id)
@@ -1506,54 +2078,89 @@ pub(super) async fn move_loop_item_with_house_capacity(
     }
     // Publish the tile-order event while the same Channel lane still excludes
     // observers. Even pickup + re-drop between two view polls must append the item.
+    let ground_position = match (request.target, &committed) {
+        (LoopTarget::Ground(to), Ok(Ok(receipt))) => Some(
+            receipt
+                .teleport_landing
+                .map_or(to, |(x, y, floor)| WorldTilePosition { x, y, floor }),
+        ),
+        _ => None,
+    };
     if touches_ground && matches!(&committed, Ok(Ok(receipt)) if !receipt.replayed) {
-        let destination = match request.target {
-            LoopTarget::Ground(to) => Some(to),
-            _ => None,
-        };
         admission
             .states
             .browse_fields
-            .committed_move(request.item, destination);
+            .committed_move(request.item, ground_position);
     }
-    if let Ok(Ok(receipt)) = &committed
-        && touches_ground
-        && (ordinary_move || receipt.replayed)
+    let replayed_ground =
+        touches_ground && matches!(&committed, Ok(Ok(receipt)) if receipt.replayed);
+    let fresh_corpse_busy = if touches_ground
+        && ordinary_move
+        && matches!(&committed, Ok(Ok(receipt)) if !receipt.replayed)
+        && admission.runtime.lock().await.has_corpse_item_binding(item)
     {
-        let corpse = if receipt.replayed {
-            let Ok((LoopMoveReplay::Moved, corpse)) = admission
-                .root
-                .read_item_loop_move_receipt_with_corpse(
-                    admission.character,
-                    fence.character_id,
-                    command_ref,
-                )
-                .await
-            else {
-                return LoopMoveResult::Unknown;
-            };
-            corpse
-        } else {
-            admission
-                .runtime
-                .lock()
-                .await
-                .has_corpse_item_binding(item)
-                .then_some(item)
-        };
-        if let Some(item) = corpse
-            && publish_current_corpse_custody(admission, fence, item)
-                .await
-                .is_none()
-        {
-            return LoopMoveResult::Unknown;
+        #[cfg(test)]
+        if let Ok(barrier) = BEFORE_FRESH_CORPSE_PUBLICATION.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
         }
-    }
+        match super::without_holder_wait(publish_current_corpse_custody(admission, fence, item))
+            .await
+        {
+            Ok(Some(())) => None,
+            Ok(None) => {
+                super::operator_event("event=item_move_projection_failed stage=corpse");
+                None
+            }
+            Err(busy) => Some(busy),
+        }
+    } else {
+        None
+    };
     if matches!(committed, Ok(Err(_))) {
         ground_change.0 = None;
     }
     drop(ground_change);
     drop(permit);
+    // Only reconcile the projection after commit. If the holder budget expires,
+    // keep the original command outstanding so replay reads the committed receipt.
+    let publication = if replayed_ground {
+        match read_loop_move_receipt(admission, budget, fence, command_ref).await {
+            Ok(super::ReceiptOutcome::Committed((LoopMoveReplay::Moved, Some(item)))) => {
+                retry_corpse_custody_publication(admission, budget, fence, item).await
+            }
+            Ok(super::ReceiptOutcome::Committed((LoopMoveReplay::Moved, None))) => Ok(Some(())),
+            Ok(
+                super::ReceiptOutcome::NotIssued
+                | super::ReceiptOutcome::ReceiptReadFailed(_)
+                | super::ReceiptOutcome::IssuedUnknown(_)
+                | super::ReceiptOutcome::Committed((
+                    LoopMoveReplay::Absent | LoopMoveReplay::Conflicting,
+                    _,
+                )),
+            ) => Ok(None),
+            Err(busy) => Err(busy),
+        }
+    } else if let Some(busy) = fresh_corpse_busy {
+        if budget
+            .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
+            .await
+        {
+            retry_corpse_custody_publication(admission, budget, fence, item).await
+        } else {
+            Err(busy)
+        }
+    } else {
+        Ok(Some(()))
+    };
+    match publication {
+        Ok(Some(())) => {}
+        Ok(None) => super::operator_event("event=item_move_projection_failed stage=corpse"),
+        Err(busy) => {
+            super::park_command(busy);
+            return LoopMoveResult::Unknown;
+        }
+    }
     if touches_ground && matches!(committed, Ok(Ok(_))) {
         admission.refresh_terrain_tools().await;
     }
@@ -1565,11 +2172,71 @@ pub(super) async fn move_loop_item_with_house_capacity(
         .lock()
         .await
         .forget_weapon(actor, command.game_session_id);
+    loop_move_commit_result(committed)
+}
+
+fn loop_move_commit_result(
+    committed: Result<
+        Result<crate::durability::item_loop_move::LoopMoveReceipt, LoopMoveRefusal>,
+        crate::durability::DurabilityError,
+    >,
+) -> LoopMoveResult {
     match committed {
-        Ok(Ok(_receipt)) => LoopMoveResult::Committed,
+        Ok(Ok(_)) => LoopMoveResult::Committed,
         Ok(Err(refusal)) => LoopMoveResult::Refused(refusal),
-        Err(_) => LoopMoveResult::Unknown,
+        // A refused checkout wrote nothing, teleported or not: queue in the holder FIFO.
+        Err(error) => super::checkout_outcome(&error).map_or_else(
+            || {
+                if retryable_move_error(&error) {
+                    LoopMoveResult::Retry
+                } else {
+                    LoopMoveResult::Unknown
+                }
+            },
+            LoopMoveResult::HolderBusy,
+        ),
     }
+}
+
+fn item_move_current(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &ChannelRuntimeV1,
+    states: &super::actor_spell::ChannelSpellStates,
+    actor: ExactActorRef,
+    fence: CurrentCharacterItemFence,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    encounter_pending: bool,
+) -> bool {
+    let session = fence.game_session_id;
+    runtime.owner_fence().is_ok()
+        && runtime.binding().runtime_scope() == fence.runtime_scope
+        && runtime.binding().scope_generation() == fence.scope_ownership_generation
+        && runtime
+            .player_control_facts(actor, session)
+            .is_ok_and(|facts| facts.control_loss.is_none())
+        && runtime
+            .bound_attacker_lease(actor, session)
+            .is_ok_and(|lease| {
+                lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                    && lease.generation() == fence.character_lease_generation
+            })
+        && admission
+            .activity_runtimes
+            .connection(session)
+            .is_none_or(|current| {
+                current.runtime_actor == Some(actor) && current.item_fence == Some(fence)
+            })
+        && native_for_move(
+            runtime,
+            admission.active_generation,
+            states.is_dead(actor),
+            states.has_pending_spell_commit(actor, session),
+        )
+        .is_some_and(|current| std::ptr::eq(current, native))
+        && !admission.states.newhaven_travel.held(session)
+        && !admission.states.dawnport_departures.held(session)
+        && !admission.states.player_trades.open(session)
+        && admission.has_pending_quest_callback(session) == encounter_pending
 }
 
 fn corpse_throw_clear(
@@ -1672,14 +2339,21 @@ fn checked_source_drop_cell(
 
 #[derive(Clone, Copy)]
 pub(super) enum SourceItemOrigin {
-    Door(TilePos),
-    Rope(TilePos),
+    Door {
+        tile: TilePos,
+        key: u64,
+        revision: u64,
+    },
+    Rope {
+        tile: TilePos,
+        hole: u64,
+    },
 }
 
 impl SourceItemOrigin {
     fn tile(self) -> TilePos {
         match self {
-            Self::Door(tile) | Self::Rope(tile) => tile,
+            Self::Door { tile, .. } | Self::Rope { tile, .. } => tile,
         }
     }
 
@@ -1687,8 +2361,8 @@ impl SourceItemOrigin {
         let from = self.tile();
         let cell = (i32::from(from.x), i32::from(from.y), i16::from(from.floor));
         match self {
-            Self::Door(_) => source_drop_cell(base, cell, to),
-            Self::Rope(_) => {
+            Self::Door { .. } => source_drop_cell(base, cell, to),
+            Self::Rope { .. } => {
                 let dx = cell.0.abs_diff(to.x);
                 let dy = cell.1.abs_diff(to.y);
                 if to.floor != cell.2 + 1 || dx > 1 || dy > 1 || (dx == 0 && dy == 0) {
@@ -1699,6 +2373,8 @@ impl SourceItemOrigin {
         }
     }
 }
+
+pub(super) struct SourceRelocationControlLost;
 
 /// A qualified source script uses the existing item-loop receipt/custody writer.
 /// Its caller holds the lane and proves the authored source/destination pair;
@@ -1715,6 +2391,40 @@ pub(super) async fn relocate_source_item(
     item: ItemKey,
     origin: SourceItemOrigin,
     to: TilePos,
+) -> Result<LoopMoveResult, SourceRelocationControlLost> {
+    let control_lost = std::sync::atomic::AtomicBool::new(false);
+    let outcome = relocate_source_item_attempt(
+        admission,
+        permit,
+        actor,
+        command,
+        item,
+        origin,
+        to,
+        &control_lost,
+    )
+    .await;
+    if matches!(outcome, LoopMoveResult::Refused(_))
+        && control_lost.load(std::sync::atomic::Ordering::Relaxed)
+    {
+        return Err(SourceRelocationControlLost);
+    }
+    Ok(outcome)
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one fenced source script item relocation"
+)]
+async fn relocate_source_item_attempt(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+    actor: ExactActorRef,
+    command: UseCommand,
+    item: ItemKey,
+    origin: SourceItemOrigin,
+    to: TilePos,
+    control_lost: &std::sync::atomic::AtomicBool,
 ) -> LoopMoveResult {
     let from = origin.tile();
     let destination = oteryn_protocol_oteryn::item_view::WorldTilePosition {
@@ -1734,7 +2444,11 @@ pub(super) async fn relocate_source_item(
                 slot: None,
             },
             permit,
-            Some(origin),
+            Some((
+                origin,
+                control_lost,
+                super::session_ingress::MapPickupReply::ItemUse,
+            )),
         )
         .await;
     }
@@ -1747,24 +2461,28 @@ pub(super) async fn relocate_source_item(
     let Ok(command_id) = CommandId::new(command.command_id) else {
         return LoopMoveResult::Refused(LoopMoveRefusal::Rejected);
     };
-    let (native, ground) = {
-        let runtime = admission.runtime.lock().await;
-        if !runtime
-            .player_control_facts(actor, command.game_session_id)
-            .is_ok_and(|facts| facts.control_loss.is_none())
-        {
-            return LoopMoveResult::Refused(LoopMoveRefusal::Rejected);
+    let (native, ground, proof) = {
+        let (mut runtime, states) = ground_teleport::move_guards(admission).await;
+        match runtime.player_control_facts(actor, command.game_session_id) {
+            Ok(facts) if facts.control_loss.is_some() => {
+                control_lost.store(true, std::sync::atomic::Ordering::Relaxed);
+                return LoopMoveResult::Refused(LoopMoveRefusal::Rejected);
+            }
+            Ok(_) => {}
+            Err(_) => return LoopMoveResult::Refused(LoopMoveRefusal::Rejected),
         }
-        let states = admission.states.spell_states.lock().await;
         let native = native_for_move(
             &runtime,
             admission.active_generation,
             states.is_dead(actor),
             states.has_pending_spell_commit(actor, command.game_session_id),
         );
-        let Some(map) = admission.bundle_map() else {
+        let Some(at) = super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)
+        else {
             return LoopMoveResult::Refused(LoopMoveRefusal::NotSupported);
         };
+        let map = at.map;
+        let frame = runtime.content_pin().frame_binding_digest();
         let ground = match origin.drop_cell(map.overlay.base(), destination) {
             Ok(cell) => cell,
             Err(refusal) => return refusal,
@@ -1775,32 +2493,48 @@ pub(super) async fn relocate_source_item(
                 spatial_position: ground,
                 map_revision: map_revision(map.overlay.base()),
                 content_revision: sha256_revision(runtime.content_pin().server_artifact_digest()),
-                placement_context: runtime.content_pin().frame_binding_digest().to_vec(),
+                placement_context: frame.to_vec(),
+            },
+            ground_teleport::GroundDropProof {
+                actor,
+                fence,
+                origin: (at.at.x, at.at.y, at.at.floor),
+                entry: destination,
+                hops: None,
+                script: Some(origin),
+                control_lost: Some(control_lost),
+                corpse_source: None,
+                bundle: map.overlay.base().digest(),
+                frame,
             },
         )
     };
     let Some(native) = native else {
         return LoopMoveResult::Refused(LoopMoveRefusal::Rejected);
     };
+    let request = LoopMoveRequest {
+        item,
+        count: None,
+        pickup_cell: Some(ground_cell(
+            i32::from(from.x),
+            i32::from(from.y),
+            i16::from(from.floor),
+        )),
+        destination: LoopDestination::Ground(ground),
+    };
     let result = admission
         .root
-        .commit_item_loop_move(
+        .commit_item_loop_teleport(
             permit,
             admission.character,
             admission.holder,
             &fence,
             CommandRef::new(command.game_session_id, command_id),
-            &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
-            LoopMoveRequest {
-                item,
-                count: None,
-                pickup_cell: Some(ground_cell(
-                    i32::from(from.x),
-                    i32::from(from.y),
-                    i16::from(from.floor),
-                )),
-                destination: LoopDestination::Ground(ground),
-            },
+            &NativeItemWeights(native).for_admission(admission),
+            request,
+            None,
+            &[],
+            &|| proof.current(admission),
         )
         .await;
     if !matches!(result, Ok(Err(_))) {
@@ -1815,7 +2549,17 @@ pub(super) async fn relocate_source_item(
             LoopMoveResult::Committed
         }
         Ok(Err(reason)) => LoopMoveResult::Refused(reason),
-        Err(_) => LoopMoveResult::Unknown,
+        // The holder checkout was refused: nothing was issued; queue in the holder FIFO.
+        Err(error) => super::checkout_outcome(&error).map_or_else(
+            || {
+                if retryable_move_error(&error) {
+                    LoopMoveResult::Retry
+                } else {
+                    LoopMoveResult::Unknown
+                }
+            },
+            LoopMoveResult::HolderBusy,
+        ),
     }
 }
 
@@ -1875,19 +2619,65 @@ async fn observe_container_with_house_capacity_inner(
     if named_house {
         return house_container::observe(admission, actor, fence, target, house_capacity_v2).await;
     }
+    let inbox = match target {
+        ItemKey::Inbox => Some(crate::durability::item_loop_move::MailInboxRead::Locker),
+        ItemKey::InboxEntry(item) => Some(
+            crate::durability::item_loop_move::MailInboxRead::Parcel(item),
+        ),
+        _ => None,
+    };
     if matches!(target, ItemKey::BrowseField { .. }) {
         return super::browse_field::observe(admission, actor, fence, target).await;
     }
     if matches!(target, ItemKey::MapBase { .. }) {
         return map_sources::observe(admission, actor, fence, target).await;
     }
-    let ItemKey::Instance(container) = target else {
-        return None;
-    };
     let fence = fence?;
+    // A busy holder met under the lane is retried here, after the lane is released.
+    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    loop {
+        let observed = super::without_holder_wait(async {
+            Ok(if let Some(requested) = inbox {
+                if let Some(_permit) = super::flag_lane_checkout(
+                    admission.try_spell_lane_permit().await.checkout_outcome(),
+                ) {
+                    super::inbox_container::observe(admission, actor, fence, requested).await
+                } else {
+                    None
+                }
+            } else if let ItemKey::Instance(container) = target {
+                observe_loop_container(admission, actor, fence, container).await
+            } else {
+                None
+            })
+        })
+        .await;
+        match observed {
+            Ok(observed) => return observed,
+            Err(busy) => {
+                if !budget
+                    .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                    .await
+                {
+                    super::park_command(busy);
+                    return None;
+                }
+            }
+        }
+    }
+}
+
+async fn observe_loop_container(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    fence: CurrentCharacterItemFence,
+    container: [u8; 16],
+) -> Option<ContainerObservation> {
     // Retain the Channel lane across current position and durable custody reads.
     // The resulting view is historical data, never permission for a later write.
-    let _permit = admission.spell_lane_permit().await?;
+    let permit = crate::gameplay_transport::flag_lane_checkout(
+        admission.try_spell_lane_permit().await.checkout_outcome(),
+    )?;
     if admission
         .runtime
         .lock()
@@ -1906,6 +2696,7 @@ async fn observe_container_with_house_capacity_inner(
         .root
         .read_item_loop_container(admission.character, fence.character_id, container)
         .await
+        .map_err(super::flag_checkout)
         .ok()?;
     let is_carried = carried.is_some();
     let mut browse_parent = None;
@@ -1918,6 +2709,7 @@ async fn observe_container_with_house_capacity_inner(
         let current = super::FreshAdmissionStore::from_root(admission.root.clone())
             .current_session_at(fence.game_session_id)
             .await
+            .map_err(super::flag_checkout)
             .ok()?
             .0;
         if current.session_state() != super::GameSessionState::Active
@@ -1938,11 +2730,19 @@ async fn observe_container_with_house_capacity_inner(
                 placement_context,
             )
         };
-        let overlay = loop_ground(admission, &base, Some(index)).await?;
+        let overlay = loop_ground_in_lane(admission, &permit, &base, index)
+            .await
+            .map_err(|error| {
+                if let LaneGroundError::HolderBusy(busy) = error {
+                    super::flag_busy(busy);
+                }
+            })
+            .ok()?;
         let Some(root) = admission
             .root
             .read_item_loop_ground_container_root(admission.character, fence, container)
             .await
+            .map_err(super::flag_checkout)
             .ok()?
         else {
             return Some(ContainerObservation::Gone);
@@ -1978,6 +2778,7 @@ async fn observe_container_with_house_capacity_inner(
                 },
             )
             .await
+            .map_err(super::flag_checkout)
             .ok()?
         else {
             return Some(ContainerObservation::Gone);
@@ -1990,6 +2791,7 @@ async fn observe_container_with_house_capacity_inner(
         let current = super::FreshAdmissionStore::from_root(admission.root.clone())
             .current_session_at(fence.game_session_id)
             .await
+            .map_err(super::flag_checkout)
             .ok()?
             .0;
         if current.session_state() != super::GameSessionState::Active
@@ -2051,6 +2853,65 @@ async fn observe_container_with_house_capacity_inner(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn forge_world_open_projection_handles_cold_held_and_parked_states()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::durability::spell_owner_commit::SpellLane;
+        use crate::gameplay_transport::{
+            actor_spell::tests::runtime_with_player, forge_world_open::stack_projection,
+        };
+        use oteryn_protocol_oteryn::forge_world_open::Status;
+
+        let (runtime, _, session) = runtime_with_player(0x57);
+        let scope = runtime.binding().runtime_scope();
+        let lane = SpellLane::for_scope(scope);
+        let (bytes, pins) = crate::map::boot::tests::bundle();
+        let base = Arc::new(crate::map::load(&bytes, &pins)?);
+        let cache = LoopGroundCache::default();
+        let lookup = || stack_projection(&lane, &runtime, &cache, &base);
+        assert_eq!(lookup().err(), Some(Status::Busy), "cold cache");
+        assert!(lane.try_acquire_unparked().is_some());
+
+        let pin = runtime.content_pin();
+        let projection = Arc::new(LoopGroundOverlay {
+            overlay: ChannelOverlay::for_scope(base.clone(), scope),
+            facts: HashMap::new(),
+            ordinals: HashMap::new(),
+            native_pickup_cells: HashMap::new(),
+            ground_corpses: HashSet::new(),
+            field_pin: (
+                pin.server_artifact_digest(),
+                pin.frame_binding_digest(),
+                runtime.binding().scope_generation().get(),
+            ),
+            taken_sources: Default::default(),
+            ground_push_definition: None,
+        });
+        cache.store(cache.epoch().ok_or("cache epoch")?, &projection);
+        let (observation, current) =
+            lookup().map_err(|status| format!("warm cache: {status:?}"))?;
+        assert!(Arc::ptr_eq(&current, &projection));
+        drop(observation);
+
+        let mut permit = lane.try_acquire_unparked().ok_or("free writer lane")?;
+        assert_eq!(lookup().err(), Some(Status::Busy), "held lane");
+        let attempt = CommandRef::new(session, CommandId::new(1)?);
+        permit
+            .open_commit_window(attempt, |attempt| Box::new(attempt))
+            .park();
+        drop(permit);
+
+        assert_eq!(lookup().err(), Some(Status::Busy), "parked lane");
+        let Err(unresolved) =
+            tokio::time::timeout(std::time::Duration::from_secs(1), lane.acquire()).await?
+        else {
+            return Err("Forge lookup consumed the parked attempt".into());
+        };
+        let (_, parked) = unresolved.into_resolution();
+        assert_eq!(parked.downcast_ref(), Some(&attempt));
+        Ok(())
+    }
 
     #[test]
     fn sewer_ground_projection_retains_callback_identity_and_pinned_removal()
@@ -2243,7 +3104,7 @@ mod tests {
                         attempts.set(attempt);
                         std::future::ready(if attempt < 3 { Err(true) } else { Ok(42) })
                     },
-                    |temporary| *temporary,
+                    |temporary| temporary.then(crate::gameplay_transport::HolderBusy::for_test),
                 )
                 .await;
                 assert_eq!(result, Some(42));
@@ -2254,7 +3115,7 @@ mod tests {
                         attempts.set(attempts.get() + 1);
                         std::future::ready(Err::<u8, _>(false))
                     },
-                    |temporary| *temporary,
+                    |temporary| temporary.then(crate::gameplay_transport::HolderBusy::for_test),
                 )
                 .await;
                 assert_eq!(result, None);
@@ -2265,6 +3126,29 @@ mod tests {
                 );
             });
         Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn holder_fifo_contract_tests_projection_does_not_wait_inside_lane_attempt() {
+        let started = tokio::time::Instant::now();
+        let attempts = std::cell::Cell::new(0);
+        let outcome = crate::gameplay_transport::without_holder_wait(async {
+            Ok(projection_read(
+                || {
+                    attempts.set(attempts.get() + 1);
+                    std::future::ready(Err::<(), _>(true))
+                },
+                |temporary| temporary.then(crate::gameplay_transport::HolderBusy::for_test),
+            )
+            .await)
+        })
+        .await;
+        assert_eq!(
+            outcome,
+            Err(crate::gameplay_transport::HolderBusy::for_test())
+        );
+        assert_eq!(attempts.get(), 1);
+        assert_eq!(tokio::time::Instant::now(), started);
     }
 
     #[test]

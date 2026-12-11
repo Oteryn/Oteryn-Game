@@ -138,7 +138,7 @@ pub(super) async fn qualify(
             )
             .await
             .map_err(|error| format!("ordinary Ground MINT freeze: {error:?}"))?;
-        let permit = owner.spell_lane_permit().await.ok_or("item lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
         match h
             .root
             .commit_item_mint(&permit, owner.character, &h.node, &mut candidate)
@@ -195,7 +195,7 @@ pub(super) async fn qualify(
 
     if reconcile {
         owner.drain_source_item_deadlines().await;
-        let permit = owner.spell_lane_permit().await.ok_or("item lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
         h.root
             .retire_decayed_corpse(
                 &permit,
@@ -215,7 +215,10 @@ pub(super) async fn qualify(
             .map_err(debug)?;
         assert_eq!(owner.runtime.lock().await.visible_corpses().len(), 1);
     }
-    for _ in 0..MAX_SWEEPS {
+    // A background pass may yield after committing only a prefix of the
+    // retirement. Allow one sweep per remaining item plus the existing slack.
+    let retire_sweeps = usize::try_from(children + 1)? + MAX_SWEEPS;
+    for _ in 0..retire_sweeps {
         owner_sweep(owner).await?;
         if retire_count(h).await? == children + 1
             && owner.runtime.lock().await.visible_corpses().is_empty()
@@ -463,9 +466,7 @@ pub(super) async fn qualify_first_transform(
 
     // The fixture pool has one holder. Verify it retained the restricted
     // role, so replacing the connection cannot turn this into an admin test.
-    let role: String = owner
-        .root
-        .try_issue_semantic_pass()?
+    let role: String = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?
         .run(|holder, _| {
             Box::pin(async move {
                 Ok(sqlx::query_scalar("SELECT current_user::text")
@@ -550,7 +551,7 @@ pub(super) async fn qualify_first_transform(
         use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
         use oteryn_protocol_oteryn::quick_loot::{QuickLootAction, QuickLootRequest, decode_quick_loot_result};
         {
-            let permit = owner.spell_lane_permit().await.ok_or("successor item lane")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("successor item lane")?;
             let native = owner.active_generation.and_then(|generation| generation.native_gameplay())
                 .ok_or("Rat fixture native content")?;
             let cell: Vec<u8> = sqlx::query_scalar(
@@ -827,7 +828,7 @@ pub(super) async fn restart_rat_session(
     harness: &Harness,
     session: crate::foundation::GameSessionId,
 ) -> TestResult<(crate::foundation::ExactActorRef, crate::durability::item_transfer::CurrentCharacterItemFence)> {
-    owner.root.try_issue_semantic_pass()?.run(|holder, _| Box::pin(async move {
+    crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?.run(|holder, _| Box::pin(async move {
         sqlx::query("RESET ROLE").execute(&mut **holder).await?;
         Ok(())
     })).await?;
@@ -839,6 +840,9 @@ pub(super) async fn restart_rat_session(
     assert_eq!(updated.rows_affected(), 1);
     let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(harness.root.clone())
         .current_session_at(session).await?;
+    owner.runtime.lock().await
+        .bind_attacker_lease(actor, session, current.current_character_lease())
+        .map_err(debug)?;
     Ok((actor, crate::gameplay_transport::item_fence_of(current).ok_or("successor item fence")?))
 }
 

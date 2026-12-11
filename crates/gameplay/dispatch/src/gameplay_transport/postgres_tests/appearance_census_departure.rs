@@ -59,6 +59,7 @@ impl FreshAdmissionAuthority for DepartingPeer<'_, '_, '_, '_> {
         session: GameSessionId,
         empty: bool,
         entities: Vec<appearance::EntityRef>,
+        periodic: bool,
     ) -> Result<Observation, ObservationError> {
         if self.armed.replace(false) {
             let peer = appearance::EntityRef {
@@ -79,7 +80,7 @@ impl FreshAdmissionAuthority for DepartingPeer<'_, '_, '_, '_> {
         }
         let observation = self
             .owner
-            .appearance_observation_projected_result(actor, session, empty, entities)
+            .appearance_observation_projected_result(actor, session, empty, entities, periodic)
             .await?;
         self.skipped.set(
             self.skipped.get()

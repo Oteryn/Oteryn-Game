@@ -40,7 +40,7 @@ const MOVE_SELECTION: ItemMoveSelection = ItemMoveSelection {
 fn autowalk_real_session_use_move_cancel_and_stale_on_postgres() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| scenario(false).map_err(|error| error.to_string()))?
+        .spawn(|| scenario(false, None).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "autowalk e2e panicked")?
         .map_err(Into::into)
@@ -50,10 +50,85 @@ fn autowalk_real_session_use_move_cancel_and_stale_on_postgres() -> TestResult {
 fn target_move_real_dispatch_walk_turn_follow_and_cancel_on_postgres() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| scenario(true).map_err(|error| error.to_string()))?
+        .spawn(|| scenario(true, None).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "target move e2e panicked")?
         .map_err(Into::into)
+}
+
+#[test]
+fn map_pickup_expiry_after_mint_leaves_the_move_pending() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            scenario(false, Some(PickupExpiry::AfterMint)).map_err(|error| error.to_string())
+        })?
+        .join()
+        .unwrap_or_else(|failure| std::panic::resume_unwind(failure))
+        .map_err(Into::into)
+}
+
+#[test]
+fn map_pickup_lost_mint_ack_with_busy_receipt_settles_on_resume_postgres() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            scenario(false, Some(PickupExpiry::MintAckLost)).map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "map pickup recovery panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
+fn map_pickup_rolled_back_mint_restores_origin_on_resume_postgres() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            scenario(false, Some(PickupExpiry::MintRolledBack)).map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "rolled-back map pickup recovery panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
+fn map_pickup_sequences_an_inline_mint_miss_and_recovers_a_busy_probe_postgres() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    let started = std::time::Instant::now();
+    super::kill_reward_e2e_fixtures::scenario_thread::run("map-mint-recovery", || {
+        scenario(false, Some(PickupExpiry::InlineMintMiss))?;
+        scenario(false, Some(PickupExpiry::MintRolledBack))
+    })?;
+    eprintln!("CHANNEL_MINT_PG elapsed={:?}", started.elapsed());
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum PickupExpiry {
+    AfterMint,
+    MintAckLost,
+    MintRolledBack,
+    MintRolledBackWithoutResume,
+    InlineMintMiss,
+}
+
+#[test]
+fn map_pickup_reconciles_rolled_back_origin_after_grace_postgres() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("map-mint-grace", || {
+        scenario(false, Some(PickupExpiry::MintRolledBackWithoutResume))
+    })
 }
 
 #[test]
@@ -145,10 +220,20 @@ fn snowbunny_transaction_scenario() -> TestResult {
     })
 }
 
-fn scenario(target_move: bool) -> TestResult {
-    run(async |admin| {
+fn scenario(target_move: bool, expire_pickup: Option<PickupExpiry>) -> TestResult {
+    run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "autowalk", true, false).await?;
-        prepare_current_session(&h).await?;
+        if matches!(expire_pickup, Some(PickupExpiry::InlineMintMiss | PickupExpiry::MintRolledBack | PickupExpiry::MintRolledBackWithoutResume)) {
+            eprintln!("CHANNEL_MINT_PG fixture database created");
+        }
+        let recovery = if expire_pickup.is_some() {
+            let source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+            super::house_transfer_fixtures::prepare_owned_session(&h).await?;
+            Some(source)
+        } else {
+            prepare_current_session(&h).await?;
+            None
+        };
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -245,6 +330,9 @@ fn scenario(target_move: bool) -> TestResult {
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&h, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
         // Domain-1 remains usable without map-view selection: corpses share the actor's wire frame.
@@ -309,6 +397,28 @@ fn scenario(target_move: bool) -> TestResult {
                 &[4, 6, 11, 13, 15, 18, 31, 64, 605],
             )
             .ok_or("target selection")?;
+        }
+        deps.bind_lease(fence).await?;
+        owner
+            .runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                deps.actor,
+                admitted.game_session_id,
+                current.current_character_lease(),
+            )
+            .map_err(debug)?;
+        if let Some(expiry) = expire_pickup {
+            deps.initialize(&owner).await;
+            place(&owner, admitted, at(1, 4)).await?;
+            let result = expire_map_pickup_after_mint(&h, &owner, admitted, expiry).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            let cleanup = h.cleanup().await;
+            result?;
+            return cleanup;
         }
         let open = owner
             .item_walk_route(
@@ -455,6 +565,278 @@ fn scenario(target_move: bool) -> TestResult {
     })
 }
 
+async fn expire_map_pickup_after_mint(
+    harness: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    expiry: PickupExpiry,
+) -> TestResult {
+    use crate::gameplay_transport::connection::ControlLossResult;
+    use crate::gameplay_transport::loop_move::map_pickup::{
+        EXPIRE_MAP_PICKUP_AFTER_MINT, MAP_MINT_ACK_LOST, MAP_MINT_RECEIPT_BUSY, MAP_MINT_ROLLBACK,
+    };
+    use crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
+    use std::{cell::RefCell, sync::Arc};
+    use tokio::sync::Notify;
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    let receipt_busy = Arc::new(Notify::new());
+    let server_flow = async {
+        let serve = DurabilityRoot::with_holder_owner(serve_admitted(
+            &mut server,
+            admitted,
+            owner,
+            IDLE_LIVENESS,
+        ));
+        let end = match expiry {
+            PickupExpiry::AfterMint => EXPIRE_MAP_PICKUP_AFTER_MINT.scope((), serve).await,
+            PickupExpiry::InlineMintMiss => {
+                MAP_MINT_ROLLBACK.scope(
+                    (),
+                    MAP_MINT_ACK_LOST.scope(RefCell::new(Some(Arc::clone(&barrier))), serve),
+                ).await
+            }
+            PickupExpiry::MintAckLost | PickupExpiry::MintRolledBack | PickupExpiry::MintRolledBackWithoutResume => {
+                let observe_busy = MAP_MINT_RECEIPT_BUSY
+                    .scope(
+                        Arc::clone(&receipt_busy),
+                        MAP_MINT_ACK_LOST.scope(RefCell::new(Some(Arc::clone(&barrier))), serve),
+                    );
+                if matches!(expiry, PickupExpiry::MintRolledBack | PickupExpiry::MintRolledBackWithoutResume) {
+                    MAP_MINT_ROLLBACK.scope((), observe_busy).await
+                } else {
+                    observe_busy.await
+                }
+            }
+        };
+        drop(server);
+        end
+    };
+    let client_barrier = &barrier;
+    let client_receipt_busy = &receipt_busy;
+    let client_flow = async move {
+        let mut coin = None;
+        loop {
+            let frame = read(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::SnapshotChunk {
+                for domain in decode_snapshot_chunk(envelope.payload())?.1 {
+                    if domain.domain_id == 17 {
+                        let map = oteryn_protocol_oteryn::world_map::decode_world_map_snapshot(
+                            domain.payload,
+                        )
+                        .map_err(debug)?;
+                        coin = map
+                            .tiles
+                            .iter()
+                            .find(|tile| (tile.position.x, tile.position.y) == (1, 5))
+                            .and_then(|tile| {
+                                tile.items.iter().find_map(|item| match item.origin {
+                                    oteryn_protocol_oteryn::world_map::MapOrigin::Handle(
+                                        handle,
+                                    ) => Some((handle, item.definition)),
+                                    _ => None,
+                                })
+                            });
+                    }
+                }
+            }
+            if envelope.message_type() == MessageType::SnapshotCommit {
+                break;
+            }
+        }
+        let (handle, definition) = coin.ok_or("authored coin handle")?;
+        let payload = encode_item_move_intent_for(
+            &ItemMoveIntent {
+                source: handle,
+                destination: ItemMoveDestination::MainBackpack,
+            },
+            MOVE_SELECTION,
+        )
+        .map_err(debug)?;
+        send(
+            &mut client,
+            1,
+            oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
+            &payload,
+        )
+        .await?;
+        if matches!(expiry, PickupExpiry::InlineMintMiss) {
+            tokio::time::timeout(Duration::from_secs(10), client_barrier.0.notified()).await?;
+            super::maintain_ready(owner.root).await?;
+            client_barrier.1.notify_one();
+        } else if matches!(expiry, PickupExpiry::MintAckLost | PickupExpiry::MintRolledBack | PickupExpiry::MintRolledBackWithoutResume) {
+            tokio::time::timeout(Duration::from_secs(10), client_barrier.0.notified()).await?;
+            let holder =
+                tokio::time::timeout(COMMAND_HOLDER_WINDOW, owner.root.issue_ready_semantic_pass())
+                    .await??;
+            let release_at = tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW;
+            client_barrier.1.notify_one();
+            tokio::time::timeout_at(release_at, client_receipt_busy.notified()).await?;
+            // Starting after MINT, a full command window outlasts the original deadline.
+            // Return the holder before waiting for EOF or starting the replacement.
+            tokio::time::sleep_until(release_at).await;
+            holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        }
+        let command_result = loop {
+            let frame = match read(&mut client).await {
+                Ok(frame) => frame,
+                Err(error)
+                    if error
+                        .downcast_ref::<std::io::Error>()
+                        .is_some_and(|error| error.kind() == std::io::ErrorKind::UnexpectedEof) =>
+                {
+                    break None;
+                }
+                Err(error) => return Err(error),
+            };
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::CommandResult {
+                let reply = decode_command_result(envelope.payload())?;
+                break Some((reply.command_id, reply.status, reply.payload.to_vec()));
+            }
+        };
+        client.shutdown().await?;
+        if matches!(expiry, PickupExpiry::InlineMintMiss) {
+            let (ordinal, _, payload) = command_result.ok_or("confirmed MINT miss stranded the original ordinal")?;
+            assert_eq!(ordinal, 1);
+            assert_eq!(
+                oteryn_protocol_oteryn::item_view::decode_item_move_result_for(&payload, MOVE_SELECTION)
+                    .map_err(debug)?,
+                ItemMoveOutcome::Rejected,
+            );
+            return Ok(definition);
+        }
+        if let Some(result) = command_result {
+            return Err(format!("an issued pickup got a terminal result: {result:?}").into());
+        }
+        Ok(definition)
+    };
+    let (end, result) =
+        tokio::time::timeout(Duration::from_secs(30), join_two(server_flow, client_flow)).await?;
+    let definition = result?;
+    assert!(
+        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+        "{end:?}"
+    );
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err("pickup connection end".into());
+    };
+    let command = crate::foundation::CommandRef::new(
+        admitted.game_session_id,
+        crate::foundation::CommandId::new(1).map_err(debug)?,
+    );
+    if matches!(expiry, PickupExpiry::InlineMintMiss) {
+        assert!(owner.states.command_ingress.resumable(&lost));
+        let origin = crate::map::view::placement_key(pos(1, 5), 1).ok_or("coin origin")?;
+        assert_eq!(owner.states.loop_ground.pending_origin(origin), Some(None));
+        let minted: i64 = sqlx::query_scalar("SELECT count(*) FROM game_map_item_mint_receipts")
+            .fetch_one(&harness.pool).await?;
+        assert_eq!(minted, 0);
+        return Ok(());
+    }
+    assert!(owner.states.command_ingress.pending_reconciliation(command));
+    let counts: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_map_item_mint_receipts mint JOIN
+         game_item_ground_locations ground USING (item_instance_id)),
+         (SELECT count(*) FROM game_item_loop_move_receipts)",
+    )
+    .fetch_one(&harness.pool)
+    .await?;
+    let rolled_back = matches!(expiry, PickupExpiry::MintRolledBack | PickupExpiry::MintRolledBackWithoutResume);
+    if rolled_back {
+        assert_eq!(counts, (0, 0), "the MINT and custody move both rolled back");
+        let mints: i64 = sqlx::query_scalar("SELECT count(*) FROM game_map_item_mint_receipts")
+            .fetch_one(&harness.pool)
+            .await?;
+        assert_eq!(mints, 0);
+        let origin = crate::map::view::placement_key(pos(1, 5), 1).ok_or("coin origin")?;
+        assert_eq!(owner.states.loop_ground.pending_origin(origin), Some(Some(command)));
+    } else {
+        assert_eq!(
+            counts,
+            (1, 0),
+            "only the MINT committed and the coin is still on Ground"
+        );
+    }
+
+    let (reference, wire, _) = owner
+        .states
+        .command_ingress
+        .pending_use_receipt(lost.game_session_id, lost.item_fence)
+        .flatten()
+        .ok_or("original pickup receipt binding")?;
+    assert_eq!(reference, command);
+    owner.root.await_ready().await?;
+    if matches!(expiry, PickupExpiry::MintRolledBackWithoutResume) {
+        use crate::gameplay_transport::connection::GraceExpiryResult;
+        use crate::gameplay_transport::loop_move::map_pickup::reconcile_ground_origins;
+        let actor = lost.runtime_actor.ok_or("lost pickup actor")?;
+        super::seed_control_loss(&harness.pool, &owner.runtime, actor, lost.game_session_id, -1).await?;
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(30), owner.expire_control_loss(lost)).await?,
+            GraceExpiryResult::Released,
+        );
+        let scope = lost.runtime_actor.ok_or("lost pickup actor")?.runtime_scope();
+        let bundle = owner.bundle_map().ok_or("pickup map")?.overlay.base().digest();
+        assert_eq!(reconcile_ground_origins(owner, scope, bundle).await.map_err(debug)?, Some(()));
+        let origin = crate::map::view::placement_key(pos(1, 5), 1).ok_or("coin origin")?;
+        assert_eq!(owner.states.loop_ground.pending_origin(origin), Some(None), "rolled-back origin must be released without resume");
+        return Ok(());
+    }
+    assert_eq!(
+        owner
+            .lose_control_for_cause(lost, Duration::ZERO, None)
+            .await,
+        ControlLossResult::Recorded
+    );
+    let (successor, reply) = super::item_mutation_receipt::resume_replay_move(
+        owner,
+        lost,
+        command,
+        &wire,
+        lost.continuity.server_sequence,
+    )
+    .await?;
+    assert!(!owner.states.command_ingress.pending_reconciliation(command));
+    assert_eq!(
+        successor.continuity.next_command_id,
+        command.command_id().get() + 1
+    );
+    assert_eq!(
+        oteryn_protocol_oteryn::item_view::decode_item_move_result_for(&reply, MOVE_SELECTION)
+            .map_err(debug)?,
+        ItemMoveOutcome::Rejected
+    );
+    if rolled_back {
+        let origin = crate::map::view::placement_key(pos(1, 5), 1).ok_or("coin origin")?;
+        assert_eq!(owner.states.loop_ground.pending_origin(origin), Some(None));
+        let mut view = crate::gameplay_transport::world_map::SessionMapView::starting_after(
+            successor.continuity.world_map_revision,
+        );
+        let mut items = crate::gameplay_transport::item_view::SessionItemView::resume(
+            successor.continuity.item_view,
+        );
+        let actor = successor.runtime_actor.ok_or("resumed pickup actor")?;
+        let update = owner.observe_world_map(actor, &mut view, &mut items)
+            .await.ok_or("resumed map projection")?.map_err(debug)?;
+        let Some(crate::gameplay_transport::world_map::MapUpdate::Snapshot(snapshot)) = update else {
+            return Err("expected a rebuilt map snapshot".into());
+        };
+        let map = oteryn_protocol_oteryn::world_map::decode_world_map_snapshot(&snapshot.payload)
+            .map_err(debug)?;
+        let tile = map.tiles.iter().find(|tile| {
+            (tile.position.x, tile.position.y, tile.position.floor) == (1, 5, 7)
+        }).ok_or("original coin tile")?;
+        assert_eq!(tile.items.iter().filter(|item| {
+            item.definition == definition
+                && matches!(item.origin, oteryn_protocol_oteryn::world_map::MapOrigin::Handle(_))
+        }).count(), 1, "the original authored coin is visible and movable again");
+    }
+    Ok(())
+}
+
 async fn seed_backpack(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -517,7 +899,7 @@ async fn seed_backpack(
         )
         .await
         .map_err(debug)?;
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let ItemMintOutcome::Committed(item) = h
         .root
         .commit_item_mint(&permit, owner.character, owner.holder, &mut mint)
@@ -912,7 +1294,7 @@ async fn pick_origin(
     };
     // The independent pickup shares the non-blocking durability holder with
     // served movement. Serialize its reservation preflight under the same lane.
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     // Movement's gating reads do not take the item lane. Retry their busy holder
     // under one existing command budget, retaining the same request and candidate.
     let retry = AdmissionRetryBudget::for_command(root);
@@ -944,7 +1326,7 @@ fn pickup_refusal(
     use crate::durability::{DurabilityError, map_item_mint::MapItemMintError};
     use crate::gameplay_transport::connection::AdmissionRefusal;
     match error {
-        MapItemMintError::Unavailable(DurabilityError::RootUnavailable) => {
+        MapItemMintError::Unavailable(DurabilityError::RootNotReady) => {
             AdmissionRefusal::Unavailable
         }
         _ => AdmissionRefusal::Rejected,

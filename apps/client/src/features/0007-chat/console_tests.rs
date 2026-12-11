@@ -797,3 +797,36 @@ fn sequenced_system_feedback_reaches_the_party_panel() -> Result<(), Box<dyn std
     }
     Ok(())
 }
+
+#[test]
+fn speaker_level_query_failures_reach_the_chat_transcript() -> Result<(), Box<dyn std::error::Error>> {
+    for (status, expected) in [
+        (CommandStatus::Rejected, "The server refused the speaker level request"),
+        (CommandStatus::Accepted, "Invalid speaker level reply"),
+    ] {
+        let (link, mut commands, outbox) = play_channel();
+        outbox.chat_initialize(true);
+        outbox.chat_public_state(
+            ChatRoomSet::default(),
+            vec![ChatLine::Private {
+                speaker_name: "Bryn".into(),
+                text: "Hello".into(),
+            }],
+        );
+        link.console_display(ConsoleDisplay { levels: true, ..Default::default() })?;
+        assert!(matches!(
+            commands.try_recv()?,
+            crate::combat_input::PlayCommand::Feature(command) if command.kind == 6117
+        ));
+        outbox.console_result(&GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status,
+            payload: Vec::new(),
+        });
+        let panel = link.chat_panel();
+        assert!(panel_text(&panel).contains(expected));
+        assert!(panel.console.metadata.pending.is_none());
+    }
+    Ok(())
+}

@@ -2,15 +2,23 @@
   "mechanic": "0609-bestiary-quick-loot",
   "kind": "handlers",
   "id": "0609-bestiary-quick-loot-reply",
-  "status": "unsupported",
+  "status": "supported",
   "commands": [],
+  "shared_commands": [
+    84
+  ],
   "direction": "server_to_client",
-  "reason": "Bestiary drop-list Quick Loot controls are pending client wiring.",
+  "capability": 609,
+  "entry": "protocol.rs::drop_rows",
+  "push_messages": [
+    "BestiaryQuickLootPage"
+  ],
+  "reducer": "protocol.rs::drop_rows",
+  "test": "tests.rs::gap_0609_drop_references_follow_server_row_order",
   "not_applicable": {
-    "state": "The server returns a request-scoped page.",
-    "protocol": "Bestiary drop-list Quick Loot controls are pending client wiring.",
-    "view": "Bestiary drop-list Quick Loot controls are pending client wiring.",
-    "input": "Bestiary drop-list Quick Loot controls are pending client wiring.",
+    "state": "The creature catalogue owns the selected drop page.",
+    "view": "The Bestiary window displays the drop rows.",
+    "input": "The Bestiary uses the existing Quick Loot filter actions.",
     "settings": "The capability adds no client setting."
   }
 }

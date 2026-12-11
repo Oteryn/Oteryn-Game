@@ -7,6 +7,9 @@ use crate::durability::spell_item_transaction as item_tx;
 use crate::durability::spell_items_abi::SpellItemOperation;
 use crate::spell::companion_lifecycle::{AcquisitionOwnerFacts, CompanionSpawnReservation};
 
+const SUCCESS_EFFECT: &str = "appearance:effect/magic_blue";
+const SUMMON_SPAWN_EFFECT: &str = "appearance:effect/teleport";
+
 pub(super) fn applicable(spell: &SpellDefinition) -> bool {
     matches!(&spell.execution,Execution::NativeProfile(profile) if profile.spell()["execution"]["native_behavior"]["key"]=="acquire_summon" && profile.spell()["execution"]["native_behavior"]["parameters"]["source"]=="corpse_tile")
 }
@@ -19,8 +22,8 @@ pub(super) struct PreparedDirectCompanionState {
     pub(super) restrictions: AcquisitionOwnerFacts,
 }
 
-/// Summon/Convince source scripts do not consume a skull predicate. Explicit
-/// source N/A is distinct from a current projection that says clear skull.
+/// The cast wrapper checks the caster's skull before entering the callback.
+/// Summon and Convince do not recheck it in the acquisition planner.
 #[allow(
     clippy::too_many_arguments,
     reason = "the owner turn binds every independently resolved fact explicitly"
@@ -99,7 +102,7 @@ pub(super) async fn prepare_direct(
 ) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     use crate::spell::combat_batch::{OwnerCombatChange, OwnerCombatEffect};
     use crate::spell::companion_lifecycle::{
-        AcquisitionSource, prepare_direct_acquisition_excluding,
+        AcquisitionSource, DirectAcquisitionError, reserve_direct_acquisition,
     };
     if !direct_applicable(spell)
         || book.indexed(intent.spell) != Some(spell)
@@ -125,9 +128,6 @@ pub(super) async fn prepare_direct(
     {
         return reject();
     }
-    let restrictions =
-        read_current_direct_restrictions(tx, root, authority, runtime, states, owned, now, spell)
-            .await?;
     let before = states
         .get(runtime, b.actor, b.session)
         .ok_or(SpellCastDisposition::Rejected)?
@@ -145,11 +145,16 @@ pub(super) async fn prepare_direct(
         .read_actor_position(b.actor)
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let origin = tile(position.position());
+    let origin_flags = read_tile(tx, authority, room, runtime, objects, origin).await?;
+    if origin_flags.present && origin_flags.protection {
+        crate::spell::cast::admit_cast_in_protection_zone(&before, spell, now)
+            .map_err(|refusal| refusal.disposition)?;
+    }
     let roster = runtime
         .positioned_actor_census()
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let mut creatures = Vec::new();
-    let (source, target) = if named {
+    let (source, target_position, target) = if named {
         if rune.is_some()
             || !matches!(spell.carrier, crate::spell::Carrier::Instant { .. })
             || intent.target != SpellTarget::None
@@ -166,7 +171,7 @@ pub(super) async fn prepare_direct(
             .as_ref()
             .filter(|s| !s.is_empty())
             .ok_or(SpellCastDisposition::TargetRequired)?;
-        (AcquisitionSource::Named(name.clone()), None)
+        (Some(AcquisitionSource::Named(name.clone())), None, None)
     } else {
         if parameter.is_some()
             || rune.is_none()
@@ -240,30 +245,33 @@ pub(super) async fn prepare_direct(
                 }
             }
         }
-        let snapshot = visible
-            .into_iter()
-            .min_by_key(|m| m.actor.actor_local_id())
-            .ok_or(SpellCastDisposition::TargetIllegal)?;
-        let selected_actor = snapshot.actor;
-        let target = crate::spell::target::CastTarget {
-            caster: u64::from(b.actor.actor_local_id()),
-            creature: u64::from(snapshot.actor.actor_local_id()),
-            actor: crate::spell::combat_execution::actor_atom(snapshot.actor),
-            master: snapshot
-                .state
-                .master
-                .map(|m| u64::from(m.actor.actor_local_id())),
-        };
-        creatures.push(snapshot);
-        (AcquisitionSource::Target(selected_actor), Some((p, target)))
+        if let Some(snapshot) = visible.into_iter().min_by_key(|m| m.actor.actor_local_id()) {
+            let selected_actor = snapshot.actor;
+            let target = crate::spell::target::CastTarget {
+                caster: u64::from(b.actor.actor_local_id()),
+                creature: u64::from(snapshot.actor.actor_local_id()),
+                actor: crate::spell::combat_execution::actor_atom(snapshot.actor),
+                master: snapshot
+                    .state
+                    .master
+                    .map(|m| u64::from(m.actor.actor_local_id())),
+            };
+            creatures.push(snapshot);
+            (
+                Some(AcquisitionSource::Target(selected_actor)),
+                Some(p),
+                Some(target),
+            )
+        } else if selected.is_none() && legacy.is_some() {
+            (None, Some(p), None)
+        } else {
+            return Err(SpellCastDisposition::TargetIllegal);
+        }
     };
     let mut tiles = BTreeMap::new();
-    tiles.insert(
-        origin,
-        read_tile(tx, authority, room, runtime, objects, origin).await?,
-    );
+    tiles.insert(origin, origin_flags);
     let mut sight = true;
-    if let Some((p, _)) = &target {
+    if let Some(p) = &target_position {
         for (cell, exempt) in sight_steps(origin, *p)? {
             if let std::collections::btree_map::Entry::Vacant(e) = tiles.entry(cell) {
                 e.insert(read_tile(tx, authority, room, runtime, objects, cell).await?);
@@ -279,11 +287,10 @@ pub(super) async fn prepare_direct(
             );
         }
     }
-    let target_position = target.as_ref().map(|(p, _)| *p);
     let operational = OperationalCastFacts {
         caster_position: origin,
         target_position,
-        target: target.as_ref().map(|(_, t)| t.clone()),
+        target,
         line_of_sight_clear: Some(sight),
         direction_available: position.facing().is_some(),
         wheel_unlocked: None,
@@ -292,6 +299,35 @@ pub(super) async fn prepare_direct(
         target_tile_creature: target_position
             .map(|p| roster.iter().any(|(_, v, _)| tile(v.position()) == p)),
     };
+    let Some(source) = source else {
+        // The wrapper has already checked skull. Use the ordinary admission
+        // order with the real tile facts before diagnosing the missing creature.
+        return Err(
+            match crate::spell::resolve_native_callback_common(
+                spell,
+                &caster,
+                &before.cooldowns,
+                now,
+                &operational,
+            ) {
+                Ok(_) | Err(crate::spell::CastRejection::TargetFactsRequired) => {
+                    SpellCastDisposition::TargetRequired
+                }
+                Err(reason) => crate::spell::cast::disposition(&reason),
+            },
+        );
+    };
+    // The common spell checks precede the callback's summon cap and creature cost.
+    let paid = crate::spell::cast::prepare_native_callback_owner_cast_with_caster(
+        &before,
+        spell,
+        &operational,
+        now,
+        &caster,
+    )?;
+    let restrictions =
+        read_current_direct_restrictions(tx, root, authority, runtime, states, owned, now, spell)
+            .await?;
     // Dynamic Item/door blockers participate before selecting the extended
     // source position. Exclusions can only narrow the immutable map proof.
     let mut excluded = Vec::new();
@@ -325,7 +361,7 @@ pub(super) async fn prepare_direct(
             }
         }
     }
-    let reservation = prepare_direct_acquisition_excluding(
+    let reservation = reserve_direct_acquisition(
         runtime,
         room.movement_cells(),
         b.actor,
@@ -337,7 +373,10 @@ pub(super) async fn prepare_direct(
         &restrictions,
         &excluded,
     )
-    .map_err(|_| SpellCastDisposition::TargetIllegal)?;
+    .map_err(|error| match error {
+        DirectAcquisitionError::InsufficientMana(_) => SpellCastDisposition::NotEnoughMana,
+        DirectAcquisitionError::Other(_) => SpellCastDisposition::TargetIllegal,
+    })?;
     if reservation.consume_rune_charge() == named {
         return reject();
     }
@@ -350,14 +389,7 @@ pub(super) async fn prepare_direct(
     {
         return Err(SpellCastDisposition::TargetIllegal);
     }
-    let paid = crate::spell::cast::prepare_direct_acquisition_owner_cast_with_caster(
-        &before,
-        spell,
-        &operational,
-        now,
-        &caster,
-        &reservation,
-    )?;
+    let paid = paid.pay_direct_acquisition(spell, &reservation)?;
     let training = before
         .prepare_direct_acquisition_training(
             &paid.next,
@@ -420,7 +452,7 @@ pub(super) async fn prepare_direct(
         });
     }
     cues.push(LocatedCueRequest {
-        binding: "appearance:effect/magic_blue".into(),
+        binding: SUCCESS_EFFECT.into(),
         target: CueTarget::Actor(b.actor),
     });
     if named {
@@ -437,7 +469,7 @@ pub(super) async fn prepare_direct(
         let cue = QualifiedCueTile::from_current_tile(room, runtime, &fact)
             .map_err(|_| SpellCastDisposition::NotAvailable)?;
         cues.push(LocatedCueRequest {
-            binding: "appearance:effect/teleport".into(),
+            binding: SUMMON_SPAWN_EFFECT.into(),
             target: CueTarget::Tile(cue),
         });
     }
@@ -452,6 +484,7 @@ pub(super) async fn prepare_direct(
         .stage_spell_batch(&batch)
         .map_err(|_| SpellCastDisposition::Rejected)?;
     Ok(PreparedNativeCombatCast {
+        shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
         item_spell_leech: (0, 0),
@@ -683,7 +716,7 @@ pub(super) async fn prepare_with_current_restrictions(
         );
     }
     cues.push(crate::gameplay_transport::spell_presentations::LocatedCueRequest {
-        binding: "appearance:effect/magic_blue".into(),
+        binding: SUCCESS_EFFECT.into(),
         target: crate::gameplay_transport::spell_presentations::CueTarget::Tile(
             crate::gameplay_transport::spell_presentations::QualifiedCueTile::from_current_tile(room,runtime,&target_fact)
                 .map_err(|_|SpellCastDisposition::NotAvailable)?,
@@ -712,6 +745,7 @@ pub(super) async fn prepare_with_current_restrictions(
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let players = vec![(b.actor, b.session, before.clone())];
     let cast = PreparedNativeCombatCast {
+        shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
         item_spell_leech: (0, 0),
@@ -895,7 +929,7 @@ fn qualify_current_black_skull(
         .ok_or(SpellCastDisposition::NotAvailable)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod restriction_authority_tests {
     #![allow(clippy::expect_used)]
     use super::*;

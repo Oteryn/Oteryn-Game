@@ -3,6 +3,7 @@ use super::death_ml_loss_composed_fixtures::{current_fence, production_generatio
 use super::fixture::{Harness, debug, id, run};
 use super::item_look_fixtures::{large_stack, seed_main_backpack};
 use super::{Dependencies, TestResult, prepare_current_session};
+use crate::domain::condition::{ConditionType, DotElement};
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
 };
@@ -11,7 +12,7 @@ use crate::durability::character_progression::{
 };
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{
-    ChannelContentPin, CharacterId, CharacterLease, MovementLocalPosition, WorldId,
+    ChannelContentPin, CharacterId, CharacterLease, GameSessionId, MovementLocalPosition, WorldId,
 };
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::gameplay_transport::connection::UseCommand;
@@ -35,6 +36,21 @@ fn a4b_chameleon_rune_postgres_real_dispatch() -> TestResult {
     large_stack(|| utility_rune(3178))
 }
 
+#[test]
+fn rune_use_bridge_ultimate_healing_heals_a_teammate() -> TestResult {
+    large_stack(|| utility_rune(3160))
+}
+
+#[test]
+fn rune_use_bridge_antidote_clears_a_teammates_poison() -> TestResult {
+    large_stack(|| utility_rune(3153))
+}
+
+#[test]
+fn rune_use_bridge_sudden_death_refuses_a_teammate() -> TestResult {
+    large_stack(|| utility_rune(3155))
+}
+
 fn utility_rune(rune_id: u32) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -42,6 +58,12 @@ fn utility_rune(rune_id: u32) -> TestResult {
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "a4b_utility", false, false).await?;
         prepare_current_session(&h).await?;
+        let teammate_cast = matches!(rune_id, 3153 | 3155 | 3160);
+        if teammate_cast {
+            h.seed_pvp_target().await?;
+            super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(&h)
+                .await?;
+        }
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -91,17 +113,19 @@ fn utility_rune(rune_id: u32) -> TestResult {
             runtime
                 .install_companion_policies(native.policies().clone())
                 .map_err(debug)?;
-            runtime
-                .realize_native_qualification_spawn(
-                    cp,
-                    "oteryn:creature.rat",
-                    MovementLocalPosition {
-                        x: 1,
-                        y: 11,
-                        floor: -7,
-                    },
-                )
-                .map_err(debug)?;
+            if !teammate_cast {
+                runtime
+                    .realize_native_qualification_spawn(
+                        cp,
+                        "oteryn:creature.rat",
+                        MovementLocalPosition {
+                            x: 1,
+                            y: 11,
+                            floor: -7,
+                        },
+                    )
+                    .map_err(debug)?;
+            }
         }
         let (consumer, clock, _activation, _) = purchase_fixture::current(id(40));
         let premium =
@@ -211,7 +235,7 @@ fn utility_rune(rune_id: u32) -> TestResult {
         if rune_id == 3178 {
             // Prepare the source-map fixture through its real fenced initialization owner.
             let permit = owner
-                .spell_lane_permit()
+                .optional_spell_lane_permit()
                 .await
                 .ok_or("map initialization lane")?;
             let runtime = deps.runtime.lock().await;
@@ -220,6 +244,77 @@ fn utility_rune(rune_id: u32) -> TestResult {
                 .initialize_native_map_current_owner(&permit, &authority, &h.node, &proof)
                 .await
                 .map_err(debug)?;
+        }
+        let teammate = if teammate_cast {
+            let entity = super::paralyze_rune_fixtures::initialize_player(&deps, &owner).await?;
+            let runtime = deps.runtime.lock().await;
+            let actor = runtime
+                .visible_entities()
+                .players
+                .into_iter()
+                .find(|p| p.actor.placement_identity() == entity.identity)
+                .ok_or("teammate entity")?
+                .actor;
+            let session = GameSessionId::decode(&id(110)).map_err(debug)?;
+            let mut states = owner.states.spell_states.lock().await;
+            let state = states
+                .get_mut(&runtime, actor, session)
+                .ok_or("teammate state")?;
+            state.set_health_for_test(1);
+            if rune_id == 3153 {
+                use oteryn_gameplay_foundation::foundation::condition::{
+                    ApplicationFacts, ConditionDefinition, DamageSchedule, DamageSegment,
+                };
+                let definition = ConditionDefinition::new_damage_schedule(
+                    "a4b.poison",
+                    1,
+                    DotElement::Poison,
+                    DamageSchedule::Fixed {
+                        delayed: true,
+                        segments: vec![DamageSegment {
+                            count: 100,
+                            interval_ms: 1000,
+                            amount: 1,
+                        }],
+                    },
+                )
+                .ok_or("poison definition")?;
+                let facts = ApplicationFacts {
+                    now: owner.owner_now().get(),
+                    base_speed: 220,
+                    mana_shield_capacity: 0,
+                    target_reentry_protected: false,
+                    source_reentry_protected: false,
+                    target_is_player: true,
+                    decision_root: &oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(
+                        [91; 32],
+                    ),
+                    occurrence: oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(
+                        [92; 16],
+                    ),
+                };
+                let next = state
+                    .stage_owned_test_conditions(&[definition], &facts)
+                    .ok_or("stage poison")?;
+                assert!(poisoned(&next));
+                assert!(states.commit(&runtime, actor, session, next));
+            }
+            Some((entity, actor, session))
+        } else {
+            None
+        };
+        if teammate.is_some() {
+            let mut tx = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("INSERT INTO game_parties(party_id,world_id,leader_character_id,revision,next_seq) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1,3)")
+                .bind(id(80).as_slice()).bind(id(42).as_slice()).bind(id(41).as_slice()).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO game_party_members(character_id,party_id,seq,presence_state,presence_channel_id) VALUES(encode($1,'hex')::uuid,encode($3,'hex')::uuid,1,1,encode($4,'hex')::uuid),(encode($2,'hex')::uuid,encode($3,'hex')::uuid,2,1,encode($4,'hex')::uuid)")
+                .bind(id(41).as_slice()).bind(id(101).as_slice()).bind(id(80).as_slice()).bind(id(43).as_slice()).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
+                .bind(id(101).as_slice()).execute(&mut *tx).await?;
+            tx.commit().await?;
         }
         let current = FreshAdmissionStore::from_root(h.root.clone())
             .current_session_at(session)
@@ -235,9 +330,9 @@ fn utility_rune(rune_id: u32) -> TestResult {
                 },
                 UseIntent {
                     target: UseTarget::Item(std::num::NonZeroU64::new(1).ok_or("handle")?),
-                    use_with: None,
+                    use_with: teammate.map(|(entity, _, _)| entity),
                     use_with_map_item: None,
-                    use_with_position: Some(SpellTargetPosition {
+                    use_with_position: teammate.is_none().then_some(SpellTargetPosition {
                         x: target.x,
                         y: target.y,
                         floor: -target.floor,
@@ -249,6 +344,37 @@ fn utility_rune(rune_id: u32) -> TestResult {
             )
             .await
             .ok_or("terminal USE")?;
+        if let Some((_, target_actor, target_session)) = teammate {
+            let (expected_disposition, expected_quantity) = if matches!(rune_id, 3153 | 3160) {
+                (UseDisposition::Committed, 1)
+            } else {
+                // Sudden Death reaches PvP legality, which refuses default same-party damage.
+                (UseDisposition::TargetIllegal, 2)
+            };
+            assert_eq!(outcome.disposition, expected_disposition);
+            let quantity: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
+                .bind(id(71).as_slice()).fetch_one(&h.pool).await?;
+            assert_eq!(quantity, expected_quantity);
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let state = states
+                .get(&runtime, target_actor, target_session)
+                .ok_or("teammate state")?;
+            let hp = state.vitals().health;
+            if rune_id == 3160 {
+                assert!(hp > 1, "Ultimate Healing must restore teammate health");
+            } else if rune_id == 3153 {
+                assert!(!poisoned(state), "Antidote must remove teammate poison");
+            } else {
+                assert_eq!(hp, 1, "Sudden Death must leave teammate health unchanged");
+            }
+            drop(states);
+            drop(runtime);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         assert_eq!(
             outcome.disposition,
             UseDisposition::Committed,
@@ -329,4 +455,15 @@ fn utility_rune(rune_id: u32) -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+fn poisoned(state: &crate::spell::cast::PlayerSpellState) -> bool {
+    state
+        .owned_conditions()
+        .instances()
+        .iter()
+        .any(|condition| {
+            condition.definition().condition_type()
+                == ConditionType::DamageOverTime(DotElement::Poison)
+        })
 }

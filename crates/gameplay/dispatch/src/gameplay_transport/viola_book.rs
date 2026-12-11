@@ -66,7 +66,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         Some(
             tokio::time::timeout(std::time::Duration::from_secs(10), async {
-                let Some(_permit) = self.spell_lane_permit().await else {
+                let Some(_permit) = self.optional_spell_lane_permit().await else {
                     return outcome(UseDisposition::Rejected);
                 };
                 let requests = {
@@ -175,19 +175,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     quest_transition: None,
                     key_number: None,
                 };
-                match self
-                    .root
-                    .claim_viola_book(
-                        self.character,
-                        self.holder,
-                        fence,
-                        request,
-                        &NativeItemWeights(native).with_wheel(self.premium_coordinator),
-                    )
-                    .await
-                {
-                    Ok(_) => outcome(UseDisposition::Committed),
-                    Err(error) => viola_book_refusal(error),
+                self.mark_use_receipt(
+                    command,
+                    Some(super::session_ingress::UseReceipt::RewardMint),
+                );
+                let weights = NativeItemWeights(native).for_admission(self);
+                let writer = self.root.claim_viola_book(
+                    self.character,
+                    self.holder,
+                    fence,
+                    request,
+                    &weights,
+                );
+                #[cfg(test)]
+                let writer = super::command_write::test_use_writer(writer);
+                match writer.await {
+                    Ok(_) => {
+                        self.complete_consumable(command, UseDisposition::Committed);
+                        outcome(UseDisposition::Committed)
+                    }
+                    Err(error) => {
+                        let unresolved = self.reward_use_unresolved(&error);
+                        let outcome = viola_book_refusal(error);
+                        if !unresolved {
+                            self.complete_consumable(command, outcome.disposition);
+                        }
+                        outcome
+                    }
                 }
             })
             .await

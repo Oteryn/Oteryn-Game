@@ -313,6 +313,7 @@ pub enum FreshAdmissionDurableOutcomeV1 {
     RejectedReplayConflict,
     RejectedIncumbent,
     RejectedStaleAuthority,
+    RejectedPremiumRequired(oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind),
     /// Proven noncommit; the original candidate/reference cannot be reused.
     RejectedCollision(FreshAdmissionCollisionV1),
     AmbiguousOrUnavailable,

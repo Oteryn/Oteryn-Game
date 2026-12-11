@@ -1,5 +1,6 @@
 //! DEADLINE_STATE steps: one pending deadline per exact actor, cancelled on idle/refusal.
 use super::*;
+use std::collections::BTreeSet;
 
 use crate::ai_think::behaviour_profile::CreatureBehaviourProfile;
 use crate::ai_think::targeting::{self, TargetCandidate};
@@ -7,7 +8,17 @@ use crate::ai_think::targeting::{self, TargetCandidate};
 use crate::foundation::owner_timer::{
     CatchUpPolicy, FamilyPolicy, SemanticTimeMicros, VirtualOwnerClock,
 };
+use crate::movement::monster_map::{MonsterMap, MonsterPushStep};
 use crate::movement::pacing::PacingTime;
+
+#[derive(Clone, Copy)]
+pub(in crate::ai_think) struct CurrentStepMap<'a> {
+    pub view: &'a MonsterMap,
+    pub content: &'a crate::content::native_gameplay::NativeGameplayState,
+    pub resolved: Option<(ExactActorRef, bool)>,
+    pub deferred: &'a BTreeSet<u32>,
+}
+
 use crate::movement::speed::creature_step_duration;
 use crate::movement::{MovementEngineeringSelection, step_cardinal};
 
@@ -18,19 +29,17 @@ impl CreatureAiTable {
         runtime: &mut ChannelRuntimeV1,
         cells: &NativeEntryMovementCells,
         blocking: &dyn CellBlocker,
-        current_map: Option<&crate::movement::monster_map::MonsterMap>,
+        current: Option<CurrentStepMap<'_>>,
         source: &dyn CurrentCreatureSpeedReader,
         ground: &dyn GroundSpeedSource,
         root: &GameplayDecisionRoot,
         players: &[TargetCandidate],
         through_us: u64,
         now: u64,
-    ) {
-        if through_us > now {
-            return;
-        }
-        if current_map.is_some_and(|map| map.source_ground_step_pending()) {
-            return;
+    ) -> Option<MonsterPushStep> {
+        let current_map = current.map(|map| map.view);
+        if through_us > now || current_map.is_some_and(MonsterMap::source_ground_step_pending) {
+            return None;
         }
         let cadence_now = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now);
         if self.step_timers.is_none() {
@@ -48,9 +57,7 @@ impl CreatureAiTable {
             )
             .ok();
         }
-        let Some(mut timers) = self.step_timers.take() else {
-            return;
-        };
+        let mut timers = self.step_timers.take()?;
         for entry in self.entries.values_mut() {
             if entry.motion.due.is_none() {
                 timers.cancel(StepFamily, entry.state.actor);
@@ -62,19 +69,89 @@ impl CreatureAiTable {
                 // Leave every later timer and prepared motion exactly where
                 // its real owner scheduled it, including the original due.
                 self.step_timers = Some(timers);
-                return;
+                return None;
             }
             let Ok(fence) = runtime.owner_fence() else {
                 self.step_timers = Some(timers);
-                return;
+                return None;
             };
             let mut first = true;
+            let mut preparation = None;
             let fired = timers.drain_due_matching(
                 &VirtualOwnerClock::new(SemanticTimeMicros::from_micros(through_us)),
                 fence,
                 |actor| runtime.contains_live_creature(actor),
-                |_, _| std::mem::take(&mut first),
+                |_, actor| {
+                    if !first
+                        || current.is_some_and(|map| map.deferred.contains(&actor.actor_local_id()))
+                    {
+                        return false;
+                    }
+                    first = false;
+                    let Some(map) = current else { return true };
+                    if map.resolved.is_some_and(|(ready, _)| ready == actor) {
+                        return true;
+                    }
+                    let Some(entry) = self.entry(actor) else {
+                        return true;
+                    };
+                    let movement = &entry.state.profile.behavior().movement;
+                    let Some((direction, next, near)) = entry.motion.prepared else {
+                        return true;
+                    };
+                    let Ok(before) = runtime.read_actor_position(actor) else {
+                        return true;
+                    };
+                    if (!movement.push_items && !movement.push_creatures)
+                        || !step_is_current(runtime, &entry.motion, actor, before)
+                        || map.view.blocks_solid(next).is_none()
+                        || (matches!(entry.motion.goal, MovementGoal::WalkBack { .. })
+                            && walk_back_player_in_view(
+                                runtime,
+                                &entry.state.profile,
+                                before.position(),
+                                players,
+                            ))
+                        || creature_step_duration(
+                            runtime,
+                            actor,
+                            source,
+                            ground,
+                            cell(next),
+                            cadence_now,
+                        )
+                        .and_then(|duration| duration.checked_mul(if near { 2 } else { 1 }))
+                        .and_then(|duration| cadence_now.checked_after(duration))
+                        .is_none()
+                    {
+                        return true;
+                    }
+                    let creatures = movement.push_creatures
+                        && runtime.position_occupied_by_other(actor, next) == Ok(true);
+                    if !movement.push_items && !creatures {
+                        return true;
+                    }
+                    let Some(due_us) = entry.motion.due else {
+                        return true;
+                    };
+                    preparation = Some(MonsterPushStep {
+                        actor,
+                        due_us,
+                        before,
+                        direction,
+                        next,
+                        items: movement.push_items,
+                        creatures,
+                    });
+                    false
+                },
             );
+            if preparation.is_some() {
+                // Leave the original timer in place until the borrowed Item
+                // transaction has prepared this exact step.
+                self.step_timers = Some(timers);
+                return preparation;
+            }
             let Some(timer) = fired.into_iter().next() else {
                 break;
             };
@@ -91,17 +168,10 @@ impl CreatureAiTable {
                 motion.stop();
                 continue;
             };
-            if motion.content != runtime.content_pin().server_artifact_digest()
-                || motion.expected.is_some_and(|expected| expected != snapshot)
-                || !motion.target_is_current(runtime)
-                || motion.goal.target().is_some_and(|(target, at)| {
-                    !runtime
-                        .read_actor_position(target)
-                        .is_ok_and(|position| position.position() == at)
-                })
+            if !step_is_current(runtime, motion, actor, snapshot)
+                || current.and_then(|map| map.resolved) == Some((actor, false))
                 || !admits(cells, blocking, current_map, next)
                 || runtime.position_occupied_by_other(actor, next) != Ok(false)
-                || runtime.native_summon_role(actor) != Ok(None)
             {
                 motion.stop();
                 continue;
@@ -221,6 +291,7 @@ impl CreatureAiTable {
                 motion.stop();
                 continue;
             }
+            let movement = &entry.state.profile.behavior().movement;
             let near = motion.near.evaluate(at, motion.goal);
             let Some(step) = motion.choose_step(
                 actor,
@@ -232,8 +303,24 @@ impl CreatureAiTable {
                     .is_none_or(|(_, target)| sight(cells, blocking, current_map, at, target)),
                 root,
                 |next| {
-                    admits(cells, blocking, current_map, next)
-                        && runtime.position_occupied_by_other(actor, next) == Ok(false)
+                    let terrain_admits = match current {
+                        Some(map) => map.view.admits_monster_items(next, movement.push_items),
+                        None => admits(cells, blocking, None, next),
+                    };
+                    terrain_admits
+                        && match runtime.position_occupied_by_other(actor, next) {
+                            Ok(false) => true,
+                            Ok(true) if movement.push_creatures => current.is_some_and(|map| {
+                                runtime.positioned_melee_census().is_ok_and(|census| {
+                                    census.into_iter().any(|(other, position, _)| {
+                                        position.position() == next
+                                            && other != actor
+                                            && runtime.monster_is_pushable(map.content, other)
+                                    })
+                                })
+                            }),
+                            _ => false,
+                        }
                 },
             ) else {
                 // Budget-waiting requests keep their goal/path and hold without retrying a search.
@@ -297,7 +384,25 @@ impl CreatureAiTable {
             }
         }
         self.step_timers = Some(timers);
+        None
     }
+}
+
+fn step_is_current(
+    runtime: &ChannelRuntimeV1,
+    motion: &CreatureMotion,
+    actor: ExactActorRef,
+    snapshot: crate::foundation::MovementPositionSnapshot,
+) -> bool {
+    motion.content == runtime.content_pin().server_artifact_digest()
+        && motion.expected.is_none_or(|expected| expected == snapshot)
+        && motion.target_is_current(runtime)
+        && motion.goal.target().is_none_or(|(target, at)| {
+            runtime
+                .read_actor_position(target)
+                .is_ok_and(|position| position.position() == at)
+        })
+        && runtime.native_summon_role(actor) == Ok(None)
 }
 
 fn walk_back_player_in_view(

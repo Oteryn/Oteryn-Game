@@ -1,5 +1,6 @@
 //! Coin store window over the retained catalogue, purchase and coin-transfer owners.
 mod actions;
+mod extensions;
 #[cfg(test)]
 mod tests;
 mod widgets;
@@ -12,7 +13,7 @@ use bevy::{
     input_focus::InputFocus, prelude::*, text::EditableText, ui::InteractionDisabled,
     ui_widgets::Activate,
 };
-use oteryn_client_runtime::cui3::store::StoreCataloguePage;
+use oteryn_client_runtime::cui3::store::{self as wire, StoreCataloguePage};
 use oteryn_client_ui::{
     purchase_history,
     store::{self, StorePanel},
@@ -40,7 +41,9 @@ enum Kind {
     Gift,
     GiftControl(usize),
     History(bool),
+    Home,
     Ledger(bool),
+    NameChange,
     Page(i8),
     Product(usize),
     Products,
@@ -49,6 +52,7 @@ enum Kind {
     Sort(u8),
     TokenPayment,
     Transfer,
+    ValidateName,
 }
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Page {
@@ -57,6 +61,7 @@ enum Page {
     Gift,
     History,
     Ledger,
+    NameChange,
     Transfer,
 }
 #[derive(Component)]
@@ -80,7 +85,7 @@ impl Snapshot {
 }
 struct Confirmation {
     quote: StoreCataloguePage,
-    fields: [String; 4],
+    fields: [String; 5],
 }
 #[derive(Resource, Default)]
 struct State {
@@ -90,19 +95,23 @@ struct State {
     body: Option<Entity>,
     page: Page,
     confirmation: Option<Confirmation>,
-    fields: [String; 4],
+    fields: [String; 5],
     dirty: bool,
     pending: Option<(Action, Entity)>,
 }
 pub(super) fn install(app: &mut App) {
+    extensions::register_art(app);
     app.init_resource::<State>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
         .add_systems(Startup, setup.after(super::setup))
         .add_systems(Update, (keyboard, project).chain())
         .add_systems(
             PostUpdate,
-            actions::finish.after(bevy::text::EditableTextSystems),
-        );
+            (actions::finish, extensions::name_feedback)
+                .chain()
+                .after(bevy::text::EditableTextSystems),
+        )
+        .add_systems(Update, extensions::rotate_banners.after(project));
 }
 fn setup(mut commands: Commands) {
     commands.spawn((
@@ -240,6 +249,16 @@ fn project(
         && let Some(play) = &owner.play
     {
         play.link.store_request(6187, Vec::new());
+    } else if !snapshot.store.pending
+        && snapshot.store.pending_action == wire::COMMAND_TYPE_STORE_PURCHASE
+        && snapshot
+            .store
+            .purchase
+            .as_ref()
+            .is_some_and(|receipt| receipt.code == wire::StorePurchaseCode::Accepted)
+        && let Some(play) = &owner.play
+    {
+        play.link.store_browse_page(&snapshot.store, 0);
     }
     state.seen = Some(snapshot);
 }
@@ -283,7 +302,7 @@ fn keyboard(
         }
     }
 }
-fn buy_enabled(panel: &StorePanel) -> bool {
+fn buy_enabled(panel: &StorePanel, requested_name: &str) -> bool {
     if !panel.selected || panel.pending || panel.gift.pending.is_some() {
         return false;
     }
@@ -293,6 +312,12 @@ fn buy_enabled(panel: &StorePanel) -> bool {
     let Some(offer) = quote.offers.first() else {
         return false;
     };
+    if offer.offer_key == oteryn_client_runtime::cui3::store::CHARACTER_NAME_CHANGE_OFFER
+        && (!panel.name_input_supported
+            || !matches!(&panel.name_input, Some((name, store::NameInputStatus::Valid)) if name == requested_name))
+    {
+        return false;
+    }
     let balance = match offer.currency.as_str() {
         "TIBIA_COIN" => Some(quote.total_coins),
         "COSMETIC_TOKEN" if panel.token_supported => panel.cosmetic_tokens,

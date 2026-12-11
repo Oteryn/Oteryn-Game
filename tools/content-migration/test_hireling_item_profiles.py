@@ -66,6 +66,15 @@ class HirelingItemProfiles(unittest.TestCase):
         print(f"HIRELING_NATIVE_PROFILE_CLOSURE items={len(self.overlay['required_ids'])} "
               f"active_profiles={len(self.profiles)} active_bytes={len(self.raw)}")
 
+    def test_global_exercise_shields_have_full_charges_and_inventory_admission(self):
+        for number, charges in ((44065, 500), (44066, 1800), (44067, 14400)):
+            with self.subTest(item_id=number):
+                row = self.profiles[f"oteryn:item.tibia.i{number}"]
+                self.assertEqual(row["admission"], {"materializable": True,
+                    "stack_class": "NonStackable", "legal_destinations": ["CharacterInventory", "Ground"]})
+                self.assertEqual(row["semantics"]["charges"],
+                    {"state": "KNOWN", "value": {"count": {"state": "KNOWN", "value": charges}}})
+
     def test_lamp_is_immovable_and_admitted_to_inbox_only(self):
         row = self.profiles[hireling.LAMP]
         self.assertEqual(row["admission"], {"materializable": True,

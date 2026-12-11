@@ -1,11 +1,11 @@
 use super::fixture::{Harness, id};
 
 use super::TestResult;
+use crate::durability::character_proficiency::{ProficiencyDefinitions, ResolvedProficiencyDefinition};
+use crate::gameplay_transport::weapon_proficiency::ProductionProficiencyCatalogue;
 
 /// Seed the current native Mastery fact while retaining a complete proficiency receipt chain.
 pub(super) async fn seed_mastery(h: &Harness) -> TestResult {
-    use crate::durability::character_proficiency::ProficiencyDefinitions;
-    use crate::gameplay_transport::weapon_proficiency::ProductionProficiencyCatalogue;
     let data = oteryn_gameplay_content::content::import_committed_weapon_proficiency_data()?;
     let catalogue = ProductionProficiencyCatalogue::embedded().ok_or("proficiency catalogue")?;
     let definition = data
@@ -14,6 +14,20 @@ pub(super) async fn seed_mastery(h: &Harness) -> TestResult {
         .filter_map(|key| catalogue.resolve_weapon(key))
         .find(|definition| definition.shape.track_shape().mastery_level() >= 3)
         .ok_or("masterable weapon")?;
+    seed_weapon(h, &catalogue, definition).await
+}
+
+pub(super) async fn seed_ink_sword_mastery(h: &Harness) -> TestResult {
+    let catalogue = ProductionProficiencyCatalogue::embedded().ok_or("proficiency catalogue")?;
+    let definition = catalogue.resolve_weapon("oteryn:item.tibia.i51666").ok_or("Ink Sword binding")?;
+    seed_weapon(h, &catalogue, definition).await
+}
+
+async fn seed_weapon(
+    h: &Harness,
+    catalogue: &ProductionProficiencyCatalogue,
+    definition: ResolvedProficiencyDefinition,
+) -> TestResult {
     let shape = definition.shape.track_shape();
     let selections: Vec<Option<i16>> = vec![None; usize::from(shape.perk_levels())];
     let mut tx = h.pool.begin().await?;

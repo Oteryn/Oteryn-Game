@@ -59,16 +59,27 @@ impl ChannelActorCarrier {
         };
         self.install_tile_entry_order(index, order);
     }
+    #[cfg(test)]
     pub(super) fn top_actor_on_cell(
         &self,
         continuity: &NamespaceContinuityGuard,
         context: PreProductionPositionContext,
         cell: LocalPosition,
     ) -> Result<Option<ActorRef>, CarrierError> {
+        self.actor_on_cell_matching(continuity, context, cell, u64::gt, |_| true)
+    }
+
+    fn actor_on_cell_matching(
+        &self,
+        continuity: &NamespaceContinuityGuard,
+        context: PreProductionPositionContext,
+        cell: LocalPosition,
+        prefer: fn(&u64, &u64) -> bool,
+        includes: impl Fn(ExactActorRef) -> bool,
+    ) -> Result<Option<ActorRef>, CarrierError> {
         self.validate_current_continuity(continuity)?;
         self.validate_position_context(context)?;
-        let mut top = None;
-        let mut latest = 0;
+        let mut selected = None;
         for (index, slot) in self.slots.iter().enumerate() {
             let position = match slot {
                 Slot::Occupied {
@@ -101,15 +112,16 @@ impl ChannelActorCarrier {
             let order = slot
                 .tile_entry_order()
                 .ok_or(CarrierError::PositionSnapshotMismatch)?;
-            if order == 0 || (order == latest && top.is_some()) {
+            if order == 0 || selected.is_some_and(|(entry, _)| entry == order) {
                 return Err(CarrierError::PositionSnapshotMismatch);
             }
-            if order > latest {
-                latest = order;
-                top = Some(actor);
+            if selected.is_none_or(|(entry, _)| prefer(&order, &entry))
+                && includes(ExactActorRef(actor))
+            {
+                selected = Some((order, actor));
             }
         }
-        Ok(top)
+        Ok(selected.map(|(_, actor)| actor))
     }
 }
 impl ChannelRuntimeV1 {
@@ -120,9 +132,36 @@ impl ChannelRuntimeV1 {
         &self,
         cell: MovementLocalPosition,
     ) -> Result<Option<ExactActorRef>, CarrierError> {
+        self.current_top_actor_on_cell_matching(cell, |_| true)
+    }
+
+    /// Apply the observer's visibility filter within the physical tile stack.
+    pub fn current_top_actor_on_cell_matching(
+        &self,
+        cell: MovementLocalPosition,
+        includes: impl Fn(ExactActorRef) -> bool,
+    ) -> Result<Option<ExactActorRef>, CarrierError> {
+        self.current_actor_on_cell_matching(cell, u64::gt, includes)
+    }
+
+    /// Crystal's Tile::getBottomVisibleCreature walks the physical stack in reverse.
+    pub fn current_bottom_actor_on_cell_matching(
+        &self,
+        cell: MovementLocalPosition,
+        includes: impl Fn(ExactActorRef) -> bool,
+    ) -> Result<Option<ExactActorRef>, CarrierError> {
+        self.current_actor_on_cell_matching(cell, u64::lt, includes)
+    }
+
+    fn current_actor_on_cell_matching(
+        &self,
+        cell: MovementLocalPosition,
+        prefer: fn(&u64, &u64) -> bool,
+        includes: impl Fn(ExactActorRef) -> bool,
+    ) -> Result<Option<ExactActorRef>, CarrierError> {
         self.owner_fence()?;
         self.carrier
-            .top_actor_on_cell(
+            .actor_on_cell_matching(
                 &self.continuity,
                 self.pinned_position_context(),
                 LocalPosition {
@@ -130,6 +169,8 @@ impl ChannelRuntimeV1 {
                     y: cell.y,
                     floor: cell.floor,
                 },
+                prefer,
+                includes,
             )
             .map(|actor| actor.map(ExactActorRef))
     }

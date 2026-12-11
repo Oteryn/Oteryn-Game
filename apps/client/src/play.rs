@@ -20,17 +20,6 @@ use oteryn_session::{SessionEvent, WorldSpatialEntity};
 use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroU32;
 
-/// Actual step replies observed by this view, never inferred from input or position.
-#[cfg(bevy_shell)]
-#[derive(Debug, Clone, Copy, serde::Serialize)]
-pub(crate) struct StepReceipt {
-    reply_count: u64,
-    command_id: u64,
-    result_server_sequence: u64,
-    accepted: bool,
-    moved: bool,
-}
-
 #[derive(Debug, Clone)]
 pub struct PlayView {
     #[cfg(bevy_shell)]
@@ -42,7 +31,7 @@ pub struct PlayView {
     creature_drag: feature_0082_creature_push::state::CreatureDrag,
     world_context_feedback: Option<String>,
     death: feature_local_death_respawn::protocol::DeathState,
-    target_walk_feedback: Option<&'static str>,
+    movement: feature_0064_target_move::view::Feedback,
     served_channel: Option<oteryn_client_runtime::channel_list::ServedChannel>,
     world_weather: Option<oteryn_session::world_weather::WorldWeather>,
     world_clock: Option<oteryn_session::world_clock::WorldClock>,
@@ -63,7 +52,7 @@ pub struct PlayView {
     combat_target: Option<oteryn_session::EntityRef>,
     /// When the own character last took a hit from an attacker while attacking (N006).
     hit_flash: Option<std::time::Instant>,
-    spell_words: std::collections::BTreeMap<u32, String>,
+    spell_words: BTreeMap<u32, String>,
     pub(crate) tutorial_overlay: tutorial_overlay::Overlay,
     own: TileCoord,
     /// The direction of the latest step sent; the player is drawn facing it.
@@ -111,6 +100,9 @@ pub(crate) mod capture_test_support;
 mod end;
 #[path = "features/0233-touch-controls/mod.rs"]
 mod feature_0233_touch_controls;
+#[cfg(bevy_shell)]
+#[path = "features/0049-house/protocol.rs"]
+mod house_auction;
 mod hud_layout;
 mod input;
 mod mailbox;
@@ -119,10 +111,12 @@ mod resource_hud;
 pub use hud_layout::{HudAction, HudDock, HudLayout, HudPane, HudPanel};
 #[cfg(bevy_shell)]
 pub(crate) use resource_hud::GROUPS as SKILLS_GROUPS;
+mod ordered_step;
 mod session_initialize;
 mod session_loop;
 mod session_stepper;
 mod stepper;
+mod subarea;
 mod tick;
 pub use feature_0233_touch_controls::promoted::is_touch_promoted;
 pub use feature_0233_touch_controls::state::Phase as TouchPhase;
@@ -149,6 +143,8 @@ pub use feature_local_minimap::view::{
 pub use feature_0023_presentation::state::*;
 
 pub use end::{PlayEnd, public_class};
+#[cfg(bevy_shell)]
+pub(crate) use feature_0013_paced_movement::protocol::StepReceipt;
 use feature_0013_paced_movement::protocol::step_direction;
 pub use feature_0021_logout::protocol::logout_refusal_text;
 pub use feature_0031_tutorial_notices::protocol::run_session;
@@ -160,14 +156,20 @@ pub(crate) use feature_0148_wheel_allocation::input::gem_presentation::Action as
 pub use feature_0148_wheel_allocation::input::shared::WheelControl;
 pub use feature_0450_server_modal::protocol::ServerModalPanel;
 pub use mailbox::{Outbox, PlayEvent, PlayLink, Pushed, play_channel};
-pub use session_loop::Stepper;
+pub use session_loop::{Stepper, SubmissionStamp};
 
 #[cfg(test)]
-mod tests;
+mod audit_c10_tests;
 
 #[cfg(test)]
 #[path = "screenshots_live_tests.rs"]
 mod screenshots_live_tests;
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(all(test, bevy_shell))]
+pub(crate) use tests::tests_audit::fixture_feature_exchange;
 
 #[cfg(all(test, bevy_shell))]
 pub(crate) fn audit_step_reply(outbox: &Outbox, outcome: oteryn_session::StepOutcome) {

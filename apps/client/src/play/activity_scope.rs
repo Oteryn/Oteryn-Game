@@ -1,4 +1,5 @@
 //! A committed scope replaces source projections and discards unsent source actions.
+use super::feature_0199_cyclopedia_character::input::drain_cyclopedia_intents;
 use super::{
     Outbox, PlayLink, PlayView, Stepper,
     mailbox::{self, lock},
@@ -8,13 +9,36 @@ use oteryn_session::activity_scope::{ActivityScope, ActivityScopeSnapshot, decod
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::mpsc::{UnboundedReceiver, error::TryRecvError};
 
+#[cfg(test)]
+#[path = "admission_tests.rs"]
+mod admission_tests;
+#[path = "panel_reads.rs"]
+mod panel_reads;
+pub(super) use panel_reads::{PanelRead, PendingPanelRead};
+
 type Receiver = Arc<Mutex<UnboundedReceiver<PlayCommand>>>;
-fn discard_commands(mailbox: &mailbox::Mailbox) {
+pub(super) fn discard_commands(mailbox: &mut mailbox::Mailbox) {
     if let Some(receiver) = mailbox.command_receiver.upgrade() {
         let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
         while receiver.try_recv().is_ok() {}
     }
 }
+
+fn discard_source_commands(receiver: &mut UnboundedReceiver<PlayCommand>) -> TryRecvError {
+    loop {
+        if let Err(error) = receiver.try_recv() {
+            return error;
+        }
+    }
+}
+
+pub(super) fn discard_scope_commands(mailbox: &mut mailbox::Mailbox) {
+    if let Some(receiver) = mailbox.command_receiver.upgrade() {
+        let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
+        discard_source_commands(&mut receiver);
+    }
+}
+
 impl Outbox {
     pub(super) fn scope_receiver(&self, receiver: &Receiver) {
         lock(&self.0).command_receiver = Arc::downgrade(receiver);
@@ -24,19 +48,42 @@ impl Outbox {
         let mut mailbox = lock(&self.0);
         let mut receiver = receiver.lock().unwrap_or_else(PoisonError::into_inner);
         if mailbox.scope_pending {
-            loop {
-                match receiver.try_recv() {
-                    Ok(_) => {}
-                    Err(error) => return Err(error),
-                }
-            }
+            return Err(discard_source_commands(&mut receiver));
         }
-        super::feature_local_death_respawn::protocol::receive_command(&mut mailbox, &mut receiver)
+        if mailbox.activity_reset_commands && !mailbox.logout_pending() {
+            discard_source_commands(&mut receiver);
+        }
+        if mailbox.logout_pending() {
+            return mailbox.receive_logout(&mut receiver);
+        }
+        if !mailbox.activity_reset_commands
+            && let Some(refresh) = mailbox.take_hireling_management_refresh()
+        {
+            return Ok(PlayCommand::Feature(refresh));
+        }
+        let retiring = mailbox.activity_reset_commands;
+        drain_cyclopedia_intents(&mut mailbox);
+        let command = super::feature_local_death_respawn::protocol::receive_command(
+            &mut mailbox,
+            &mut receiver,
+        );
+        if retiring {
+            drain_cyclopedia_intents(&mut mailbox);
+        }
+        mailbox.drain_panel_reads();
+        command
     }
     pub(super) fn scope_needs_initialize(&self) -> bool {
-        let mut mailbox = lock(&self.0);
-        std::mem::take(&mut mailbox.scope_initialize)
+        lock(&self.0).scope_initialize
     }
+
+    pub(super) fn scope_initialized(&self) {
+        let mut mailbox = lock(&self.0);
+        mailbox.scope_initialize = false;
+        drain_cyclopedia_intents(&mut mailbox);
+        mailbox.drain_panel_reads();
+    }
+
     pub(super) fn scope_waiting(&self) -> bool {
         let mailbox = lock(&self.0);
         mailbox.scope_pending || mailbox.scope_initialize
@@ -48,7 +95,7 @@ impl Outbox {
 
     pub(super) fn reset_unbound_scope(&self) {
         let mut mailbox = lock(&self.0);
-        retire_source_requests(&mut mailbox);
+        retire_source_requests(&mut mailbox, None);
         mailbox.reset_server_message_namespace();
         mailbox.activity_reset_commands = true;
     }
@@ -67,7 +114,13 @@ impl Outbox {
             && (mailbox.scope_session.is_some() || scope.is_some());
         if reset {
             let reset_modal = mailbox.scope_session.is_some();
-            reset_scope(&mut mailbox, scope, session);
+            let admission_reads = if reset_modal {
+                Default::default()
+            } else {
+                mailbox.take_open_panel_reads()
+            };
+            reset_scope(&mut mailbox, binding, scope, session);
+            mailbox.restore_panel_reads(admission_reads);
             mailbox.scope_reset_modal = reset_modal;
         }
         mailbox.scope_session = binding.or(mailbox.scope_session);
@@ -95,16 +148,22 @@ impl Outbox {
         true
     }
 }
-fn retire_source_requests(mailbox: &mut mailbox::Mailbox) {
-    discard_commands(mailbox);
-    mailbox.cancel_activity_requests();
+pub(super) fn retire_source_requests(
+    mailbox: &mut mailbox::Mailbox,
+    destination: Option<[u8; 16]>,
+) -> bool {
+    if !mailbox.commit_exchange_handoff(destination) {
+        return false;
+    }
     if let Some(launcher) = &mailbox.connection.coin_shop {
         launcher.cancel_active();
     }
+    true
 }
 
 fn reset_scope<T: Stepper>(
     mailbox: &mut mailbox::Mailbox,
+    binding: Option<[u8; 16]>,
     scope: Option<ActivityScopeSnapshot>,
     session: &T,
 ) {
@@ -113,31 +172,6 @@ fn reset_scope<T: Stepper>(
     let shared_frontend = mailbox.shared_frontend;
     let traffic = mailbox.traffic.take();
     let character = std::mem::take(&mut mailbox.party.own_character_name);
-    let mut world_field = std::mem::take(&mut mailbox.properties.house.fields[0]);
-    let house_transfer = scope.is_none().then(|| {
-        (
-            std::mem::take(&mut mailbox.properties.house_transfer.summary),
-            std::mem::take(&mut mailbox.properties.house_transfer.feedback),
-            std::mem::take(&mut mailbox.properties.house_transfer.fields[0]),
-        )
-    });
-    if let Some(scope) = &scope {
-        let world = match scope.scope {
-            ActivityScope::Channel { world, channel } => {
-                mailbox.connection.channel_current = Some(channel);
-                world
-            }
-            ActivityScope::Instance { world, .. } => world,
-        };
-        world_field.clear();
-        for (index, byte) in world.iter().enumerate() {
-            if [4, 6, 8, 10].contains(&index) {
-                world_field.push('-');
-            }
-            use std::fmt::Write;
-            let _ = write!(world_field, "{byte:02x}");
-        }
-    }
     let chat_mode = match mailbox.chat.console.mode {
         oteryn_client_ui::chat::ComposerMode::Temporary => {
             oteryn_client_ui::chat::ComposerMode::Off
@@ -146,8 +180,50 @@ fn reset_scope<T: Stepper>(
     };
     #[cfg(bevy_shell)]
     let look_receipt = mailbox.look_receipt;
-    retire_source_requests(mailbox);
+    let hud_resource = mailbox.hud_resource.for_destination();
+    let own_vocation_id = mailbox.cyclopedia_character.own_vocation_id;
+    use super::mailbox::logout::ExchangeSlot;
+    let carry_stash_receipt = binding.is_some() && mailbox.owns_exchange_slot(ExchangeSlot::Stash);
+    retire_source_requests(mailbox, binding);
+    let stash_receipt = carry_stash_receipt
+        .then(|| mailbox.stash_receipt_feedback.take())
+        .flatten();
+    let mut world_field = (!mailbox.owns_exchange_slot(ExchangeSlot::House))
+        .then(|| std::mem::take(&mut mailbox.properties.house.fields[0]));
+    if let Some(scope) = &scope {
+        let world = match scope.scope {
+            ActivityScope::Channel { world, channel } => {
+                mailbox.connection.channel_current = Some(channel);
+                world
+            }
+            ActivityScope::Instance { world, .. } => world,
+        };
+        if let Some(field) = &mut world_field {
+            field.clear();
+            for (index, byte) in world.iter().enumerate() {
+                if [4, 6, 8, 10].contains(&index) {
+                    field.push('-');
+                }
+                use std::fmt::Write;
+                let _ = write!(field, "{byte:02x}");
+            }
+        }
+    }
+    // The registered terminal reducer runs during retirement and can settle the receipt here.
+    let house_transfer =
+        (scope.is_none() && !mailbox.owns_exchange_slot(ExchangeSlot::HouseTransfer)).then(|| {
+            (
+                std::mem::take(&mut mailbox.properties.house_transfer.summary),
+                std::mem::take(&mut mailbox.properties.house_transfer.feedback),
+                std::mem::take(&mut mailbox.properties.house_transfer.fields[0]),
+            )
+        });
+    let own_statistics = mailbox.cyclopedia_character.own_statistics;
     mailbox.reset_scope_state();
+    mailbox.stash.feedback = stash_receipt;
+    mailbox.hud_resource = hud_resource;
+    mailbox.cyclopedia_character.own_vocation_id = own_vocation_id;
+    mailbox.cyclopedia_character.own_statistics = own_statistics;
     // Seed the destination clock before draining events for the destination.
     if let Some(snapshot) = session.actor_cooldown_snapshot() {
         mailbox.spell_bar.apply_cooldowns(&snapshot);
@@ -156,13 +232,19 @@ fn reset_scope<T: Stepper>(
     mailbox.shared_frontend = shared_frontend;
     mailbox.traffic = traffic;
     mailbox.party.own_character_name = character;
-    mailbox.properties.house.fields[0] = world_field;
+    if let Some(field) = world_field {
+        mailbox.properties.house.fields[0] = field;
+    }
     if let Some((summary, feedback, key)) = house_transfer {
         mailbox.properties.house_transfer.summary = summary;
         mailbox.properties.house_transfer.feedback = feedback;
         mailbox.properties.house_transfer.fields[0] = key;
     }
     mailbox.notices.tutorial_selected = session.feature_selected(31);
+    // A legacy House handoff keeps the negotiated selection (house_handoff.rs checks it) and
+    // sends no ActivityScope delta, so restore the structured-spell flag from the selection.
+    mailbox.bar_actions.parameters_selected = session
+        .feature_selected(oteryn_session::actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2);
     mailbox.notices.save_selected = session.feature_selected(75);
     mailbox.chat.console.mode = chat_mode;
     #[cfg(bevy_shell)]
@@ -177,15 +259,20 @@ fn reset_scope<T: Stepper>(
 }
 
 impl PlayLink {
+    pub(super) fn unbound_scope_presented(&self) {
+        lock(&self.mailbox).present_exchange_destination(None);
+    }
+
     pub(super) fn scope_presented(&self, session: [u8; 16]) {
         let mut mailbox = lock(&self.mailbox);
+        mailbox.present_exchange_destination(Some(session));
         if mailbox.scope_pending
             && mailbox
                 .scope_session
                 .or_else(|| mailbox.activity_scope.as_ref().map(|scope| scope.session))
                 == Some(session)
         {
-            discard_commands(&mailbox);
+            discard_scope_commands(&mut mailbox);
             // This presentation already drained the retired namespace. A later
             // legacy drain would discard the first fresh destination command.
             mailbox.activity_reset_commands = false;
@@ -215,7 +302,7 @@ impl PlayView {
         self.world_weather = None;
         self.world_clock = None;
         self.served_channel = None;
-        self.target_walk_feedback = None;
+        self.movement = Default::default();
         self.world_context_feedback = None;
         self.combat_line = None;
         self.logout_line = None;
@@ -267,22 +354,100 @@ mod tests {
     }
 
     #[test]
+    fn s6fu1_house_scope_reset_preserves_confirmed_raid_subscription() {
+        let (link, _, _) = crate::play::play_channel();
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.properties.raid_schedule.announcements = Some(false);
+        assert!(mailbox.commit_exchange_handoff(None));
+        mailbox.reset_scope_state();
+        assert_eq!(mailbox.properties.raid_schedule.announcements, Some(false));
+    }
+
+    #[cfg(bevy_shell)]
+    #[test]
+    fn store_history_hotkey_is_atomic_across_first_scope_reset()
+    -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        use crate::play::{
+            feature_0011_world_interaction::protocol::use_receipts::identity,
+            feature_0154_store::input::STORE_HISTORY_OPEN_BOUNDARY,
+            tests::tests_audit::wire_admission_with_scope,
+        };
+
+        std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
+            tokio::runtime::Builder::new_current_thread().enable_all().start_paused(true).build()?
+                .block_on(async {
+                    use oteryn_client_runtime::cui3::store::browse;
+
+                    for home in [false, true] {
+                        let mut caps = vec![6, 117, 154, 285];
+                        if home {
+                            caps.push(browse::CAPABILITY_HOME_V1);
+                        }
+                        let scope = ActivityScopeSnapshot {
+                            handoff: identity(9),
+                            source_session: identity(8),
+                            session: identity(1),
+                            scope: ActivityScope::Channel { world: identity(20), channel: identity(21) },
+                            scope_generation: 1,
+                            connection_generation: 1,
+                            lease_generation: 1,
+                            selection: caps.to_vec(),
+                            requires_ack: false,
+                        };
+                        let (session, _peer) = wire_admission_with_scope(1, &caps, None, Some(scope)).await?;
+                        let mut session = session?;
+                        let (link, mut commands, outbox) = crate::play::play_channel();
+                        outbox.begin_exchange_admission();
+                        if home {
+                            outbox.bevy_store_home_initialize();
+                        } else {
+                            outbox.bevy_store_initialize();
+                        }
+                        let worker = outbox.clone();
+                        STORE_HISTORY_OPEN_BOUNDARY.with(|hook| {
+                            hook.replace(Some(Box::new(move || {
+                                assert!(worker.scope_publish(&mut session));
+                                if home {
+                                    worker.bevy_store_home_initialize();
+                                } else {
+                                    worker.bevy_store_initialize();
+                                }
+                            })));
+                        });
+                        link.store_open_history();
+                        link.scope_presented(identity(1));
+                        outbox.scope_initialized();
+                        assert_eq!(link.store_panel().page, oteryn_client_ui::store::StorePage::History);
+                        if home {
+                            assert!(matches!(commands.try_recv()?, PlayCommand::ServerMechanic(read) if read.command_type == browse::COMMAND_TYPE_RECENT));
+                            assert!(matches!(commands.try_recv()?, PlayCommand::ServerMechanic(read) if read.command_type == browse::COMMAND_TYPE_BANNERS));
+                        } else {
+                            assert!(matches!(commands.try_recv()?, PlayCommand::ServerMechanic(read) if read.command_type == browse::COMMAND_TYPE));
+                        }
+                        assert!(matches!(commands.try_recv()?, PlayCommand::ServerMechanic(read) if read.command_type == 501));
+                        assert!(commands.try_recv().is_err());
+                    }
+                    Ok(())
+                })
+        })?.join().map_err(|_| "Store History admission scenario panicked")?
+    }
+
+    #[test]
     fn m25_presented_scope_preserves_first_destination_step_after_legacy_reset() {
         let (link, commands, outbox) = crate::play::play_channel();
         let receiver = Arc::new(Mutex::new(commands));
         outbox.scope_receiver(&receiver);
+        assert!(link.try_ordered_step(StepDir::North));
         let session = pending(&link);
-        assert!(
-            link.commands
-                .send(PlayCommand::Step(StepDir::North))
-                .is_ok()
-        );
+        assert!(lock(&link.mailbox).commit_exchange_handoff(Some(session)));
         link.scope_presented(session);
+        outbox.scope_initialized();
         link.request(StepDir::South);
-        assert!(matches!(
-            outbox.scope_command(&receiver),
-            Ok(PlayCommand::Step(StepDir::South))
-        ));
+        let direction = outbox
+            .scope_command(&receiver)
+            .ok()
+            .and_then(|marker| link.fixture_step_command(marker));
+        assert_eq!(direction, Some(StepDir::South));
         assert!(matches!(
             outbox.scope_command(&receiver),
             Err(TryRecvError::Empty)
@@ -306,4 +471,15 @@ mod tests {
 std::thread_local! {
     pub(in crate::play) static BEFORE_SCOPE_MARKER: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
         const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(all(test, bevy_shell))]
+impl Outbox {
+    pub(crate) fn fixture_begin_admission(&self) {
+        self.begin_exchange_admission();
+    }
+
+    pub(crate) fn fixture_finish_admission(&self) {
+        self.scope_initialized();
+    }
 }

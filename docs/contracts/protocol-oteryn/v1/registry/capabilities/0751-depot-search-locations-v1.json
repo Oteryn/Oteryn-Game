@@ -1,0 +1,16 @@
+{
+  "id": 751,
+  "name": "DEPOT_SEARCH_LOCATIONS_V1",
+  "owner_decision": "NS wire record extensions",
+  "owner": "Game Depot custody durable owner",
+  "requires": [
+    153
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "extends_capability_commands": [
+    182
+  ],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES. Command 182 detail replies include exact custody placements only when selected."
+}

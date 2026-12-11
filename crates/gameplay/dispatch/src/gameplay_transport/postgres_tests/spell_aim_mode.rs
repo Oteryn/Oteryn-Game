@@ -39,24 +39,34 @@ const MANA: i64 = 8;
 
 #[test]
 fn spell_aim_mode_postgres_cursor_wave_hits_the_cursor_direction_from_the_caster() -> TestResult {
-    run_case("spell_aim_mode", false)
+    run_case("spell_aim_mode", false, None)
 }
 
 /// Capability 480: field 5 `aim_mode` CURSOR is refused without the capability and casts the
 /// aimed wave with it, through the negotiated decode of the cast route.
 #[test]
 fn spell_aim_mode_postgres_capability_480_aim_mode_cursor_needs_the_capability() -> TestResult {
-    run_case("spell_aim_mode_480", true)
+    run_case("spell_aim_mode_480", true, None)
 }
 
-fn run_case(tag: &'static str, negotiated: bool) -> TestResult {
+#[test]
+fn shield_slam_dispatch_halves_next_bite_health_damage_without_halving_reflection() -> TestResult {
+    run_case("shield_slam", false, Some(false))
+}
+
+#[test]
+fn shield_slam_dispatch_preserves_reflection_on_a_bite_with_conditions() -> TestResult {
+    run_case("shield_slam_conditions", false, Some(true))
+}
+
+fn run_case(tag: &'static str, negotiated: bool, shield_slam_bite: Option<bool>) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(128 << 20)
         .spawn(move || {
-            run(async move |admin| scenario(admin, tag, negotiated).await)
+            run(async move |admin| scenario(admin, tag, negotiated, shield_slam_bite).await)
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -64,7 +74,8 @@ fn run_case(tag: &'static str, negotiated: bool) -> TestResult {
         .map_err(Into::into)
 }
 
-async fn scenario(admin: String, tag: &str, negotiated: bool) -> TestResult {
+async fn scenario(admin: String, tag: &str, negotiated: bool, shield_slam_bite: Option<bool>) -> TestResult {
+    let shield_slam = shield_slam_bite.is_some();
     let h = Harness::create_with_admission_seed(admin, tag, false, false).await?;
     prepare_current_session(&h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -126,8 +137,13 @@ async fn scenario(admin: String, tag: &str, negotiated: bool) -> TestResult {
     owner.admit_progression_session(&mut admitted).await;
     let progression = owner.progression_binding(session).ok_or("progression")?;
     let formula = native.training_formula().ok_or("training")?;
-    let build =
-        convert_vocation(formula, &DurableBuildState::default(), "sorcerer").map_err(debug)?;
+    let (vocation, spell_key, mana) = if shield_slam {
+        ("knight", "candidate:spell/shield_slam", 110)
+    } else {
+        ("sorcerer", SPELL, MANA)
+    };
+    let build = convert_vocation(formula, &DurableBuildState::default(), vocation)
+        .map_err(debug)?;
     h.root
         .commit_character_build(
             &authority,
@@ -169,7 +185,7 @@ async fn scenario(admin: String, tag: &str, negotiated: bool) -> TestResult {
     else {
         return Err("durable caster facts".into());
     };
-    assert!(i64::from(facts.max_mana) >= MANA, "max mana");
+    assert!(i64::from(facts.max_mana) >= mana, "max mana");
     let target;
     let caster;
     {
@@ -193,6 +209,12 @@ async fn scenario(admin: String, tag: &str, negotiated: bool) -> TestResult {
             .read_actor_position(actor)
             .map_err(debug)?
             .position();
+        if shield_slam {
+            let position = runtime.read_actor_position(actor).map_err(debug)?;
+            runtime.borrow_movement_position().commit_turn(
+                position, crate::foundation::MovementFacing::East,
+            ).map_err(debug)?;
+        }
         runtime
             .install_companion_policies(native.policies().clone())
             .map_err(debug)?;
@@ -244,6 +266,12 @@ async fn scenario(admin: String, tag: &str, negotiated: bool) -> TestResult {
             .bind(id(41).as_slice())
             .execute(&mut *tx)
             .await?;
+        if shield_slam {
+            sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item','oteryn:item.tibia.i3420','definition-r1',1,1,encode($1,'hex')::uuid)")
+                .bind(id(112).as_slice()).bind(id(42).as_slice()).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,6,encode($3,'hex')::uuid,encode($3,'hex')::uuid)")
+                .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(id(112).as_slice()).execute(&mut *tx).await?;
+        }
         tx.commit().await?;
     }
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
@@ -271,7 +299,7 @@ async fn scenario(admin: String, tag: &str, negotiated: bool) -> TestResult {
             std::num::NonZeroU32::new(u32::try_from(i).ok()?).filter(|i| {
                 deps.spells
                     .source_indexed(*i)
-                    .is_some_and(|(s, active)| active && s.key == SPELL)
+                    .is_some_and(|(s, active)| active && s.key == spell_key)
             })
         })
         .ok_or("spell index")?;
@@ -288,7 +316,13 @@ async fn scenario(admin: String, tag: &str, negotiated: bool) -> TestResult {
         y: caster.y,
         floor: caster.floor.abs(),
     });
-    let payload = if negotiated {
+    let payload = if shield_slam {
+        actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
+            spell,
+            target: actor_spell::SpellTarget::None,
+            aim_at_target: false,
+        })
+    } else if negotiated {
         actor_spell::encode_aimed_spell_cast_intent(&actor_spell::AimedSpellCastIntent {
             intent: actor_spell::SpellCastIntent {
                 spell,
@@ -374,7 +408,11 @@ async fn scenario(admin: String, tag: &str, negotiated: bool) -> TestResult {
         .ok_or("after vitals")?
         .1
         .mana;
-    assert_eq!(i64::from(before) - i64::from(after), MANA, "mana");
+    assert_eq!(i64::from(before) - i64::from(after), mana, "mana");
+    if let Some(with_conditions) = shield_slam_bite {
+        assert_shield_slam_bites(&owner, actor, session, target, with_conditions).await?;
+        eprintln!("SHIELD_SLAM_POSTGRES_CASE_COMPLETED");
+    }
     drop(owner);
     drop(authority);
     drop(seal);
@@ -434,4 +472,90 @@ async fn exchange(
         other => return Err(format!("spell aim mode serving ended: {other:?}").into()),
     }
     results
+}
+
+async fn assert_shield_slam_bites(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    target: crate::foundation::ExactActorRef,
+    with_conditions: bool,
+) -> TestResult {
+    use crate::ability::creature_bite::CreatureBiteVitals;
+    use crate::gameplay_transport::attack::player_block::{
+        IncomingCharm, IncomingMeleeConditions, PlayerBiteVitals,
+    };
+    use crate::foundation::ConditionDefinition;
+    use oteryn_gameplay_domain::domain::condition::{ConditionValues, SpeedRange};
+    use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
+
+    let mut runtime = owner.runtime.lock().await;
+    let mut states = owner.states.spell_states.lock().await;
+    let mut attacks = owner.states.attack.lock().await;
+    let mut trained = Default::default();
+    let start = owner.owner_now().get();
+    let mut health = states.get(&runtime, actor, session).ok_or("player state")?.vitals().health;
+    states.get_mut(&runtime, actor, session).ok_or("player state")?
+        .install_equipped_offence(
+            oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence {
+                reflect_percent: 250,
+                ..Default::default()
+            },
+        );
+    // Use the live monster auto-attack's hit commit, with a fixed post-block magnitude.
+    for (sequence, expected) in [(1, 20), (2, 40)] {
+        let now = crate::foundation::owner_timer::SemanticTimeMicros::from_micros(start + sequence);
+        let source_before = runtime.live_creature_health(target).ok_or("live source")?;
+        let occurrence = DecisionOccurrenceId::from_bytes(id(u8::try_from(sequence)?));
+        let root = GameplayDecisionRoot::from_bytes([1; 32]);
+        let conditions = if with_conditions {
+            Some(IncomingMeleeConditions {
+                source: target,
+                definitions: vec![ConditionDefinition::new(
+                    "fixture.bite_haste",
+                    1,
+                    ConditionValues::Speed {
+                        paralysis: false,
+                        duration_ms: 1_000,
+                        range: SpeedRange { a_min: 0, a_max: 0, b_min: 5, b_max: 5 },
+                    },
+                ).ok_or("bite condition")?],
+                root: root.clone(),
+                occurrence,
+                occurrence_text: format!("shield-slam-bite:{sequence}"),
+                stamp: runtime.issue_owner_work().map_err(debug)?,
+            })
+        } else {
+            None
+        };
+        let mut bite = PlayerBiteVitals {
+            quest_sessions: None,
+            charm: Some(IncomingCharm {
+                source: target,
+                catalogue: owner.imported_charms,
+                root,
+                occurrence,
+                sequence,
+                race: "oteryn:creature.rat",
+                base_damage: 40,
+            }),
+            conditions,
+            states: &mut states,
+            attack: &mut attacks,
+            formula: None,
+            trained: &mut trained,
+        };
+        let hit = bite.apply_creature_damage(&mut runtime, actor, session, 40, now)
+            .ok_or("monster auto-attack hit")?;
+        assert_eq!(hit.damage.applied, expected, "committed auto-attack {sequence}");
+        assert_eq!(
+            runtime.live_creature_health(target),
+            Some(source_before - 1),
+            "2.5% reflection uses the full 40-point bite",
+        );
+        let after = states.get(&runtime, actor, session).ok_or("player state")?.vitals().health;
+        assert_eq!(health - after, expected, "auto-attack {sequence} damage");
+        health = after;
+    }
+    Ok(())
 }

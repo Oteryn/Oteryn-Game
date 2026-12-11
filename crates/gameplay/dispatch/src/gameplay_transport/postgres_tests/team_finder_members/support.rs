@@ -169,22 +169,30 @@ impl Peer {
 // Force the background-read/command overlap without sleeps or a larger deadline.
 async fn busy_holder<T>(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    command: impl std::future::Future<Output = Option<T>>,
+    mut command: impl AsyncFnMut() -> Option<T>,
 ) -> TestResult<T> {
+    use crate::durability::DurabilityError;
+    use crate::gameplay_transport::{AdmissionRetryBudget, detect_parked_command, fixture_checkout};
     use std::task::Poll;
-    let pass = owner.root.try_issue_semantic_pass()?;
-    let mut command = std::pin::pin!(command);
+
+    let pass = fixture_checkout(owner.root.checkout_semantic_pass())?;
+    let budget = AdmissionRetryBudget::for_command(owner.root);
+    let mut command = std::pin::pin!(budget.retry_command_guard(async || {
+        detect_parked_command(command())
+            .await
+            .map_err(|_| DurabilityError::RootNotReady)
+    }));
     let waiting =
         std::future::poll_fn(|context| Poll::Ready(command.as_mut().poll(context).is_pending()))
             .await;
     assert!(waiting, "a busy holder must wait rather than disconnect");
     pass.run(|_, _| Box::pin(async { Ok(()) })).await?;
     tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, command)
-        .await?
+        .await??
         .ok_or_else(|| "command lost the returned holder".into())
 }
 
-pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
+pub(super) async fn scenario(h: &Harness, case: Case, client: Option<super::TeamClientExercise>) -> TestResult {
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&h.pool)
@@ -328,6 +336,9 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             fence,
         ));
     }
+    if let Some(exercise) = client {
+        return exercise(h, &owner, [admitted[0], admitted[1], admitted[2]]).await;
+    }
     if case == Case::Cancel {
         // A concurrent owner work item owns the Root lane. A cold bootstrap
         // must queue before touching its holder. Cancel this probe while queued
@@ -358,13 +369,17 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         let query = wire::encode_query(TeamFinderQuery::Browse { after: None }).map_err(debug)?;
         let (accepted, bytes) = busy_holder(
             &owner,
-            owner.team_finder_members_command(
-                admitted,
-                100,
-                wire::COMMAND_TYPE_TEAM_FINDER_QUERY,
-                &query,
-                &mut view,
-            ),
+            async || {
+                owner
+                    .team_finder_members_command(
+                        admitted,
+                        100,
+                        wire::COMMAND_TYPE_TEAM_FINDER_QUERY,
+                        &query,
+                        &mut view,
+                    )
+                    .await
+            },
         )
         .await?;
         assert!(accepted);
@@ -378,12 +393,18 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         assert!(
             busy_holder(
                 &owner,
-                owner.team_finder_leader(admitted, 101, Some(super::cases::LISTING)),
+                async || {
+                    owner
+                        .team_finder_leader(admitted, 101, Some(super::cases::LISTING))
+                        .await
+                },
             )
             .await?
         );
         assert_eq!(h.count("game_team_finder_active_listings").await?, 1);
-        assert!(busy_holder(&owner, owner.team_finder_leader(admitted, 102, None)).await?);
+        assert!(busy_holder(&owner, async || {
+            owner.team_finder_leader(admitted, 102, None).await
+        }).await?);
         assert_eq!(h.count("game_team_finder_leader_listings").await?, 0);
     }
     let (mut server0, client0) = tokio::io::duplex(65_536);
@@ -392,9 +413,18 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     let owner_ref = &owner;
     let (first, second, third) = (admitted[0], admitted[1], admitted[2]);
     let serve0 = async move { serve_admitted(&mut server0, first, owner_ref, IDLE_LIVENESS).await };
-    let serve1 =
-        async move { serve_admitted(&mut server1, second, owner_ref, IDLE_LIVENESS).await };
-    let serve2 = async move { serve_admitted(&mut server2, third, owner_ref, IDLE_LIVENESS).await };
+    // All three peers share one fixture holder. Complete each cold snapshot
+    // before bringing up the next connection, then keep all peers connected.
+    let (start1, wait1) = tokio::sync::oneshot::channel();
+    let (start2, wait2) = tokio::sync::oneshot::channel();
+    let serve1 = async move {
+        let _ = wait1.await;
+        serve_admitted(&mut server1, second, owner_ref, IDLE_LIVENESS).await
+    };
+    let serve2 = async move {
+        let _ = wait2.await;
+        serve_admitted(&mut server2, third, owner_ref, IDLE_LIVENESS).await
+    };
     let peers = [
         Peer::new(client0, admitted[0]),
         Peer::new(client1, admitted[1]),
@@ -402,12 +432,18 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     ];
     let serving =
         super::super::fixture::join_two(super::super::fixture::join_two(serve0, serve1), serve2);
+    let driving = async {
+        let mut peers = peers;
+        peers[0].snapshot().await?;
+        start1.send(()).map_err(|_| "member connection closed before startup")?;
+        peers[1].snapshot().await?;
+        start2.send(()).map_err(|_| "third connection closed before startup")?;
+        peers[2].snapshot().await?;
+        super::cases::drive(h, &owner, &characters, case, peers).await
+    };
     let (ends, result) = tokio::time::timeout(
         std::time::Duration::from_secs(60),
-        super::super::fixture::join_two(
-            serving,
-            super::cases::drive(h, &owner, &characters, case, peers),
-        ),
+        super::super::fixture::join_two(serving, driving),
     )
     .await
     .map_err(|error| format!("case {case:?}, initial connections deadline: {error}"))?;

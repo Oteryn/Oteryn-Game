@@ -8,7 +8,7 @@ use bevy::{
     prelude::*,
     ui_widgets::Activate,
 };
-use oteryn_client_ui::world_interaction::menu::Menu;
+use oteryn_client_ui::world_interaction::menu::{Menu, Target};
 use oteryn_client_ui_bevy as source;
 use oteryn_renderer::TileCoord;
 
@@ -21,6 +21,10 @@ struct Request {
     id: u64,
     generation: u64,
     content: Content,
+    rotation: Option<(
+        TileCoord,
+        oteryn_session::world_context::world_object::UseTarget,
+    )>,
 }
 struct AttackChoice {
     position: oteryn_session::ActorPosition,
@@ -41,11 +45,13 @@ enum Content {
         report: Option<Box<rule_violation::Target>>,
         trade: Option<(TileCoord, oteryn_session::EntityRef)>,
         browse: Option<(TileCoord, i16)>,
+        marker: Option<Box<viewport_marker::Target>>,
         npc: Option<(TileCoord, oteryn_session::EntityRef)>,
         /// The name of the clicked player other than the own character.
         player: Option<String>,
         /// The clicked opponent and the attack state displayed when the menu opened.
         attack: Option<Box<AttackChoice>>,
+        follow: Option<Box<oteryn_session::EntityRef>>,
     },
 }
 #[derive(Clone, Copy, Component)]
@@ -63,11 +69,14 @@ enum Choice {
     Report,
     Trade,
     Browse,
+    MarkTile,
     Talk,
     NpcTrade,
     Rotate,
+    RotateItem,
     Wrap,
     Attack,
+    Follow,
     Message,
     Vip,
     Ignore,
@@ -103,6 +112,7 @@ impl Dialogs {
             id,
             generation,
             content,
+            rotation: None,
         });
     }
 }
@@ -127,139 +137,8 @@ impl HostOwner {
             self.dialogs.open(self.generation(), Content::ChannelSwitch);
         }
     }
-    pub(super) fn request_world_context(&mut self, tile: TileCoord) {
-        self.open_world_context(tile, false);
-    }
-    fn open_world_context(&mut self, tile: TileCoord, from_row: bool) {
-        let menu = self
-            .play
-            .as_ref()
-            .and_then(|play| play.view.world_context(tile, &play.link))
-            .map(Box::new);
-        // Capture the player before opening our own modal, which correctly blocks new world input.
-        let party = party::context(self, tile).map(Box::new);
-        let report = rule_violation::context(self, tile).map(Box::new);
-        let inspection = item_details::player_context(self, tile).map(|entity| (tile, entity));
-        let trade = self
-            .play
-            .as_ref()
-            .filter(|play| {
-                let panel = play.link.player_trade_panel();
-                panel.selected
-                    && !panel.pending
-                    && !panel.items.pending
-                    && crate::play::feature_0060_player_trade::view::trade_phase(&panel)
-                        == crate::play::feature_0060_player_trade::view::TradePhase::Inactive
-            })
-            .and_then(|play| play.view.player_trade_context_target(tile))
-            .map(|entity| (tile, entity));
-        let browse = self
-            .play
-            .as_ref()
-            .filter(|play| {
-                let panel = play.link.browse_field_panel();
-                panel.selected && !panel.pending
-            })
-            .map(|play| (tile, play.view.satellite_player().2));
-        let npc = npc::target(self, tile).map(|entity| (tile, entity));
-        let player = self
-            .play
-            .as_ref()
-            .and_then(|play| play.view.party_context_target(tile)?.1);
-        let attack = self.play.as_ref().and_then(|play| {
-            use oteryn_client_ui::world_interaction::menu::Target;
-            let Target::Creature(target) = play.view.world_context_target(tile)? else {
-                return None;
-            };
-            let (position, attacking) = play.view.row_attack_target(target, &play.link)?;
-            Some(Box::new(AttackChoice {
-                position,
-                target,
-                attacking,
-                from_row,
-            }))
-        });
-        if self.phase == Phase::Playing
-            && (attack.is_some()
-                || menu.is_some()
-                || npc.is_some()
-                || party.is_some()
-                || report.is_some()
-                || inspection.is_some()
-                || trade.is_some()
-                || browse.is_some())
-        {
-            self.dialogs.open(
-                self.generation(),
-                Content::Context {
-                    menu,
-                    party,
-                    inspection,
-                    report,
-                    trade,
-                    browse,
-                    npc,
-                    player,
-                    attack,
-                },
-            );
-        }
-    }
-    pub(super) fn request_creature_context(&mut self, target: oteryn_session::EntityRef) {
-        use oteryn_client_ui::world_interaction::menu::Target;
-        if self.phase != Phase::Playing {
-            return;
-        }
-        let Some(play) = self.play.as_ref() else {
-            return;
-        };
-        let row = play
-            .link
-            .battle_panel()
-            .visible_actors
-            .into_iter()
-            .find(|row| row.entity == target);
-        let Some(row) = row else {
-            return;
-        };
-        let tile = TileCoord::new(row.position.x, row.position.y);
-        if play.view.world_context_target(tile) == Some(Target::Creature(target)) {
-            self.open_world_context(tile, true);
-            return;
-        }
-        let attack =
-            play.view
-                .row_attack_target(target, &play.link)
-                .map(|(position, attacking)| {
-                    Box::new(AttackChoice {
-                        position,
-                        target,
-                        attacking,
-                        from_row: true,
-                    })
-                });
-        let menu = play.view.creature_context(target, &play.link).map(Box::new);
-        if menu.is_some() || attack.is_some() {
-            self.dialogs.open(
-                self.generation(),
-                Content::Context {
-                    menu,
-                    party: None,
-                    inspection: None,
-                    report: None,
-                    trade: None,
-                    browse: None,
-                    npc: None,
-                    player: None,
-                    attack,
-                },
-            );
-        }
-    }
-    /// Tibia Global offers Rotate and Wrap/Unwrap on a clicked item; the session's house
-    /// furniture lists (capabilities 445 and 207) then name the eligible furniture.
+    /// Gate the house furniture actions offered for the clicked object or item.
     fn furniture(&self, menu: Option<&Menu>) -> (bool, bool) {
-        use oteryn_client_ui::world_interaction::menu::Target;
         let Some(play) = self.play.as_ref().filter(|_| {
             menu.is_some_and(|menu| matches!(menu.target, Target::Item(_) | Target::Object(_)))
         }) else {
@@ -295,6 +174,13 @@ impl HostOwner {
             return self.choose_channel_switch(request, choice);
         }
         match (request.content, choice) {
+            (
+                Content::Context {
+                    marker: Some(target),
+                    ..
+                },
+                Choice::MarkTile,
+            ) => target.open_editor(self),
             (
                 Content::Context {
                     inspection: Some((tile, entity)),
@@ -344,7 +230,6 @@ impl HostOwner {
                 },
                 Choice::Attack,
             ) => self.play.as_ref().is_some_and(|play| {
-                use oteryn_client_ui::world_interaction::menu::Target;
                 let AttackChoice {
                     position,
                     target,
@@ -365,6 +250,20 @@ impl HostOwner {
                 play.link
                     .request_positioned_combat(target, attacking, Some(position))
             }),
+            (
+                Content::Context {
+                    follow: Some(target),
+                    ..
+                },
+                Choice::Follow,
+            ) => {
+                if self.modal_active() {
+                    return false;
+                }
+                self.play
+                    .as_mut()
+                    .is_some_and(|play| play.view.follow_context(&play.link, *target))
+            }
             (
                 Content::Context {
                     player: Some(name), ..
@@ -397,11 +296,17 @@ impl HostOwner {
                     .as_ref()
                     .is_some_and(|play| play.link.force_disconnect(sent)) =>
             {
-                self.leave("Disconnected before logout was confirmed.");
+                if let Some(end) = self
+                    .play
+                    .as_mut()
+                    .and_then(|play| play.view.tick(&play.link).err())
+                {
+                    self.finish_play(end);
+                }
                 true
             }
             (Content::Logout, Choice::Logout) => self.play.as_mut().is_some_and(|play| {
-                play.view.logout();
+                play.view.logout(&play.link);
                 true
             }),
             (
@@ -440,6 +345,18 @@ impl HostOwner {
                 },
                 Choice::Report,
             ) => rule_violation::open(self, &target),
+            (Content::Context { .. }, Choice::RotateItem) => {
+                if self.modal_active() {
+                    return false;
+                }
+                self.play.as_ref().is_some_and(|play| {
+                    !play.view.gameplay_input_blocked(&play.link)
+                        && request.rotation.as_ref().is_some_and(|(tile, target)| {
+                            play.view.world_rotate_target(*tile).as_ref() == Some(target)
+                                && play.link.item_rotate(target)
+                        })
+                })
+            }
             (Content::Context { menu, .. }, Choice::Rotate | Choice::Wrap) => {
                 let (rotate, wrap) = self.furniture(menu.as_deref());
                 if self.modal_active() {
@@ -450,8 +367,35 @@ impl HostOwner {
                         return false;
                     }
                     match choice {
-                        Choice::Rotate if rotate => play.link.house_rotation_open(),
-                        Choice::Wrap if wrap => play.link.house_furniture_open(),
+                        Choice::Rotate if rotate => {
+                            let Some(menu) = menu else {
+                                return false;
+                            };
+                            if !menu.tile.is_some_and(|tile| {
+                                play.view
+                                    .world_context(tile, &play.link)
+                                    .is_some_and(|current| {
+                                        current.target == menu.target
+                                            && current.binding == menu.binding
+                                    })
+                            }) {
+                                return false;
+                            }
+                            match &menu.target {
+                                Target::Object(target) => {
+                                    return play.link.rotate_house_context(target);
+                                }
+                                Target::Item(handle) if play.link.item_rotate_available() => {
+                                    use oteryn_session::world_context::world_object::UseTarget;
+                                    return play.link.item_rotate(&UseTarget::Item(*handle));
+                                }
+                                _ => play.link.house_rotation_open(),
+                            }
+                        }
+                        Choice::Wrap if wrap => {
+                            play.link
+                                .open_house_furniture(menu.as_ref().map(|menu| &menu.target));
+                        }
                         _ => return false,
                     }
                     true
@@ -477,9 +421,65 @@ struct Skin {
     unchecked: Handle<Image>,
 }
 
+#[derive(Component)]
+pub(super) struct PremiumLootControl;
+
+fn project_quick_loot_premium(
+    owner: NonSend<HostOwner>,
+    time: Res<Time<Real>>,
+    mut refresh: Local<Option<(u64, std::time::Duration)>>,
+    mut controls: Query<&mut Node, With<PremiumLootControl>>,
+) {
+    let Some(play) = &owner.play else {
+        *refresh = None;
+        return;
+    };
+    if controls.is_empty() {
+        *refresh = None;
+        return;
+    }
+    let (selected, premium) = play.link.quick_loot_premium();
+    let now = time.elapsed();
+    if selected
+        && premium.is_none()
+        && refresh.is_none_or(|(generation, last)| {
+            generation != owner.generation()
+                || now.saturating_sub(last) >= std::time::Duration::from_secs(10)
+        })
+    {
+        play.link.premium_overview_refresh();
+        *refresh = Some((owner.generation(), now));
+    }
+    let display = if !selected || premium == Some(true) {
+        Display::Flex
+    } else {
+        Display::None
+    };
+    for mut control in &mut controls {
+        if control.display != display {
+            control.display = display;
+        }
+    }
+}
+
+fn refresh_house_auction(owner: NonSend<HostOwner>) {
+    if let Some(play) = &owner.play {
+        play.link.refresh_house_auction_after_bid();
+    }
+}
+
+const DIALOG_LAYER: i32 = 160;
+
 pub(super) fn install(app: &mut App) {
     app.add_systems(Startup, setup)
         .add_systems(Update, (escape.after(super::input::route), project).chain())
+        .add_systems(
+            PostUpdate,
+            (
+                project_quick_loot_premium.before(bevy::ui::UiSystems::Prepare),
+                refresh_house_auction,
+            ),
+        )
         .init_resource::<scale::ModuleScale>()
         .add_systems(Update, (art::project, popup::layout, scale::zoom))
         .add_systems(
@@ -505,7 +505,7 @@ fn setup(
     commands.spawn((
         Overlay,
         super::game_ui::GameModal,
-        GlobalZIndex(160),
+        GlobalZIndex(DIALOG_LAYER),
         Node {
             width: percent(100.),
             height: percent(100.),
@@ -578,10 +578,12 @@ fn activate(
 
 pub(super) mod art;
 mod channel_switch;
+mod context;
 mod npc;
 pub(super) mod popup;
 mod projection;
 pub(super) mod scale;
+mod viewport_marker;
 use projection::project;
 
 #[cfg(test)]
@@ -592,3 +594,10 @@ mod tests;
 
 #[cfg(test)]
 mod party_tests;
+
+#[cfg(test)]
+#[path = "gameplay_dialogs/audit_lane02.rs"]
+mod audit_lane02;
+
+#[cfg(test)]
+mod lane01_end_tests;

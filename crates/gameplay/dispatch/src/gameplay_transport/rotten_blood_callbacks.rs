@@ -199,7 +199,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         now: u64,
-    ) -> Result<bool, ()> {
+    ) -> Result<bool, super::source_death::KillDrainError> {
         let native = self
             .active_generation
             .and_then(|active| active.native_gameplay())
@@ -226,11 +226,14 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             kind
         };
         match kind {
-            advanced::DueKind::PortalItem => self.resolve_rotten_portal_callbacks(permit).await,
+            advanced::DueKind::PortalItem => self.resolve_rotten_portal_callbacks(permit).await?,
             advanced::DueKind::Footprint => {
-                self.resolve_rotten_movement_callbacks(permit).await;
+                // A pending or busy callback keeps its source cursor for the next unit.
+                self.resolve_rotten_movement_callbacks(permit)
+                    .await
+                    .map_err(super::source_death::KillDrainError::Busy)?;
             }
-            _ => return Err(()),
+            _ => return Err(super::source_death::KillDrainError::local(())),
         }
         Ok(true)
     }

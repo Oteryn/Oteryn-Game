@@ -179,7 +179,7 @@ fn spite_step_instance_survives_channel_activation_advance() -> TestResult {
             // frame/map digests the 2731 Instance arm binds; the Channel scene
             // room is not that room.
             let permit = view
-                .spell_lane_permit()
+                .optional_spell_lane_permit()
                 .await
                 .ok_or("physical Instance Item lane")?;
             let (callback, prepared) = {
@@ -300,7 +300,7 @@ fn spite_step_instance_survives_channel_activation_advance() -> TestResult {
                     .map_err(debug)?;
             view.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
             let permit = view
-                .spell_lane_permit()
+                .optional_spell_lane_permit()
                 .await
                 .ok_or("retained Instance Source STEP resolves")?;
             assert!(view.retained_spite_step_for_test().await.is_none());

@@ -556,7 +556,7 @@ Current parent maxima include:
 | admission material | 16 KiB |
 | reconnect material | 16 KiB |
 | client build ID | 128 UTF-8 bytes |
-| capability IDs | 128 |
+| capability IDs | 512 |
 | ordinary repeated collection | 4096 |
 | protobuf nesting | 32 levels |
 | command expected revisions | 64 |

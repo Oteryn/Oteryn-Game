@@ -1,0 +1,29 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.behemoth_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.kv.behemothquest1",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/kv/behemothquest1"
+      },
+      "recipe_digest": "sha256:c9c7355ec51d824b536ffd60582e60877f35d45c39e1056c976840c22fee624c",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.kv.behemothquest1"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.kv.behemothquest1"
+      },
+      "pg_case": "r4_c01_behemoth_quest_claims_use_refusal_and_replay",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

@@ -1,0 +1,630 @@
+{
+  "monster": {
+    "creature": {
+      "identity": {
+        "key": "canary:creature/the_manhunter",
+        "revision": "wiki-2026-12-02"
+      },
+      "presentation": {
+        "family": "Presentation",
+        "key": "canary:presentation/the_manhunter",
+        "revision": "wiki-2026-12-02"
+      },
+      "behavior": {
+        "family": "Behavior",
+        "key": "canary:behavior/the_manhunter",
+        "revision": "wiki-2026-12-02"
+      },
+      "display_name": "The Manhunter",
+      "name_forms": {
+        "plural": "the manhunter"
+      },
+      "stats": {
+        "max_health": 4500,
+        "experience": 3000,
+        "initial_health": 4500,
+        "speed": 110,
+        "armor": 0,
+        "defense": 0,
+        "critical_chance_percent": 0
+      },
+      "bosstiary": {
+        "category": "nemesis",
+        "prowess_kills": 1,
+        "prowess_points": 10,
+        "expertise_kills": 3,
+        "expertise_points": 30,
+        "mastery_kills": 5,
+        "mastery_points": 60
+      },
+      "flags": {
+        "illusionable": false,
+        "attackable": true,
+        "health_hidden": false
+      },
+      "summoning": {
+        "summonable": false,
+        "convinceable": false,
+        "is_familiar": false
+      },
+      "loot": {
+        "family": "Loot",
+        "key": "canary:loot/the_manhunter",
+        "revision": "wiki-2026-12-02"
+      },
+      "inspection": {
+        "description": "the manhunter"
+      },
+      "damage_reflection": [],
+      "healing_from_damage": [],
+      "resistances": [],
+      "immunities": {
+        "damage_types": [],
+        "conditions": []
+      },
+      "system_eligibility": {
+        "prey": true,
+        "exclusive_prey": false,
+        "forge": true,
+        "reward_boss": false
+      },
+      "spawn_eligibility": {
+        "period": "all",
+        "ignore_period_underground": false,
+        "blocked_by_nearby_players": false
+      }
+    },
+    "behavior": {
+      "identity": {
+        "key": "canary:behavior/the_manhunter",
+        "revision": "wiki-2026-12-02"
+      },
+      "movement": {
+        "field_permissions": {
+          "fire": false,
+          "energy": true,
+          "poison": true
+        },
+        "can_walk": true,
+        "pass_through": false,
+        "pushable": true,
+        "push_items": false,
+        "push_creatures": false
+      },
+      "attacks": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "canary:ability/the_manhunter/melee-1",
+            "revision": "wiki-2026-12-02"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 100,
+          "magnitude": {
+            "minimum": 0,
+            "maximum": 300
+          }
+        },
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "canary:ability/the_manhunter/spell-2",
+            "revision": "wiki-2026-12-02"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 20,
+          "magnitude": {
+            "minimum": 0,
+            "maximum": 300
+          }
+        }
+      ],
+      "defenses": [
+        {
+          "ability": {
+            "family": "Ability",
+            "key": "canary:ability/the_manhunter/spell-3",
+            "revision": "wiki-2026-12-02"
+          },
+          "interval_ms": 2000,
+          "chance_percent": 20,
+          "magnitude": {
+            "minimum": 200,
+            "maximum": 260
+          }
+        }
+      ],
+      "targeting": {
+        "hostile": true,
+        "can_target": true,
+        "sense_invisible": false,
+        "target_distance_tiles": 1,
+        "static_attack_chance_percent": 95,
+        "flee_health": 0
+      },
+      "event_bindings": []
+    },
+    "presentation": {
+      "identity": {
+        "key": "canary:presentation/the_manhunter",
+        "revision": "wiki-2026-12-02"
+      },
+      "appearance": {
+        "asset_binding": "canary.appearance:outfit/457",
+        "palette_bindings": [],
+        "attachment_bindings": [],
+        "visual_effect_bindings": []
+      },
+      "light": {
+        "level": 0
+      },
+      "audio": {
+        "event_bindings": []
+      }
+    },
+    "loot": {
+      "identity": {
+        "key": "canary:loot/the_manhunter",
+        "revision": "wiki-2026-12-02"
+      },
+      "entries": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/3031",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 57,
+          "max_count": 136,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/3035",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 2,
+          "max_count": 4,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/238",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 2,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/7643",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/14083",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/14082",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "canary:item/3030",
+            "revision": "wiki-2026-12-02"
+          },
+          "min_count": 1,
+          "max_count": 1,
+          "probability_percent": 0,
+          "skip_later_same_item_after_success": false
+        }
+      ],
+      "algorithm": "IndependentBernoulli"
+    }
+  },
+  "dependencies": {
+    "abilities": [
+      {
+        "identity": {
+          "key": "canary:ability/the_manhunter/melee-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "melee",
+        "needs_target": true,
+        "needs_direction": false,
+        "range_tiles": 1,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "canary:effect/the_manhunter/effect-1",
+            "revision": "wiki-2026-12-02"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "canary:ability/the_manhunter/spell-2",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "spell",
+        "needs_target": true,
+        "needs_direction": false,
+        "range_tiles": 0,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "canary:effect/the_manhunter/effect-2",
+            "revision": "wiki-2026-12-02"
+          }
+        ]
+      },
+      {
+        "identity": {
+          "key": "canary:ability/the_manhunter/spell-3",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "spell",
+        "needs_target": false,
+        "needs_direction": false,
+        "range_tiles": 0,
+        "effects": [
+          {
+            "family": "Effect",
+            "key": "canary:effect/the_manhunter/effect-3",
+            "revision": "wiki-2026-12-02"
+          }
+        ]
+      }
+    ],
+    "effects": [
+      {
+        "identity": {
+          "key": "canary:effect/the_manhunter/effect-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "operation": "damage",
+        "damage_type": "physical",
+        "formula": {
+          "family": "Formula",
+          "key": "canary:formula/the_manhunter/ability-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "mitigated_by": [
+          "armor",
+          "shield"
+        ]
+      },
+      {
+        "identity": {
+          "key": "canary:effect/the_manhunter/effect-2",
+          "revision": "wiki-2026-12-02"
+        },
+        "operation": "damage",
+        "damage_type": "earth",
+        "formula": {
+          "family": "Formula",
+          "key": "canary:formula/the_manhunter/ability-2",
+          "revision": "wiki-2026-12-02"
+        }
+      },
+      {
+        "identity": {
+          "key": "canary:effect/the_manhunter/effect-3",
+          "revision": "wiki-2026-12-02"
+        },
+        "operation": "heal",
+        "damage_type": "healing",
+        "formula": {
+          "family": "Formula",
+          "key": "canary:formula/the_manhunter/ability-3",
+          "revision": "wiki-2026-12-02"
+        }
+      }
+    ],
+    "formulas": [
+      {
+        "identity": {
+          "key": "canary:formula/the_manhunter/ability-1",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "caster_magnitude"
+      },
+      {
+        "identity": {
+          "key": "canary:formula/the_manhunter/ability-2",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "caster_magnitude"
+      },
+      {
+        "identity": {
+          "key": "canary:formula/the_manhunter/ability-3",
+          "revision": "wiki-2026-12-02"
+        },
+        "kind": "caster_magnitude"
+      }
+    ],
+    "documents": [],
+    "items": [],
+    "loot_tables": []
+  },
+  "catalog": {
+    "definitions": [
+      {
+        "family": "Item",
+        "key": "canary:item/3031",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/3035",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/238",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/7643",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/14083",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/14082",
+        "revision": "wiki-2026-12-02"
+      },
+      {
+        "family": "Item",
+        "key": "canary:item/3030",
+        "revision": "wiki-2026-12-02"
+      }
+    ],
+    "assets": [
+      "canary.appearance:outfit/457"
+    ]
+  },
+  "manifest": {
+    "sources": [
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "The Manhunter", "page_id": 81438, "revision_id": 1163296, "content_sha256": "d7b38ce0d0384a2ef21d907d6012e4f458ffc363b332bd34dba4e980a422d9db"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "c48d322a189206c18c027335df843a7b16763c5d"},
+      {"repository": "https://github.com/Oteryn/Oteryn-Game", "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Template:Melee", "page_id": 65065, "revision_id": 930251, "content_sha256": "86c8a318c79cb7aa3c0528d05522aeb78c972bc7226898e0e60db6cf2fb6a661"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Loot Statistics:The Manhunter", "page_id": 99754, "revision_id": 1058751, "content_sha256": "5cfa2465c5928f741fc1c0dea8fd731123b5371168eee7afb88c0aa23b262d4c"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Gold Coin", "page_id": 2119, "revision_id": 1175624, "content_sha256": "e6991816b95fe9eb461a0ab384e40242eafe0aea3e83dd3659ab06f25325051e"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Platinum Coin", "page_id": 2828, "revision_id": 1113898, "content_sha256": "7dd36688e6b7130e609935e3bf84228673b6c73da350d0cee7590af940abb279"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Great Mana Potion", "page_id": 20052, "revision_id": 1190635, "content_sha256": "19a88bb2878d18584d0eede84fbc33bc1935862a39665a787585c57e19468e40"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Ultimate Health Potion", "page_id": 23924, "revision_id": 1183257, "content_sha256": "85db8bc156da14e016b48e4aae9ae45c729dad5203faef685da068bc6b32bdb2"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Compound Eye", "page_id": 56933, "revision_id": 1202885, "content_sha256": "3b89232c29532c0266610bc90d18f59b0f933a79c51dae1cd5df06d0c3471fbe"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Spidris Mandible", "page_id": 56934, "revision_id": 988138, "content_sha256": "947bd7c8017fe7b9ad824311211b1560a9b919f1739899bc66c9f72b5c8908e7"},
+      {"kind": "mediawiki", "api": "https://tibia.fandom.com/api.php", "title": "Small Ruby", "page_id": 2955, "revision_id": 1113920, "content_sha256": "5eecb06f2545f49fbf08a11e92233b2882a2cd0df2a214bc9e6b4c921fdd37a5"}
+    ],
+    "entries": [
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/behavior/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/presentation/identity", "resolution": "Oteryn identity allocated from the archived article title."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/presentation", "resolution": "Exact reference to this candidate’s Oteryn definition."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 2, "source_field": "name", "kind": "field", "status": "mapped", "destination": "/monster/creature/behavior", "resolution": "Exact reference to this candidate’s Oteryn definition."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[224] (source_id 1126).name", "kind": "field", "status": "mapped", "destination": "/monster/creature/display_name", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 4, "source_field": "plural", "kind": "field", "status": "mapped", "destination": "/monster/creature/name_forms/plural", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 5, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/max_health", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 6, "source_field": "exp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/experience", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 50, "source_field": "bosstiaryclass", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/category", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 10, "source_field": "illusionable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/illusionable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 19, "source_field": "walksaround", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/fire", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 8, "source_field": "summon", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/summonable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 9, "source_field": "convince", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/convinceable", "resolution": "Direct source assertion."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0", "resolution": "Oteryn ability identity and kind for the stated Melee ability."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2661, "source_field": "canonical melee targeting", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/needs_target", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2661, "source_field": "canonical melee targeting", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/needs_direction", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2661, "source_field": "canonical melee targeting", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/range_tiles", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/0", "resolution": "Formula reads the attack or heal magnitude from the creature schedule."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0", "resolution": "Archived damage or healing element with the magnitude carried by the schedule."},
+      {"source_index": 3, "source_file": "Template:Melee", "source_line": 1, "source_field": "default element", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0/damage_type", "resolution": "Archived Melee shortcut defaults to physical damage."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2658, "source_field": "physical mitigation", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/0/mitigated_by", "resolution": "Established mitigation rule for the modeled physical ability. Global configuration is unverified."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/0/effects", "resolution": "Exact reference to the local effect payloads derived from this ability."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/magnitude", "resolution": "Exact stated magnitude bounds."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 99, "source_field": "D44 interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/interval_ms", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 99, "source_field": "D44 chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/chance_percent", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/0/ability", "resolution": "Exact reference to this documented ability."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1", "resolution": "Oteryn ability identity and kind for the stated Poison Burst Arrow ability."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/needs_target", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/needs_direction", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/range_tiles", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/1", "resolution": "Formula reads the attack or heal magnitude from the creature schedule."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/1", "resolution": "Archived damage or healing element with the magnitude carried by the schedule."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/1/effects", "resolution": "Exact reference to the local effect payloads derived from this ability."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/magnitude", "resolution": "Exact stated magnitude bounds."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/interval_ms", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/chance_percent", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/attacks/1/ability", "resolution": "Exact reference to this documented ability."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2", "resolution": "Oteryn ability identity and kind for the stated Healing ability."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/needs_target", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/needs_direction", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 2692, "source_field": "default spell range and single creature geometry", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/range_tiles", "resolution": "Established melee or single-creature spell authoring rule. Unstated Global geometry remains unverified."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/formulas/2", "resolution": "Formula reads the attack or heal magnitude from the creature schedule."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/effects/2", "resolution": "Archived damage or healing element with the magnitude carried by the schedule."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/dependencies/abilities/2/effects", "resolution": "Exact reference to the local effect payloads derived from this ability."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/magnitude", "resolution": "Exact stated magnitude bounds."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 interval_ms", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/interval_ms", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/wiki_authored.py", "source_line": 100, "source_field": "D44 chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/chance_percent", "resolution": "Oteryn D44 template fallback for unstated schedule parameters (Global unverified)."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities", "kind": "field", "status": "mapped", "destination": "/monster/behavior/defenses/0/ability", "resolution": "Exact reference to this documented ability."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 41, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/identity", "resolution": "Oteryn identity allocated for the source loot table."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 41, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/creature/loot", "resolution": "Exact reference to this candidate’s loot definition."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 42, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 43, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 44, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 899, "source_field": "positive quantity after a successful roll", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/min_count", "resolution": "D32 uses minimum one after a successful drop. The original zero-inclusive quantity remains evidence."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 45, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 899, "source_field": "positive quantity after a successful roll", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/min_count", "resolution": "D32 uses minimum one after a successful drop. The original zero-inclusive quantity remains evidence."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 46, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 899, "source_field": "positive quantity after a successful roll", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/min_count", "resolution": "D32 uses minimum one after a successful drop. The original zero-inclusive quantity remains evidence."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 47, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 899, "source_field": "positive quantity after a successful roll", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/min_count", "resolution": "D32 uses minimum one after a successful drop. The original zero-inclusive quantity remains evidence."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 48, "source_field": "loot", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6", "resolution": "Archived named drop with exact Item identity and any explicit quantity and guaranteed chance."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 899, "source_field": "positive quantity after a successful roll", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/min_count", "resolution": "D32 uses minimum one after a successful drop. The original zero-inclusive quantity remains evidence."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 3, "source_field": "actualname", "kind": "field", "status": "mapped", "destination": "/monster/creature/inspection/description", "resolution": "Inspection is derived from the archived article and actualname/name, following D44 wiki_authored.py:135."},
+      {"source_index": 0, "source_file": "The Manhunter", "source_line": 5, "source_field": "hp", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/initial_health", "resolution": "D44 wiki_authored.py:137–138 initializes health to the archived HP."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 921, "source_field": "speed", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/speed", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "armor", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/armor", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 922, "source_field": "defense", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/defense", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 923, "source_field": "critical_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/creature/stats/critical_chance_percent", "resolution": "Oteryn authoring fallback (Global unverified). Omitted stat uses the established converter default."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "damage_reflection", "kind": "field", "status": "mapped", "destination": "/monster/creature/damage_reflection", "resolution": "Oteryn authoring fallback (Global unverified). No damage response entry is emitted for an unstated response."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 931, "source_field": "healing_from_damage", "kind": "field", "status": "mapped", "destination": "/monster/creature/healing_from_damage", "resolution": "Oteryn authoring fallback (Global unverified). No damage response entry is emitted for an unstated response."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "resistances", "kind": "field", "status": "mapped", "destination": "/monster/creature/resistances", "resolution": "Oteryn authoring fallback (Global unverified). Only documented reductions are represented. Absent elements retain the default neutral multiplier."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "damage_types", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/damage_types", "resolution": "Oteryn authoring fallback (Global unverified). Only documented immunities are present."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 924, "source_field": "conditions", "kind": "field", "status": "mapped", "destination": "/monster/creature/immunities/conditions", "resolution": "Oteryn authoring fallback (Global unverified). Only documented immunities are present."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 925, "source_field": "attackable", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/attackable", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for attackable."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 926, "source_field": "health_hidden", "kind": "field", "status": "mapped", "destination": "/monster/creature/flags/health_hidden", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for hidden health."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 928, "source_field": "is_familiar", "kind": "field", "status": "mapped", "destination": "/monster/creature/summoning/is_familiar", "resolution": "Oteryn authoring fallback (Global unverified). Registrar default for absent summon, convince or familiar flags."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "can_walk", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/can_walk", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pass_through", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pass_through", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1048, "source_field": "pushable", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/pushable", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_items", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_items", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1049, "source_field": "push_creatures", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/push_creatures", "resolution": "Oteryn authoring fallback (Global unverified). Established default behavior movement setting."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1050, "source_field": "energy", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/energy", "resolution": "Oteryn authoring fallback (Global unverified). Registrar permits stepping on the field unless explicitly set."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1050, "source_field": "poison", "kind": "field", "status": "mapped", "destination": "/monster/behavior/movement/field_permissions/poison", "resolution": "Oteryn authoring fallback (Global unverified). Registrar permits stepping on the field unless explicitly set."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "hostile", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/hostile", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "can_target", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/can_target", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1052, "source_field": "sense_invisible", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/sense_invisible", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1053, "source_field": "target_distance_tiles", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/target_distance_tiles", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1054, "source_field": "static_attack_chance_percent", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/static_attack_chance_percent", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1055, "source_field": "flee_health", "kind": "field", "status": "mapped", "destination": "/monster/behavior/targeting/flee_health", "resolution": "Oteryn authoring fallback (Global unverified). Established targeting default in the absence of source behavior."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1056, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/behavior/event_bindings", "resolution": "Oteryn authoring fallback (Global unverified). The corresponding register is empty when there are no source entries with executable semantics."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 932, "source_field": "prey", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/prey", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 932, "source_field": "exclusive_prey", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/exclusive_prey", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 933, "source_field": "forge", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/forge", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 933, "source_field": "reward_boss", "kind": "field", "status": "mapped", "destination": "/monster/creature/system_eligibility/reward_boss", "resolution": "Oteryn authoring fallback (Global unverified). Registrar system flag default. Reward-boss routing is distinct from wiki or client boss classification."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 934, "source_field": "period", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/period", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 935, "source_field": "ignore_period_underground", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/ignore_period_underground", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 936, "source_field": "blocked_by_nearby_players", "kind": "field", "status": "mapped", "destination": "/monster/creature/spawn_eligibility/blocked_by_nearby_players", "resolution": "Oteryn authoring fallback (Global unverified). Registrar day/night eligibility default. Quest, calendar and placement rules are encounter inputs."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[224] (source_id 1126).look", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/asset_binding", "resolution": "Client look type projected using the existing converter outfit binding address."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[224] (source_id 1126).look", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/palette_bindings", "resolution": "Nonzero client palette colors projected using the existing converter palette binding address."},
+      {"source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[224] (source_id 1126).look", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/attachment_bindings", "resolution": "Client addon bit mask projected separately for each selected addon, per canary_batch.py:1155–1158."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1145, "source_field": "visual_effect_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/appearance/visual_effect_bindings", "resolution": "Oteryn authoring fallback (Global unverified). Omit unobserved visual effects."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "level", "kind": "field", "status": "mapped", "destination": "/monster/presentation/light/level", "resolution": "Oteryn authoring fallback (Global unverified). Unstated light defaults to zero."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1146, "source_field": "event_bindings", "kind": "field", "status": "mapped", "destination": "/monster/presentation/audio/event_bindings", "resolution": "Oteryn authoring fallback (Global unverified). Unstated presentation audio event bindings default to empty."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.nemesis", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_kills", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.nemesis", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/prowess_points", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.nemesis", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_kills", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.nemesis", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/expertise_points", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.nemesis", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_kills", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 225, "source_field": "BOSSTIARY.nemesis", "kind": "field", "status": "mapped", "destination": "/monster/creature/bosstiary/mastery_points", "resolution": "Category derives from the archived bosstiaryclass. Stage threshold and points follow the existing category rule."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 1175, "source_field": "algorithm", "kind": "field", "status": "mapped", "destination": "/monster/loot/algorithm", "resolution": "Oteryn authoring fallback (Global unverified). Registered per-entry loot algorithm."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/0/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/1/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/2/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/3/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/4/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/5/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.probability_percent", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/probability_percent", "resolution": "Registered default zero chance disables the drop until its Global chance is sourced."},
+      {"source_index": 2, "source_file": "tools/content-schema/monster-authoring/canary_batch.py", "source_line": 892, "source_field": "LootEntry.skip_later_same_item_after_success", "kind": "field", "status": "mapped", "destination": "/monster/loot/entries/6/skip_later_same_item_after_success", "resolution": "Registered default for the absent loot parameter (Global unverified)."}
+    ]
+  },
+  "source_binding": {
+    "source_key": "oteryn:source.tibiawiki",
+    "source_revision": "tibiawiki-fandom:890a5121eed999f0818c1797fff8b9c2",
+    "identity_namespace": "mediawiki/page_id",
+    "external_id": "81438"
+  },
+  "source_facts": {
+    "wiki_title": {"state": "KNOWN", "value": "The Manhunter", "source_index": 0, "source_file": "The Manhunter", "source_line": 1, "source_field": "page_title"},
+    "wiki_actualname": {"state": "KNOWN", "value": "the manhunter", "source_index": 0, "source_file": "The Manhunter", "source_line": 3, "source_field": "actualname"},
+    "wiki_race_id": {"state": "KNOWN", "value": 1126, "source_index": 0, "source_file": "The Manhunter", "source_line": 35, "source_field": "race_id"},
+    "race_id": {"state": "KNOWN", "value": 1126, "source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[224] (source_id 1126).source_id"},
+    "client_table": {"state": "KNOWN", "value": "bosses", "source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[224] (source_id 1126)"},
+    "client_15_30": {"state": "KNOWN", "value": {"source_id": 1126, "source_index": 224, "name": "The Manhunter", "look": {"hex": "08c903120808001000180020001800"}}, "source_index": 2, "source_file": "imports/cipsoft-staticdata/bosses/bosses-00000-00249.json", "source_line": 1, "source_field": "records[224] (source_id 1126)"},
+    "outfit": {"state": "KNOWN", "value": {"look_type": 457, "head": 0, "body": 0, "legs": 0, "feet": 0, "addons": 0, "source_hex": "08c903120808001000180020001800"}, "source_index": 1, "source_file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat", "source_line": 1, "source_field": "bosses[224] (source_id 1126).look"},
+    "outfit_appearance_membership": {"state": "KNOWN", "value": 457, "source_index": 2, "source_file": "imports/cipsoft-appearances/outfits/outfits-00300-00449.json", "source_line": 1, "source_field": "records[source_id=457]"},
+    "speed": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Manhunter", "source_line": 38, "source_field": "speed", "source_text": "?"},
+    "armor": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Manhunter", "source_line": 7, "source_field": "armor", "source_text": "?"},
+    "mitigation": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Manhunter", "source_line": 1, "source_field": "mitigation"},
+    "max_damage": {"state": "KNOWN", "value": "600", "source_index": 0, "source_file": "The Manhunter", "source_line": 16, "source_field": "maxdmg"},
+    "implemented": {"state": "KNOWN", "value": "10.80", "source_index": 0, "source_file": "The Manhunter", "source_line": 34, "source_field": "implemented"},
+    "taxonomy_class": {"state": "KNOWN", "value": "Invertebrates", "source_index": 0, "source_file": "The Manhunter", "source_line": 11, "source_field": "creatureclass"},
+    "taxonomy": {"state": "KNOWN", "value": "Hive Born", "source_index": 0, "source_file": "The Manhunter", "source_line": 12, "source_field": "primarytype"},
+    "secondary_taxonomy": {"state": "KNOWN", "value": "Arachnids", "source_index": 0, "source_file": "The Manhunter", "source_line": 13, "source_field": "secondarytype"},
+    "behavior_text": {"state": "KNOWN", "value": "Approaches the target very fast.", "source_index": 0, "source_file": "The Manhunter", "source_line": 37, "source_field": "behaviour"},
+    "is_boss": {"state": "KNOWN", "value": true, "source_index": 0, "source_file": "The Manhunter", "source_line": 14, "source_field": "isboss"},
+    "pushable": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Manhunter", "source_line": 17, "source_field": "pushable", "source_text": "?"},
+    "push_items": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Manhunter", "source_line": 18, "source_field": "pushobjects", "source_text": "?"},
+    "sense_invisible": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Manhunter", "source_line": 22, "source_field": "senseinvis", "source_text": "?"},
+    "flee_health": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Manhunter", "source_line": 1, "source_field": "runsat"},
+    "modifier.physical": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Manhunter", "source_line": 23, "source_field": "physicalDmgMod", "source_text": "100%?"},
+    "modifier.earth": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Manhunter", "source_line": 24, "source_field": "earthDmgMod", "source_text": "100%?"},
+    "modifier.fire": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Manhunter", "source_line": 25, "source_field": "fireDmgMod", "source_text": "100%?"},
+    "modifier.death": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Manhunter", "source_line": 26, "source_field": "deathDmgMod", "source_text": "100%?"},
+    "modifier.energy": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Manhunter", "source_line": 27, "source_field": "energyDmgMod", "source_text": "100%?"},
+    "modifier.holy": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Manhunter", "source_line": 28, "source_field": "holyDmgMod", "source_text": "100%?"},
+    "modifier.ice": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Manhunter", "source_line": 29, "source_field": "iceDmgMod", "source_text": "100%?"},
+    "modifier.life_drain": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Manhunter", "source_line": 30, "source_field": "hpDrainDmgMod", "source_text": "100%?"},
+    "modifier.drowning": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Manhunter", "source_line": 31, "source_field": "drownDmgMod", "source_text": "100%?"},
+    "modifier.healing": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Manhunter", "source_line": 32, "source_field": "healMod", "source_text": "100%?"},
+    "paralyze_immune": {"state": "UNKNOWN", "reason": "Unstated or uncertain in the available sources.", "source_index": 0, "source_file": "The Manhunter", "source_line": 21, "source_field": "paraimmune", "source_text": "?"},
+    "ability.1.Melee": {"state": "KNOWN", "value": {"name": "Melee", "wikitext": "{{Melee|0-300}}", "magnitude": {"minimum": 0, "maximum": 300}}, "source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities"},
+    "ability.2.Poison Burst Arrow": {"state": "KNOWN", "value": {"name": "Poison Burst Arrow", "wikitext": "{{Ability|[[Earth Damage|Poison Burst Arrow]]|0-300|element=earth}}", "magnitude": {"minimum": 0, "maximum": 300}}, "source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities"},
+    "ability.3.Healing": {"state": "KNOWN", "value": {"name": "Healing", "wikitext": "{{Healing|range=200-260}}", "magnitude": {"minimum": 200, "maximum": 260}}, "source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities"},
+    "summons": {"state": "UNKNOWN", "reason": "The archive provides no complete summon list or summon behavior.", "source_index": 0, "source_file": "The Manhunter", "source_line": 15, "source_field": "abilities"},
+    "excluded_loot_sample": {"state": "KNOWN", "value": "10.8", "source_index": 4, "source_file": "Loot Statistics:The Manhunter", "source_line": 4, "source_field": "version"},
+    "loot.item.Gold Coin.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i3031", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i3031 (gold coin)"},
+    "loot.item.Gold Coin.itemid": {"state": "KNOWN", "value": 3031, "source_index": 5, "source_file": "Gold Coin", "source_line": 5, "source_field": "itemid"},
+    "loot.entry.Gold Coin": {"state": "KNOWN", "value": {"item_name": "Gold Coin", "quantity_as_stated": "57-136", "item_id": 3031}, "source_index": 0, "source_file": "The Manhunter", "source_line": 42, "source_field": "loot"},
+    "loot.item.Platinum Coin.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i3035", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i3035 (platinum coin)"},
+    "loot.item.Platinum Coin.itemid": {"state": "KNOWN", "value": 3035, "source_index": 6, "source_file": "Platinum Coin", "source_line": 6, "source_field": "itemid"},
+    "loot.entry.Platinum Coin": {"state": "KNOWN", "value": {"item_name": "Platinum Coin", "quantity_as_stated": "2-4", "item_id": 3035}, "source_index": 0, "source_file": "The Manhunter", "source_line": 43, "source_field": "loot"},
+    "loot.item.Great Mana Potion.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i238", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-12500-12999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i238 (great mana potion)"},
+    "loot.item.Great Mana Potion.itemid": {"state": "KNOWN", "value": 238, "source_index": 7, "source_file": "Great Mana Potion", "source_line": 6, "source_field": "itemid"},
+    "loot.entry.Great Mana Potion": {"state": "KNOWN", "value": {"item_name": "Great Mana Potion", "quantity_as_stated": "0-2", "item_id": 238}, "source_index": 0, "source_file": "The Manhunter", "source_line": 44, "source_field": "loot"},
+    "loot.item.Ultimate Health Potion.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i7643", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-31500-31999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i7643 (ultimate health potion)"},
+    "loot.item.Ultimate Health Potion.itemid": {"state": "KNOWN", "value": 7643, "source_index": 8, "source_file": "Ultimate Health Potion", "source_line": 6, "source_field": "itemid"},
+    "loot.entry.Ultimate Health Potion": {"state": "KNOWN", "value": {"item_name": "Ultimate Health Potion", "quantity_as_stated": "0-1", "item_id": 7643}, "source_index": 0, "source_file": "The Manhunter", "source_line": 45, "source_field": "loot"},
+    "loot.item.Compound Eye.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i14083", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i14083 (compound eye)"},
+    "loot.item.Compound Eye.itemid": {"state": "KNOWN", "value": 14083, "source_index": 9, "source_file": "Compound Eye", "source_line": 6, "source_field": "itemid"},
+    "loot.entry.Compound Eye": {"state": "KNOWN", "value": {"item_name": "Compound Eye", "quantity_as_stated": "0-1", "item_id": 14083}, "source_index": 0, "source_file": "The Manhunter", "source_line": 46, "source_field": "loot"},
+    "loot.item.Spidris Mandible.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i14082", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-04000-04499.json", "source_line": 1, "source_field": "oteryn:item.tibia.i14082 (spidris mandible)"},
+    "loot.item.Spidris Mandible.itemid": {"state": "KNOWN", "value": 14082, "source_index": 10, "source_file": "Spidris Mandible", "source_line": 6, "source_field": "itemid"},
+    "loot.entry.Spidris Mandible": {"state": "KNOWN", "value": {"item_name": "Spidris Mandible", "quantity_as_stated": "0-1", "item_id": 14082}, "source_index": 0, "source_file": "The Manhunter", "source_line": 47, "source_field": "loot"},
+    "loot.item.Small Ruby.canonical": {"state": "KNOWN", "value": {"family": "Item", "key": "oteryn:item.tibia.i3030", "revision": "definition-r1"}, "source_index": 2, "source_file": "content/items/definitions/items-17500-17999.json", "source_line": 1, "source_field": "oteryn:item.tibia.i3030 (small ruby)"},
+    "loot.item.Small Ruby.itemid": {"state": "KNOWN", "value": 3030, "source_index": 11, "source_file": "Small Ruby", "source_line": 6, "source_field": "itemid"},
+    "loot.entry.Small Ruby": {"state": "KNOWN", "value": {"item_name": "Small Ruby", "quantity_as_stated": "0-1", "item_id": 3030}, "source_index": 0, "source_file": "The Manhunter", "source_line": 48, "source_field": "loot"}
+  }
+}

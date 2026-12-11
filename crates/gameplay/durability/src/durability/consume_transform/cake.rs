@@ -190,6 +190,83 @@ pub(super) fn valid_shape(plan: &ActionPlan) -> bool {
             <= 200
 }
 
+pub(super) async fn apply_extra_inputs(
+    tx: &mut super::super::item_mint_audit::Type2Transaction<'_>,
+    plan: &ActionPlan,
+    transaction: &str,
+) -> Result<(), DurabilityError> {
+    if plan.extra_inputs.is_empty() {
+        return Ok(());
+    }
+
+    let mut retired_carried = 0_i64;
+    let mut retired_equipped = 0_i64;
+    let mut retired_nested = 0_i64;
+    for input in &plan.extra_inputs {
+        let count = i64::from(input.count);
+        let quantity = input.before["quantity"]
+            .as_i64()
+            .filter(|quantity| *quantity >= count)
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        if quantity == count {
+            match input.source_kind {
+                1 => retired_carried += 1,
+                2 => retired_equipped += 1,
+                4 => retired_nested += 1,
+                _ => return Err(DurabilityError::InvalidStoredState),
+            }
+        }
+    }
+
+    // Preparation already locked these items. Use the admitted receipt to batch the writes
+    // without spending two holder round trips per fully consumed stack.
+    let changed = sqlx::query(
+        "UPDATE game_item_instances i SET quantity=i.quantity-input.count,
+             lifecycle=CASE WHEN i.quantity=input.count THEN 2 ELSE 1 END,
+             last_transaction_id=r.transaction_id
+         FROM game_item_consume_transform_records r,
+              LATERAL jsonb_to_recordset(r.extra_inputs) AS input(item uuid, count bigint, before jsonb)
+         WHERE r.transaction_id=$1::uuid AND i.item_instance_id=input.item
+           AND i.quantity=(input.before->>'quantity')::bigint",
+    )
+    .bind(transaction)
+    .execute(&mut ***tx)
+    .await?
+    .rows_affected();
+    if changed != plan.extra_inputs.len() as u64 {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+
+    // Deletion triggers must see the retired item rows, so remove custody in a separate statement.
+    let retired: (i64, i64, i64) = sqlx::query_as(
+        "WITH retired AS (
+             SELECT input.item, input.source_kind
+             FROM game_item_consume_transform_records r,
+                  LATERAL jsonb_to_recordset(r.extra_inputs)
+                      AS input(item uuid, source_kind integer, count bigint, before jsonb)
+             WHERE r.transaction_id=$1::uuid AND input.count=(input.before->>'quantity')::bigint
+         ), carried AS (
+             DELETE FROM game_item_container_entries e USING retired
+             WHERE retired.source_kind=1 AND e.item_instance_id=retired.item RETURNING 1
+         ), equipped AS (
+             DELETE FROM game_character_equipment_slots e USING retired
+             WHERE retired.source_kind=2 AND e.item_instance_id=retired.item RETURNING 1
+         ), nested AS (
+             DELETE FROM game_item_nested_entries e USING retired
+             WHERE retired.source_kind=4 AND e.item_instance_id=retired.item RETURNING 1
+         )
+         SELECT (SELECT count(*) FROM carried), (SELECT count(*) FROM equipped),
+                (SELECT count(*) FROM nested)",
+    )
+    .bind(transaction)
+    .fetch_one(&mut ***tx)
+    .await?;
+    if retired != (retired_carried, retired_equipped, retired_nested) {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    Ok(())
+}
+
 pub(super) async fn apply_equipment(
     tx: &mut super::super::item_mint_audit::Type2Transaction<'_>,
     fence: CurrentCharacterItemFence,

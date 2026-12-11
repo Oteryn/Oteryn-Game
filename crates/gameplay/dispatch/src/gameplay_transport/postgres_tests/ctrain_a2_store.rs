@@ -306,7 +306,7 @@ async fn death_case(admin: String, legacy: bool, nested: bool) -> TestResult {
     let restarted = Dependencies::new()?;
     let reconnect = restarted.owner(&h, &authority);
     let permit = reconnect
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("reconnect lane")?;
     reconnect

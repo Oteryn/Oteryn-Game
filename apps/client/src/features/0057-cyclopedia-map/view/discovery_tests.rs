@@ -1,5 +1,4 @@
 use crate::{
-    combat_input::PlayCommand,
     play::{PlayView, mailbox::lock, play_channel},
 };
 use oteryn_client_runtime::{
@@ -117,9 +116,7 @@ fn reset_waits_for_authoritative_reply_and_snapshots_never_show_discovery_banner
             ] {
                 let before = link.cyclopedia_map_panel();
                 link.cyclopedia_map_request(intent);
-                let PlayCommand::Feature(command) =
-                    commands.try_recv().map_err(|e| e.to_string())?
-                else {
+                let Some(command) = outbox.fixture_feature_command(commands.try_recv().map_err(|e| e.to_string())?) else {
                     return Err("expected map command".into());
                 };
                 if intent == Intent::Shuffle {
@@ -142,8 +139,7 @@ fn reset_waits_for_authoritative_reply_and_snapshots_never_show_discovery_banner
                         payload: wire::encode_wire_result(&state).map_err(|e| format!("{e:?}"))?,
                     },
                 );
-                let PlayCommand::Feature(speed) = commands.try_recv().map_err(|e| e.to_string())?
-                else {
+                let Some(speed) = outbox.fixture_next_feature() else {
                     return Err("expected speed query".into());
                 };
                 assert_eq!(speed.kind, wire::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY);

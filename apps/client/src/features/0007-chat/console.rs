@@ -27,6 +27,14 @@ impl PlayLink {
     pub fn chat_channel_cycle(&self, forward: bool) {
         lock(&self.mailbox).chat.console.cycle(forward);
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn chat_select_channel(&self, channel: &oteryn_client_ui::chat::ChannelTab) {
+        let mut mailbox = lock(&self.mailbox);
+        let console = &mut mailbox.chat.console;
+        if let Some(index) = console.channels.iter().position(|tab| tab == channel) {
+            console.select_index(index + console.tab_count() - console.channels.len());
+        }
+    }
     /// The rows of the channel list (Ctrl+O) the server currently offers.
     pub fn chat_channel_entries(&self) -> Vec<ChannelEntry> {
         let mailbox = lock(&self.mailbox);
@@ -42,12 +50,7 @@ impl PlayLink {
     }
     /// The rows of the channel list dialog: the server's channels, then the local tabs.
     pub fn chat_dialog_entries(&self) -> Vec<ChannelEntry> {
-        let mailbox = lock(&self.mailbox);
-        oteryn_client_ui::chat::dialog_entries(
-            mailbox.chat_private.list.as_ref(),
-            mailbox.chat_public.rooms,
-            oteryn_client_ui::chat_guild_room::available(&mailbox.chat),
-        )
+        dialog_entries(&lock(&self.mailbox))
     }
     /// OpenChannelList (Ctrl+O): show the channel list dialog next to the console.
     pub fn chat_channel_dialog_open(&self) {
@@ -98,14 +101,7 @@ impl PlayLink {
     }
     /// Open the channel a channel-list row names.
     pub fn chat_open_entry(&self, entry: &ChannelEntry) {
-        self.chat_channel_command(|mailbox| {
-            oteryn_client_ui::chat::open_entry(
-                &mut mailbox.chat,
-                &mut mailbox.chat_public,
-                &mut mailbox.chat_private,
-                entry,
-            )
-        });
+        open_channel_entry(&mut lock(&self.mailbox), &self.commands, entry);
     }
     /// Open a private-message tab for a player name.
     pub fn chat_open_conversation(&self, name: &str) -> bool {
@@ -170,15 +166,53 @@ impl PlayLink {
         show_lists(&mut lock(&self.mailbox));
     }
     #[cfg(bevy_shell)]
-    pub(crate) fn chat_export_log(&self) {
-        let result = (|| {
-            let directory = crate::crash_report::user_data_directory().ok_or_else(|| {
-                std::io::Error::other(tr!("Cannot locate the user configuration directory."))
-            })?;
-            std::fs::create_dir_all(&directory)?;
-            write_log(&self.mailbox, &directory.join("chat.log"), true)
-        })();
-        report_log_result(&self.mailbox, &result);
+    pub(crate) fn chat_export_log(
+        &self,
+        scope: u64,
+        tab: ConsoleTab,
+        channel: Option<&oteryn_client_ui::chat::ChannelTab>,
+        destination: Option<(std::path::PathBuf, bool)>,
+    ) -> Option<bevy_tasks::Task<()>> {
+        let snapshot = {
+            let mut mailbox = lock(&self.mailbox);
+            let panel = &mut mailbox.chat;
+            if panel.scope != scope
+                || panel.console.tab != tab
+                || panel.console.current.as_ref() != channel
+            {
+                return None;
+            }
+            let snapshot = panel.clone();
+            panel.feedback = Some("Saving channel log…".into());
+            snapshot
+        };
+        let mailbox = self.mailbox.clone();
+        let language = oteryn_client_ui::localization::current();
+        Some(bevy_tasks::IoTaskPool::get_or_init(|| {
+            bevy_tasks::TaskPoolBuilder::new().num_threads(1).build()
+        })
+        .spawn(async move {
+            oteryn_client_ui::localization::with_language(language, || {
+                let result = (|| {
+                    let (path, append) = match destination {
+                        Some(destination) => destination,
+                        None => {
+                            let directory = crate::crash_report::user_data_directory().ok_or_else(
+                                || {
+                                    std::io::Error::other(tr!(
+                                        "Cannot locate the user configuration directory."
+                                    ))
+                                },
+                            )?;
+                            std::fs::create_dir_all(&directory)?;
+                            (directory.join("chat.log"), true)
+                        }
+                    };
+                    write_log(&snapshot, &path, append)
+                })();
+                report_log_result(&mailbox, &result);
+            });
+        }))
     }
     #[cfg(bevy_shell)]
     pub(crate) fn local_persistence_notice(&self, message: String) {
@@ -242,27 +276,63 @@ pub(in crate::play) fn save_log(
     path: &Path,
     append: bool,
 ) -> std::io::Result<()> {
-    let result = write_log(shared, path, append);
+    let snapshot = lock(shared).chat.clone();
+    let result = write_log(&snapshot, path, append);
     report_log_result(shared, &result);
     result
 }
 
-fn write_log(shared: &SharedMailbox, path: &Path, append: bool) -> std::io::Result<()> {
-    let snapshot = lock(shared).chat.clone();
-    #[cfg(windows)]
-    let mut file = export_windows::open(path, append)?;
-    #[cfg(not(windows))]
-    let mut file = open_export(path, append)?;
+fn write_log(
+    snapshot: &oteryn_client_ui::chat::ChatPanel,
+    path: &Path,
+    append: bool,
+) -> std::io::Result<()> {
+    let write = |file: &mut std::fs::File| oteryn_client_ui::chat::write_log(snapshot, file);
     if !append {
-        file.set_len(0)?;
+        #[cfg(windows)]
+        return export_windows::replace(path, write);
+        #[cfg(not(windows))]
+        return replace_export(path, write);
     }
-    oteryn_client_ui::chat::write_log(&snapshot, &mut file)
+    #[cfg(windows)]
+    let mut file = export_windows::open(path, true)?;
+    #[cfg(not(windows))]
+    let mut file = open_export(path, true)?;
+    write(&mut file)
+}
+
+#[cfg(not(windows))]
+fn replace_export(
+    path: &Path,
+    write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let path = std::path::absolute(path)?;
+    let parent = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        temporary
+            .as_file()
+            .set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    write(temporary.as_file_mut())?;
+    temporary.as_file().sync_all()?;
+    match open_export(&path, false) {
+        Ok(_validated) => temporary.persist(path),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            temporary.persist_noclobber(path)
+        }
+        Err(error) => return Err(error),
+    }
+    .map_err(|error| error.error)?;
+    Ok(())
 }
 
 #[cfg(not(windows))]
 fn open_export(path: &Path, append: bool) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
-    options.create(true).write(true).append(append);
+    options.create(append).write(true).append(append);
     #[cfg(unix)]
     {
         use rustix::fs::OFlags;
@@ -282,7 +352,9 @@ fn open_export(path: &Path, append: bool) -> std::io::Result<std::fs::File> {
         {
             return Err(std::io::ErrorKind::PermissionDenied.into());
         }
-        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        if append {
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        }
     }
     Ok(file)
 }
@@ -348,6 +420,38 @@ pub(in crate::play) fn channel_command(
     }
 }
 
+fn dialog_entries(mailbox: &Mailbox) -> Vec<ChannelEntry> {
+    oteryn_client_ui::chat::dialog_entries(
+        mailbox.chat_private.list.as_ref(),
+        mailbox.chat_public.rooms,
+        oteryn_client_ui::chat_guild_room::available(&mailbox.chat),
+        mailbox.chat_party_room.selected,
+    )
+}
+
+fn open_channel_entry(
+    mailbox: &mut Mailbox,
+    commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
+    entry: &ChannelEntry,
+) -> bool {
+    if *entry == ChannelEntry::Party {
+        if !mailbox.chat_party_room.selected {
+            return false;
+        }
+        mailbox.chat_party_room.open = true;
+        return true;
+    }
+    channel_command(mailbox, commands, |mailbox| {
+        oteryn_client_ui::chat::open_entry(
+            &mut mailbox.chat,
+            &mut mailbox.chat_public,
+            &mut mailbox.chat_private,
+            entry,
+        )
+    });
+    true
+}
+
 /// Confirm the channel list dialog: open the selected row, or the private-message tab of the
 /// typed name. The native dialog calls this with the mailbox it already holds.
 pub(in crate::play) fn dialog_confirm(
@@ -355,23 +459,9 @@ pub(in crate::play) fn dialog_confirm(
     commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
 ) -> bool {
     use oteryn_client_ui::chat::DialogAction;
-    let entries = oteryn_client_ui::chat::dialog_entries(
-        mailbox.chat_private.list.as_ref(),
-        mailbox.chat_public.rooms,
-        oteryn_client_ui::chat_guild_room::available(&mailbox.chat),
-    );
+    let entries = dialog_entries(mailbox);
     match mailbox.chat.console.dialog.confirm(&entries) {
-        Some(DialogAction::Entry(entry)) => {
-            channel_command(mailbox, commands, |mailbox| {
-                oteryn_client_ui::chat::open_entry(
-                    &mut mailbox.chat,
-                    &mut mailbox.chat_public,
-                    &mut mailbox.chat_private,
-                    &entry,
-                )
-            });
-            true
-        }
+        Some(DialogAction::Entry(entry)) => open_channel_entry(mailbox, commands, &entry),
         Some(DialogAction::Conversation(name)) => {
             oteryn_client_ui::chat::open_conversation(&mut mailbox.chat, &name)
         }
@@ -406,6 +496,9 @@ impl Mailbox {
                         _ => {}
                     }
                     self.chat.pending_lines = self.chat.pending_lines.wrapping_add(1);
+                    self.chat
+                        .console
+                        .receive_line(&delta.value, &self.party.own_character_name);
                     self.chat.console.metadata.received(&delta.value, received);
                 }
                 oteryn_session::SessionEvent::ServerMessage(delta) => {
@@ -420,9 +513,13 @@ impl Mailbox {
                         oteryn_session::ServerMessage::Warning(text) => {
                             (NoticeClass::Status, format!("Warning: {text}"))
                         }
-                        oteryn_session::ServerMessage::BossDefeated(_) => continue,
+                        oteryn_session::ServerMessage::BossDefeated(creature) => (
+                            NoticeClass::Event,
+                            oteryn_client_ui::boss_defeated::defeat_text(creature),
+                        ),
+                        oteryn_session::ServerMessage::LeaderMonsterKilled { .. } => continue,
                     };
-                    self.chat.console.notices.push(class, &text, received);
+                    self.chat.console.push_notice(class, &text, received);
                 }
                 oteryn_session::SessionEvent::ChatSnapshot(_) => {
                     #[cfg(bevy_shell)]
@@ -443,20 +540,31 @@ impl Outbox {
         let Some(names) = mailbox.chat.console.metadata.pending.take() else {
             return;
         };
-        let levels = matches!(
+        let accepted = matches!(
             result.status,
             oteryn_session::CommandStatus::Accepted
                 | oteryn_session::CommandStatus::DuplicateReplay
-        )
-        .then(|| oteryn_client_runtime::chat::console::decode_levels(&result.payload))
-        .flatten()
-        .filter(|levels| levels.len() == names.len());
+        );
+        let levels = accepted
+            .then(|| oteryn_client_runtime::chat::console::decode_levels(&result.payload))
+            .flatten()
+            .filter(|levels| levels.len() == names.len());
         mailbox
             .chat
             .console
             .metadata
             .finish_query(&names, levels.is_some());
-        let Some(levels) = levels else { return };
+        let Some(levels) = levels else {
+            mailbox.chat.feedback = Some(
+                if accepted {
+                    "Invalid speaker level reply"
+                } else {
+                    "The server refused the speaker level request"
+                }
+                .into(),
+            );
+            return;
+        };
         for (name, level) in names.into_iter().zip(levels) {
             if let Some(level) = level {
                 mailbox.chat.console.metadata.levels.insert(name, level);

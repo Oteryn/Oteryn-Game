@@ -4,11 +4,15 @@ mirror of `crates/gameplay/content-promotion/src/content/cw2_b1_import.rs`'s
 `build_packet`/`validate_packet` wiring against synthetic engine sources (the same
 `synthetic_sources`/`convert` fixtures `test_engine_items.py` uses: a real identity
 index and disposition catalog, fabricated `items`/`appearances`, no pinned checkout).
+The workflow also runs the Winter Moonsilver candidate validation through this entry point.
 """
 
 from __future__ import annotations
 
+import unittest
+
 import lower_promotion_packet as lpp
+import test_winter_moonsilver_candidates
 from test_engine_items import synthetic_sources
 
 CHECKS = 0
@@ -460,6 +464,11 @@ def main():
     ]
     for test in tests:
         test()
+    moonsilver_tests = unittest.defaultTestLoader.loadTestsFromModule(
+        test_winter_moonsilver_candidates
+    )
+    if not unittest.TextTestRunner().run(moonsilver_tests).wasSuccessful():
+        raise SystemExit(1)
     print(f"PASS {CHECKS} checks")
 
 

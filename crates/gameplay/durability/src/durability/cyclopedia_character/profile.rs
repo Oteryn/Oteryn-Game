@@ -1,6 +1,6 @@
 //! Identity and profile facts share one transaction and the existing VIP visibility fence.
-use crate::durability::db::commit_semantic_read;
 use super::*;
+use crate::durability::db::commit_semantic_read;
 use oteryn_protocol_oteryn::cyclopedia_character::{Badge, profile::Profile};
 impl DurabilityRoot {
     pub async fn read_cyclopedia_profile(
@@ -17,19 +17,10 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx,&recovery).await?;
             lock_admission_relations(&mut tx).await?;
             if super::super::character_progression::assert_item_only_fence(&mut tx,&viewer_fence,&node).await?.is_err() { return Ok(Err(CharacterAuthorityError::Rejected)); }
-            let allowed:bool=sqlx::query_scalar(VISIBLE_SQL).bind(viewer_fence.character_id.as_bytes().as_slice()).bind(target.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
+            let allowed:bool=character_visible(&mut tx, viewer_fence.character_id, target).await?;
             if !allowed { return Ok(Err(CharacterAuthorityError::Rejected)); }
             let Some(name)=sqlx::query_scalar::<_,String>("SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid").bind(target.as_bytes().as_slice()).fetch_optional(&mut *tx).await? else { return Ok(Err(CharacterAuthorityError::Rejected)); };
-            let ids: Vec<i16> = sqlx::query_scalar(
-                "SELECT b.badge FROM game_account_badges b
-                 LEFT JOIN game_account_badge_visibility v USING (account_id, badge)
-                 WHERE b.account_id = (SELECT account_id FROM game_character_roots WHERE character_id = encode($1,'hex')::uuid)
-                   AND ($2 OR COALESCE(v.is_public, true))
-                 ORDER BY b.badge LIMIT 33",
-            )
-            .bind(target.as_bytes().as_slice())
-            .bind(target == viewer_fence.character_id)
-            .fetch_all(&mut *tx).await?;
+            let ids = visible_badge_ids(&mut tx, target, target == viewer_fence.character_id).await?;
             let mut badges=Vec::new();
             for id in ids { let Some(badge)=u8::try_from(id).ok().and_then(Badge::from_id) else { return Ok(Err(CharacterAuthorityError::Rejected)); }; badges.push(badge); }
             let rows=sqlx::query(INSPECTION_SQL).bind(target.as_bytes().as_slice()).fetch_all(&mut *tx).await?;
@@ -39,4 +30,21 @@ impl DurabilityRoot {
             commit_semantic_read(tx,deadline).await?; Ok(Ok(profile))
         })).await?
     }
+}
+
+pub(super) async fn visible_badge_ids(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    target: CharacterId,
+    own: bool,
+) -> Result<Vec<i16>, sqlx::Error> {
+    sqlx::query_scalar(
+                "SELECT b.badge FROM game_account_badges b
+                 LEFT JOIN game_account_badge_visibility v USING (account_id, badge)
+                 WHERE b.account_id = (SELECT account_id FROM game_character_roots WHERE character_id = encode($1,'hex')::uuid)
+                   AND ($2 OR COALESCE(v.is_public, true))
+                 ORDER BY b.badge LIMIT 33",
+            )
+            .bind(target.as_bytes().as_slice())
+            .bind(own)
+            .fetch_all(&mut **tx).await
 }

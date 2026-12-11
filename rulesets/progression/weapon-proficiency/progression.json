@@ -20,6 +20,23 @@
       "crossbow": [600, 8000, 30000, 150000, 650000, 2500000, 10000000, 20000000, 30000000]
     }
   },
+  "weapon_bindings": [
+    {
+      "item": {"family": "Item", "key": "oteryn:item.tibia.i3349", "revision": "definition-r1"},
+      "profile_binding": {"family": "Proficiency", "key": "oteryn:proficiency.tibia.p228", "revision": "definition-r1"},
+      "threshold_class": "crossbow"
+    },
+    {
+      "item": {"family": "Item", "key": "oteryn:item.tibia.i50161", "revision": "definition-r1"},
+      "profile_binding": {"family": "Proficiency", "key": "oteryn:proficiency.tibia.p147", "revision": "definition-r1"},
+      "threshold_class": "standard"
+    },
+    {
+      "item": {"family": "Item", "key": "oteryn:item.tibia.i51666", "revision": "definition-r1"},
+      "profile_binding": {"family": "Proficiency", "key": "oteryn:proficiency.tibia.p371", "revision": "definition-r1"},
+      "threshold_class": "standard"
+    }
+  ],
   "credit": {
     "rule": "Every character that contributed damage to the creature gains progress, as for Bestiary and Bosstiary progress. Only the weapon equipped at the creature's death gains it. A creature with no Bestiary or Bosstiary entry, and a summoned creature, give none.",
     "multi_principal": "Waits for the multi-principal reward contract; until then the single reward principal of the death (COMBAT01-REWARD-PRINCIPALS) is credited, as Bestiary kill progress."

@@ -82,6 +82,7 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
         return false;
     }
     if matches!(action.kind, Kind::Close) {
+        play.link.market_cancel_open_book();
         play.link.market_set_open(false);
         return true;
     }
@@ -95,9 +96,9 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
             return true;
         }
         Kind::Browse => {
-            if let Some(ware) = &state.selected {
+            if let Some(definition) = panel.book_definition() {
                 MarketQuery::Book {
-                    definition: ware.definition,
+                    definition,
                     page: 0,
                 }
             } else if panel.view != MarketView::Browse {
@@ -149,14 +150,14 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
                     None if character.selected && character.extensions.vocation => {
                         use oteryn_client_runtime::cyclopedia_character::CharacterTab;
                         use oteryn_client_ui::cyclopedia_character::Intent;
-                        let independent = character.pending
+                        let independent = character.request_pending()
                             || character.target.is_some()
                             || character.tab != CharacterTab::GeneralStats
                             || hud_pending;
                         let requested = if independent {
                             hud_pending || play.link.request_hud_stamina()
                         } else {
-                            play.link.cyclopedia_character_request(Intent::SelectTab(
+                            play.link.market_character_request(Intent::SelectTab(
                                 CharacterTab::GeneralStats,
                             ))
                         };
@@ -197,10 +198,7 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
             else {
                 return false;
             };
-            if !play.link.market_query(MarketQuery::Book {
-                definition: ware.definition,
-                page: 0,
-            }) {
+            if !play.link.market_open_catalogue_book(ware.definition) {
                 return false;
             }
             state.selected = Some(ware.clone());
@@ -218,32 +216,22 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
             }
         }
         Kind::Book(delta) => {
-            let Some(ware) = state
-                .selected
-                .as_ref()
-                .filter(|ware| ware.definition == panel.definition)
-            else {
+            let Some(definition) = panel.book_definition() else {
                 return false;
             };
             if delta > 0 && !panel.details.book_has_next {
                 return false;
             }
             MarketQuery::Book {
-                definition: ware.definition,
+                definition,
                 page: panel.page.saturating_add_signed(delta),
             }
         }
         Kind::Statistics => {
-            let Some(ware) = state
-                .selected
-                .as_ref()
-                .filter(|ware| ware.definition == panel.definition)
-            else {
+            let Some(definition) = panel.book_definition() else {
                 return false;
             };
-            MarketQuery::Statistics {
-                definition: ware.definition,
-            }
+            MarketQuery::Statistics { definition }
         }
         Kind::Close => return false,
         Kind::Coins => {

@@ -72,6 +72,13 @@ impl NativeQuestDeath {
                     .is_some_and(|counter| {
                         let spike = oteryn_gameplay_quests::quest::kill_objectives::party_hunt(counter.transition);
                         counter.creature == self.creature
+                            && oteryn_gameplay_quests::quest::native_kills::death_position_matches(
+                                counter.transition,
+                                counter.death_area,
+                                position.map(|(x, y, floor)| {
+                                    [i32::from(x), i32::from(y), -i32::from(floor)]
+                                }),
+                            )
                             && spike.is_none_or(|rule| position.is_some_and(|(x, y, floor)| {
                                 rule.contains(i32::from(x), i32::from(y), -i16::from(floor))
                             }))

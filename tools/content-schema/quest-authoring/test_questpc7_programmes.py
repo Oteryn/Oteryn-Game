@@ -1391,10 +1391,36 @@ class FeasterRouteOwnership(unittest.TestCase):
             path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
             return feaster.build(root)
 
+    def test_reviewed_overlay_preserves_the_historical_route_witness(self):
+        import questpc7_feaster_programme as feaster
+        from quest_data_reconcile import restore
+
+        def remove_overlay(document):
+            definition = next(
+                row["definition"]
+                for row in document["records"]
+                if row["definition"]["identity"]["key"] == feaster.QUEST
+            )
+            self.assertTrue(definition["data_reconciliation"]["resolutions"])
+            restore(definition)
+
+        baseline_worlds, _, baseline_rewards = self.build_changed_shard(remove_overlay)
+        worlds, _, rewards = feaster.build(q.ROOT)
+        for baseline, reconciled in zip(
+            baseline_worlds + baseline_rewards, worlds + rewards, strict=True
+        ):
+            if baseline["key"] in self.KEYS:
+                self.assertEqual(reconciled, baseline)
+            else:
+                self.assertNotEqual(reconciled["sources"][0], baseline["sources"][0])
+                self.assertEqual(
+                    dict(reconciled, sources=baseline["sources"]), baseline
+                )
+
     def test_full_definition_drift_cannot_inherit_the_historical_witness(self):
         import questpc7_feaster_programme as feaster
 
-        for mutation in ("later_stage", "display_name", "revision"):
+        for mutation in ("later_stage", "display_name", "revision", "requirements", "requirement_type"):
             with self.subTest(mutation=mutation):
 
                 def change(document, mutation=mutation):
@@ -1409,8 +1435,12 @@ class FeasterRouteOwnership(unittest.TestCase):
                         ] += 1
                     elif mutation == "display_name":
                         definition["display_name"] = "Changed Feaster definition"
-                    else:
+                    elif mutation == "revision":
                         definition["identity"]["revision"] = "quest-r2"
+                    elif mutation == "requirements":
+                        definition["requirements"]["min_level"] += 1
+                    else:
+                        definition["requirements"]["premium"] = 1
 
                 with self.assertRaisesRegex(
                     ValueError, "QUESTPC7_FEASTER_DEFINITION_DRIFT"

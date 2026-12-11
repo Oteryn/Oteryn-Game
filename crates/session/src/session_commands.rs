@@ -143,8 +143,7 @@ impl<S: SessionStream> Session<S> {
             item_movement::selection(self.selected_capabilities()),
         )
         .map_err(SessionError::ItemView)?;
-        // Command 9 accepts every typed outcome, including an equipment refusal.
-        check_status_pairing(result.command_id, result.status, false)?;
+        item_movement::check_move_status(result.command_id, result.status, outcome)?;
         Ok(ItemMoveOutcomeResult {
             command_id: result.command_id,
             status: result.status,
@@ -163,6 +162,16 @@ impl<S: SessionStream> Session<S> {
         aim_at_target: bool,
     ) -> Result<CastOutcome, SessionError> {
         self.ensure_usable()?;
+        if target == SpellTarget::SelfOrigin {
+            if !self.is_selected(actor_spell::CAPABILITY_SPELL_SELF_ORIGIN_V1) {
+                return Err(SessionError::CapabilityNotSelected {
+                    capability: actor_spell::CAPABILITY_SPELL_SELF_ORIGIN_V1,
+                });
+            }
+            if aim_at_target {
+                return Err(actor_spell::ActorSpellError::Malformed.into());
+            }
+        }
         let payload = actor_spell::encode_spell_cast_intent(&SpellCastIntent {
             spell,
             target,
@@ -253,12 +262,22 @@ impl<S: SessionStream> Session<S> {
         payload: &[u8],
     ) -> Result<AttackOutcome, SessionError> {
         let result = self.send_and_read_result(command_type, payload).await?;
-        // The server's rate limit answers `Rejected` with an empty payload: a normal refusal.
-        let disposition = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
+        let (payload, refusal_detail) = if command_type == attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
+            && refusal_detail::command_refusal_detail_selected(self.selected_capabilities())
+        {
+            refusal_detail::split_command_refusal_detail(&result.payload)
+                .map_err(SessionError::Attack)?
+        } else {
+            (result.payload.as_slice(), None)
+        };
+        let disposition = if result.status == CommandStatus::Rejected && payload.is_empty() {
             AttackIntentDisposition::Rejected
         } else {
-            attack::decode_attack_intent_result(&result.payload).map_err(SessionError::Attack)?
+            attack::decode_attack_intent_result(payload).map_err(SessionError::Attack)?
         };
+        if refusal_detail.is_some() && disposition != AttackIntentDisposition::Rejected {
+            return Err(SessionError::Attack(attack::AttackWireError::Malformed));
+        }
         check_status_pairing(
             result.command_id,
             result.status,
@@ -268,6 +287,7 @@ impl<S: SessionStream> Session<S> {
             command_id: result.command_id,
             status: result.status,
             disposition,
+            refusal_detail,
             result_server_sequence: result.server_sequence,
         })
     }
@@ -328,6 +348,23 @@ impl<S: SessionStream> Session<S> {
     /// result is a normal outcome that changes no local state; the command returns at its result
     /// and every resulting delta goes through the domain store and the event queue.
     pub async fn chat(&mut self, intent: &ChatIntent) -> Result<ChatOutcome, SessionError> {
+        self.chat_with_progress(intent, None).await
+    }
+
+    /// Sends a chat attempt under its registered first-write permit.
+    pub async fn chat_exchange(
+        &mut self,
+        intent: &ChatIntent,
+        progress: &ExchangeProgress,
+    ) -> Result<ChatOutcome, SessionError> {
+        self.chat_with_progress(intent, Some(progress)).await
+    }
+
+    async fn chat_with_progress(
+        &mut self,
+        intent: &ChatIntent,
+        progress: Option<&ExchangeProgress>,
+    ) -> Result<ChatOutcome, SessionError> {
         self.ensure_usable()?;
         if !self.is_selected(CAPABILITY_CHAT_V1) {
             return Err(SessionError::CapabilityNotSelected {
@@ -336,19 +373,34 @@ impl<S: SessionStream> Session<S> {
         }
         guild_chat::check_intent(intent, &self.selected_capabilities)?;
         let payload = chat::encode_chat_intent(intent)?;
-        let outcome = self.exchange_chat(&payload, intent).await;
+        let outcome = self.exchange_chat(&payload, intent, progress).await;
         self.poison_on_error(outcome)
     }
 
-    pub(super) async fn exchange_chat(
+    async fn exchange_chat(
         &mut self,
         payload: &[u8],
         intent: &ChatIntent,
+        progress: Option<&ExchangeProgress>,
     ) -> Result<ChatOutcome, SessionError> {
-        let result = self
-            .send_and_read_result(COMMAND_TYPE_CHAT_INTENT, payload)
-            .await?;
-        let decoded = chat::decode_chat_intent_result(&result.payload)?;
+        let result = match progress {
+            Some(progress) => {
+                self.send_registered_result(COMMAND_TYPE_CHAT_INTENT, payload, progress)
+                    .await?
+            }
+            None => {
+                self.send_and_read_result(COMMAND_TYPE_CHAT_INTENT, payload)
+                    .await?
+            }
+        };
+        let decoded = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
+            chat::ChatIntentResult {
+                disposition: ChatDisposition::Rejected,
+                wait_seconds: 0,
+            }
+        } else {
+            chat::decode_chat_intent_result(&result.payload)?
+        };
         guild_chat::check_result_for_intent(
             decoded.disposition,
             &self.selected_capabilities,

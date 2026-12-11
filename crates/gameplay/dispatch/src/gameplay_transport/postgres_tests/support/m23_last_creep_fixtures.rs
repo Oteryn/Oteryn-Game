@@ -329,7 +329,7 @@ async fn replace_fixture_disguise(
     condition: &str,
     appearance: u64,
 ) -> TestResult {
-    let _permit = owner.spell_lane_permit().await.ok_or("condition lane")?;
+    let _permit = owner.optional_spell_lane_permit().await.ok_or("condition lane")?;
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await

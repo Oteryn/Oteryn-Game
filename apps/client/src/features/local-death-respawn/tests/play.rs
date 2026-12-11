@@ -9,14 +9,24 @@ fn native_enter_acknowledges_respawn_through_normal_input_route()
     use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
     let (link, mut commands, outbox) = play_channel();
     let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[])?;
-    outbox.vitals(Some(ActorVitals { health: 0, max_health: 150, ..Default::default() }));
+    outbox.vitals(Some(ActorVitals {
+        health: 0,
+        max_health: 150,
+        ..Default::default()
+    }));
     view.tick(&link).map_err(|_| "tick")?;
     let _ = outbox.death_command(&mut commands);
-    outbox.vitals(Some(ActorVitals { health: 150, max_health: 150, ..Default::default() }));
+    outbox.vitals(Some(ActorVitals {
+        health: 150,
+        max_health: 150,
+        ..Default::default()
+    }));
     view.tick(&link).map_err(|_| "tick")?;
     let enter = [NormalizedInputEvent::Key {
-        code: KeyCode::new(40)?, state: ButtonState::Pressed,
-        modifiers: Modifiers::NONE, repeat: false,
+        code: KeyCode::new(40)?,
+        state: ButtonState::Pressed,
+        modifiers: Modifiers::NONE,
+        repeat: false,
     }];
     assert!(view.world_pointer_input(&link, &enter)?);
     assert!(!view.gameplay_input_blocked(&link));
@@ -30,6 +40,7 @@ fn native_enter_acknowledges_respawn_through_normal_input_route()
 fn death_blocks_input_and_respawn_does_not_replay_pending_actions() -> Result<(), String> {
     let (link, mut commands, outbox) = play_channel();
     let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
+    let occurrence = [1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 16];
     let event = |health| {
         SessionEvent::ActorVitals(AppliedDelta {
             server_sequence: 1,
@@ -38,12 +49,17 @@ fn death_blocks_input_and_respawn_does_not_replay_pending_actions() -> Result<()
             value: ActorVitals {
                 health,
                 max_health: 150,
+                death_occurrence_id: (health == 0).then_some(occurrence),
                 ..Default::default()
             },
         })
     };
     view.arrow(StepDir::North);
     outbox.push(vec![event(0)]);
+    assert_eq!(
+        link.actor_vitals().and_then(|v| v.death_occurrence_id),
+        Some(occurrence)
+    );
     assert_eq!(view.tick(&link), Ok(()));
     assert!(view.hud_status().contains("You are dead"));
     link.request_combat(crate::combat_input::CombatCommand::Attack(
@@ -197,8 +213,11 @@ fn coalesced_respawn_before_reset_drain_cannot_leave_movement_pending() -> Resul
     view.arrow(StepDir::East);
     assert_eq!(view.tick(&link), Ok(()));
     assert_eq!(
-        outbox.death_command(&mut commands),
-        Ok(crate::combat_input::PlayCommand::Step(StepDir::East))
+        outbox
+            .death_command(&mut commands)
+            .ok()
+            .and_then(|marker| link.fixture_step_command(marker)),
+        Some(StepDir::East)
     );
     outbox.stepped(crate::play::tests::moved_to(2, 1, 0));
     assert_eq!(view.tick(&link), Ok(()));
@@ -238,8 +257,11 @@ fn arrow_waits_for_death_reset_after_respawn_acknowledgement() -> Result<(), Str
 
     assert_eq!(view.tick(&link), Ok(()));
     assert_eq!(
-        outbox.death_command(&mut commands),
-        Ok(crate::combat_input::PlayCommand::Step(StepDir::South))
+        outbox
+            .death_command(&mut commands)
+            .ok()
+            .and_then(|marker| link.fixture_step_command(marker)),
+        Some(StepDir::South)
     );
     Ok(())
 }
@@ -281,7 +303,7 @@ fn death_protection_is_requested_at_login_and_after_respawn_and_shown_in_hud() -
         matches!(command, crate::combat_input::PlayCommand::Feature(ref value) if value.capability == 382 && value.kind == 664)
     );
     let value = DeathProtectionReply(Some(DeathProtection {
-        occurrence: [7; 16],
+        occurrence: audit_cases::receipt_id(7),
         consumed: vec!["oteryn:blessing.twist_of_fate".into()],
     }));
     outbox.death_protection_result(&oteryn_session::GatedCommandResult {
@@ -300,12 +322,13 @@ fn death_protection_is_requested_at_login_and_after_respawn_and_shown_in_hud() -
             .as_ref()
             .ok_or("death receipt")?
             .occurrence,
-        [7; 16]
+        audit_cases::receipt_id(7)
     );
     for health in [0, 150] {
         outbox.vitals(Some(ActorVitals {
             health,
             max_health: 150,
+            death_occurrence_id: (health == 0).then_some(audit_cases::receipt_id(8)),
             ..Default::default()
         }));
     }
@@ -323,8 +346,8 @@ fn death_protection_is_requested_at_login_and_after_respawn_and_shown_in_hud() -
     view.tick(&link).map_err(|e| format!("{e:?}"))?;
     assert!(view.acknowledge_death(&link));
     assert!(
-        view.hud_status().contains("Twist Of Fate"),
-        "malformed reply must not invent consumption"
+        !view.hud_status().contains("Twist Of Fate"),
+        "malformed reply must not restore the prior death receipt"
     );
     Ok(())
 }
@@ -366,7 +389,7 @@ fn coalesced_alive_vitals_refreshes_death_receipt_without_query_feedback() -> Re
     );
     let value = oteryn_session::death_protection::DeathProtectionReply(Some(
         oteryn_session::death_protection::DeathProtection {
-            occurrence: [8; 16],
+            occurrence: audit_cases::receipt_id(8),
             consumed: vec!["oteryn:blessing.spiritual_shielding".into()],
         },
     ));
@@ -383,7 +406,7 @@ fn coalesced_alive_vitals_refreshes_death_receipt_without_query_feedback() -> Re
             .as_ref()
             .ok_or("death receipt")?
             .occurrence,
-        [8; 16]
+        audit_cases::receipt_id(8)
     );
     Ok(())
 }
@@ -502,7 +525,7 @@ fn coalesced_death_keeps_acknowledgement_notice_after_server_respawn() -> Result
         .death_modal_notice()
         .ok_or("death must survive respawn until acknowledgement")?;
     assert!(notice.contains("Press Enter"));
-    assert!(notice.contains("temple"));
+    assert!(notice.contains("You have respawned. Press Enter to acknowledge and continue."));
     Ok(())
 }
 
@@ -530,12 +553,13 @@ fn death_details_use_only_a_fresh_post_death_protection_receipt() -> Result<(), 
         outbox.vitals(Some(ActorVitals {
             health,
             max_health: 150,
+            death_occurrence_id: (health == 0).then_some(audit_cases::receipt_id(2)),
             ..Default::default()
         }));
     }
     // A login query can finish after death. It must not become this death's details.
     outbox.death_protection_result(&receipt(
-        [1; 16],
+        audit_cases::receipt_id(1),
         vec!["oteryn:blessing.twist_of_fate".into()],
     )?);
     view.tick(&link).map_err(|e| format!("{e:?}"))?;
@@ -546,11 +570,91 @@ fn death_details_use_only_a_fresh_post_death_protection_receipt() -> Result<(), 
             .contains("Twist Of Fate")
     );
     assert!(outbox.death_command(&mut commands).is_ok());
-    outbox.death_protection_result(&receipt([2; 16], vec![])?);
+    outbox.death_protection_result(&receipt(audit_cases::receipt_id(2), vec![])?);
     view.tick(&link).map_err(|e| format!("{e:?}"))?;
     let notice = view.death_modal_notice().ok_or("notice")?;
     assert!(notice.contains("No blessings or Twist of Fate"));
-    assert!(notice.contains("Exact experience, skill and item losses are unavailable"));
+    assert!(!notice.contains("Experience lost:"));
+    Ok(())
+}
+
+#[test]
+fn death_report_renders_server_values_once_per_death() -> Result<(), String> {
+    use crate::combat_input::PlayCommand;
+    use oteryn_session::{
+        CommandStatus, GatedCommandResult,
+        death_protection::{
+            CAPABILITY_DEATH_AND_BLESSINGS_V1, COMMAND_TYPE_DEATH_REPORT_QUERY, DeathProtection,
+            DeathProtectionReply, DeathReport, DeathReportReply, DeathType,
+        },
+    };
+
+    let (link, mut commands, outbox) = play_channel();
+    let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
+    outbox.death_protection_initialize(true);
+    outbox.death_report_extensions(true, false, false);
+    assert!(matches!(
+        outbox.death_command(&mut commands),
+        Ok(PlayCommand::Feature(command)) if command.capability == 382 && command.kind == 664
+    ));
+    outbox.death_protection_result(&GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
+        payload: DeathProtectionReply(None).encode().ok_or("empty receipt")?,
+    });
+
+    for (id, death_type, label) in [(2, DeathType::Pvp, "PvP"), (3, DeathType::Pve, "PvE")] {
+        for health in [0, 150] {
+            outbox.vitals(Some(ActorVitals {
+                health,
+                max_health: 150,
+                death_occurrence_id: (health == 0).then_some(audit_cases::receipt_id(id)),
+                ..Default::default()
+            }));
+        }
+        assert!(matches!(
+            outbox.death_command(&mut commands),
+            Ok(PlayCommand::Feature(command)) if command.capability == CAPABILITY_DEATH_AND_BLESSINGS_V1
+                && command.kind == COMMAND_TYPE_DEATH_REPORT_QUERY
+        ));
+        outbox.death_report_result(&GatedCommandResult {
+            command_id: u64::from(id),
+            server_sequence: u64::from(id),
+            status: CommandStatus::Accepted,
+            payload: DeathReportReply(Some(DeathReport {
+                protection: DeathProtection {
+                    occurrence: audit_cases::receipt_id(id),
+                    consumed: vec!["oteryn:blessing.spiritual_shielding".into()],
+                },
+                death_type,
+                experience_lost: 12_345,
+            }))
+            .encode()
+            .ok_or("report")?,
+        });
+        view.tick(&link).map_err(|e| format!("{e:?}"))?;
+        let notice = view.death_modal_notice().ok_or("notice")?;
+        assert!(notice.contains("Experience lost: 12345"));
+        assert!(notice.contains("Spiritual Shielding"));
+        assert!(notice.contains(&format!("Death type: {label}")));
+
+        outbox.push(vec![SessionEvent::ActorVitals(AppliedDelta {
+            server_sequence: u64::from(id),
+            base_revision: 0,
+            new_revision: 1,
+            value: ActorVitals {
+                health: 149,
+                max_health: 150,
+                ..Default::default()
+            },
+        })]);
+        assert!(
+            outbox.death_command(&mut commands).is_err(),
+            "living vitals must not repeat the query for this death"
+        );
+        assert!(view.acknowledge_death(&link));
+    }
     Ok(())
 }
 
@@ -583,8 +687,11 @@ fn death_acknowledgement_refuses_a_newer_unseen_death_and_discards_queued_action
     assert!(view.death_modal_notice().is_none());
     link.request(StepDir::East);
     assert!(matches!(
-        commands.try_recv(),
-        Ok(crate::combat_input::PlayCommand::Step(StepDir::East))
+        commands
+            .try_recv()
+            .ok()
+            .and_then(|marker| link.fixture_step_command(marker)),
+        Some(StepDir::East)
     ));
     assert!(commands.try_recv().is_err());
     Ok(())
@@ -593,29 +700,87 @@ fn death_acknowledgement_refuses_a_newer_unseen_death_and_discards_queued_action
 #[test]
 fn death_discards_queued_battle_and_bulk_moves_and_releases_controls() -> Result<(), String> {
     use crate::combat_input::PlayCommand;
+    use oteryn_client_runtime::raw_feature::FeatureCommand;
+    use oteryn_protocol_oteryn::world_object::UseTarget;
+    use oteryn_session::{container_batch, item_rotate, quick_loot};
     let (link, mut commands, outbox) = play_channel();
     let movement = oteryn_client_runtime::inventory::MoveRequest {
         source: std::num::NonZeroU64::MIN,
         destination: oteryn_session::ItemMoveDestination::MainBackpack,
         count: None,
     };
+    use crate::play::feature_0014_container_tree::input::bulk::exchange::{BulkAttempt, Feedback};
+    use crate::play::mailbox::lock;
+    for feedback in [Feedback::Container, Feedback::Item] {
+        let (bulk_link, mut bulk_commands, bulk_outbox) = play_channel();
+        let request = BulkAttempt::first(vec![movement], feedback).ok_or("bulk request")?;
+        assert!(
+            lock(&bulk_link.mailbox)
+                .register_ordered_exchange(&bulk_link.commands, request)
+                .is_some()
+        );
+        let PlayCommand::RegisteredExchange { epoch, serial } = bulk_commands
+            .try_recv()
+            .map_err(|error| error.to_string())?
+        else {
+            return Err("bulk marker".into());
+        };
+        bulk_outbox.vitals(Some(ActorVitals {
+            health: 0,
+            max_health: 150,
+            ..Default::default()
+        }));
+        bulk_outbox.enqueue_eligible_ordered_exchange();
+        assert!(bulk_outbox.take_ordered_exchange(epoch, serial).is_none());
+        assert!(!lock(&bulk_link.mailbox).item_movement.pending);
+        assert!(!bulk_link.container_panel().bulk.pending);
+    }
+    assert!(link.item_drag_begin(oteryn_client_ui::inventory::movement::DragItem {
+        handle: movement.source, count: 1, equipped: false,
+    }));
+    link.item_drag_drop(Some(movement.destination));
     for command in [
-        PlayCommand::MoveItem(movement),
         PlayCommand::MovementSpeech(oteryn_session::ChatIntent::Say {
             mode: oteryn_session::ChatSpeechMode::Say,
             text: "exani hur up".into(),
-        }),
-        PlayCommand::BrowseFieldMove(oteryn_session::ItemMoveIntent {
-            source: movement.source,
-            destination: movement.destination,
         }),
         PlayCommand::WorldContext(oteryn_client_runtime::world_interaction::Command {
             target: oteryn_client_runtime::world_interaction::Target::Item(movement.source),
             action: oteryn_client_runtime::world_interaction::Action::Use,
             selection: None,
         }),
-        PlayCommand::MoveContents(vec![movement]),
-        PlayCommand::MoveContainerContents(vec![movement]),
+        PlayCommand::Feature(FeatureCommand {
+            capability: item_rotate::CAPABILITY_ITEM_ROTATE_V1,
+            kind: item_rotate::COMMAND_TYPE_ITEM_ROTATE,
+            payload: item_rotate::encode(&UseTarget::Item(movement.source))
+                .map_err(|error| format!("{error:?}"))?,
+        }),
+        PlayCommand::Feature(FeatureCommand {
+            capability: container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1,
+            kind: container_batch::COMMAND_TYPE_MANAGED_CONTAINER_MOVE,
+            payload: container_batch::Request::Confirm {
+                preview: movement.source,
+            }
+            .encode(),
+        }),
+        PlayCommand::Feature(FeatureCommand {
+            capability: quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1,
+            kind: quick_loot::COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE,
+            payload: quick_loot::encode_quick_loot_view_request(
+                &quick_loot::QuickLootRequest {
+                    action: quick_loot::QuickLootAction::Distribute,
+                    category: None,
+                    recipient: None,
+                    corpse: None,
+                    recipient_id: None,
+                    fallback_to_main: false,
+                    filter_mode: None,
+                    filter_definition_ref: None,
+                },
+                movement.source,
+            )
+            .map_err(|error| format!("{error:?}"))?,
+        }),
     ] {
         link.commands.send(command).map_err(|e| e.to_string())?;
     }
@@ -631,10 +796,23 @@ fn death_discards_queued_battle_and_bulk_moves_and_releases_controls() -> Result
         mailbox.browse_field.pending = true;
         mailbox.world_context.pending = true;
         mailbox.chat_public.pending = true;
+        #[cfg(bevy_shell)]
+        {
+            use crate::play::feature_0602_managed_container_move::protocol::Status;
+            mailbox.item_rotate.pending = true;
+            mailbox.managed_move.active = Some((1, Status::Confirming));
+        }
+        mailbox.discovery.loot.pending = Some(oteryn_client_ui::quick_loot::Action::Managed(
+            oteryn_client_ui::quick_loot::DestinationEdit::Distribute(movement.source),
+        ));
     }
     link.battle_request(oteryn_client_ui::battle::Action::Stop);
     for health in [0, 150] {
-        outbox.vitals(Some(ActorVitals { health, max_health: 150, ..Default::default() }));
+        outbox.vitals(Some(ActorVitals {
+            health,
+            max_health: 150,
+            ..Default::default()
+        }));
     }
     assert!(outbox.death_command(&mut commands).is_err());
     let mailbox = crate::play::mailbox::lock(&link.mailbox);
@@ -645,15 +823,13 @@ fn death_discards_queued_battle_and_bulk_moves_and_releases_controls() -> Result
     assert!(!mailbox.containers.bulk.pending);
     assert!(!mailbox.browse_field.pending);
     assert!(!mailbox.chat_public.pending);
+    assert!(mailbox.discovery.loot.pending.is_none());
+    #[cfg(bevy_shell)]
+    {
+        assert!(!mailbox.item_rotate.pending);
+        assert!(mailbox.managed_move.active.is_none());
+    }
     Ok(())
 }
 
-#[test]
-fn death_preserves_queued_public_chat_pending_state() {
-    let (link, mut commands, outbox) = play_channel();
-    crate::play::mailbox::lock(&link.mailbox).chat_public.selected = true;
-    link.chat_public_request(oteryn_client_ui::chat_public_channels::Intent::Open(oteryn_session::ChatRoom::World));
-    outbox.vitals(Some(ActorVitals { health: 0, max_health: 150, ..Default::default() }));
-    assert!(matches!(outbox.death_command(&mut commands), Ok(crate::combat_input::PlayCommand::ChatPublic(_))));
-    assert!(crate::play::mailbox::lock(&link.mailbox).chat_public.pending);
-}
+include!("play_more.rs");

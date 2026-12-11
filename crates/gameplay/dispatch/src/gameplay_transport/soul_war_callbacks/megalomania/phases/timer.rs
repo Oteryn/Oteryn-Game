@@ -19,7 +19,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         now: u64,
-    ) -> Result<bool, ()> {
+    ) -> Result<bool, crate::gameplay_transport::source_death::KillDrainError> {
         let Some(room) = self.effective_rooms().gate_monster_ai().filter(|room|
             room.pinned_activity_source_room() == Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::GoshnarsMegalomania))
         else { return Ok(false); };
@@ -125,7 +125,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 runtime.binding().scope_generation().get(),
             )
         };
-        let names = self.read_source_names(permit, &names_plan).await?;
+        let names = self.read_source_names_durable(permit, &names_plan).await?;
         let mut context = (
             self,
             permit,
@@ -141,7 +141,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             generation,
             now,
         );
-        self.root.try_issue_semantic_pass().map_err(|_| ())?
+        let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => pass,
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                return Err(crate::gameplay_transport::source_death::KillDrainError::Busy(busy));
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => return Err(error.into()),
+        };
+        pass
             .run_with_context(&mut context, |holder, deadline, context| {
                 Box::pin(async move {
                     let (owner, permit, plan, names, notice, profile, step, timer, room, native, scope, generation, now) = context;
@@ -149,7 +156,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let mut tx = crate::durability::spell_item_transaction::begin_spell_owner_transaction(holder, deadline).await?;
                     let authority = crate::durability::spell_item_transaction::assert_spell_item_scope_in_transaction(
                         &mut tx, permit, owner.root, owner.character, owner.holder, *scope, *generation,
-                    ).await.map_err(|_| refuse())?;
+                    ).await.map_err(crate::gameplay_transport::spell_item_durability_error)?;
                     let read = plan.read(&mut tx, &authority).await.ok_or_else(refuse)?;
                     {
                         let mut runtime = owner.runtime.lock().await;
@@ -169,6 +176,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     tx.rollback().await.map_err(|_| refuse())?;
                     Ok(true)
                 })
-            }).await.map_err(|_| ())
+            }).await.map_err(Into::into)
     }
 }

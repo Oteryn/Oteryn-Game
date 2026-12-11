@@ -1,4 +1,5 @@
 use super::*;
+use crate::node::quest_log_content::load_boot_quest_catalogue;
 
 pub(super) struct ChannelBoot<'a> {
     pub(super) root: &'a DurabilityRoot,
@@ -53,8 +54,11 @@ pub(super) async fn prepare_channel(
     let scope = RuntimeScopeRefV1::channel(material.world, material.channel);
     let generation = assignment.ownership_generation;
     let fact = proof.fact();
-    let (active_content, content) =
-        activate_content(root, material.world, material.channel, reset_epoch).await?;
+    boot_report::start(Step::Activation);
+    let (active_content, content) = boot_report::complete(
+        Step::Activation,
+        activate_content(root, material.world, material.channel, reset_epoch).await,
+    )?;
     let qualified_room = content.qualified_room().clone();
 
     let (channel_pin, movement_cells, door_content, spawn_source) = content.into_channel_parts();
@@ -68,6 +72,7 @@ pub(super) async fn prepare_channel(
     // carries its map view in the movement cells and has no entry room: no door, chest, spell
     // or field qualification of the fixture room applies to it (§1.2).
     // SP02 projects the committed reset day's physical map before any map owner is built.
+    boot_report::start(Step::WorldChanges);
     let mut daily = match root
         .world_changes(material.world, reset_epoch)
         .await
@@ -90,6 +95,7 @@ pub(super) async fn prepare_channel(
         daily.grimvale_full_moon = occurrence.grimvale_full_moon;
         daily.their_masters_voice = occurrence.their_masters_voice;
     }
+    boot_report::start(Step::Maps);
     let bundle = bundle
         .map(|checked| {
             let checked = daily_world_changes::bind_layers(checked, &daily)
@@ -110,6 +116,46 @@ pub(super) async fn prepare_channel(
         ),
         None => (channel_pin, movement_cells),
     };
+    if let Some(world) = &bundle
+        && let Some((default_town, temples)) =
+            crate::node::offline_admin::TempleMap::qualified_temples(world.base())
+    {
+        let temples = temples
+            .into_iter()
+            .map(|(town, cell)| {
+                (
+                    town.to_string(),
+                    serde_json::json!([cell.x, cell.y, cell.floor]),
+                )
+            })
+            .collect();
+        root.record_activation_temples(
+            proof,
+            crate::durability::content_activation::ActivationTempleCatalogue {
+                world: material.world,
+                channel: material.channel,
+                sequence: channel_pin.activation_sequence(),
+                artifact: channel_pin.server_artifact_digest(),
+                map: world.map_revision_digest(),
+                frame: world.frame_binding_digest(material.world),
+                bundle: world.base().digest(),
+                default_town,
+                temples: serde_json::Value::Object(temples),
+            },
+        )
+        .await
+        .map_err(|_| BootError::ContentActivation("offline temple catalogue"))?;
+    }
+    boot_report::loaded(Step::Maps, 1); // One active Channel map, bundle or native entry.
+    boot_report::start(Step::Houses);
+    let houses = bundle.as_ref().map_or(0, |world| {
+        world
+            .facts()
+            .house_ids()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    });
+    boot_report::loaded(Step::Houses, houses);
     // BUNDLE-COMBAT-ENABLE-1: player auto-attack and native combat casts read the qualified
     // room; a bundle World serves them the room's bundle view, whose identities are the bundle
     // pin's. Every other `qualified_room` consumer stays closed for a bundle World (§1.2).
@@ -123,9 +169,10 @@ pub(super) async fn prepare_channel(
         {
             Ok(template) => Some(template),
             Err(reason) => {
-                event(&format!(
-                    "event=soulpit_template state=unavailable reason={reason:?}"
-                ));
+                coded_event(
+                    &format!("event=soulpit_template state=unavailable reason={reason:?}"),
+                    BootErrorKind::ContentActivationRefused,
+                );
                 None
             }
         }
@@ -147,10 +194,13 @@ pub(super) async fn prepare_channel(
         .await
         .map_err(|_| BootError::ContentActivation("qualified activity catalogue publication"))?;
     for diagnostic in activity_diagnostics {
-        event(&format!(
-            "event=activity_template state=unavailable source={} reason={:?} unavailable_source_hooks={:?}",
-            diagnostic.path, diagnostic.reason, diagnostic.unavailable_source_hooks
-        ));
+        coded_event(
+            &format!(
+                "event=activity_template state=unavailable source={} reason={:?} unavailable_source_hooks={:?}",
+                diagnostic.path, diagnostic.reason, diagnostic.unavailable_source_hooks
+            ),
+            BootErrorKind::ContentActivationRefused,
+        );
     }
     for template in &activity_templates {
         event(&format!(
@@ -219,7 +269,7 @@ pub(super) async fn prepare_channel(
             "reward claim achievement not in the catalogue",
         ));
     }
-    let (quest_catalogue, quest_log_content, quest_event) = load_quest_catalogue(
+    let (quest_catalogue, quest_log_content, quest_event) = load_boot_quest_catalogue(
         oteryn_gameplay_quests::quest::loader::load_embedded_quest_state,
         &config.readiness.content_revision,
     )?;
@@ -251,6 +301,7 @@ pub(super) async fn prepare_channel(
     // the reward and backpack Item definitions into a clone of this same activated content,
     // like the door above. The compiled Content and its digests stay unchanged. Its claim's
     // achievement (none today) must be in the catalogue, as for the activated content.
+    boot_report::start(Step::Items);
     let chest = match bundle {
         Some(_) => door_content.clone(),
         None => crate::interaction_chest_use::with_entry_chest(&door_content)
@@ -264,6 +315,24 @@ pub(super) async fn prepare_channel(
             "reward claim achievement not in the catalogue",
         ));
     }
+    let items = gameplay.and_then(|native| native.item_index()).map_or_else(
+        || {
+            chest
+                .definitions
+                .iter()
+                .filter(|def| matches!(def.kind, crate::content::ReferenceDefinitionKind::Item(_)))
+                .count()
+        },
+        |index| {
+            (1..=u32::MAX)
+                .map_while(|reference| {
+                    std::num::NonZeroU32::new(reference)
+                        .and_then(|reference| index.definition_at(reference))
+                })
+                .count()
+        },
+    );
+    boot_report::loaded(Step::Items, items);
     check_chest_quest_transitions(&chest, &quest_catalogue)?;
     let mut channel_runtime = ChannelRuntimeV1::from_committed_assignment(
         material.world,
@@ -304,7 +373,8 @@ pub(super) async fn prepare_channel(
             .map_err(|_| BootError::Readiness("boss spawn configuration"))?;
     }
     // NPC-LOAD-1: the bundle's NPC actors take their cells at Channel start, before any creature.
-    bundle_npcs::place(&mut channel_runtime, npc_boot, Some(&daily))?;
+    boot_report::start(Step::Npcs);
+    let placed_npcs = bundle_npcs::place(&mut channel_runtime, npc_boot, Some(&daily))?;
     if daily.world_counters {
         let cycles = oteryn_gameplay_world_change::counter::CounterKind::ALL
             .into_iter()
@@ -351,35 +421,8 @@ pub(super) async fn prepare_channel(
         daily.grimvale_full_moon,
         daily.flower_month,
     ));
-    let npc_calendar = if reset_epoch == 0 {
-        None
-    } else {
-        Some(
-            root.world_change_calendar(material.world, reset_epoch)
-                .await
-                .map_err(|_| BootError::Readiness("conditional NPC calendar binding"))?,
-        )
-    };
-    let mut timed_npcs = bundle_npcs::TimedNpcSpawns::from_boot(npc_boot)
-        .with_seasonal(npc_boot, &seasonal, |position| {
-            bundle.as_ref().is_some_and(|world| {
-                if (position.x, position.y, position.floor) == (33303, 32064, -7) {
-                    // Crystal data-global/scripts/lib/a_piece_of_cake_config.lua:470 force=true bypasses collision on
-                    // this exact source tile. A plain captured tile needs no
-                    // floor/teleport redirection; unresolved redirects refuse
-                    // qualification rather than silently placing incorrectly.
-                    world
-                        .base()
-                        .tile(position.x, position.y, position.floor)
-                        .is_some()
-                        && !world.floors().contains(position)
-                        && world.floors().teleport(position).is_none()
-                } else {
-                    world.enterable(position)
-                }
-            })
-        })
-        .with_calendar(npc_calendar);
+    let npc_calendar = conditional_npc_calendar(root, material.world, reset_epoch).await?;
+    let mut timed_npcs = timed_npc_spawns(npc_boot, &seasonal, bundle.as_ref(), npc_calendar);
     timed_npcs
         .refresh_event_contacts(root, material.world)
         .await
@@ -391,13 +434,17 @@ pub(super) async fn prepare_channel(
     );
     // W05c: the day/night NPCs of the current world minute; one that cannot stand yet is
     // retried by the world tick (`supervision.rs` `timed_npc_loop`).
-    if let Some(Err(error)) =
-        crate::world_clock::now_utc_ms().and_then(|now| timed_npcs.tick(&mut channel_runtime, now))
+    boot_report::loaded(Step::Npcs, placed_npcs + daily_npcs);
+    match crate::world_clock::now_utc_ms()
+        .and_then(|now| timed_npcs.tick(&mut channel_runtime, now))
     {
-        event(&format!(
-            "event=timed_npc_boot state=retry reason={error:?}"
-        ));
+        Some(Ok(_)) => {}
+        Some(Err(_)) | None => {
+            boot_report::retry(Step::Npcs, BootErrorKind::ReadinessFailed.code());
+        }
     }
+    boot_report::start(Step::Spawns);
+    boot_report::start(Step::Monsters);
     let (spawned_monsters, spawn_windows) = match &bundle {
         Some(world) => match realize_bundle_spawns(&mut channel_runtime, world, signalled).await? {
             Some(realized) => realized,
@@ -407,12 +454,33 @@ pub(super) async fn prepare_channel(
             }
         },
         None => {
+            let source_count = usize::from(spawn_source.is_some());
             let realized = realize_fixture_spawns(&mut channel_runtime, spawn_source, false)?;
+            boot_report::loaded(Step::Spawns, source_count);
             (realized, u64::from(realized > 0))
         }
     };
+    boot_report::loaded(Step::Monsters, spawned_monsters);
     crate::node::raid_scheduler::world_changes::project(&mut channel_runtime, &daily)
         .map_err(|_| BootError::Readiness("world change spawn projection"))?;
+    boot_report::loaded(
+        Step::WorldChanges,
+        [
+            daily.fury_gates.is_some(),
+            daily.lumberjack,
+            daily.thawing,
+            daily.their_masters_voice,
+            daily.oriental_trader.is_some(),
+            daily.grimvale_full_moon,
+            daily.flower_month,
+            daily.stampede,
+            daily.fire_from_the_earth,
+            daily.world_counters,
+        ]
+        .into_iter()
+        .filter(|active| *active)
+        .count(),
+    );
     event(&format!(
         "event=creature_spawns state=realized spawned_monsters={spawned_monsters} windows={spawn_windows}"
     ));
@@ -468,6 +536,49 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         shared_used_sources_mask: 0,
     }
 }
+pub(super) fn timed_npc_spawns(
+    npc_boot: Option<&bundle_npcs::NpcBoot>,
+    seasonal: &[String],
+    bundle: Option<&crate::map::boot::BundleWorld>,
+    npc_calendar: Option<(u8, u8)>,
+) -> bundle_npcs::TimedNpcSpawns {
+    bundle_npcs::TimedNpcSpawns::from_boot(npc_boot)
+        .with_seasonal(
+            npc_boot,
+            seasonal,
+            |position| {
+                bundle.is_some_and(|world| {
+                    if (position.x, position.y, position.floor) == (33303, 32064, -7) {
+                        // Crystal data-global/scripts/lib/a_piece_of_cake_config.lua:470 force=true bypasses collision on
+                        // this exact source tile. A plain captured tile needs no
+                        // floor/teleport redirection; unresolved redirects refuse
+                        // qualification rather than silently placing incorrectly.
+                        world
+                            .base()
+                            .tile(position.x, position.y, position.floor)
+                            .is_some()
+                            && !world.floors().contains(position)
+                            && world.floors().teleport(position).is_none()
+                    } else {
+                        world.enterable(position)
+                    }
+                })
+            },
+            bundle,
+        )
+        .with_calendar(npc_calendar)
+}
+
+pub(super) async fn conditional_npc_calendar(
+    root: &DurabilityRoot,
+    world: WorldId,
+    reset_epoch: u64,
+) -> Result<Option<(u8, u8)>, BootError> {
+    root.active_server_save_day(world, reset_epoch)
+        .await
+        .map_err(|_| BootError::Readiness("conditional NPC calendar binding"))
+}
+
 #[cfg(test)]
 mod worldchg_bootstrap_tests {
     #[test]

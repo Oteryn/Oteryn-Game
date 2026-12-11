@@ -1,0 +1,67 @@
+{
+  "race_id": 2162,
+  "boss": false,
+  "damage_taken_percent": {
+    "physical": 0,
+    "earth": 0,
+    "fire": 0,
+    "death": 0,
+    "energy": 0,
+    "holy": 0,
+    "ice": 0
+  },
+  "infobox": {
+    "implemented": "12.85.11485",
+    "status": "unavailable"
+  },
+  "archived_place": "Multiple.",
+  "voices": [
+    "Marvelously primitive!",
+    "I thought it would be more huge!",
+    "Who would have guessed that!"
+  ],
+  "fallbacks": [
+    "creature/stats/max_health",
+    "creature/stats/experience",
+    "creature/stats/speed",
+    "creature/stats/armor",
+    "creature/stats/defense",
+    "creature/stats/critical_chance_percent",
+    "creature/stats/initial_health",
+    "creature/resistances",
+    "creature/damage_reflection",
+    "creature/healing_from_damage",
+    "creature/immunities/conditions",
+    "creature/flags/attackable",
+    "creature/flags/health_hidden",
+    "creature/summoning/convinceable",
+    "creature/summoning/is_familiar",
+    "behavior/movement/can_walk",
+    "behavior/movement/pass_through",
+    "behavior/movement/push_items",
+    "behavior/movement/push_creatures",
+    "behavior/movement/field_permissions/energy",
+    "behavior/movement/field_permissions/fire",
+    "behavior/movement/field_permissions/poison",
+    "behavior/targeting/can_target",
+    "behavior/targeting/sense_invisible",
+    "behavior/targeting/target_distance_tiles",
+    "behavior/targeting/static_attack_chance_percent",
+    "behavior/targeting/flee_health",
+    "behavior/attacks",
+    "behavior/defenses",
+    "behavior/event_bindings",
+    "presentation/appearance/selection",
+    "presentation/appearance/palette_bindings",
+    "presentation/appearance/attachment_bindings",
+    "presentation/appearance/visual_effect_bindings",
+    "presentation/light",
+    "presentation/audio"
+  ],
+  "client_identity": "absent_from_creature_and_boss_tables",
+  "tibiadata": {
+    "race_slug": "timetravellingtourist",
+    "detail_http_status": 502,
+    "listed": false
+  }
+}

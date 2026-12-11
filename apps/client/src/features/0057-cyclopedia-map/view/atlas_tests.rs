@@ -1,5 +1,4 @@
 use crate::{
-    combat_input::PlayCommand,
     play::{mailbox::lock, play_channel},
 };
 use oteryn_client_runtime::{
@@ -14,12 +13,10 @@ use oteryn_client_ui::cyclopedia_map::{Intent, atlas_action, atlas_color, atlas_
 #[test]
 fn atlas_real_playlink_projects_regions_markers_and_navigation()
 -> Result<(), Box<dyn std::error::Error>> {
-    let (link, mut commands, _outbox) = play_channel();
+    let (link, mut commands, outbox) = play_channel();
     lock(&link.mailbox).properties.cyclopedia_map.selected = true;
     link.cyclopedia_map_request(Intent::Atlas);
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
-        return Err("atlas command".into());
-    };
+    let command = outbox.fixture_feature_command(commands.try_recv()?).ok_or("atlas command")?;
     assert_eq!(command.kind, 72);
     assert_eq!(command.capability, 57);
     assert_eq!(
@@ -85,9 +82,7 @@ fn atlas_real_playlink_projects_regions_markers_and_navigation()
     };
     // The production result adapter applies bytes for the real PlayLink request.
     {
-        let mut m = lock(&link.mailbox);
-        super::super::protocol::apply(
-            &mut m.properties.cyclopedia_map,
+        outbox.properties_result(
             &command,
             &GatedCommandResult {
                 command_id: 1,
@@ -121,7 +116,11 @@ fn atlas_real_playlink_projects_regions_markers_and_navigation()
     assert!(!atlas_action(&mut p, 1));
     assert_eq!(p.atlas_query, old);
     // No map state is shared across the activity handoff.
-    lock(&link.mailbox).cancel_activity_requests();
+    {
+        let mut mailbox = lock(&link.mailbox);
+        assert!(mailbox.commit_exchange_handoff(Some([9; 16])));
+        mailbox.reset_scope_state();
+    }
     assert!(link.cyclopedia_map_panel().atlas.is_none());
     Ok(())
 }

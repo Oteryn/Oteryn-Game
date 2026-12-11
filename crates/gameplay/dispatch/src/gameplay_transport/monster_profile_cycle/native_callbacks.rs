@@ -6,6 +6,7 @@ mod conditions;
 mod death_items;
 mod eruption;
 mod gaz;
+pub(in crate::gameplay_transport) mod ghulosh;
 mod malice_heal;
 mod omrafir;
 mod outburst_cast;
@@ -49,6 +50,7 @@ pub(in crate::gameplay_transport) struct NativeCallbackState {
     outburst_entry: Option<outburst_entry::Entry>,
     omrafir: omrafir::NativeOmrafir,
     gaz: gaz::NativeGaz,
+    ghulosh: Option<ghulosh::GhuloshActivity>,
     malice_heal: malice_heal::NativeMaliceHeal,
     smelly: smelly::NativeSmelly,
     binding: Option<(
@@ -119,6 +121,11 @@ impl NativeCallbackState {
             .chain(self.teleports.next_due())
             .chain(self.omrafir.next_due())
             .chain(self.gaz.next_due())
+            .chain(
+                self.ghulosh
+                    .as_ref()
+                    .and_then(ghulosh::GhuloshActivity::next_due),
+            )
             .chain(self.smelly.next_due())
             .chain(self.outburst_events.next_due())
             .chain(self.death_items.next_due())
@@ -140,6 +147,9 @@ impl NativeCallbackState {
         now: u64,
     ) -> Result<(), ()> {
         self.bind_current(runtime, room, native)?;
+        if let Some(ghulosh) = &mut self.ghulosh {
+            ghulosh.think(runtime, room, occurrences)?;
+        }
         self.outburst_events
             .drive(
                 &mut self.outburst,
@@ -454,7 +464,7 @@ fn visual_position(position: MovementLocalPosition) -> Option<crate::map::overla
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod retention_tests;
 
 /// The canonical callback owner remains installed while its current Map reader
@@ -562,10 +572,10 @@ impl NativeCallbacks {
         admission: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         action: &crate::gameplay_transport::source_death::PreparedSourceDeathAction,
-    ) -> Result<bool, ()> {
+    ) -> Result<(), crate::gameplay_transport::source_death::KillDrainError> {
         let callback = { self.owner.lock().await.death_items.callback(action)? };
         let Some(callback) = callback else {
-            return Ok(true);
+            return Ok(());
         };
         let result = admission
             .root
@@ -579,9 +589,7 @@ impl NativeCallbacks {
                     "SRX3_W01_DEATH_ITEM_REFUSED event={} error={error:?}",
                     action.event().name()
                 );
-                #[cfg(not(test))]
-                let _ = error;
-                return Err(());
+                return Err(error.into());
             }
         };
         admission.states.loop_ground.invalidate();
@@ -590,7 +598,7 @@ impl NativeCallbacks {
             .await
             .death_items
             .record(action, receipt.into_expiry())?;
-        Ok(true)
+        Ok(())
     }
     pub(in crate::gameplay_transport) fn publish_source_death_action(
         &self,
@@ -921,6 +929,9 @@ impl NativeCallbackState {
                 self.outburst_events.next_due(),
                 self.death_items.next_due(),
                 self.gaz.next_due(),
+                self.ghulosh
+                    .as_ref()
+                    .and_then(ghulosh::GhuloshActivity::next_due),
             ];
             let Some((family, through)) = pending
                 .into_iter()
@@ -1012,6 +1023,11 @@ impl NativeCallbackState {
                 10 => self
                     .gaz
                     .drive_due_through(runtime, room, native, through, now)?,
+                11 => self
+                    .ghulosh
+                    .as_mut()
+                    .ok_or(())?
+                    .advance_book_return(runtime, room),
                 _ => return Err(()),
             }
             let after = match family {
@@ -1025,6 +1041,10 @@ impl NativeCallbackState {
                 7 => self.vortex.next_due(),
                 8 => self.outburst_events.next_due(),
                 10 => self.gaz.next_due(),
+                11 => self
+                    .ghulosh
+                    .as_ref()
+                    .and_then(ghulosh::GhuloshActivity::next_due),
                 _ => return Err(()),
             };
             if after.is_some_and(|due| due <= through) {

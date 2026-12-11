@@ -87,6 +87,295 @@ fn choose(app: &mut App, caption: &str) -> Result {
     Ok(())
 }
 #[test]
+fn world_tile_marker_opens_local_editor_at_clicked_tile_and_rejects_rebinding() -> Result {
+    let (mut app, mut commands, events) = app()?;
+    let tile = TileCoord::new(102, 99);
+    for rebind in [false, true] {
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .request_world_context(tile);
+        app.update();
+        if rebind {
+            app.world_mut()
+                .non_send_mut::<HostOwner>()
+                .play
+                .as_mut()
+                .ok_or("play")?
+                .view
+                .bind_minimap_world("beef");
+        }
+        choose(&mut app, "Add marker on this tile")?;
+        let owner = app.world().non_send::<HostOwner>();
+        assert!(!owner.dialogs.active());
+        let view = &owner.play.as_ref().ok_or("play")?.view;
+        assert_eq!(
+            view.take_minimap_marker_edit(),
+            (!rebind).then_some((102, 99, 7))
+        );
+        assert!(commands.try_recv().is_err());
+        app.update();
+    }
+    let player = player();
+    events.battle_publish(None, Some(player.position.floor), &[player]);
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .request_creature_context(player.entity);
+    app.update();
+    assert!(app.world().non_send::<HostOwner>().dialogs.active());
+    assert!(choose(&mut app, "Add marker on this tile").is_err());
+    Ok(())
+}
+
+fn click_viewport(
+    app: &mut App,
+    tile: TileCoord,
+    button: oteryn_input_actions::MouseButton,
+    modifiers: oteryn_input_actions::Modifiers,
+) -> Result {
+    use oteryn_input_actions::{
+        ButtonState, NormalizedInputEvent, PointerCoordinate, PointerDelta, PointerMotion,
+        PointerPosition,
+    };
+    let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+    let view = owner.play.as_ref().ok_or("play")?.view.scene().view();
+    let [x, y] = view
+        .tile_to_screen(tile)
+        .map(|p| p + view.tile_px() as f32 / 2.);
+    owner.route_input(
+        &[
+            NormalizedInputEvent::PointerMoved {
+                position: PointerPosition::new(
+                    PointerCoordinate::new(x as i32)?,
+                    PointerCoordinate::new(y as i32)?,
+                ),
+                motion: PointerMotion::new(PointerDelta::new(0)?, PointerDelta::new(0)?),
+            },
+            NormalizedInputEvent::MouseButton {
+                button,
+                state: ButtonState::Pressed,
+                modifiers,
+            },
+        ],
+        false,
+    );
+    owner.route_input(
+        &[NormalizedInputEvent::MouseButton {
+            button,
+            state: ButtonState::Released,
+            modifiers,
+        }],
+        false,
+    );
+    Ok(())
+}
+
+#[test]
+fn viewport_marker_uses_visible_floor_projection() -> Result {
+    use oteryn_input_actions::{Modifiers, MouseButton};
+    use oteryn_session::world_map::{MapTile, MapViewHeader, WorldMapViewSnapshot};
+
+    let (mut app, _, _) = app()?;
+    let own = ActorPosition {
+        x: 100,
+        y: 200,
+        floor: 6,
+    };
+    let projected = TileCoord::new(101, 201);
+    let lower = ActorPosition { floor: 7, ..own };
+    let hidden = ActorPosition {
+        x: 102,
+        y: 202,
+        floor: 5,
+    };
+    let foreground = ActorPosition {
+        x: projected.x,
+        y: projected.y,
+        floor: own.floor,
+    };
+    let map_tile = |position| MapTile {
+        position,
+        items: vec![],
+        more: false,
+        ground_speed: 0,
+    };
+    for (tiles, expected) in [
+        (vec![map_tile(lower), map_tile(hidden)], lower),
+        (vec![map_tile(lower), map_tile(foreground)], foreground),
+    ] {
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .play
+            .as_mut()
+            .ok_or("play")?
+            .view
+            .set_live_map(&WorldMapViewSnapshot {
+                header: MapViewHeader {
+                    content_generation: [1; 32],
+                    bundle_digest: [2; 32],
+                    reset_epoch: 1,
+                    origin: own,
+                    first_visible_floor: own.floor,
+                },
+                tiles,
+            })?;
+        click_viewport(&mut app, projected, MouseButton::SECONDARY, Modifiers::NONE)?;
+        app.update();
+        choose(&mut app, "Add marker on this tile")?;
+        let owner = app.world().non_send::<HostOwner>();
+        assert_eq!(
+            owner
+                .play
+                .as_ref()
+                .ok_or("play")?
+                .view
+                .take_minimap_marker_edit(),
+            Some((expected.x, expected.y, expected.floor))
+        );
+        app.update();
+    }
+    Ok(())
+}
+
+#[test]
+fn viewport_marker_stays_reachable_with_classic_attack() -> Result {
+    use crate::combat_input::CombatCommand;
+    use oteryn_input_actions::{Modifier, Modifiers, MouseButton};
+    let (mut app, mut commands, events) = app()?;
+    let creature = WorldSpatialEntity {
+        kind: EntityKind::Creature,
+        ..player()
+    };
+    let tile = TileCoord::new(creature.position.x, creature.position.y);
+    events.battle_publish(None, Some(creature.position.floor), &[creature]);
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        owner.settings.preferences.controls.scheme = crate::play::MouseScheme::Classic;
+        owner.play.as_mut().ok_or("play")?.view =
+            PlayView::new(TileCoord::new(100, 100), 7, &[])?.with_entities(vec![creature])?;
+    }
+    click_viewport(&mut app, tile, MouseButton::SECONDARY, Modifiers::NONE)?;
+    assert!(
+        matches!(commands.try_recv()?, PlayCommand::Combat(CombatCommand::Attack(target)) if target == creature.entity)
+    );
+    for button in [MouseButton::PRIMARY, MouseButton::SECONDARY] {
+        click_viewport(&mut app, tile, button, Modifiers::one(Modifier::Control))?;
+        app.update();
+        choose(&mut app, "Add marker on this tile")?;
+        assert!(commands.try_recv().is_err());
+        app.update();
+    }
+    Ok(())
+}
+
+#[test]
+fn viewport_marker_stays_reachable_with_right_click_corpse_loot() -> Result {
+    marker_with_secondary_loot(false)
+}
+
+#[test]
+fn viewport_marker_stays_reachable_with_secondary_click_loots_nearby() -> Result {
+    marker_with_secondary_loot(true)
+}
+
+fn marker_with_secondary_loot(nearby: bool) -> Result {
+    use oteryn_input_actions::{Modifier, Modifiers, MouseButton};
+    let (mut app, mut commands, events) = app()?;
+    let corpse = WorldSpatialEntity {
+        kind: EntityKind::Corpse,
+        detail: EntityDetail::Object {
+            item_definition_ref: 42,
+            quantity: 1,
+            item_handle: None,
+        },
+        ..player()
+    };
+    let tile = TileCoord::new(corpse.position.x, corpse.position.y);
+    events.bevy_quick_loot_selected(true);
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let preferences = &mut owner.settings.preferences;
+        preferences.gameplay.loot_click = u8::from(!nearby);
+        preferences.gameplay.secondary_click_loots_nearby = nearby;
+        let preferences = preferences.clone();
+        let play = owner.play.as_mut().ok_or("play")?;
+        play.view = PlayView::new(TileCoord::new(100, 100), 7, &[])?.with_entities(vec![corpse])?;
+        play.view.set_preferences(preferences)?;
+    }
+    click_viewport(&mut app, tile, MouseButton::SECONDARY, Modifiers::NONE)?;
+    let PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
+        return Err("expected quick loot".into());
+    };
+    assert_eq!(command.capability, 98);
+    assert_eq!(
+        oteryn_client_ui::quick_loot::decode_quick_loot_request(&command.payload)
+            .map_err(|error| format!("{error:?}"))?
+            .corpse,
+        (!nearby).then_some(corpse.entity.identity)
+    );
+
+    click_viewport(
+        &mut app,
+        tile,
+        MouseButton::SECONDARY,
+        Modifiers::one(Modifier::Control),
+    )?;
+    app.update();
+    choose(&mut app, "Add marker on this tile")?;
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
+fn viewport_marker_is_absent_on_a_quest_marked_tile() -> Result {
+    use oteryn_input_actions::{Modifiers, MouseButton};
+    use oteryn_session::quest_log::QuestMapMark;
+
+    let content: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../content/quests/npc-callbacks/m16-targuna-marker.json"
+    ))?;
+    let mark = &content["callbacks"][0]["map_mark"];
+    let position = &mark["position"];
+    let x = u16::try_from(position["x"].as_u64().ok_or("marker x")?)?;
+    let y = u16::try_from(position["y"].as_u64().ok_or("marker y")?)?;
+    let floor = i8::try_from(
+        position["floor"]
+            .as_i64()
+            .ok_or("marker floor")?
+            .unsigned_abs(),
+    )?;
+    let tile = TileCoord::new(x.into(), y.into());
+    let (mut app, _, events) = app()?;
+    events.bevy_browse_field_supported();
+    let mut state = oteryn_client_runtime::quest_log::QuestState::default();
+    state.log.map_marks = vec![QuestMapMark {
+        x,
+        y,
+        floor,
+        text: mark["text"].as_str().ok_or("marker text")?.into(),
+    }];
+    events.bevy_journal_quest_state(state);
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let play = owner.play.as_mut().ok_or("play")?;
+        play.view = PlayView::new(tile, floor.into(), &[])?;
+        play.view
+            .tick(&play.link)
+            .map_err(|error| format!("{error:?}"))?;
+        assert!(
+            play.view
+                .edit_minimap_marker((tile.x, tile.y, floor.into()), "Local".into(), 0)
+                .is_err()
+        );
+    }
+    click_viewport(&mut app, tile, MouseButton::SECONDARY, Modifiers::NONE)?;
+    app.update();
+    assert!(app.world().non_send::<HostOwner>().dialogs.active());
+    assert!(choose(&mut app, "Add marker on this tile").is_err());
+    choose(&mut app, "Browse Field")?;
+    Ok(())
+}
+
+#[test]
 fn inspect_player_context_requests_equipment_and_opens_window() -> Result {
     let (mut app, mut commands, _) = app()?;
     app.world()
@@ -165,13 +454,13 @@ fn inspect_player_context_rejects_changed_generation() -> Result {
 
 #[test]
 fn party_context_without_look_opens_query_from_actual_choice() -> Result {
-    let (mut app, mut commands, _) = app()?;
+    let (mut app, mut commands, events) = app()?;
     app.world_mut()
         .non_send_mut::<HostOwner>()
         .request_world_context(TileCoord::new(101, 100));
     app.update();
     choose(&mut app, "Party")?;
-    let PlayCommand::Party(command) = commands.try_recv()? else {
+    let Some(command) = events.fixture_party_command(commands.try_recv()?) else {
         return Err("query".into());
     };
     assert_eq!(
@@ -246,7 +535,7 @@ fn combined_party_choice_closes_own_modal_before_exact_invite_and_rejects_stale_
         .request_world_context(TileCoord::new(101, 100));
     app.update();
     choose(&mut app, "Invite to Party")?;
-    let PlayCommand::Party(command) = commands.try_recv()? else {
+    let Some(command) = events.fixture_party_command(commands.try_recv()?) else {
         return Err("invite".into());
     };
     assert_eq!(
@@ -281,9 +570,11 @@ fn combined_menu_preserves_base_look_and_real_name_and_old_choices_cannot_replac
                 report: None,
                 trade: None,
                 browse: None,
+                marker: None,
                 npc: None,
                 player: Some("Visible player".into()),
                 attack: None,
+                follow: None,
             },
         );
     }

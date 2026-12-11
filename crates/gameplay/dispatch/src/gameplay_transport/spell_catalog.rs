@@ -96,6 +96,15 @@ pub(super) fn catalog_with_visibility(
                 && (!spell.premium || state.hunting_premium_current(now_micros)),
             cooldown_groups,
             rune_item,
+            needs_direction: if !include_other_vocations && rune_item.is_none() {
+                spell
+                    .authored
+                    .as_ref()
+                    .map(|profile| profile.header.targeting.needs_direction)
+            } else {
+                None
+            },
+            target_or_direction: (!include_other_vocations).then_some(spell.target_or_direction),
         });
     }
     Some(entries)
@@ -120,8 +129,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // This is a required join domain. Share one bounded retry budget across
         // its durable reads; only a busy holder is transient, never a bad fence.
         let retry = super::AdmissionRetryBudget::for_command(self.root);
-        let refusal = |error| match error {
-            crate::durability::DurabilityError::RootUnavailable => {
+        let refusal = |error: crate::durability::DurabilityError| match error {
+            error if error.is_holder_unavailable() => {
                 super::connection::AdmissionRefusal::Unavailable
             }
             _ => super::connection::AdmissionRefusal::Rejected,
@@ -192,12 +201,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 pub(super) async fn observe<A: super::connection::FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
-    session: GameSessionId,
+    admitted: &super::connection::AdmittedSession,
 ) -> Option<Vec<u8>> {
-    wire::encode_catalog(&authority.observe_spell_catalog(actor, session).await?).ok()
+    let entries = authority
+        .observe_spell_catalog(actor, admitted.game_session_id)
+        .await?;
+    let selected = admitted.continuity.selected_capabilities;
+    wire::encode_catalog_for_session(
+        &entries,
+        selected.contains(wire::CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1),
+        selected.contains(wire::CAPABILITY_ACTOR_SPELL_CATALOG_TARGET_OR_DIRECTION_V1),
+    )
+    .ok()
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod display_name_tests {
     use super::*;
     use crate::spell::{Execution, SpellDefinition};

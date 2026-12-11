@@ -1,0 +1,82 @@
+[
+  {
+    "code": "ADM_UNKNOWN_OPERATION",
+    "message": "Operation disabled, or envelope is for a different operation, version or execution mode.",
+    "retryable": false
+  },
+  {
+    "code": "ADM_INVALID_PARAMS",
+    "message": "Closed parameters or signed target are malformed.",
+    "retryable": false
+  },
+  {
+    "code": "ADM_LIMIT_EXCEEDED",
+    "message": "Requested quantity or backpack projection exceeds the v1 bound.",
+    "retryable": false
+  },
+  {
+    "code": "ADM_FORBIDDEN",
+    "message": "Requester lacks the operation permission.",
+    "retryable": false
+  },
+  {
+    "code": "ADM_RISK_CLASS_MISMATCH",
+    "message": "Confiscation requires R4.",
+    "retryable": false
+  },
+  {
+    "code": "ADM_CONTROL_MISSING",
+    "message": "Case controls or current requester step-up are missing.",
+    "retryable": false
+  },
+  {
+    "code": "ADM_EXPIRED",
+    "message": "Request is outside its signed window.",
+    "retryable": false
+  },
+  {
+    "code": "ADM_TARGET_NOT_FOUND",
+    "message": "Character is unavailable to the signed account and world.",
+    "retryable": false
+  },
+  {
+    "code": "ADM_PRECONDITION_FAILED",
+    "message": "Character session or admission authority disallows offline preview.",
+    "retryable": false
+  },
+  {
+    "code": "ADM_PREVIEW_STALE",
+    "message": "Inventory or custody revision changed.",
+    "retryable": false
+  },
+  {
+    "code": "INVALID_ITEM_DEFINITION",
+    "message": "Requested definition identity differs from Game state.",
+    "retryable": false
+  },
+  {
+    "code": "PROVENANCE_UNVERIFIED",
+    "message": "Requested mint transaction differs from Game state.",
+    "retryable": false
+  },
+  {
+    "code": "ITEM_CUSTODY_MISMATCH",
+    "message": "Item is outside admitted custody, has contents, or the quantity is not the whole stack.",
+    "retryable": false
+  },
+  {
+    "code": "ITEM_HELD_IN_ESCROW",
+    "message": "The selected item is in Bazaar custody.",
+    "retryable": false
+  },
+  {
+    "code": "CORRECTION_ALREADY_APPLIED",
+    "message": "The correction line is already bound to a Game effect.",
+    "retryable": false
+  },
+  {
+    "code": "ADM_IDEMPOTENCY_CONFLICT",
+    "message": "The operation ID is already bound to a different intent.",
+    "retryable": false
+  }
+]

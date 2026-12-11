@@ -4,7 +4,9 @@ use tokio::io::AsyncWriteExt;
 use super::house_wrap_fixtures::{wrap_bundle};
 
 use super::fixture::{Harness, debug, id, run};
-use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+use super::house_transfer_fixtures::{
+    RecoverySource, prepare_owned_session, assert_on_house_entry_threshold,
+};
 use super::{Dependencies, TestResult};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::house_scope_handoff::{
@@ -29,17 +31,58 @@ use oteryn_protocol_oteryn::{
 const HOUSE: &str = "oteryn:content.house.admiral_s_avenue_1";
 const POSITION: [i32; 3] = [32310, 32804, 7];
 
+#[derive(Clone, Copy)]
+enum WrapFault {
+    None,
+    CommitRollback,
+    CommitAckLost,
+    CommittedBeforeAclEdit,
+    PreflightRead,
+    ContendedReceipt,
+    DispenserLostAck,
+}
+
 #[test]
 fn house_wrap_dispatch_postgres_roundtrip_replay_and_refusal() -> TestResult {
-    run_wrap_case(false)
+    run_wrap_case(false, false, WrapFault::None)
 }
 
 #[test]
 fn cach1_snowman_counts_each_fresh_unwrap() -> TestResult {
-    run_wrap_case(true)
+    run_wrap_case(true, false, WrapFault::None)
 }
 
-fn run_wrap_case(snowman: bool) -> TestResult {
+#[test]
+fn house_wrap_catalogue_matches_clicked_handle_postgres() -> TestResult {
+    run_wrap_case(false, true, WrapFault::None)
+}
+
+#[test]
+fn house_wrap_commit_rollback_returns_refusal_and_allows_next_wrap() -> TestResult {
+    run_wrap_case(false, false, WrapFault::CommitRollback)
+}
+
+#[test]
+fn house_wrap_unreadable_kit_target_sequences_refusal_postgres() -> TestResult {
+    run_wrap_case(false, false, WrapFault::PreflightRead)
+}
+
+#[test]
+fn house_wrap_lost_ack_and_unreadable_receipt_settles_on_resume_postgres() -> TestResult {
+    run_wrap_case(false, false, WrapFault::CommitAckLost)
+}
+
+#[test]
+fn house_wrap_committed_before_acl_edit_replays_on_resume_postgres() -> TestResult {
+    run_wrap_case(false, false, WrapFault::CommittedBeforeAclEdit)
+}
+
+#[test]
+fn house_wrap_receipt_waits_for_brief_admission_lock_and_keeps_socket_postgres() -> TestResult {
+    run_wrap_case(false, false, WrapFault::ContendedReceipt)
+}
+
+fn run_wrap_case(snowman: bool, handles: bool, fault: WrapFault) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -50,7 +93,7 @@ fn run_wrap_case(snowman: bool) -> TestResult {
                 let started = std::time::Instant::now();
                 let h =
                     Harness::create_with_admission_seed(admin, "house_wrap", true, false).await?;
-                let result = scenario(&h, false, snowman, false).await;
+                let result = scenario(&h, false, snowman, false, handles, fault).await;
                 h.cleanup().await?;
                 result?;
                 println!(
@@ -73,13 +116,22 @@ fn srx1_house_cask_charge_checkpoint_exhaustion_and_replay_postgres()->TestResul
         run(async |admin|{
             let started=std::time::Instant::now();
             let h=Harness::create_with_admission_seed(admin,"srx1_house_cask",true,false).await?;
-            let result=scenario(&h,true,false,false).await;
+            let result=scenario(&h,true,false,false,false,WrapFault::None).await;
             h.cleanup().await?;result?;
             eprintln!("SRX1_PG House cask checkpoint/exhaustion/replay elapsed={:?}",started.elapsed());
             Ok(())
         }).map_err(|error|error.to_string())
     })?.join().map_err(|_|"House cask PG thread panicked")??;
     Ok(())
+}
+
+pub(super) fn dispenser_lost_ack_scenario() -> TestResult {
+    run(async |admin| {
+        let h=Harness::create_with_admission_seed(admin,"dispenser_lost_ack",true,false).await?;
+        let result=scenario(&h,true,false,false,false,WrapFault::DispenserLostAck).await;
+        h.cleanup().await?;
+        result
+    })
 }
 
 #[test]
@@ -90,17 +142,44 @@ fn house_store_refuses_ordinary_items_before_platform_debit() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("house-store-capacity", || {
         run(async |admin| {
             let harness = Harness::create_with_admission_seed(admin, "house_store", true, false).await?;
-            let result = scenario(&harness, false, false, true).await;
+            let result = scenario(&harness, false, false, true, false, WrapFault::None).await;
             harness.cleanup().await?;
             result
         })
     })
 }
 
-async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool) -> TestResult {
+async fn scenario(
+    h: &Harness,
+    cask: bool,
+    snowman: bool,
+    store: bool,
+    handles: bool,
+    fault: WrapFault,
+) -> TestResult {
     super::reset();
     let evidence = RecoverySource::start(h).await?;
-    prepare_owned_session(h).await?;
+    if handles {
+        use crate::foundation::admission_authority_publication::{
+            AdmissionAuthorityGuardKeyV1, AdmissionAuthorityPublicationV1,
+        };
+
+        let now = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(&h.pool)
+            .await?;
+        let mut runtime = super::fresh_fixture::fresh::Source::new(now)?;
+        runtime
+            .rows
+            .retain(|row| matches!(row.key, AdmissionAuthorityGuardKeyV1::Runtime(_)));
+        h.root
+            .publish_runtime_readiness(
+                &h.node,
+                &AdmissionAuthorityPublicationV1::prepare(&runtime, now).map_err(debug)?,
+            )
+            .await.map_err(debug)?;
+    } else {
+        prepare_owned_session(h).await?;
+    }
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -108,29 +187,74 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool) -> TestResult {
         .await
         .map_err(debug)?;
     let base = Dependencies::new()?;
-    let world = wrap_bundle(base.admitted.world_id, base.admitted.channel_id)?;
-    let cells = world
-        .movement_cells(base.room.movement_cells())
-        .map_err(debug)?;
-    let (controller, _) = crate::content::native_gameplay::test_support::activated_with_loot_tables(
-        base.admitted.world_id,
-        None,
+    let reconnects = matches!(
+        fault,
+        WrapFault::CommitAckLost
+            | WrapFault::CommittedBeforeAclEdit
+            | WrapFault::PreflightRead
+            | WrapFault::DispenserLostAck
     );
+    let world = if handles || reconnects {
+        super::house_wrap_fixtures::walkable_house_bundle(
+            base.admitted.world_id,
+            base.admitted.channel_id,
+        )?
+    } else {
+        wrap_bundle(base.admitted.world_id, base.admitted.channel_id)?
+    };
+    let (controller, native_pin) =
+        crate::content::native_gameplay::test_support::activated_with_loot_tables(
+            base.admitted.world_id,
+            None,
+        );
     let active = controller.active().ok_or("active content")?;
+    let room = if reconnects {
+        native_pin.qualified_room().clone()
+    } else {
+        base.room
+    };
+    let cells = world.movement_cells(room.movement_cells()).map_err(debug)?;
+    if handles || reconnects {
+        super::tutorial_vitals_fixture::publish_native_activation(h, &native_pin).await?;
+    }
+    if handles {
+        super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+        super::tutorial_vitals_fixture::native_asset_revisions(h, active).await?;
+    }
+    if reconnects {
+        // The House placement read needs the existing equipment owner even when empty.
+        sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING")
+            .bind(id(41).as_slice()).execute(&h.pool).await?;
+    }
+    let (client_digest, frame_digest) = if reconnects {
+        (
+            native_pin.identity().client_artifact_digest(),
+            native_pin.frame_binding().digest(),
+        )
+    } else {
+        ([2; 32], [3; 32])
+    };
     let pin = ChannelContentPin::from_activation(
         base.admitted.world_id,
         1,
         active.identity().server_artifact_digest(),
-        [2; 32],
-        [3; 32],
+        client_digest,
+        frame_digest,
         [4; 32],
         (32309, 32805, 7),
     );
-    let deps = Dependencies::with_content(pin, base.room, base.spells)?;
+    let deps = Dependencies::with_content(pin, room, base.spells)?;
     let mut owner = deps.owner(h, &authority);
     owner.movement_cells = (&cells).into();
     owner.evidence = &evidence.evidence;
     owner.active_generation = Some(active);
+    if handles {
+        // This fixture has a House session and no offline-training progression policy.
+        std::sync::Arc::get_mut(&mut owner.states)
+            .ok_or("isolated House fixture state")?
+            .training
+            .config = None;
+    }
     // This fixture boots the bounded command set it will carry through the real handoff.
     const OFFERS: &[crate::gameplay_transport::capabilities::OfferedCapability] = &[
         crate::gameplay_transport::capabilities::OfferedCapability {
@@ -159,16 +283,27 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool) -> TestResult {
             requires: &[4, 6],
         },
     ];
+    let (required, offers): (&[u32], &[_]) = if handles || cask {
+        (
+            &[11, 18, 30],
+            crate::gameplay_transport::world_required_capabilities::offered_for_scope(
+                true,
+                Some(active),
+            ),
+        )
+    } else {
+        (&[], OFFERS)
+    };
     owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
-        &[],
+        required,
         crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id),
         1,
         "policy-1",
-        crate::gameplay_transport::store::with_store_offer(OFFERS, store),
+        crate::gameplay_transport::store::with_store_offer(offers, store),
     ).map_err(debug)?;
 
-    deps.initialize(&owner).await;
-    {
+    if !handles {
+        deps.initialize(&owner).await;
         let mut runtime = owner.runtime.lock().await;
         runtime
             .initialize_pinned_test_position(
@@ -226,23 +361,28 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool) -> TestResult {
         ))));
         Some(ledger)
     } else { None };
-    let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
-        .current_session_at(deps.admitted.game_session_id)
-        .await?;
-    let mut admitted = deps.admitted;
-    admitted.first_entry = FirstEntryOutcome::Positioned;
-    admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
-    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        owner.offered_capabilities(),
-        if store {
-            &[4, 6, 49, 86, 154, 207, 508]
-        } else if cask {
-            &[4, 6, 15, 49, 86, 207]
-        } else {
-            &[4, 6, 49, 86, 207, 508]
-        },
-    )
-    .ok_or("wrap offer")?;
+    let mut admitted = if handles {
+        admit_catalogue_client(&owner).await?
+    } else {
+        let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(deps.admitted.game_session_id)
+            .await?;
+        let mut admitted = deps.admitted;
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            if store {
+                &[4, 6, 49, 86, 154, 207, 508]
+            } else if cask {
+                &[4, 6, 11, 15, 18, 30, 49, 86, 207]
+            } else {
+                &[4, 6, 49, 86, 207, 508]
+            },
+        )
+        .ok_or("wrap offer")?;
+        admitted
+    };
     let request = wire::Request {
         action: wire::Action::Wrap,
         item: id(71),
@@ -250,13 +390,22 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool) -> TestResult {
         acl_revision: 1,
         position: POSITION,
     };
-    assert_eq!(
-        exchange(&owner, &mut admitted, 1, request).await?,
-        (
-            CommandStatus::Rejected,
-            wire::Reply::Refused(wire::Refusal::NotInHouse)
-        )
-    );
+    if handles {
+        let (status, refusal, _) = furniture_query(&owner, &mut admitted, 1, 0).await?;
+        assert_eq!(status, CommandStatus::Rejected);
+        assert_eq!(
+            wire::Reply::decode(&refusal),
+            Some(wire::Reply::Refused(wire::Refusal::NotInHouse))
+        );
+    } else {
+        assert_eq!(
+            exchange(&owner, &mut admitted, 1, request).await?,
+            (
+                CommandStatus::Rejected,
+                wire::Reply::Refused(wire::Refusal::NotInHouse)
+            )
+        );
+    }
     let mut body = vec![8, 1, 18, HOUSE.len() as u8];
     body.extend(HOUSE.as_bytes());
     let (inside, _) = owner
@@ -286,10 +435,15 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool) -> TestResult {
     ).map_err(debug)?;
     assert!(owner.root.staff_live_status(owner.character, owner.holder, stale).await.is_err());
 
-    if cask {return house_cask(&owner,h,admitted).await;}
+    if cask {return house_cask(&owner,h,admitted,matches!(fault,WrapFault::DispenserLostAck)).await;}
+    if reconnects {
+        assert_on_house_entry_threshold(&owner, admitted).await?;
+    }
 
-    // Seed placed furniture and a backpack, then restore every constraint before commands.
-    super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    // Seed placed furniture and restore every constraint before commands.
+    if !handles {
+        super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    }
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *tx)
@@ -298,22 +452,23 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool) -> TestResult {
         .bind(id(71).as_slice()).bind(id(42).as_slice())
         .bind(if snowman { "oteryn:item.tibia.i10208" } else { "oteryn:item.tibia.i6355" })
         .bind(id(73).as_slice()).execute(&mut *tx).await?;
-    let position: Vec<u8> = POSITION.iter().flat_map(|v| v.to_be_bytes()).collect();
+    let location: Vec<u8> = POSITION.iter().flat_map(|v| v.to_be_bytes()).collect();
     sqlx::query(
         "INSERT INTO game_house_tiles VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING",
     )
     .bind(id(42).as_slice())
     .bind(HOUSE)
-    .bind(&position)
+    .bind(&location)
     .execute(&mut *tx)
     .await?;
     sqlx::query("INSERT INTO game_item_house_interior_locations VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,1,encode($5,'hex')::uuid)")
-        .bind(id(71).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(&position).bind(id(74).as_slice()).execute(&mut *tx).await?;
+        .bind(id(71).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(&location).bind(id(74).as_slice()).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_item_house_reclaim_provenance(item_instance_id,world_id,house_key,reclaim_subject_character_id,placement_transaction_id,provenance_revision) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($5,'hex')::uuid,1)")
         .bind(id(71).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(id(41).as_slice()).bind(id(74).as_slice()).execute(&mut *tx).await?;
     // This donor wrap target has no XML name. The panel must still advertise
     // the real festive table using its current, source-qualified display name.
-    let mut festive_position=POSITION;festive_position[0]+=1;
+    let mut festive_position = POSITION;
+    festive_position[0] += 1;
     let festive_position:Vec<u8>=festive_position.iter().flat_map(|v|v.to_be_bytes()).collect();
     sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item','oteryn:item.tibia.i30231','definition-r1',1,1,encode($3,'hex')::uuid)")
         .bind(id(75).as_slice()).bind(id(42).as_slice()).bind(id(76).as_slice()).execute(&mut *tx).await?;
@@ -325,8 +480,79 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool) -> TestResult {
         .bind(id(75).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(id(41).as_slice()).bind(id(77).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
     admitted.continuity.next_command_id = 1;
+    if handles {
+        return catalogue_handles(&owner, h, admitted, request).await;
+    }
     if snowman {
         return snowman_unwraps(&owner, h, &mut admitted, request).await;
+    }
+    if matches!(fault, WrapFault::PreflightRead) {
+        // Only the kit-target preflight reads this relation for this command.
+        sqlx::query("ALTER TABLE game_house_furniture_kit_origins RENAME TO unavailable_kit_origins")
+            .execute(&h.pool)
+            .await?;
+        let refused = Box::pin(exchange(&owner, &mut admitted, 1, request)).await;
+        sqlx::query("ALTER TABLE unavailable_kit_origins RENAME TO game_house_furniture_kit_origins")
+            .execute(&h.pool)
+            .await?;
+        assert_custody(h, "oteryn:item.tibia.i6355", true).await?;
+        assert_eq!(
+            refused?,
+            (CommandStatus::Rejected, wire::Reply::Refused(wire::Refusal::Stale))
+        );
+        assert_eq!(admitted.continuity.next_command_id, 2);
+        assert!(owner.states.command_ingress.resumable(&admitted));
+        assert_eq!(
+            Box::pin(exchange(&owner, &mut admitted, 1, request)).await?,
+            (CommandStatus::DuplicateReplay, wire::Reply::Refused(wire::Refusal::Stale))
+        );
+        assert_eq!(
+            Box::pin(exchange(&owner, &mut admitted, 2, request)).await?,
+            (CommandStatus::Accepted, wire::Reply::Committed(2))
+        );
+        return assert_custody(h, "oteryn:item.tibia.i6371", false).await;
+    }
+    if reconnects {
+        return Box::pin(resume_lost_wrap(h, &owner, admitted, request, fault)).await;
+    }
+    if matches!(fault, WrapFault::ContendedReceipt) {
+        return Box::pin(wrap_while_receipt_contended(h, &owner, admitted, request)).await;
+    }
+    if matches!(fault, WrapFault::CommitRollback) {
+        sqlx::raw_sql(
+            "CREATE SEQUENCE wrap_commit_attempt;
+             CREATE FUNCTION wrap_timeout_at_commit() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN
+                PERFORM nextval('wrap_commit_attempt');
+                RAISE EXCEPTION 'transaction timeout' USING ERRCODE = '25P04';
+             END $$;
+             CREATE CONSTRAINT TRIGGER wrap_timeout_at_commit
+             AFTER INSERT ON game_house_furniture_wrap_receipts DEFERRABLE INITIALLY DEFERRED
+             FOR EACH ROW EXECUTE FUNCTION wrap_timeout_at_commit();",
+        )
+        .execute(&h.pool)
+        .await?;
+        let refused = exchange(&owner, &mut admitted, 1, request).await;
+        sqlx::query("DROP TRIGGER wrap_timeout_at_commit ON game_house_furniture_wrap_receipts")
+            .execute(&h.pool)
+            .await?;
+        assert!(
+            sqlx::query_scalar::<_, bool>("SELECT is_called FROM wrap_commit_attempt")
+                .fetch_one(&h.pool)
+                .await?,
+            "the deferred trigger must reach COMMIT"
+        );
+        assert_custody(h, "oteryn:item.tibia.i6355", true).await?;
+        assert_eq!(
+            refused?,
+            (CommandStatus::Rejected, wire::Reply::Refused(wire::Refusal::Stale))
+        );
+        assert!(owner.states.command_ingress.resumable(&admitted));
+        assert_eq!(
+            exchange(&owner, &mut admitted, 2, request).await?,
+            (CommandStatus::Accepted, wire::Reply::Committed(2))
+        );
+        return assert_custody(h, "oteryn:item.tibia.i6371", false).await;
     }
     assert_eq!(
         exchange_checked(&owner, &mut admitted, 1, request, true).await?,
@@ -334,7 +560,7 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool) -> TestResult {
     );
     assert_custody(h, "oteryn:item.tibia.i6371", false).await?;
     let query_command = admitted.continuity.next_command_id;
-    let (status, catalogue) = furniture_query(&owner, &mut admitted, query_command, 0).await?;
+    let (status, catalogue, _) = furniture_query(&owner, &mut admitted, query_command, 0).await?;
     assert_eq!(status, CommandStatus::Accepted);
     assert_eq!(catalogue.first(), Some(&7), "native furniture catalogue must be served by the real House owner");
     let catalogue=wire::Catalogue::decode(&catalogue).ok_or("native catalogue codec")?;
@@ -440,6 +666,327 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool) -> TestResult {
     Ok(())
 }
 
+async fn admit_catalogue_client(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+) -> TestResult<AdmittedSession> {
+    use crate::foundation::{AuthenticatedTransportRefV1, GameSessionId};
+    use crate::gameplay_transport::connection::{ConnectionIdentifiers, admit_frame};
+    use oteryn_protocol_oteryn::{
+        ClientBootstrapValue, decode_server_accepted, encode_client_bootstrap,
+    };
+
+    struct FreshIds;
+    impl ConnectionIdentifiers for FreshIds {
+        fn game_session_id(&self) -> Option<GameSessionId> {
+            GameSessionId::decode(&id(90)).ok()
+        }
+
+        fn transport_ref(&self) -> Option<AuthenticatedTransportRefV1> {
+            AuthenticatedTransportRefV1::decode(&[90; 16]).ok()
+        }
+    }
+
+    let token = RecoverySource::fresh_token(90)?;
+    let frame = encode_client_bootstrap(&ClientBootstrapValue {
+        schema_revision: 1,
+        character_id: CharacterId::decode(&id(41)).map_err(debug)?,
+        admission_material: token.as_bytes(),
+        client_build_id: "house-wrap-click",
+        supported_capabilities: &[
+            4,
+            6,
+            11,
+            15,
+            18,
+            30,
+            49,
+            86,
+            207,
+            wire::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1,
+        ],
+    })?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let admitted = admit_frame(&mut server, &frame, owner, &FreshIds)
+        .await
+        .map_err(|error| format!("catalogue client admission: {error:?}"))?;
+    assert!(
+        matches!(admitted.first_entry, FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled),
+        "catalogue client must be playable after bootstrap: {:?}",
+        admitted.first_entry
+    );
+    let bytes = super::item_look_fixtures::read_frame(&mut client).await?;
+    let envelope = decode_wire_envelope(&bytes)?;
+    assert_eq!(envelope.message_type(), MessageType::ServerAccepted);
+    assert!(
+        decode_server_accepted(envelope.payload())?
+            .selected_capabilities
+            .contains(&wire::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1)
+    );
+    Ok(admitted)
+}
+
+async fn catalogue_handles(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    admitted: AdmittedSession,
+    wrap: wire::Request,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_map::{self, MapOrigin};
+
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let exercise = async move {
+        send_wrap_command(&mut client, admitted, 1, &[3, 0, 0]).await?;
+        let mut clicked = None;
+        let catalogue = loop {
+            let bytes = super::item_look_fixtures::read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&bytes)?;
+            if envelope.message_type() == MessageType::SnapshotChunk {
+                for domain in oteryn_protocol_oteryn::decode_snapshot_chunk(envelope.payload())?.1 {
+                    if domain.domain_id == world_map::STATE_DOMAIN_WORLD_MAP_VIEW {
+                        let map =
+                            world_map::decode_world_map_snapshot(domain.payload).map_err(debug)?;
+                        clicked = map
+                            .tiles
+                            .iter()
+                            .find(|tile| {
+                                [
+                                    tile.position.x,
+                                    tile.position.y,
+                                    i32::from(tile.position.floor),
+                                ] == POSITION
+                            })
+                            .and_then(|tile| {
+                                tile.items.iter().find_map(|item| match item.origin {
+                                    MapOrigin::Handle(handle) => Some(handle),
+                                    _ => None,
+                                })
+                            });
+                    }
+                }
+            }
+            if envelope.message_type() == MessageType::CommandResult {
+                let result = decode_command_result(envelope.payload())?;
+                assert_eq!(result.command_id, 1);
+                assert_eq!(result.status, CommandStatus::Accepted);
+                break wire::Catalogue::decode_with_handles(result.payload)
+                    .ok_or("negotiated catalogue")?;
+            }
+        };
+        let (catalogue, handles) = catalogue;
+        let clicked = clicked.ok_or("clickable oven in map view")?;
+        let index = handles
+            .iter()
+            .position(|handle| *handle == Some(clicked))
+            .ok_or("clicked oven in catalogue")?;
+        let selected = catalogue.request(index).ok_or("selected oven")?;
+        assert_eq!(
+            (selected.item, selected.expected_revision, selected.action),
+            (wrap.item, wrap.expected_revision, wrap.action)
+        );
+
+        // Change only the current tile, retaining the selected instance, revision,
+        // House and ACL. Keep the same connection and its projected handle.
+        let far = [32312_i32, POSITION[1], POSITION[2]];
+        assert!(far[0].abs_diff(catalogue.position[0]) > 1);
+        relocate_furniture(h, wrap.item, far).await?;
+
+        let click = selected.encode_with_handle(clicked);
+        send_wrap_command(&mut client, admitted, 2, &click).await?;
+        assert_eq!(
+            read_wrap_result(&mut client, 2).await?,
+            (
+                CommandStatus::Rejected,
+                wire::Reply::Refused(wire::Refusal::Blocked)
+            ),
+            "the clicked item moved outside the player's reach"
+        );
+        assert_custody(h, "oteryn:item.tibia.i6355", true).await?;
+        let receipts: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM game_house_furniture_wrap_receipts")
+                .fetch_one(&h.pool)
+                .await?;
+        assert_eq!(receipts, 0);
+
+        relocate_furniture(h, wrap.item, POSITION).await?;
+        let foreign = catalogue
+            .entries
+            .iter()
+            .position(|entry| entry.item == id(75))
+            .and_then(|index| handles[index])
+            .ok_or("other projected item")?;
+        send_wrap_command(
+            &mut client,
+            admitted,
+            3,
+            &selected.encode_with_handle(foreign),
+        )
+        .await?;
+        assert_eq!(
+            read_wrap_result(&mut client, 3).await?,
+            (
+                CommandStatus::Rejected,
+                wire::Reply::Refused(wire::Refusal::Stale)
+            )
+        );
+        send_wrap_command(&mut client, admitted, 4, &click).await?;
+        assert_eq!(
+            read_wrap_result(&mut client, 4).await?,
+            (CommandStatus::Accepted, wire::Reply::Committed(2))
+        );
+        client.shutdown().await?;
+        assert_custody(h, "oteryn:item.tibia.i6371", false).await?;
+        println!("PG_MARKER negotiated 737 refused a clicked item moved out of reach");
+        Ok::<(), Box<dyn std::error::Error>>(())
+    };
+    let (_, result) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        tokio::join!(
+            serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+            exercise
+        )
+    })
+    .await?;
+    result
+}
+
+async fn relocate_furniture(h: &Harness, item: [u8; 16], position: [i32; 3]) -> TestResult {
+    let position: Vec<u8> = position
+        .iter()
+        .flat_map(|coordinate| coordinate.to_be_bytes())
+        .collect();
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_house_tiles VALUES(encode($1,'hex')::uuid,$2,$3) ON CONFLICT DO NOTHING",
+    )
+    .bind(id(42).as_slice())
+    .bind(HOUSE)
+    .bind(&position)
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(
+        sqlx::query("UPDATE game_item_house_interior_locations SET spatial_position=$1 WHERE item_instance_id=encode($2,'hex')::uuid")
+            .bind(&position).bind(item.as_slice()).execute(&mut *tx).await?.rows_affected(),
+        1
+    );
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn send_wrap_command(
+    client: &mut tokio::io::DuplexStream,
+    admitted: AdmittedSession,
+    command_id: u64,
+    payload: &[u8],
+) -> TestResult {
+    let frame = encode_client_command(
+        admitted.continuity.connection_generation,
+        &ClientCommandValue {
+            command_id,
+            command_type: wire::COMMAND_WRAP,
+            payload,
+        },
+    )?;
+    crate::gameplay_transport::tcp_tls::write_frame(client, &frame).await?;
+    Ok(())
+}
+
+async fn read_wrap_result(
+    client: &mut tokio::io::DuplexStream,
+    command: u64,
+) -> TestResult<(CommandStatus, wire::Reply)> {
+    let (status, payload) = read_command_result(client, command).await?;
+    Ok((status, wire::Reply::decode(&payload).ok_or("wrap reply")?))
+}
+
+async fn read_command_result(
+    client: &mut tokio::io::DuplexStream,
+    command: u64,
+) -> TestResult<(CommandStatus, Vec<u8>)> {
+    loop {
+        let bytes = super::item_look_fixtures::read_frame(client).await?;
+        let envelope = decode_wire_envelope(&bytes)?;
+        if envelope.message_type() == MessageType::CommandResult {
+            let result = decode_command_result(envelope.payload())?;
+            assert_eq!(result.command_id, command);
+            return Ok((result.status, result.payload.to_vec()));
+        }
+    }
+}
+
+async fn wrap_while_receipt_contended(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    request: wire::Request,
+) -> TestResult {
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async {
+        let end = Box::pin(serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS)).await;
+        drop(server);
+        end
+    };
+    let driving = async {
+        // Mark first House input before taking a lock also used by that guard.
+        send_wrap_command(&mut client, admitted, 1, &[]).await?;
+        assert_eq!(
+            read_command_result(&mut client, 1).await?,
+            (CommandStatus::Rejected, Vec::new())
+        );
+
+        let mut blocker = h.pool.begin().await?;
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *blocker)
+            .await?;
+        sqlx::query("LOCK TABLE game_durability_admission_lifecycle_receipts IN ROW SHARE MODE")
+            .execute(&mut *blocker)
+            .await?;
+        send_wrap_command(&mut client, admitted, 2, &request.encode()).await?;
+        tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, async {
+            loop {
+                let blocked: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted
+                     AND relation='game_durability_admission_lifecycle_receipts'::regclass
+                     AND mode='ExclusiveLock' AND $1=ANY(pg_blocking_pids(pid)))",
+                )
+                .bind(pid)
+                .fetch_one(&h.pool)
+                .await?;
+                if blocked {
+                    break Ok::<_, sqlx::Error>(());
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .map_err(|_| "wrap receipt never waited for the admission lock")??;
+        blocker.rollback().await?;
+
+        assert_eq!(
+            read_wrap_result(&mut client, 2).await?,
+            (CommandStatus::Accepted, wire::Reply::Committed(2))
+        );
+        send_wrap_command(&mut client, admitted, 3, &[]).await?;
+        assert_eq!(
+            read_command_result(&mut client, 3).await?,
+            (CommandStatus::Rejected, Vec::new())
+        );
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (end, result) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        tokio::join!(serving, driving)
+    })
+    .await?;
+    result?;
+    let ConnectionEnd::AdmittedThenDisconnected(ended) = end else {
+        return Err(format!("House wrap ended with {end:?}").into());
+    };
+    assert_eq!(ended.continuity.next_command_id, 4);
+    assert_custody(h, "oteryn:item.tibia.i6371", false).await
+}
+
 async fn snowman_unwraps(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,
@@ -481,6 +1028,39 @@ async fn snowman_unwraps(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(grant.as_ref().map(|(_, event, _)| event.as_slice()), Some(receipt.as_slice()));
+
+    let wrap = wire::Request { expected_revision: 5, ..wrap };
+    assert_eq!(exchange(owner, admitted, 6, wrap).await?.1, wire::Reply::Committed(6));
+    use crate::content::{CollisionClass, LogicalCell};
+    use crate::foundation::{LocalPosition, MovementFacing};
+    let actor = admitted.runtime_actor.ok_or("House actor")?;
+    let [x, y, z] = unwrap.position;
+    let cells = owner.movement_cells();
+    assert_eq!(
+        cells.index().lookup(cells.scope(), LogicalCell { x, y, z }),
+        Ok(CollisionClass::Walkable),
+    );
+    let state = {
+        let mut runtime = owner.runtime.lock().await;
+        let before = runtime.read_house_movement(actor, admitted.game_session_id).map_err(debug)?;
+        let after = runtime.compare_move_house(
+            &before,
+            LocalPosition { x, y, floor: z.try_into()? },
+            MovementFacing::East,
+        ).map_err(debug)?;
+        after.state().clone()
+    };
+    assert_eq!(
+        [state.position.x, state.position.y, i32::from(state.position.floor)],
+        unwrap.position
+    );
+    let on_actor = wire::Request { expected_revision: 6, ..unwrap };
+    assert_eq!(
+        exchange(owner, admitted, 7, on_actor).await?.1,
+        wire::Reply::Refused(wire::Refusal::Blocked),
+        "solid furniture must not be unwrapped under the House actor"
+    );
+    assert_custody(h, "oteryn:item.tibia.i23398", false).await?;
     Ok(())
 }
 
@@ -499,6 +1079,146 @@ async fn assert_custody(h: &Harness, key: &str, house: bool) -> TestResult {
     );
     Ok(())
 }
+async fn resume_lost_wrap(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    request: wire::Request,
+    fault: WrapFault,
+) -> TestResult {
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::connection::ControlLossResult;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    let command = admitted.continuity.next_command_id;
+    let reference = CommandRef::new(
+        admitted.game_session_id,
+        CommandId::new(command).map_err(debug)?,
+    );
+    let committed = matches!(fault, WrapFault::CommittedBeforeAclEdit);
+    let result = if committed {
+        let (result, stalled) =
+            crate::durability::house_wrap::with_house_wrap_stalled_commit_response(Box::pin(
+                exchange(owner, &mut admitted, command, request),
+            ))
+            .await;
+        assert!(stalled, "the wrap must commit before losing its response");
+        result
+    } else {
+        let armed = Arc::new(AtomicBool::new(true));
+        let result = crate::durability::house_wrap::with_house_wrap_commit_transport_loss(
+            Arc::clone(&armed),
+            Box::pin(exchange(owner, &mut admitted, command, request)),
+        )
+        .await;
+        assert!(!armed.load(Ordering::Acquire), "the wrap must reach COMMIT");
+        result
+    };
+    let error = result.expect_err("a failed wrap must withhold the reply");
+    assert!(error.to_string().contains("AdmittedThenDisconnected"), "{error}");
+    assert!(owner.states.command_ingress.pending_reconciliation(reference));
+    let (key, in_house, expected_reply) = if committed {
+        (
+            "oteryn:item.tibia.i6371",
+            false,
+            wire::Reply::Committed(request.expected_revision + 1),
+        )
+    } else {
+        (
+            "oteryn:item.tibia.i6355",
+            true,
+            wire::Reply::Refused(wire::Refusal::Stale),
+        )
+    };
+    assert_custody(h, key, in_house).await?;
+    h.root.await_ready().await?;
+    assert_eq!(
+        owner
+            .lose_control(admitted, std::time::Duration::ZERO, None)
+            .await,
+        ControlLossResult::Recorded
+    );
+
+    if committed {
+        edit_wrap_guest_list(h, &admitted, command + 1, request.acl_revision).await?;
+    }
+    if committed || matches!(fault, WrapFault::CommitAckLost) {
+        let armed = Arc::new(AtomicBool::new(true));
+        assert_eq!(
+            crate::durability::with_commit_transport_loss(
+                Arc::clone(&armed),
+                owner.recover_pending_use_receipt(&admitted),
+            )
+            .await,
+            None
+        );
+        assert!(
+            !armed.load(Ordering::Acquire),
+            "the wrap receipt must reach its read boundary"
+        );
+        assert!(owner.states.command_ingress.pending_reconciliation(reference));
+    }
+    let (successor, reply) = super::item_mutation_receipt::resume_replay_command(
+        owner,
+        admitted,
+        reference,
+        wire::COMMAND_WRAP,
+        &request.encode(),
+        admitted.continuity.server_sequence,
+    )
+    .await?;
+    assert_on_house_entry_threshold(owner, successor).await?;
+    assert_eq!(wire::Reply::decode(&reply), Some(expected_reply));
+    assert!(!owner.states.command_ingress.pending_reconciliation(reference));
+    assert_custody(h, key, in_house).await
+}
+
+async fn edit_wrap_guest_list(
+    h: &Harness,
+    admitted: &AdmittedSession,
+    command: u64,
+    original_acl: u64,
+) -> TestResult {
+    // Seed a guest-list edit through the ACL triggers. Adding the owner to
+    // the guest list leaves their effective OWNER grant unchanged.
+    let session = admitted.game_session_id.as_bytes().as_slice();
+    let command = command.to_string();
+    let mut tx = h.pool.begin().await?;
+    sqlx::query(
+        "WITH edit AS (
+            INSERT INTO game_house_management_receipts(
+                game_session_id,command_id,character_id,world_id,house_key,
+                request_binding,result_revision,action_kind,list_key)
+            SELECT encode($1,'hex')::uuid,$2::text::numeric,owner_character_id,world_id,house_key,
+                   decode(repeat('01',32),'hex'),acl_revision+1,1,'guest'
+            FROM game_house_properties
+            WHERE world_id=encode($3,'hex')::uuid AND house_key=$4 AND acl_revision=$5::text::numeric
+            RETURNING world_id,house_key,list_key,character_id
+         )
+         INSERT INTO game_house_acl_entries(world_id,house_key,list_key,character_id)
+         SELECT world_id,house_key,list_key,character_id FROM edit",
+    )
+    .bind(session)
+    .bind(&command)
+    .bind(admitted.world_id.as_bytes().as_slice())
+    .bind(HOUSE)
+    .bind(original_acl.to_string())
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "SELECT game_house_management_acl_advance(encode($1,'hex')::uuid,$2::text::numeric)",
+    )
+    .bind(session)
+    .bind(&command)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 async fn exchange(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -638,32 +1358,62 @@ async fn exchange_checked(
 }
 
 async fn furniture_query(
-    owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: &mut AdmittedSession,
-    command: u64, page: u16,
-) -> TestResult<(CommandStatus, Vec<u8>)> {
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command: u64,
+    page: u16,
+) -> TestResult<(
+    CommandStatus,
+    Vec<u8>,
+    Vec<oteryn_protocol_oteryn::world_map::MapTile>,
+)> {
     let body = [3, page.to_be_bytes()[0], page.to_be_bytes()[1]];
-    let frame = encode_client_command(admitted.continuity.connection_generation,
-        &ClientCommandValue { command_id: command, command_type: wire::COMMAND_WRAP, payload: &body })?;
+    let frame = encode_client_command(
+        admitted.continuity.connection_generation,
+        &ClientCommandValue {
+            command_id: command,
+            command_type: wire::COMMAND_WRAP,
+            payload: &body,
+        },
+    )?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     client.write_u32(u32::try_from(frame.len())?).await?;
-    client.write_all(&frame).await?; client.shutdown().await?;
+    client.write_all(&frame).await?;
+    client.shutdown().await?;
     let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
     drop(server);
-    if let ConnectionEnd::AdmittedThenDisconnected(current) | ConnectionEnd::AdmittedThenClosed(current, _) = end { *admitted = current; }
-    let mut bytes = Vec::new(); client.read_to_end(&mut bytes).await?;
+    if let ConnectionEnd::AdmittedThenDisconnected(current)
+    | ConnectionEnd::AdmittedThenClosed(current, _) = end
+    {
+        *admitted = current;
+    }
+    let mut bytes = Vec::new();
+    client.read_to_end(&mut bytes).await?;
     let mut at = 0;
+    let mut tiles = Vec::new();
     while at < bytes.len() {
-        let count = u32::from_be_bytes(bytes[at..at+4].try_into()?) as usize;
-        let envelope = decode_wire_envelope(&bytes[at+4..at+4+count])?; at += 4 + count;
+        let count = u32::from_be_bytes(bytes[at..at + 4].try_into()?) as usize;
+        let envelope = decode_wire_envelope(&bytes[at + 4..at + 4 + count])?;
+        at += 4 + count;
+        if envelope.message_type() == MessageType::SnapshotChunk {
+            use oteryn_protocol_oteryn::{decode_snapshot_chunk, world_map};
+            for domain in decode_snapshot_chunk(envelope.payload())?.1 {
+                if domain.domain_id == world_map::STATE_DOMAIN_WORLD_MAP_VIEW {
+                    tiles = world_map::decode_world_map_snapshot(domain.payload)
+                        .map_err(debug)?
+                        .tiles;
+                }
+            }
+        }
         if envelope.message_type() == MessageType::CommandResult {
             let result = decode_command_result(envelope.payload())?;
-            return Ok((result.status, result.payload.to_vec()));
+            return Ok((result.status, result.payload.to_vec(), tiles));
         }
     }
     Err("missing furniture catalogue result".into())
 }
 
-async fn house_cask(owner:&ComposedFreshAdmission<'_, '_, '_>,h:&Harness,mut admitted:AdmittedSession)->TestResult {
+async fn house_cask(owner:&ComposedFreshAdmission<'_, '_, '_>,h:&Harness,mut admitted:AdmittedSession,lost_ack:bool)->TestResult {
     use oteryn_protocol_oteryn::world_object::{UseIntent,UseTarget,MapUseTarget,UseDisposition};
     use crate::gameplay_transport::item_view::ItemKey;
     // Historical fixture with real named-House placement/provenance and a partial counter.
@@ -691,6 +1441,81 @@ async fn house_cask(owner:&ComposedFreshAdmission<'_, '_, '_>,h:&Harness,mut adm
     house_keg_custody(owner,h,admitted,keg_position).await?;
     let intent=UseIntent{target:UseTarget::Item(std::num::NonZeroU64::new(1).ok_or("flask handle")?),use_with:None,
         use_with_map_item:Some(MapUseTarget::Item(std::num::NonZeroU64::new(2).ok_or("cask handle")?)),use_with_position:None};
+    if lost_ack {
+        use crate::foundation::{CommandId,CommandRef};
+        use crate::gameplay_transport::{connection::{ConnectionEnd,IDLE_LIVENESS,serve_admitted},session_ingress::UseReceipt};
+        use crate::gameplay_transport::tcp_tls::{read_frame,write_frame};
+        use oteryn_protocol_oteryn::{MessageType,decode_snapshot_chunk,decode_wire_envelope,item_view,world_map};
+        let command_id=admitted.continuity.next_command_id;
+        let last_sequence=admitted.continuity.server_sequence;
+        let native=owner.active_generation.and_then(|generation|generation.native_gameplay()).ok_or("native dispenser definitions")?;
+        let index=native.item_index().ok_or("native dispenser item index")?;
+        let flask_definition=index.definition_ref("Item","oteryn:item.tibia.i283","definition-r1").ok_or("flask definition")?;
+        let cask_definition=index.definition_ref("Item","oteryn:item.tibia.i25880","definition-r1").ok_or("cask definition")?;
+        let previous_handle=admitted.continuity.item_view.handle_counter;
+        let (mut server,mut client)=tokio::io::duplex(1<<20);
+        let serving=owner.with_dispenser_lost_ack(async {
+            let end=serve_admitted(&mut server,admitted,owner,IDLE_LIVENESS).await;
+            drop(server);
+            end
+        });
+        let driving=async {
+            let mut flask=None;
+            let mut cask=None;
+            loop {
+                let frame=read_frame(&mut client).await?;
+                let envelope=decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type()==MessageType::SnapshotChunk {
+                    for domain in decode_snapshot_chunk(envelope.payload()).map_err(debug)?.1 {
+                        if domain.domain_id==item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
+                            let inventory=item_view::decode_character_inventory(domain.payload).map_err(debug)?;
+                            flask=inventory.entries.into_iter().find(|entry|entry.item_definition_ref==flask_definition).map(|entry|entry.handle).or(flask);
+                        } else if domain.domain_id==world_map::STATE_DOMAIN_WORLD_MAP_VIEW {
+                            let snapshot=world_map::decode_world_map_snapshot(domain.payload).map_err(debug)?;
+                            cask=snapshot.tiles.into_iter().filter(|tile|tile.position.x==POSITION[0]&&tile.position.y==POSITION[1]&&i32::from(tile.position.floor)==POSITION[2]).flat_map(|tile|tile.items).find_map(|item|match (item.definition,item.origin) {
+                                (world_map::MapDefinition::Item(definition),world_map::MapOrigin::Handle(handle)) if definition==cask_definition=>Some(handle),
+                                _=>None,
+                            }).or(cask);
+                        }
+                    }
+                }
+                if envelope.message_type()==MessageType::SnapshotCommit {break;}
+            }
+            let flask=flask.ok_or("current House snapshot flask handle")?;
+            let cask=cask.ok_or("current House snapshot cask handle")?;
+            assert!(flask.get()>previous_handle&&cask.get()>previous_handle,"House snapshot allocates both live handles after carried continuity");
+            let intent=UseIntent{target:UseTarget::Item(flask),use_with:None,use_with_map_item:Some(MapUseTarget::Item(cask)),use_with_position:None};
+            let payload=oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent).map_err(debug)?;
+            let frame=oteryn_protocol_oteryn::encode_client_command(admitted.continuity.connection_generation,&oteryn_protocol_oteryn::ClientCommandValue{command_id,command_type:oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,payload:&payload}).map_err(debug)?;
+            write_frame(&mut client,&frame).await?;
+            client.shutdown().await?;
+            let mut discarded=Vec::new();client.read_to_end(&mut discarded).await?;
+            Ok::<_,Box<dyn std::error::Error>>(payload)
+        };
+        let (end,payload)=tokio::time::timeout(std::time::Duration::from_secs(30),super::fixture::join_two(serving,driving)).await?;
+        let payload=payload?;
+        let ConnectionEnd::AdmittedThenDisconnected(lost)=end else{return Err(format!("lost dispenser acknowledgement ended with {end:?}").into())};
+        let reference=CommandRef::new(lost.game_session_id,CommandId::new(command_id).map_err(debug)?);
+        let receipts:i64=sqlx::query_scalar("SELECT count(*) FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2 AND recipe='oteryn:dispenser.fill'").bind(lost.game_session_id.as_bytes().as_slice()).bind(i64::try_from(command_id)?).fetch_one(&h.pool).await?;
+        assert_eq!(receipts,1);
+        let ingress=&owner.states.command_ingress;
+        assert!(ingress.pending_reconciliation(reference));
+        let (pending,original,receipt)=ingress.pending_use_receipt(lost.game_session_id,lost.item_fence).flatten().ok_or("one outstanding dispenser receipt")?;
+        assert_eq!(pending,reference);assert_eq!(original,payload);
+        assert!(matches!(receipt,UseReceipt::Dispenser(ref intent) if intent == &payload));
+        owner.root.await_ready().await?;
+        assert_eq!(owner.lose_control_for_cause(lost,std::time::Duration::ZERO,None).await,crate::gameplay_transport::connection::ControlLossResult::Recorded);
+        let (resumed,replay)=super::item_mutation_receipt::resume_replay_command(owner,lost,reference,oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,&payload,last_sequence).await?;
+        assert_eq!(resumed.continuity.next_command_id,command_id+1);assert!(!ingress.pending_reconciliation(reference));
+        assert_eq!(oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?,UseDisposition::Committed);
+        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2 AND recipe='oteryn:dispenser.fill'").bind(resumed.game_session_id.as_bytes().as_slice()).bind(i64::try_from(command_id)?).fetch_one(&h.pool).await?,1);
+        assert_eq!(sqlx::query_as::<_,(i64,i16)>("SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(72).as_slice()).fetch_one(&h.pool).await?,(0,2));
+        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(71).as_slice()).fetch_one(&h.pool).await?,2);
+        assert_eq!(sqlx::query_scalar::<_,i32>("SELECT charges FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(80).as_slice()).fetch_one(&h.pool).await?,1);
+        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i236' AND lifecycle=1").fetch_one(&h.pool).await?,2);
+        eprintln!("DISPENSER_LOST_ACK_OK");
+        return Ok(());
+    }
     let command=|id|crate::gameplay_transport::connection::UseCommand{game_session_id:admitted.game_session_id,command_id:id,item_fence:admitted.item_fence};
     let actor=admitted.runtime_actor.ok_or("House actor")?;
     let first=owner.use_dispenser_action(actor,command(6),intent.clone(),Some(ItemKey::Instance(id(71))),Some(ItemKey::Instance(id(80)))).await.map_err(|_|"House first use unknown")?.ok_or("House dispenser production route")?;
@@ -742,3 +1567,19 @@ async fn house_keg_custody(owner:&ComposedFreshAdmission<'_, '_, '_>,h:&Harness,
 
 #[path = "house_wrap/charged_wrap.rs"]
 mod charged_wrap;
+
+#[test]
+fn dispenser_lost_ack_recovers_on_real_resume() -> super::TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .name("dispenser-lost-ack".into())
+        .stack_size(64 << 20)
+        .spawn(|| {
+            dispenser_lost_ack_scenario().map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "dispenser lost-ack scenario panicked")?
+        .map_err(Into::into)
+}

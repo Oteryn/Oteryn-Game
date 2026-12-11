@@ -230,3 +230,65 @@ fn old_keyword_button_cannot_answer_a_new_server_reply_or_higher_modal() -> Resu
 }
 #[path = "conversation_dismissal_tests.rs"]
 mod dismissal_tests;
+
+#[test]
+fn native_refusal_dialogue_reaches_the_transcript()
+-> std::result::Result<(), crate::bevy_shell::game_ui::refusal_tests::Error> {
+    use crate::bevy_shell::game_ui::refusal_tests::{Error, play, run, wait_for};
+    run(|| {
+        oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
+            let (mut app, _, send, commands, outbox) =
+                editor_app().map_err(|error| error.to_string())?;
+            let conversation =
+                npc_service::encode_npc_conversation(&npc_service::NpcConversation {
+                    open: Some((npc(), npc_service::NpcConversationState::Open)),
+                    lines: vec!["Welcome. Ask for {trade}.".into()],
+                })
+                .map_err(|error| format!("{error:?}"))?;
+            let shop = npc_service::encode_npc_trade_window(&Default::default())
+                .map_err(|error| format!("{error:?}"))?;
+            let request = npc_service::encode_npc_talk_intent(&npc_service::NpcTalkIntent {
+                npc_actor: npc(),
+                text: "hell".into(),
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            let peer = play(
+                commands,
+                outbox,
+                &[3],
+                None,
+                &[(7, 1, &conversation), (8, 1, &shop)],
+                vec![(
+                    7,
+                    request,
+                    oteryn_session::CommandStatus::Accepted,
+                    npc_service::encode_npc_intent_result(
+                        oteryn_session::NpcIntentDisposition::NotInRange,
+                    ),
+                )],
+            )
+            .await?;
+            app.world_mut().trigger(Activate { entity: send });
+            app.update();
+            let owner = app.world().non_send::<HostOwner>();
+            let link = &owner.play.as_ref().ok_or("play")?.link;
+            wait_for(|| !link.npc_dialogue_panel().pending).await?;
+            let _transport = peer.await??;
+            app.update();
+            let transcript = app
+                .world()
+                .resource::<State>()
+                .widgets
+                .ok_or("widgets")?
+                .conversation
+                .transcript;
+            let text = app.world().get::<Text>(transcript).ok_or("transcript")?;
+            assert!(
+                text.0.contains("Talk refused: Move closer to the NPC"),
+                "{}",
+                text.0
+            );
+            Ok::<(), Error>(())
+        })?
+    })
+}

@@ -49,22 +49,62 @@ pub(in crate::play) fn apply(
     command: &FeatureCommand,
     result: &GatedCommandResult,
 ) {
+    apply_for_session(panel, command, result, false);
+}
+
+fn apply_for_session(
+    panel: &mut Panel,
+    command: &FeatureCommand,
+    result: &GatedCommandResult,
+    detailed: bool,
+) {
     if !panel.pending || panel.pending_kind != command.kind {
         return;
     }
     panel.pending = false;
-    panel.feedback = if !accepted(result) {
-        tr!("The server refused the expert mode request")
+    use crate::combat_input::CombatReport;
+    use oteryn_client_ui::localization::tr;
+    use oteryn_session::CommandStatus;
+    use wire::attack::AttackIntentDisposition as Disposition;
+
+    use oteryn_session::refusal_detail::split_command_refusal_detail;
+    let feedback = if result.status == CommandStatus::DuplicateOutcomeExpired {
+        tr("The expert mode result expired. Check your confirmed mode before retrying.")
     } else {
-        match wire::attack::decode_attack_intent_result(&result.payload) {
-            Ok(wire::attack::AttackIntentDisposition::Ok) => {
-                tr!("Request accepted; confirmed modes follow the server state")
+        let body = if detailed {
+            split_command_refusal_detail(&result.payload)
+        } else {
+            Ok((result.payload.as_slice(), None))
+        };
+        match body {
+            Ok(([], detail))
+                if matches!(result.status, CommandStatus::Rejected | CommandStatus::DuplicateReplay) =>
+            {
+                detail.map_or_else(
+                    || tr("The server refused the expert mode request without a reason. Try again shortly."),
+                    |detail| tr(detail.reference_message()),
+                )
             }
-            Ok(_) => tr!("The server refused the expert mode request"),
+            Ok((body, detail)) => match wire::attack::decode_attack_intent_result(body) {
+                Ok(Disposition::Rejected)
+                    if matches!(result.status, CommandStatus::Rejected | CommandStatus::DuplicateReplay) =>
+                {
+                    detail.map_or_else(
+                        || tr!("The server refused the expert mode request"),
+                        |detail| tr(detail.reference_message()),
+                    )
+                }
+                Ok(Disposition::Ok) if detail.is_none() && accepted(result) =>
+                    tr!("Request accepted; confirmed modes follow the server state"),
+                Ok(disposition) if detail.is_none() && accepted(result) =>
+                    CombatReport::Modes(disposition).text().map(tr)
+                        .unwrap_or(tr!("The server refused the expert mode request")),
+                _ => tr!("Invalid expert mode reply"),
+            },
             Err(_) => tr!("Invalid expert mode reply"),
         }
-    }
-    .into();
+    };
+    panel.feedback = feedback.into();
 }
 fn state(panel: &mut Panel, modes: wire::ExpertFightModes) {
     if panel.confirmed == Some(modes) {
@@ -101,8 +141,21 @@ pub(in crate::play) fn initialize<T: Stepper>(panel: &mut Panel, session: &T) {
     }
 }
 impl Outbox {
+    pub(in crate::play) fn pvp_expert_result(
+        &self,
+        command: &FeatureCommand,
+        result: &GatedCommandResult,
+        detailed: bool,
+    ) {
+        let mut mailbox = crate::play::mailbox::lock(&self.0);
+        apply_for_session(
+            &mut mailbox.properties.pvp_expert,
+            command,
+            result,
+            detailed,
+        );
+    }
 }
-
 
 impl crate::play::mailbox::Mailbox {
     pub(in crate::play) fn pvp_expert_events(&mut self, events: &[oteryn_session::SessionEvent]) {

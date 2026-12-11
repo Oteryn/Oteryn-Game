@@ -7,6 +7,15 @@ use std::time::Duration;
 
 #[test]
 fn seam_fresh_commit_busy_spell_read_still_sends_accepted_postgres() -> TestResult {
+    exercise_busy_spell_login("seam_fresh_spell_busy", false)
+}
+
+#[test]
+fn promoted_premium_soul_cadence_recovers_after_busy_login_postgres() -> TestResult {
+    exercise_busy_spell_login("seam_busy_promotion_soul", true)
+}
+
+fn exercise_busy_spell_login(tag: &'static str, promoted: bool) -> TestResult {
     use crate::foundation::{AuthenticatedTransportRefV1, GameSessionId, MessageType};
     use crate::gameplay_transport::connection::{
         ConnectionIdentifiers, ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority,
@@ -25,8 +34,8 @@ fn seam_fresh_commit_busy_spell_read_still_sends_accepted_postgres() -> TestResu
         }
     }
 
-    run(async |admin| {
-        let h = Harness::create_with_admission_seed(admin, "seam_fresh_spell_busy", true, false)
+    run(async move |admin| {
+        let h = Harness::create_with_admission_seed(admin, tag, true, false)
             .await?;
         let result: TestResult = async {
             let source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
@@ -38,6 +47,13 @@ fn seam_fresh_commit_busy_spell_read_still_sends_accepted_postgres() -> TestResu
             h.root.publish_runtime_readiness(&h.node, &publication).await.map_err(debug)?;
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+            if promoted {
+                let mut tx = h.pool.begin().await?;
+                sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+                sqlx::query("INSERT INTO game_character_promotions (character_id,purchase_occurrence_id) VALUES (encode($1,'hex')::uuid,game_character_uuid_v7())")
+                    .bind(super::fixture::id(41).as_slice()).execute(&mut *tx).await?;
+                tx.commit().await?;
+            }
             let deps = Dependencies::new()?;
             let mut owner = deps.owner(&h, &authority);
             owner.evidence = &source.evidence;
@@ -60,7 +76,7 @@ fn seam_fresh_commit_busy_spell_read_still_sends_accepted_postgres() -> TestResu
             };
             let holding = async {
                 barrier.0.notified().await;
-                let mut held = h.root.try_acquire_ready().map_err(debug)?;
+                let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(debug)?;
                 let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_durability_fresh_admission_receipts")
                     .fetch_one(&h.pool).await?;
                 assert_eq!(count, 1, "the real fresh COMMIT precedes the held-root read");
@@ -99,6 +115,9 @@ fn seam_fresh_commit_busy_spell_read_still_sends_accepted_postgres() -> TestResu
             assert!(matches!(resumed.first_entry,
                 FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled),
                 "the committed session must become playable after holder return: {:?}", resumed.first_entry);
+            if promoted {
+                assert_promoted_soul_cadence(&owner, resumed).await?;
+            }
             eprintln!("PG_EXECUTED seam_fresh_spell_busy committed=1 server_accepted=1 input_eligible=false resume=recovered");
             Ok(())
         }.await;
@@ -106,6 +125,65 @@ fn seam_fresh_commit_busy_spell_read_still_sends_accepted_postgres() -> TestResu
         result?;
         cleanup
     })
+}
+
+async fn assert_promoted_soul_cadence(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::AdmittedSession,
+) -> TestResult {
+    use crate::spell::actor_conditions::stage_source_owner_cycle;
+    use crate::spell::soul_window::PROMOTED_SOUL_GAIN_SECONDS;
+    use oteryn_gameplay_characters::soul::{AppliedKillSoulFacts, soul_kill_participant};
+    use oteryn_simulation_determinism::SemanticTimeMicros;
+
+    let actor = admitted.runtime_actor.ok_or("resumed actor")?;
+    let character = admitted.item_fence.ok_or("resumed Character").map(|fence| fence.character_id)?;
+    let session = admitted.game_session_id;
+    let hook = {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let state = states.get_mut(&runtime, actor, session).ok_or("live spell state")?;
+        // Install current Premium on the real actor; the promotion snapshot must
+        // still be resolved by dispatch from the persisted Character.
+        state.apply_owner_promotion_transition(true, true, Some(u64::MAX)).map_err(debug)?;
+        assert!(state.vitals().soul < state.character_facts().max_soul);
+        let level = state.character_facts().level;
+        soul_kill_participant(AppliedKillSoulFacts::new(level, i64::from(level)).map_err(debug)?).hook()
+    };
+    let _clock = owner.freeze_owner_clock_for_test();
+    let now = owner.owner_now().get();
+    owner.states.soul_kills.mark([(character, hook)]);
+    let stale_session = crate::foundation::GameSessionId::decode(&super::fixture::id(93))
+        .map_err(debug)?;
+    owner.apply_soul_kills(actor, stale_session).await;
+    {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        assert!(
+            states
+                .get(&runtime, actor, session)
+                .ok_or("live spell state after stale fence")?
+                .soul_window()
+                .is_none(),
+            "a stale session fence must not install the recorded soul window"
+        );
+    }
+    owner.apply_soul_kills(actor, session).await;
+    let state = {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        states.get(&runtime, actor, session).ok_or("scheduled spell state")?.clone()
+    };
+    let soul = state.vitals().soul;
+    let due = now + u64::from(PROMOTED_SOUL_GAIN_SECONDS) * 1_000_000;
+    for (at, expected) in [(due - 1, soul), (due, soul + 1)] {
+        let cycle = stage_source_owner_cycle(&state, SemanticTimeMicros::from_micros(at), None, None)
+            .map_err(debug)?;
+        assert_eq!(cycle.map_or(soul, |cycle| cycle.next.vitals().soul), expected,
+            "busy login must preserve the promoted Premium soul cadence at {} us", at - now);
+    }
+    eprintln!("PG_EXECUTED promoted_premium_busy_login soul_gain_seconds={PROMOTED_SOUL_GAIN_SECONDS}");
+    Ok(())
 }
 
 #[test]
@@ -120,9 +198,13 @@ fn seam_fresh_commit_reconciliation_waits_for_busy_root_postgres() -> TestResult
             let deps = Dependencies::new()?;
             let owner = deps.owner(&h, &authority);
             let session = deps.admitted.game_session_id;
-            let transport = deps.admitted.controller.ok_or("fixture controller")?.transport;
-            let held = h.root.try_issue_semantic_pass()?;
-            let mut reconcile = std::pin::pin!(owner.reconcile(&request, session, transport));
+            let controller = deps.admitted.controller.ok_or("fixture controller")?;
+            let store = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone());
+            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+            let mut reconcile = std::pin::pin!(owner.reconcile_fresh(
+                session, controller.transport,
+                async || store.reconcile(request.operation()).await,
+            ));
             // Keep the actual holder occupied past the old five-read/800 ms window.
             // Await the attempted read, rather than sleeping before starting it.
             let premature = tokio::time::timeout(Duration::from_millis(1100), &mut reconcile).await;

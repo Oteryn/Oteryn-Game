@@ -33,6 +33,7 @@ fn fixture() -> Result<Captured, Error> {
         current: 0,
         rerolls: 0,
         daily_reroll_at: 0,
+        daily_bounty_claimed_for_committed_reset: false,
         offers: Vec::new(),
         active: None,
         lists: Vec::new(),
@@ -100,6 +101,7 @@ fn e2e_p04_replays_query_and_refused_start_weekly() -> Result<(), Error> {
     let e = captured.expected.as_str();
     let mut panel = TaskBoardPanel {
         selected: true,
+        markers_selected: true,
         ..TaskBoardPanel::default()
     };
     let query = full_request(&mut panel, FullIntent::Refresh).ok_or("query request")?;
@@ -113,7 +115,7 @@ fn e2e_p04_replays_query_and_refused_start_weekly() -> Result<(), Error> {
         &result(CommandStatus::Accepted, &captured.query),
     );
     assert!(!panel.pending);
-    assert_eq!(panel.feedback, None);
+    assert_eq!(panel.feedback(), None);
 
     let text = panel_text(&panel);
     let lines: Vec<&str> = text.lines().collect();
@@ -184,7 +186,7 @@ fn e2e_p04_replays_query_and_refused_start_weekly() -> Result<(), Error> {
         &result(CommandStatus::Accepted, &captured.refused),
     );
     assert_eq!(
-        panel.feedback,
+        panel.feedback(),
         Some("The server refused: task or bounty is not in the required state")
     );
     let refused = panel.weekly.clone().ok_or("weekly state")?;
@@ -201,14 +203,14 @@ fn e2e_p04_replays_query_and_refused_start_weekly() -> Result<(), Error> {
     full_request(&mut panel, FullIntent::Refresh).ok_or("query request")?;
     apply_full_result(&mut panel, &result(CommandStatus::Accepted, &[0xff, 0x00]));
     assert_eq!(
-        panel.feedback,
+        panel.feedback(),
         Some("The server returned an invalid Task Board reply")
     );
     assert_eq!(panel.weekly.as_ref(), Some(&refused));
     full_request(&mut panel, FullIntent::Refresh).ok_or("query request")?;
     apply_full_result(&mut panel, &result(CommandStatus::Rejected, &[]));
     assert_eq!(
-        panel.feedback,
+        panel.feedback(),
         Some("The server refused the Task Board action")
     );
     assert_eq!(panel.weekly.as_ref(), Some(&refused));

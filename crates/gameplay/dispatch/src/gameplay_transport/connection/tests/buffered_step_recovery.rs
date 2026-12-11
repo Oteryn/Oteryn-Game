@@ -5,6 +5,7 @@ struct OwnedPacedAuthority {
     movement: PacedAuthority,
     commands: SessionCommands,
     pause_second_step: Option<tokio::sync::Notify>,
+    refuse_next_checkout: std::cell::Cell<bool>,
 }
 
 impl FreshAdmissionAuthority for OwnedPacedAuthority {
@@ -33,6 +34,12 @@ impl FreshAdmissionAuthority for OwnedPacedAuthority {
         session: GameSessionId,
         direction: StepDirection,
     ) -> (StepOutcome, Option<std::time::Duration>) {
+        if self.refuse_next_checkout.replace(false) {
+            crate::gameplay_transport::park_command(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            );
+            return (StepOutcome::rejected(), None);
+        }
         let second_step = self.movement.steps.borrow().len() == 1;
         if second_step && let Some(entered) = &self.pause_second_step {
             entered.notify_one();
@@ -58,6 +65,7 @@ fn owned_buffered_step_disconnect_replays_rejection_and_resumes_next_command()
                     },
                     commands: SessionCommands::default(),
                     pause_second_step: None,
+                    refuse_next_checkout: std::cell::Cell::new(false),
                 };
                 let step = u64::from(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT);
                 let (end, frames) = drive_session(
@@ -132,6 +140,75 @@ fn owned_buffered_step_disconnect_replays_rejection_and_resumes_next_command()
 }
 
 #[test]
+fn holder_parked_step_disconnect_replays_rejection_and_resumes_next_command()
+-> Result<(), Box<dyn Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async {
+                tokio::time::pause();
+                let authority = OwnedPacedAuthority {
+                    movement: PacedAuthority {
+                        steps: RefCell::new(Vec::new()),
+                        turn: std::time::Duration::ZERO,
+                        receipts: true,
+                    },
+                    commands: SessionCommands::default(),
+                    pause_second_step: None,
+                    refuse_next_checkout: std::cell::Cell::new(true),
+                };
+                let step = u64::from(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT);
+                let (end, frames) = drive_session(
+                    &authority,
+                    paced_session(&[13])?,
+                    &[command(1, 1, step, StepDirection::East)],
+                )
+                .await?;
+                let ConnectionEnd::AdmittedThenDisconnected(mut ended) = end else {
+                    return Err(format!("unexpected end {end:?}").into());
+                };
+                assert_eq!(frames.len(), baseline().len());
+                assert!(authority.movement.steps.borrow().is_empty());
+                authority
+                    .commands
+                    .recover_trade_continuity(&mut ended)
+                    .ok_or("recover holder-parked step")?;
+                assert!(authority.commands.resumable(&ended));
+                assert_eq!(ended.continuity.next_command_id, 2);
+                let replay_sequence = ended.continuity.server_sequence + 1;
+
+                ended.continuity.connection_generation = 2;
+                let (_, frames) = drive_open(
+                    &authority,
+                    ended,
+                    &[
+                        command(2, 1, step, StepDirection::East),
+                        command(2, 2, step, StepDirection::East),
+                    ],
+                    3,
+                )
+                .await?;
+                assert_eq!(
+                    frames.get(baseline().len()).ok_or("retained refusal")?,
+                    &encode_command_result(
+                        2,
+                        replay_sequence,
+                        1,
+                        CommandStatus::DuplicateReplay,
+                        &encode_step_result(StepDisposition::Rejected),
+                    )?
+                );
+                assert_eq!(authority.movement.steps.borrow().len(), 1);
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "holder-parked step regression thread panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
 fn owned_step_taken_from_buffer_stays_reserved_when_dispatch_is_cancelled()
 -> Result<(), Box<dyn Error>> {
     std::thread::Builder::new()
@@ -147,6 +224,7 @@ fn owned_step_taken_from_buffer_stays_reserved_when_dispatch_is_cancelled()
                     },
                     commands: SessionCommands::default(),
                     pause_second_step: Some(tokio::sync::Notify::new()),
+                    refuse_next_checkout: std::cell::Cell::new(false),
                 };
                 let mut admitted = paced_session(&[13])?;
                 let step = u64::from(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT);

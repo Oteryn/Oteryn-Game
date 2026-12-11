@@ -73,6 +73,9 @@ pub fn encode_hireling_purchase_request(
     request: &StorePurchaseRequest,
     customization: &StoreHirelingCustomization,
 ) -> Result<Vec<u8>, StoreWireError> {
+    if request.requested_name.is_some() {
+        return Err(StoreWireError::Malformed);
+    }
     let mut out = encode_purchase_request(request)?;
     push_message_field(&mut out, 6, &customization.encode()?);
     if out.len() > MAX_STORE_REQUEST_BYTES {

@@ -3568,7 +3568,7 @@
     }
   ],
   "schema": "OTERYN_W01_PREPARE_DEATH/v1",
-  "source_definitions_sha256": "e7a29ed5a7646a7285149fd8836259542ad488465e6c0225976656789873915e",
+  "source_definitions_sha256": "7514075fe60b6efeae2f884f661670d79d0037dbd58e7785c379b501d779f8ec",
   "source_revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
   "sources": {
     "data-otservbr-global/monster/raids/hirintror.lua": "9aa9aa3b82f03a0318d068e664ade1993a9e83940dd0cea25459d0179be5b1ea",

@@ -3,13 +3,29 @@ use super::*;
 
 pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
     let label = match case {
+        Case::Client => "drome_cube_client",
         Case::FullRetry => "drome_cube_full",
         Case::HandleReplay => "drome_cube_handle",
         Case::ExistingStack => "drome_cube_stack",
         Case::ConcurrentLastUnit => "drome_cube_concurrent",
         Case::KooldownAid => "kooldown_aid",
+        Case::KooldownAidBusyReceipt => "kooldown_busy_receipt",
+        Case::KooldownAidCommitRace => "kooldown_commit_race",
+        Case::KooldownAidRouteDeadline => "kooldown_route_deadline",
+        Case::KooldownAidReceiptFailureSuccessor => "kooldown_failed_receipt_successor",
+        Case::KooldownAidInterruptedCommit => "kooldown_interrupted_commit",
+        Case::ActionBarCooldown => "concoction_action_bar",
     };
-    let harness = Harness::create(admin, label, true).await?;
+    let action_bar = matches!(case, Case::ActionBarCooldown);
+    let harness = Harness::create_with_admission_seed(admin, label, true, !action_bar).await?;
+    let recovery = if action_bar {
+        use super::super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_on};
+        let recovery = RecoverySource::start_on(&harness.root, &harness.node, None).await?;
+        prepare_owned_session_on(&harness.root, &harness.node, &harness.pool).await?;
+        Some(recovery)
+    } else {
+        None
+    };
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
         .root
@@ -38,7 +54,13 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
         .execute(&mut *tx)
         .await?;
     let source_key = match case {
-        Case::KooldownAid => {
+        Case::KooldownAid
+        | Case::ActionBarCooldown
+        | Case::KooldownAidBusyReceipt
+        | Case::KooldownAidCommitRace
+        | Case::KooldownAidRouteDeadline
+        | Case::KooldownAidReceiptFailureSuccessor
+        | Case::KooldownAidInterruptedCommit => {
             crate::durability::item_use::concoction::kooldown_aid::KOOLDOWN_AID_KEY
         }
         _ => DROME_CUBE_KEY,
@@ -119,7 +141,8 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
     let runtime = Mutex::new(runtime);
     let door = Mutex::new(door);
     let mut owner = crate::gameplay_transport::composed_test_owner::ComposedTestOwner {
-        root: &harness.root, character: &authority, holder: &harness.node, evidence: &evidence,
+        root: &harness.root, character: &authority, holder: &harness.node,
+        evidence: recovery.as_ref().map_or(&evidence, |source| &source.evidence),
         world_id: world, channel_id: channel,
         required_capabilities: crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
             &[], crate::foundation::RuntimeScopeRefV1::channel(world, channel), 1, "policy-1",
@@ -129,9 +152,34 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
         achievements: &achievements, imported_charms: &charms,
     }.build();
     owner.active_generation = Some(active);
+    if action_bar {
+        // This fixture provisions item custody and admission without offline training.
+        std::sync::Arc::get_mut(&mut owner.states)
+            .ok_or("isolated action-bar owner state")?
+            .training
+            .config = None;
+    }
     owner.clock_origin = std::time::Instant::now()
         .checked_sub(Duration::from_secs(60))
         .ok_or("owner clock")?;
+    let (facts, monk) = if action_bar {
+        use crate::gameplay_transport::spell_character_facts::{
+            CastFactsLoad, load_character_cast_facts,
+        };
+        let facts = match load_character_cast_facts(&harness.root, &authority, fence.character_id)
+            .await
+        {
+            CastFactsLoad::Ready { facts, .. } | CastFactsLoad::NoVocation { facts, .. } => facts,
+            CastFactsLoad::Unavailable => return Err("action-bar character facts".into()),
+        };
+        let monk = owner
+            .load_monk_state(fence.character_id)
+            .await
+            .ok_or("action-bar monk state")?;
+        (facts, monk)
+    } else {
+        (crate::gameplay_transport::actor_spell::tests::FACTS, (0, 0))
+    };
     {
         let runtime = owner.runtime.lock().await;
         assert!(
@@ -140,21 +188,36 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
                 .spell_states
                 .lock()
                 .await
-                .initialize(
-                    &runtime,
-                    actor,
-                    session,
-                    crate::gameplay_transport::actor_spell::tests::FACTS,
-                    (0, 0),
-                    owner.owner_now()
-                )
+                .initialize(&runtime, actor, session, facts, monk, owner.owner_now())
                 .is_some()
         );
     }
     super::runtime_role(&harness.root).await?;
     let result = match case {
+        Case::Client => super::client_e2e::exercise(&owner, &harness, actor, session, index).await,
         Case::KooldownAid => {
-            super::kooldown_aid::run(&owner, &harness, actor, session, index).await
+            super::kooldown_aid::run(&owner, &harness, actor, session, index, false).await
+        }
+        Case::KooldownAidBusyReceipt => {
+            super::kooldown_aid::run(&owner, &harness, actor, session, index, true).await
+        }
+        Case::KooldownAidCommitRace => {
+            super::kooldown_aid::commit_race(&owner, &harness, actor, session).await
+        }
+        Case::KooldownAidRouteDeadline | Case::KooldownAidReceiptFailureSuccessor => {
+            super::kooldown_aid::recover_on_successor(
+                &owner, &harness, actor, session,
+                matches!(case, Case::KooldownAidRouteDeadline),
+            ).await
+        }
+        Case::KooldownAidInterruptedCommit => {
+            super::kooldown_aid::interrupted_commit(&owner, &harness, actor, session).await
+        }
+        Case::ActionBarCooldown => {
+            super::concoction_action_bar_cooldown::action_bar(
+                &owner, &harness, actor, session, index,
+            )
+            .await
         }
         Case::FullRetry => super::run(&owner, &harness, actor, session, index).await,
         Case::HandleReplay => super::cases::handle_replay(&owner, &harness, actor, session).await,

@@ -1,0 +1,48 @@
+{
+  "abilities": [
+    {
+      "identity": {
+        "key": "oteryn:ability.creature.timedisplaced_anomaly_warzone.summon",
+        "revision": "definition-r1"
+      },
+      "kind": "spell",
+      "range_tiles": 0,
+      "needs_target": false,
+      "needs_direction": false,
+      "effects": [
+        {
+          "family": "Effect",
+          "key": "oteryn:effect.creature.timedisplaced_anomaly_warzone.summon",
+          "revision": "definition-r1"
+        }
+      ]
+    }
+  ],
+  "effects": [
+    {
+      "operation": "summon_creature",
+      "summon": {
+        "creatures": [
+          {
+            "family": "Creature",
+            "key": "oteryn:creature.draken_warmaster",
+            "revision": "definition-r1"
+          }
+        ],
+        "count_mode": "fill_to_limit",
+        "count": 2,
+        "only_below_summons": 2,
+        "owned": true,
+        "max_offset_tiles": 1
+      },
+      "identity": {
+        "key": "oteryn:effect.creature.timedisplaced_anomaly_warzone.summon",
+        "revision": "definition-r1"
+      }
+    }
+  ],
+  "formulas": [],
+  "documents": [],
+  "items": [],
+  "loot_tables": []
+}

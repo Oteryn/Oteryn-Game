@@ -230,6 +230,10 @@ fn ankh_opens_ownership_and_penalty_details() -> TestResult {
         assert_eq!(node.display, Display::Flex);
         assert!(text.0.contains("The Spiritual Shielding: missing"));
         assert!(text.0.contains("red or black skulls"));
+        assert!(
+            text.0
+                .contains("Skill and magic progress are preserved on death.")
+        );
         assert!(text.0.contains("Exact next-death losses"));
         app.update();
         app.world_mut().trigger(Activate { entity: button });
@@ -312,6 +316,9 @@ fn blessings_dialog_server_capture_reaches_ankh_bevy_text() -> TestResult {
         app.update();
         let text = app.world_mut().query_filtered::<&Text, With<super::Details>>().single(app.world()).map_err(|e| e.to_string())?;
         assert!(text.0.contains("Experience loss protection:"));
+        assert!(text.0.contains("Promotion:"));
+        assert!(text.0.contains("Creature death · XP"));
+        assert!(text.0.contains("Player death · XP"));
         assert!(text.0.contains("The Spiritual Shielding: owned"));
         assert!(text.0.contains("Heart of the Mountain: missing"));
         assert!(text.0.contains("Acquired:"));
@@ -405,18 +412,200 @@ fn tutorial_vocation_server_capture_buttons_submit_and_close_in_bevy() -> TestRe
 }
 
 #[test]
-fn blessing_premium_button_browses_premium_time() -> TestResult {
+fn blessings_store_button_browses_blessing_offers() -> TestResult {
+    check_blessings_store_button(false, false)
+}
+
+#[test]
+fn blessings_store_button_loads_category_tree_on_first_entry() -> TestResult {
+    check_blessings_store_button(true, false)
+}
+
+#[test]
+fn blessings_store_catalogue_refusal_explains_loading_failure() -> TestResult {
+    check_blessings_store_button(false, true)
+}
+
+fn check_blessings_store_button(fresh: bool, refused: bool) -> TestResult {
+    use oteryn_client_runtime::{
+        cui3::store::{self as wire, StoreCataloguePage, StoreOffer, browse},
+        server_mechanic::{CommandStatus, ServerMechanicResponse},
+    };
+    use oteryn_client_ui::store::StorePage;
+
+    const CATEGORY: &str = "consumables.blessings";
     let (mut app, mut commands, outbox) = super::super::tests::app().map_err(|e| e.to_string())?;
     outbox.bevy_store_initialize();
     outbox.bevy_cyclopedia_initialize(true, false, false);
     app.world_mut().resource_mut::<EquipmentWidget>().blessings = true;
+    let categories = [
+        ("featured", "", "Home"),
+        ("consumables", "", "Consumables"),
+        (CATEGORY, "consumables", "Blessings"),
+        ("cosmetics", "", "Cosmetics"),
+    ]
+    .map(|(key, parent, title)| browse::Category {
+        key: key.into(),
+        parent: parent.into(),
+        title: title.into(),
+    });
+    let mut page = browse::Page {
+        categories: categories.to_vec(),
+        products: Vec::new(),
+        next: String::new(),
+        total: 100,
+        transferable: 100,
+        transferable_known: true,
+    };
+    let reply = |payload| {
+        outbox.bevy_store_reply(&ServerMechanicResponse {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload,
+        });
+    };
+    let link = &app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link;
+    assert!(link.store_panel().browser.page.is_none());
+    if !fresh {
+        link.store_set_open(true);
+        let crate::combat_input::PlayCommand::ServerMechanic(request) = commands.try_recv()? else {
+            return Err("Store browse request".into());
+        };
+        assert_eq!(request.command_type, browse::COMMAND_TYPE);
+        reply(page.encode().map_err(|e| format!("{e:?}"))?);
+    }
     app.update();
     let button = app
         .world_mut()
         .query::<(Entity, &Name)>()
         .iter(app.world())
-        .find_map(|(entity, name)| (name.as_str() == "blessings.premium").then_some(entity))
-        .ok_or("premium offers control")?;
+        .find_map(|(entity, name)| (name.as_str() == "blessings.store").then_some(entity))
+        .ok_or("blessings Store control")?;
+    app.world_mut().trigger(Activate { entity: button });
+    let link = &app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link;
+    let store = link.store_panel();
+    assert!(store.open);
+    assert_eq!(store.page, StorePage::Catalogue);
+    assert_eq!(store.browser.category, CATEGORY);
+    let request = std::iter::from_fn(|| commands.try_recv().ok())
+        .find_map(|cmd| match cmd {
+            crate::combat_input::PlayCommand::ServerMechanic(command)
+                if command.capability == 154 =>
+            {
+                Some(command)
+            }
+            _ => None,
+        })
+        .ok_or("blessings Store request")?;
+    let offers = [
+        StoreOffer {
+            offer_key: "store:blessing:the_spiritual_shielding".into(),
+            title: "The Spiritual Shielding".into(),
+            price: 10,
+            currency: "TIBIA_COIN".into(),
+        },
+        StoreOffer {
+            offer_key: "store:blessing:twist_of_fate".into(),
+            title: "Twist of Fate".into(),
+            price: 10,
+            currency: "TIBIA_COIN".into(),
+        },
+    ];
+    let catalogue = StoreCataloguePage {
+        catalog_revision: "blessings-revision".into(),
+        offers: offers.to_vec(),
+        next_page_cursor: String::new(),
+        total_coins: 100,
+        transferable_coins: 100,
+    };
+    if fresh && request.command_type == browse::COMMAND_TYPE {
+        let query = browse::Query::decode(&request.payload).map_err(|e| format!("{e:?}"))?;
+        assert_eq!(query.category, CATEGORY);
+        assert!(query.cursor.is_empty());
+        page.products = offers
+            .iter()
+            .map(|offer| browse::Product {
+                category: CATEGORY.into(),
+                revision: catalogue.catalog_revision.clone(),
+                offer: offer.clone(),
+                artwork: browse::Artwork::default(),
+            })
+            .collect();
+        reply(page.encode().map_err(|e| format!("{e:?}"))?);
+    } else {
+        assert_eq!(
+            request.command_type,
+            wire::COMMAND_TYPE_STORE_CATALOGUE_PAGE
+        );
+        let query =
+            wire::decode_catalogue_request(&request.payload).map_err(|e| format!("{e:?}"))?;
+        assert_eq!(query.category, CATEGORY);
+        assert!(query.page_cursor.is_empty());
+        if refused {
+            outbox.bevy_store_reply(&ServerMechanicResponse {
+                command_id: 2,
+                server_sequence: 2,
+                status: CommandStatus::Rejected,
+                payload: Vec::new(),
+            });
+            let console = link.chat_panel().console;
+            assert!(
+                console
+                    .notices
+                    .text(console.filters, console.display)
+                    .contains("Could not load the Store catalogue. Try refreshing it.")
+            );
+            assert!(!link.store_panel().pending);
+            return Ok(());
+        }
+        reply(wire::encode_catalogue_page(&catalogue).map_err(|e| format!("{e:?}"))?);
+    }
+    let store = link.store_panel();
+    assert_eq!(store.browser.category, CATEGORY);
+    let page = store.browser.page.ok_or("blessings Store products")?;
+    assert_eq!(page.categories, categories);
+    assert_eq!(
+        page.products
+            .iter()
+            .map(|product| &product.offer)
+            .collect::<Vec<_>>(),
+        offers.iter().collect::<Vec<_>>()
+    );
+    assert!(link.store_select_product(1));
+    let quote = link
+        .store_panel()
+        .catalogue
+        .ok_or("selected blessing quote")?;
+    assert_eq!(quote.catalog_revision, catalogue.catalog_revision);
+    assert_eq!(quote.offers, [offers[1].clone()]);
+    Ok(())
+}
+
+#[test]
+fn xp_boost_store_button_still_browses_featured_products() -> TestResult {
+    use oteryn_client_runtime::cui3::store::browse;
+
+    let (mut app, mut commands, outbox) = super::super::tests::app().map_err(|e| e.to_string())?;
+    outbox.bevy_store_initialize();
+    let button = app
+        .world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(entity, name)| (name.as_str() == "status-xp-boost").then_some(entity))
+        .ok_or("XP Boost control")?;
     app.world_mut().trigger(Activate { entity: button });
     let store = app
         .world()
@@ -427,10 +616,121 @@ fn blessing_premium_button_browses_premium_time() -> TestResult {
         .link
         .store_panel();
     assert!(store.open);
-    assert_eq!(store.browser.category, "premium-time");
-    assert!(
-        std::iter::from_fn(|| commands.try_recv().ok()).any(|cmd| matches!(cmd,
-        crate::combat_input::PlayCommand::ServerMechanic(command) if command.capability == 154))
+    assert_eq!(store.browser.category, "featured");
+    let crate::combat_input::PlayCommand::ServerMechanic(request) = commands.try_recv()? else {
+        return Err("featured Store request".into());
+    };
+    assert_eq!(
+        (request.capability, request.command_type),
+        (154, browse::COMMAND_TYPE)
     );
+    let query = browse::Query::decode(&request.payload).map_err(|e| format!("{e:?}"))?;
+    assert_eq!(query.category, "featured");
+    assert!(query.cursor.is_empty());
+    Ok(())
+}
+
+#[test]
+fn ankh_shows_blessing_refusal_before_first_snapshot() -> TestResult {
+    let (mut app, _commands, outbox) = super::super::tests::app().map_err(|e| e.to_string())?;
+    app.world_mut().resource_mut::<EquipmentWidget>().blessings = true;
+    outbox.bevy_cyclopedia_initialize(true, false, false);
+    outbox.bevy_blessings_details_initialize();
+    app.update();
+    let button = app
+        .world_mut()
+        .query_filtered::<Entity, With<super::ToggleDetails>>()
+        .single(app.world())?;
+    app.world_mut().trigger(Activate { entity: button });
+    outbox.bevy_cyclopedia_result(&GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: oteryn_session::CommandStatus::Rejected,
+        payload: Vec::new(),
+    });
+    app.update();
+    let (text, node) = app
+        .world_mut()
+        .query_filtered::<(&Text, &Node), With<super::Details>>()
+        .single(app.world())?;
+    assert_eq!(node.display, Display::Flex);
+    assert!(text.0.contains("The server refused the blessings query"));
+    Ok(())
+}
+
+#[test]
+fn blessings_hud_requires_fresh_ownership_after_refresh_refusals() -> TestResult {
+    use crate::combat_input::PlayCommand;
+    use oteryn_client_runtime::cyclopedia_character::blessings_dialog::{Holding, encode_holdings};
+    use oteryn_session::CommandStatus::{Accepted, Rejected};
+
+    let (mut app, mut commands, outbox) = super::super::tests::app().map_err(|e| e.to_string())?;
+    app.world_mut().resource_mut::<EquipmentWidget>().blessings = true;
+    outbox.bevy_cyclopedia_initialize(true, false, false);
+    outbox.bevy_blessings_details_initialize();
+    outbox.bevy_blessing_holdings_initialize();
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        Duration::from_secs(5),
+    ));
+
+    let details = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/client-ui/src/features/0503-blessings-dialog/fixtures/server-reply.bin"
+    ))
+    .to_vec();
+    let holdings = encode_holdings(&[Holding {
+        key: "oteryn:blessing.the_spiritual_shielding".into(),
+        store_copies: 1,
+        held: true,
+    }])
+    .ok_or("holdings")?;
+    for (index, (holdings_reply, details_reply)) in [
+        ((Accepted, holdings.clone()), (Accepted, details)),
+        ((Accepted, holdings), (Rejected, Vec::new())),
+        ((Rejected, Vec::new()), (Rejected, Vec::new())),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        app.update();
+        assert!(matches!(
+            commands.try_recv()?,
+            PlayCommand::Feature(command) if command.capability == 584
+        ));
+        assert!(matches!(
+            commands.try_recv()?,
+            PlayCommand::Feature(command) if command.capability == 199 && command.payload == [134]
+        ));
+        let result = |offset, (status, payload)| GatedCommandResult {
+            command_id: index as u64 * 2 + offset,
+            server_sequence: index as u64 * 2 + offset,
+            status,
+            payload,
+        };
+        outbox.bevy_blessing_holdings_result(&result(1, holdings_reply));
+        outbox.bevy_cyclopedia_result(&result(2, details_reply));
+
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::ZERO,
+        ));
+        app.update();
+        if index < 2 {
+            check_state(&mut app, true)?;
+        } else {
+            let world = app.world_mut();
+            let mut query = world.query::<(&Name, &Text)>();
+            assert!(
+                !query.iter(world).any(|(name, _)| {
+                    name.as_str() == "oteryn:blessing.the_spiritual_shielding"
+                })
+            );
+            assert!(query.iter(world).any(|(name, text)| {
+                name.as_str() == "Blessings tooltip" && text.0.contains("refused")
+            }));
+        }
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_secs(5),
+        ));
+    }
     Ok(())
 }

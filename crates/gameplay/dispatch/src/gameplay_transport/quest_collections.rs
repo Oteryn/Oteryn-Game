@@ -1,57 +1,257 @@
 //! Native inventory moves and reward MINTs drive read-only imported COLLECT predicates.
 use super::{ComposedFreshAdmission, connection::UseCommand};
-use crate::foundation::ExactActorRef;
+use crate::foundation::{ExactActorRef, RuntimeScopeRefV1};
 use oteryn_gameplay_quests::quest::authored_bindings::Trigger;
+use std::sync::Arc;
 
-pub(super) use after_inventory_change as after_move;
-pub(super) use after_inventory_change as after_reward;
+use crate::durability::quest_state::collect_outcome::{
+    CollectProbe, CollectProbeStage, CollectTrackGuard, RecoverableCollectReceipt,
+    with_collect_probe,
+};
+use crate::durability::{DurabilityError, quest_state::QuestTransitionOutcome};
 
-pub(super) async fn after_inventory_change(
+pub(super) async fn after_reward(owner: &ComposedFreshAdmission<'_, '_, '_>, command: UseCommand) {
+    let _ = after_inventory_change(owner, command, false).await;
+}
+
+pub(super) fn collect_probe(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    actor: ExactActorRef,
-    command: UseCommand,
-) {
-    let Some(catalogue) = owner.quest_catalogue.as_ref() else {
-        return;
-    };
-    let Some(bindings) = catalogue.authored_bindings() else {
-        return;
-    };
-    let keys: Vec<_> = {
-        let Ok(sessions) = owner.states.quest_sessions.lock() else {
-            return;
-        };
-        let Some(copy) = sessions
-            .get(&command.game_session_id)
-            .and_then(|state| state.copy.as_ref())
-        else {
-            return;
-        };
-        bindings
-            .quests
-            .iter()
-            .flat_map(|quest| &quest.stages)
-            .filter_map(|stage| {
+    command: &UseCommand,
+) -> Option<Arc<CollectProbe>> {
+    let catalogue = owner.quest_catalogue.as_ref()?;
+    let bindings = catalogue.authored_bindings()?;
+    let fence = command.item_fence?;
+    if matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. }) {
+        return None;
+    }
+    let stages: Vec<_> = bindings
+        .quests
+        .iter()
+        .flat_map(|quest| {
+            quest.stages.iter().filter_map(|stage| {
                 let Trigger::Collect { collection } = &stage.trigger else {
                     return None;
                 };
-                let active = collection.storage.iter().all(|guard| {
-                    catalogue.track(&guard.track).is_some_and(|track| {
-                        let value = copy
-                            .tracks()
-                            .get(&guard.track)
-                            .copied()
-                            .unwrap_or(track.initial);
-                        (guard.minimum..=guard.maximum).contains(&value)
+                let guards: Option<Vec<_>> = collection
+                    .storage
+                    .iter()
+                    .map(|guard| {
+                        catalogue
+                            .track(&guard.track)
+                            .map(|track| CollectTrackGuard {
+                                key: guard.track.clone(),
+                                initial: track.initial,
+                                minimum: guard.minimum,
+                                maximum: guard.maximum,
+                            })
                     })
-                });
-                if active {
-                    Some(collection.key.clone())
-                } else {
-                    None
-                }
+                    .collect();
+                let admission = quest.admission.as_ref();
+                Some(CollectProbeStage {
+                    collection: collection.as_ref().clone(),
+                    guards: guards?,
+                    minimum_level: admission.map_or(0, |value| value.minimum_level),
+                    prerequisites: admission
+                        .into_iter()
+                        .flat_map(|value| &value.prerequisites)
+                        .map(|required| required.quest.clone())
+                        .collect(),
+                })
             })
-            .collect()
+        })
+        .collect();
+    (!stages.is_empty()).then(|| Arc::new(CollectProbe { stages }))
+}
+
+/// Reconstruct only from a proven legacy receipt, then settle the original command's rows.
+pub(super) async fn finish_replayed_move(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    receipt: RecoverableCollectReceipt,
+    park_on_busy: bool,
+) -> Result<(), DurabilityError> {
+    if let Some(probe) = collect_probe(owner, &command)
+        && let Some(fence) = command.item_fence
+        && let Ok(id) = crate::foundation::CommandId::new(command.command_id)
+    {
+        with_collect_probe(
+            Some(probe),
+            owner.root.probe_recovered_quest_collect(
+                owner.character,
+                owner.holder,
+                fence,
+                crate::foundation::CommandRef::new(command.game_session_id, id),
+                receipt,
+            ),
+        )
+        .await
+        .map_err(super::kill_reward::progression_failure)
+        .inspect_err(|error| {
+            super::operator_event(&format!(
+                "quest_collect_receipt_recovery_deferred reason={error:?}"
+            ));
+        })?;
+    }
+    after_move_inner(owner, actor, command, park_on_busy).await
+}
+
+pub(super) async fn after_move(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+) -> bool {
+    after_move_inner(owner, actor, command, false).await.is_ok()
+}
+
+async fn after_move_inner(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    park_on_busy: bool,
+) -> Result<(), DurabilityError> {
+    // Named Houses use an Instance fence, but retain the original Channel actor.
+    // Their durable item receipts cannot drive the non-House quest writer.
+    // The matching resident and lease remain available during receipt recovery.
+    if let Some(fence) = command.item_fence
+        && fence.game_session_id == command.game_session_id
+        && matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. })
+        && owner
+            .runtime
+            .lock()
+            .await
+            .house_actor_state(actor, command.game_session_id)
+            .is_ok_and(|state| {
+                state.scope == fence.runtime_scope
+                    && state.generation == fence.scope_ownership_generation
+                    && state.lease.generation() == fence.character_lease_generation
+                    && state.lease.character_id().as_bytes() == fence.character_id.as_bytes()
+            })
+    {
+        return Ok(());
+    }
+    after_inventory_change(owner, command, park_on_busy).await
+}
+
+pub(super) async fn after_inventory_change(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    command: UseCommand,
+    park_on_busy: bool,
+) -> Result<(), DurabilityError> {
+    let Some(item_fence) = command.item_fence else {
+        return Ok(());
     };
-    super::quest_stage_events::commit_keys(owner, actor, command, keys).await;
+    let Ok(command_id) = crate::foundation::CommandId::new(command.command_id) else {
+        return Ok(());
+    };
+    let origin = crate::foundation::CommandRef::new(command.game_session_id, command_id);
+    // Custody is already committed. Settle only this command's rows and leave
+    // deferred payments to the owner cadence. Live receipt replay can park on checkout.
+    match settle_owed_collects_inner(owner, command.game_session_id, Some((item_fence, origin)))
+        .await
+    {
+        Ok(true) => {}
+        Ok(false) => owner.schedule_quest_refresh(command.game_session_id),
+        Err(error) => {
+            defer_payment(owner, command.game_session_id, &error);
+            if park_on_busy && error.is_holder_unavailable() {
+                return Err(error);
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) async fn settle_owed_collects(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+) -> bool {
+    match settle_owed_collects_inner(owner, session, None).await {
+        Ok(settled) => settled,
+        Err(error) => {
+            defer_payment(owner, session, &error);
+            false
+        }
+    }
+}
+
+fn defer_payment(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+    error: &DurabilityError,
+) {
+    super::operator_event(&format!("quest_collect_owed_kept reason={error:?}"));
+    owner.schedule_quest_refresh(session);
+}
+
+async fn settle_owed_collects_inner(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+    command: Option<(
+        crate::durability::item_transfer::CurrentCharacterItemFence,
+        crate::foundation::CommandRef,
+    )>,
+) -> Result<bool, DurabilityError> {
+    let Some(catalogue) = owner.quest_catalogue.as_ref() else {
+        return Ok(true);
+    };
+    let Some(fence) = owner.current_quest_fence_durable(session).await? else {
+        return Ok(true);
+    };
+    if let Some((item_fence, _)) = command
+        && fence.item_fence() != item_fence
+    {
+        return Ok(false);
+    }
+    if matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. }) {
+        return Ok(true);
+    }
+    let owed = match command {
+        Some((item_fence, origin)) => {
+            owner
+                .root
+                .read_command_owed_quest_collects(item_fence.character_id, origin)
+                .await
+        }
+        None => {
+            owner
+                .root
+                .read_owed_quest_collects(fence.character_id, 64)
+                .await
+        }
+    }?;
+    let mut paid = false;
+    for row in &owed {
+        let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
+        let outcome = slot
+            .pay_owed_quest_collect(
+                owner.root,
+                owner.character,
+                owner.holder,
+                fence,
+                row.origin,
+                row.transition_key.clone(),
+                Arc::clone(catalogue),
+                &owner.premium_coordinator,
+            )
+            .await;
+        drop(slot);
+        match outcome.map_err(super::kill_reward::progression_failure)? {
+            QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_) => {
+                paid = true;
+            }
+            QuestTransitionOutcome::Refused(_) => {}
+            QuestTransitionOutcome::ObligationClosed => {
+                owner.schedule_quest_refresh(session);
+                return Ok(false);
+            }
+        }
+    }
+    if paid {
+        owner.refresh_quest_session(session, false).await;
+    }
+    if owed.len() == 64 {
+        owner.schedule_quest_refresh(session);
+    }
+    Ok(true)
 }

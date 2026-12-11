@@ -522,6 +522,9 @@ fn fresh_all_known_noncommit_outcomes_remain_authority_free() -> TestResult {
         FreshAdmissionDurableOutcomeV1::RejectedReplayConflict,
         FreshAdmissionDurableOutcomeV1::RejectedIncumbent,
         FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority,
+        FreshAdmissionDurableOutcomeV1::RejectedPremiumRequired(
+            oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind::PremiumOnlyChannel,
+        ),
         FreshAdmissionDurableOutcomeV1::RejectedCollision(
             FreshAdmissionCollisionV1::CandidateSession,
         ),

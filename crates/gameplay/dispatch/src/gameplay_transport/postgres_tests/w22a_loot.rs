@@ -1,4 +1,8 @@
 //! W22a: the real auto-attack kill drains large and nested loot plans through SQL custody guards.
+#[path = "client_e2e/w22a.rs"]
+mod client_e2e_base;
+#[path = "client_e2e/w22b.rs"]
+mod client_e2e_modifiers;
 use super::w22a_loot_fixtures::{Case};
 
 use super::TestResult;

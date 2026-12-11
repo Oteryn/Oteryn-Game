@@ -37,6 +37,8 @@ fn gap_spell_catalog_session_replacement_and_preservation() -> Result<(), BoxErr
                     available: false,
                     cooldown_groups: vec![1],
                     rune_item: None,
+                    needs_direction: None,
+                    target_or_direction: None,
                 };
                 let mut learned = entry.clone();
                 learned.learned = true;
@@ -152,6 +154,87 @@ fn gap_spell_catalog_rejects_invalid_admission() -> Result<(), BoxError> {
                             .is_err()
                     );
                     peer.await??;
+                }
+                Ok(())
+            })?
+        })?
+        .join()
+        .map_err(|_| "catalogue thread")?
+}
+
+#[test]
+fn gap_spell_catalog_direction_requires_its_negotiated_capability() -> Result<(), BoxError> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            block_on(async {
+                const BASE: u32 = CAPABILITY_ACTOR_SPELL_CATALOG_V1;
+                const DIRECTION: u32 = CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1;
+                let entry = SpellCatalogEntry {
+                    cast_index: 1,
+                    name: "Light Healing".into(),
+                    words: "exura".into(),
+                    level: 8,
+                    mana: 20,
+                    mana_percent: false,
+                    soul: 0,
+                    learned: true,
+                    available: true,
+                    cooldown_groups: vec![1],
+                    rune_item: None,
+                    needs_direction: Some(false),
+                    target_or_direction: None,
+                };
+                let snapshot =
+                    encode_catalog_for_session(std::slice::from_ref(&entry), true, false)
+                        .map_err(|error| format!("{error:?}"))?;
+                let replacement = encode_catalog_for_session(
+                    &[SpellCatalogEntry {
+                        needs_direction: Some(true),
+                        ..entry
+                    }],
+                    true,
+                    false,
+                )
+                .map_err(|error| format!("{error:?}"))?;
+                for (selected, direction) in [(&[BASE][..], false), (&[BASE, DIRECTION][..], true)]
+                {
+                    let (client, mut server) = tokio::io::duplex(64 * 1024);
+                    let row = (STATE_DOMAIN_ACTOR_SPELL_CATALOG, 1, 1, snapshot.clone());
+                    let peer = tokio::spawn(async move {
+                        join_peer_with(
+                            &mut server,
+                            &[BASE, DIRECTION],
+                            selected,
+                            &[],
+                            (1, spatial(0)),
+                            &[row],
+                        )
+                        .await
+                    });
+                    let mut session =
+                        Session::admit(client, admission_with(&[BASE, DIRECTION])?).await?;
+                    peer.await??;
+                    let first = session.spell_catalog()?.ok_or("initial catalogue")?;
+                    let frame = encode_state_delta(
+                        1,
+                        41,
+                        STATE_DOMAIN_ACTOR_SPELL_CATALOG,
+                        1,
+                        2,
+                        1,
+                        &replacement,
+                    )?;
+                    session.apply_state_delta(41, decode_wire_envelope(&frame)?.payload())?;
+                    let second = session.spell_catalog()?.ok_or("replacement catalogue")?;
+                    assert_eq!(second.revision, 2);
+                    assert_eq!(
+                        (
+                            first.entries[0].needs_direction,
+                            second.entries[0].needs_direction
+                        ),
+                        (direction.then_some(false), direction.then_some(true))
+                    );
                 }
                 Ok(())
             })?

@@ -5,7 +5,7 @@ pub struct Panel {
     /// Distinguishes successive activity resets even when their empty panels are identical.
     pub activity_revision: u64,
     pub model: oteryn_client_ui::house::Panel,
-    pub fields: [String; 7],
+    pub fields: [String; 8],
     pub ownership: ownership::Ownership,
 }
 
@@ -43,7 +43,14 @@ impl Panel {
                 })
                 .collect::<Vec<_>>()
                 .join("\r\n");
+            if let Some(selectors) = &snapshot.guild_selectors {
+                self.fields[7] = selectors.join("\r\n");
+            }
             self.fields[6].clear();
+        } else if self.model.guild_acl_snapshot_selected {
+            for field in [4, 6, 7] {
+                self.fields[field].clear();
+            }
         }
     }
     pub(in crate::play) fn invalidate(&mut self) {
@@ -51,9 +58,11 @@ impl Panel {
         self.ownership.model.admitted(if self.model.selected {&[49]} else {&[]});
         self.ownership.navigation=None;self.ownership.fields=Default::default();
         self.model.pending = None;
+        self.model.bid_refresh = None;
+        self.model.bid_refresh_next = None;
         self.model.pending_acl_read = false;
         self.model.pending_acl = false;
-        self.model.acl_snapshot = None;
+        self.model.clear_acl_snapshot();
         self.model.collecting = false;
         self.model.pending_after = None;
         self.model.page_after = None;
@@ -61,7 +70,7 @@ impl Panel {
         self.model.index = 0;
         self.model.pending_index = 0;
         self.model.feedback = "Activity changed; reload houses and access lists".into();
-        for field in [2, 4, 6] {
+        for field in [2, 4, 6, 7] {
             self.fields[field].clear();
         }
     }

@@ -2,7 +2,8 @@
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
 use crate::durability::{DurabilityError, spell_item_transaction as item_tx, world_party};
 use crate::foundation::{CommandId, CommandRef, PartyAction};
-use oteryn_protocol_oteryn::party::*;
+use oteryn_gameplay_domain::domain::carrier_values::CarrierError;
+use oteryn_protocol_oteryn::{party::*, refusal_detail::RefusalDetail};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 mod list;
@@ -12,7 +13,7 @@ mod list;
 pub struct SessionPartyView {
     handles: BTreeMap<u64, (u8, [u8; 16])>,
     pub(super) hunt_request: Option<oteryn_protocol_oteryn::analyser_party::HuntRequest>,
-    pub(super) hunt_reply: Option<Vec<u8>>,
+    pub(super) hunt_reply: Option<Result<Vec<u8>, RefusalDetail>>,
 }
 pub(super) fn party_notice_fence(
     admitted: &AdmittedSession,
@@ -70,8 +71,28 @@ fn party_handle(admitted: AdmittedSession, kind: u8, id: [u8; 16]) -> Option<u64
     (handle != 0).then_some(handle)
 }
 
+#[cfg(test)]
+pub(super) type HuntBusyBarrier = (
+    tokio::sync::oneshot::Sender<()>,
+    tokio::sync::oneshot::Receiver<()>,
+);
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static FULL_PARTY_HUNT_HANDLES: ();
+    pub(super) static FAIL_PARTY_HUNT_INLINE_RECEIPT_READ: ();
+    pub(super) static LOSE_PARTY_HUNT_COMMIT_ACK: std::cell::Cell<bool>;
+    pub(super) static PARTY_HUNT_BUSY_RETRY: std::cell::RefCell<Option<HuntBusyBarrier>>;
+}
+
 const MAX_HANDLES: usize = 4096;
 impl SessionPartyView {
+    fn refuse_hunt(&mut self, reason: RefusalDetail) {
+        if self.hunt_request.is_some() {
+            self.hunt_reply = Some(Err(reason));
+        }
+    }
+
     fn handle(&mut self, admitted: AdmittedSession, kind: u8, id: [u8; 16]) -> Option<u64> {
         let handle = party_handle(admitted, kind, id)?;
         if self
@@ -148,6 +169,14 @@ fn unavailable(step: &'static str) -> Option<Vec<u8>> {
     bytes(PartyDisposition::Unavailable)
 }
 
+#[derive(Default)]
+struct PartyAttempt {
+    busy: bool,
+    hunt_commit_attempted: bool,
+    hunt_plan: Option<(super::analyser_party::shared::Plan, [u8; 16])>,
+    hunt_fence_released: bool,
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn party_wire_command(
         &self,
@@ -158,26 +187,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         view: &mut SessionPartyView,
     ) -> Option<Vec<u8>> {
         let retry = super::AdmissionRetryBudget::for_command(self.root);
+        let mut attempt = PartyAttempt::default();
         loop {
-            let mut busy = false;
+            attempt.busy = false;
             let reply = Box::pin(self.party_wire_attempt(
                 admitted,
                 command_id,
                 command_type,
                 payload,
                 view,
-                &mut busy,
+                &mut attempt,
             ))
             .await;
-            // The attempt owns all runtime/spell guards. They are dropped before
-            // waiting; no SQL ran when holder checkout returned RootUnavailable.
-            if !busy {
+            // The attempt releases runtime/spell guards before waiting. A prior
+            // commit may still need its staged boundaries reconciled.
+            if !attempt.busy {
                 return reply;
+            }
+            attempt.hunt_fence_released |= attempt.hunt_commit_attempted;
+            #[cfg(test)]
+            if attempt.hunt_commit_attempted
+                && let Ok(Some((busy, resume))) =
+                    PARTY_HUNT_BUSY_RETRY.try_with(|barrier| barrier.borrow_mut().take())
+            {
+                let _ = busy.send(());
+                let _ = resume.await;
             }
             if !retry
                 .retries_unavailable(super::AdmissionRefusal::Unavailable)
                 .await
             {
+                view.refuse_hunt(RefusalDetail::Busy);
                 return unavailable("holder_busy_deadline");
             }
         }
@@ -190,7 +230,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command_type: u32,
         payload: &[u8],
         view: &mut SessionPartyView,
-        busy: &mut bool,
+        attempt: &mut PartyAttempt,
     ) -> Option<Vec<u8>> {
         if !admitted
             .continuity
@@ -201,7 +241,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         use super::analyser_party::shared;
         use oteryn_protocol_oteryn::analyser_party::HuntRequest;
-        let hunt_request = view.hunt_request.as_ref();
+        #[cfg(test)]
+        if FULL_PARTY_HUNT_HANDLES.try_with(|()| ()).is_ok() {
+            view.handles
+                .extend((1..=MAX_HANDLES as u64).map(|key| (key, (0, [0; 16]))));
+        }
+        let request = view.hunt_request.clone();
+        let hunt_request = request.as_ref();
         let hunt = hunt_request.is_some();
         if hunt && !admitted.continuity.selected_capabilities.contains(10) {
             return None;
@@ -226,25 +272,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let Some(actor) = admitted.runtime_actor else {
+            view.refuse_hunt(RefusalDetail::AuthorityChanged);
             return bytes(PartyDisposition::Rejected);
         };
         let Some(fence) = admitted.item_fence else {
+            view.refuse_hunt(RefusalDetail::AuthorityChanged);
             return unavailable("item_fence");
         };
         if fence.game_session_id != admitted.game_session_id
             || fence.connection_generation.get() != admitted.continuity.connection_generation
         {
+            view.refuse_hunt(RefusalDetail::AuthorityChanged);
             return bytes(PartyDisposition::Rejected);
         }
         let command = CommandId::new(command_id).ok()?;
-        let Some(permit) = self.spell_lane_permit().await else {
-            return unavailable("spell_lane_permit");
+        let permit = match self.spell_lane_permit().await {
+            Ok(permit) => permit,
+            Err(error) => {
+                if error.is_holder_unavailable() {
+                    view.refuse_hunt(RefusalDetail::Busy);
+                }
+                return unavailable("spell_lane_permit");
+            }
         };
         let mut runtime = self.runtime.lock().await;
-        if runtime.assert_actor_spell_unreserved(actor).is_err()
-            || !runtime
-                .player_control_facts(actor, admitted.game_session_id)
-                .is_ok_and(|p| p.control_loss.is_none())
+        if let Err(error) = runtime.assert_actor_spell_unreserved(actor) {
+            view.refuse_hunt(if matches!(error, CarrierError::PlanConflict) {
+                RefusalDetail::Busy
+            } else {
+                RefusalDetail::AuthorityChanged
+            });
+            return bytes(PartyDisposition::Rejected);
+        }
+        if !runtime
+            .player_control_facts(actor, admitted.game_session_id)
+            .is_ok_and(|p| p.control_loss.is_none())
             || !runtime
                 .bound_attacker_lease(actor, admitted.game_session_id)
                 .is_ok_and(|l| {
@@ -252,6 +314,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         && l.generation() == fence.character_lease_generation
                 })
         {
+            view.refuse_hunt(RefusalDetail::AuthorityChanged);
             return bytes(PartyDisposition::Rejected);
         }
         // Keep the same guard order as attacks/spells. A hit cannot race the leave proof.
@@ -313,15 +376,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Some(intent) = intent {
             binding_bytes.extend_from_slice(&encode_party_intent(intent).ok()?);
         }
-        let binding: [u8; 32] = Sha256::digest(binding_bytes).into();
-        let pass = match self.root.try_issue_semantic_pass() {
-            Ok(pass) => pass,
-            Err(DurabilityError::RootUnavailable) => {
-                *busy = true;
-                return bytes(PartyDisposition::Unavailable);
-            }
-            Err(_) => return unavailable("holder_acquire"),
+        let hunt_mutation = matches!(
+            hunt_request,
+            Some(HuntRequest::Reset | HuntRequest::Valuation(..))
+        );
+        let hunt_payload = if hunt_mutation {
+            Some(hunt_request?.encode().ok()?.1)
+        } else {
+            None
         };
+        if let Some(payload) = &hunt_payload {
+            binding_bytes.extend_from_slice(payload);
+        }
+        let binding: [u8; 32] = Sha256::digest(binding_bytes).into();
+        let reference = CommandRef::new(admitted.game_session_id, command);
+        if let Some(payload) = hunt_payload {
+            self.states.command_ingress.bind_use_receipt(
+                reference,
+                &payload,
+                super::session_ingress::UseReceipt::PartyHunt { fence, binding },
+            );
+        }
         let hunt_index = if hunt {
             Some(super::item_ref_admission::pinned_index(
                 &runtime,
@@ -335,16 +410,60 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .iter()
                 .all(|p| hunt_index.is_some_and(|index| shared::identity(index, p.item).is_some()))
         {
+            view.refuse_hunt(RefusalDetail::InvalidValuationItem);
             return None;
         }
         let mut failed_step = "transaction_begin";
-        let mut ctx = (self, &permit, &runtime, &attack, &mut failed_step);
-        let outcome = pass.run_with_context(&mut ctx, move |holder, deadline, ctx| {
+        let mut hunt_reply = None;
+        let mut retry_commit = hunt_mutation;
+        let hunt_fence_released = attempt.hunt_fence_released;
+        let outcome = loop {
+            let checkout = || self.root.checkout_semantic_pass().checkout_outcome();
+            #[cfg(test)]
+            let checkout = || {
+                if attempt.hunt_commit_attempted
+                    && PARTY_HUNT_BUSY_RETRY.try_with(|barrier| barrier.borrow().is_some())
+                        == Ok(true)
+                {
+                    return super::CheckoutOutcome::Busy(crate::durability::HolderBusy::for_test());
+                }
+                checkout()
+            };
+            let pass = match checkout() {
+                super::CheckoutOutcome::Acquired(pass) => pass,
+                super::CheckoutOutcome::Busy(_) => {
+                    attempt.busy = true;
+                    return bytes(PartyDisposition::Unavailable);
+                }
+                super::CheckoutOutcome::Failed(error) => {
+                    super::report_checkout_failure(&error);
+                    return unavailable("holder_acquire");
+                }
+            };
+            let mut ctx = (
+                self,
+                &permit,
+                &runtime,
+                &attack,
+                &mut failed_step,
+                &mut *view,
+                &mut hunt_reply,
+                &mut attempt.hunt_commit_attempted,
+                &mut attempt.hunt_plan,
+            );
+            let outcome = pass.run_with_context(&mut ctx, move |holder, deadline, ctx| {
             Box::pin(async move {
-                let (owner, permit, runtime, attack, step) = ctx;
+                let (owner, permit, runtime, attack, step, session_view, hunt_reply, hunt_commit_attempted, hunt_plan) = ctx;
                 let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
                 **step = "item_authority";
-                let authority = item_tx::assert_spell_item_authority_in_transaction(&mut tx, permit, owner.root, owner.character, owner.holder, &fence, CommandRef::new(admitted.game_session_id, command), binding).await.map_err(|_| DurabilityError::Unavailable)?;
+                let authority = match item_tx::assert_spell_item_authority_in_transaction(&mut tx, permit, owner.root, owner.character, owner.holder, &fence, CommandRef::new(admitted.game_session_id, command), binding).await {
+                    Ok(authority) => authority,
+                    Err(item_tx::SpellItemError::Rejected(_)) if hunt => {
+                        tx.rollback().await?;
+                        return Ok(Err(RefusalDetail::AuthorityChanged));
+                    }
+                    Err(_) => return Err(DurabilityError::Unavailable),
+                };
                 **step = "invite_target_proof";
                 let visible = if let Some((target, session)) = visible_target {
                     crate::durability::admission_journal::party_target_binding::prove_visible_party_target_in_transaction(&mut tx, owner.root, &authority, runtime, actor, target, session).await?
@@ -366,22 +485,124 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let refused = visible_target.is_some() && visible.is_none();
                 **step = "party_view_read";
                 let view = world_party::ingress::read_in_transaction(&mut tx, &authority).await.map_err(|_| DurabilityError::Unavailable)?;
+                if hunt_mutation {
+                    #[cfg(test)]
+                    if **hunt_commit_attempted
+                        && FAIL_PARTY_HUNT_INLINE_RECEIPT_READ.try_with(|()| ()).is_ok()
+                    {
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    match world_party::ingress::read_hunt_receipt(&mut tx, &authority, binding).await {
+                        Ok(Some(payload)) => {
+                            super::command_write::record_unresolved();
+                            **step = "hunt_boundary_recovery";
+                            let streams = &owner.states.analyser;
+                            let installed = if let Some((plan, receipt)) = hunt_plan.as_ref()
+                                && !hunt_fence_released
+                            {
+                                plan.apply_committed(streams, *receipt).is_some()
+                            } else {
+                                // Re-prove current membership under the new fence. Preparing the
+                                // interval promotes candidates by receipt and keeps gap loot.
+                                let index = hunt_index.ok_or(DurabilityError::InvalidStoredState)?;
+                                match shared::prepare(&mut tx, &authority, &view.source, shared::Context {
+                                    runtime, streams, index, request: &HuntRequest::Interval,
+                                }).await {
+                                    Ok(plan) => plan.apply(streams).is_some(),
+                                    Err(_) => false,
+                                }
+                            };
+                            tx.rollback().await?;
+                            if !installed || tokio::time::Instant::now() >= deadline {
+                                return Ok(Err(RefusalDetail::Unavailable));
+                            }
+                            **hunt_plan = None;
+                            **hunt_reply = Some((payload, view.source));
+                            return Ok(Ok(None));
+                        }
+                        Ok(None) => {}
+                        Err(reason) => {
+                            if reason == RefusalDetail::Unavailable {
+                                super::command_write::record_unresolved();
+                            }
+                            tx.rollback().await?;
+                            return Ok(Err(reason));
+                        }
+                    }
+                }
                 let shared_hunt = match (hunt_request, hunt_index) {
                     (Some(request), Some(index)) if !matches!(request, HuntRequest::Legacy(_)) => {
                         **step = "party_hunt";
-                        Some(shared::prepare(&mut tx, &authority, &view.source, shared::Context {
+                        match shared::prepare(&mut tx, &authority, &view.source, shared::Context {
                             runtime, streams: &owner.states.analyser, index, request,
-                        }).await?)
+                        }).await {
+                            Ok(plan) => Some(plan),
+                            Err(reason) => {
+                                tx.rollback().await?;
+                                return Ok(Err(reason));
+                            }
+                        }
                     }
                     _ => None,
                 };
+                if hunt_mutation {
+                    let mut plan = shared_hunt.ok_or(DurabilityError::InvalidStoredState)?;
+                    let mut lists = BTreeMap::new();
+                    let snapshot = view.source.clone();
+                    let projected = session_view.project(admitted, view, &BTreeMap::new(), &mut lists);
+                    let Some(payload) = projected.and_then(|projected| plan.finish(&projected, hunt_index?)) else {
+                        tx.rollback().await?;
+                        return Ok(Err(RefusalDetail::Unavailable));
+                    };
+                    let receipt = world_party::ingress::write_hunt_receipt(&mut tx, &authority, command_type, binding, &payload).await?;
+                    // Stage before COMMIT while the runtime guard excludes loot publication.
+                    // Both mutations retain any new boundary and its facts across a busy checkout.
+                    plan.stage_boundaries(&owner.states.analyser, receipt)
+                        .ok_or(DurabilityError::Unavailable)?;
+                    **hunt_plan = Some((plan, receipt));
+                    **hunt_commit_attempted = true;
+                    **step = "hunt_commit";
+                    let committed = crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await;
+                    if matches!(&committed, Err(DurabilityError::CommitOutcomeUnknown)) {
+                        super::command_write::record_unresolved();
+                    }
+                    committed?;
+                    #[cfg(test)]
+                    if LOSE_PARTY_HUNT_COMMIT_ACK.try_with(|lose| lose.replace(false)).unwrap_or(false) {
+                        super::command_write::record_unresolved();
+                        return Err(DurabilityError::CommitOutcomeUnknown);
+                    }
+                    super::command_write::record_unresolved();
+                    **step = "hunt_boundary_install";
+                    let (plan, receipt) = hunt_plan.as_ref().ok_or(DurabilityError::InvalidStoredState)?;
+                    if plan.apply_committed(&owner.states.analyser, *receipt).is_none()
+                        || tokio::time::Instant::now() >= deadline
+                    {
+                        return Ok(Err(RefusalDetail::Unavailable));
+                    }
+                    **hunt_plan = None;
+                    **hunt_reply = Some((payload, snapshot));
+                    return Ok(Ok(None));
+                }
                 **step = "transaction_commit";
                 crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
-                Ok((receipt, view, refused, shared_hunt))
+                Ok(Ok(Some((receipt, view, refused, shared_hunt))))
             })
         }).await;
+            if retry_commit && matches!(&outcome, Err(DurabilityError::CommitOutcomeUnknown)) {
+                retry_commit = false;
+                continue;
+            }
+            break outcome;
+        };
         match outcome {
-            Ok((receipt, source, refused, shared_hunt)) => {
+            Ok(Ok(None)) if let Some((payload, snapshot)) = hunt_reply => {
+                let _ = runtime.project_world_party(actor, admitted.game_session_id, snapshot);
+                super::command_write::record_committed();
+                view.hunt_reply = Some(Ok(payload));
+                None
+            }
+            Ok(Ok(Some((receipt, source, refused, shared_hunt)))) => {
                 if let Some(plan) = &shared_hunt {
                     plan.apply(&self.states.analyser)?;
                 }
@@ -457,8 +678,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return unavailable("session_view_projection");
                 };
                 if let Some(index) = hunt_index {
-                    view.hunt_reply = match shared_hunt {
-                        Some(plan) => plan.finish(&projected, index),
+                    let hunt_reply = match shared_hunt {
+                        Some(mut plan) => plan.finish(&projected, index),
                         None => match &view.hunt_request {
                             Some(HuntRequest::Legacy(prices)) => super::analyser_party::project(
                                 &runtime,
@@ -471,6 +692,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             _ => None,
                         },
                     };
+                    view.hunt_reply = hunt_reply.map(Ok);
                 }
                 drop(attack);
                 drop(states);
@@ -544,12 +766,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .ok()
                     .or_else(|| unavailable("result_encoding"))
             }
-            Err(_) => unavailable(failed_step),
+            Ok(Err(reason)) => {
+                view.refuse_hunt(reason);
+                unavailable(failed_step)
+            }
+            Ok(Ok(None)) | Err(_) => unavailable(failed_step),
         }
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "party_command_tests.rs"]
 mod tests;
 

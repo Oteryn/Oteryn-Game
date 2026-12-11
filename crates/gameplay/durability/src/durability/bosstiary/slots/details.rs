@@ -56,6 +56,11 @@ mod tests {
         let d = slot_details(&bosses, &catalogue, &rows, 1500, "", 1000);
         assert_eq!(d.base_bonus, 106);
         assert_eq!(d.bonuses, [131, 106]);
+        for (points, bonus) in [(265, 50), (270, 51), (285, 51), (290, 52), (1245, 99)] {
+            let d = slot_details(&bosses, &catalogue, &rows, points, "", 1000);
+            assert_eq!(d.base_bonus, bonus, "{points} boss points");
+            assert_eq!(d.bonuses, [bonus + 25, bonus], "{points} boss points");
+        }
         let d = slot_details(&bosses, &catalogue, &rows, 1500, &bosses[1], 1000);
         assert_eq!(d.bonuses, [131, 0]);
         let d = slot_details(

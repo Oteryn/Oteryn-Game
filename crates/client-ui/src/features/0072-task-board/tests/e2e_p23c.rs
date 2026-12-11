@@ -55,7 +55,7 @@ fn load() -> Result<(Vec<u8>, Vec<u8>, String), Error> {
 fn response(bytes: &[u8]) -> Result<TaskBoardResponse, Error> {
     Ok(TaskBoardResponse {
         status: CommandStatus::Accepted,
-        reply: task_board::decode_task_board_reply(bytes).map_err(|e| format!("{e:?}"))?,
+        reply: Some(task_board::decode_task_board_reply(bytes).map_err(|e| format!("{e:?}"))?),
     })
 }
 
@@ -101,7 +101,7 @@ fn e2e_p23c_replays_hunting_task_query_and_select() -> Result<(), Error> {
         )));
     }
     assert_eq!(
-        panel.feedback,
+        panel.feedback(),
         Some("The server confirmed the Task Board action")
     );
 
@@ -125,7 +125,7 @@ fn e2e_p23c_replays_hunting_task_query_and_select() -> Result<(), Error> {
         value(&expected, "select_points")?.parse::<i64>()?
     );
     assert_eq!(
-        panel.feedback,
+        panel.feedback(),
         Some(if after.refused {
             "The server refused the Task Board action"
         } else {

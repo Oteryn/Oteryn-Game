@@ -668,6 +668,7 @@ mod connection {
         ChannelId, CommandStatus, DomainSnapshot, ExactActorRef, GameSessionId, WorldId,
         encode_command_result, encode_single_chunk_snapshot, encode_state_delta,
     };
+    use crate::gameplay_transport::container_view::ContainerObservation;
     use oteryn_protocol_oteryn::item_view::{
         CAPABILITY_ITEM_VIEW_MOVE_V1, CAPABILITY_ITEM_VIEW_MOVE_V1_REQUIRES,
     };
@@ -701,6 +702,14 @@ mod connection {
             id: CAPABILITY_ITEM_VIEW_MOVE_V1,
             requires: CAPABILITY_ITEM_VIEW_MOVE_V1_REQUIRES,
         },
+        OfferedCapability {
+            id: oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_EQUIP_DROP_V1,
+            requires: oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_EQUIP_DROP_V1_REQUIRES,
+        },
+        OfferedCapability {
+            id: oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_TREE_V1,
+            requires: oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_TREE_V1_REQUIRES,
+        },
     ];
 
     fn item_view_selected() -> SelectedCapabilities {
@@ -722,6 +731,7 @@ mod connection {
         inventory_reads: Cell<u32>,
         targets: RefCell<VecDeque<Option<ItemTargetObservation>>>,
         target_reads: RefCell<Vec<ItemKey>>,
+        containers: RefCell<VecDeque<ContainerObservation>>,
         step_to: Option<ActorPosition>,
         after_use: Option<InventoryItems>,
     }
@@ -733,6 +743,7 @@ mod connection {
                 inventory_reads: Cell::new(0),
                 targets: RefCell::new(VecDeque::new()),
                 target_reads: RefCell::new(Vec::new()),
+                containers: RefCell::new(VecDeque::new()),
                 step_to: None,
                 after_use: None,
             }
@@ -742,6 +753,230 @@ mod connection {
             *self.targets.borrow_mut() = targets.into();
             self
         }
+    }
+
+    #[test]
+    fn dr710_external_container_handles_require_fresh_observation_after_despawn() -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                run(async {
+                    use crate::gameplay_transport::connection::test_use_container_frame;
+                    use crate::gameplay_transport::container_view::{ContainerViewState, refresh};
+                    use crate::gameplay_transport::item_move::moved;
+                    use crate::gameplay_transport::world_map::external_container_map;
+                    use crate::gameplay_transport::world_spatial::VisibleKind;
+                    use crate::gameplay_transport::world_spatial::{
+                        ChannelEntity, SessionVisibility, WorldSpatialError,
+                    };
+
+                    for is_corpse in [true, false] {
+                        let authority = ViewAuthority::new(Some(InventoryItems::default()));
+                        let mut admitted = session(selected(ItemViewContinuity::default()))?;
+                        if !is_corpse {
+                            admitted.continuity.selected_capabilities =
+                                SelectedCapabilities::select(OFFERED, &[4, 6, 12, 14])
+                                    .ok_or("fixture capabilities")?;
+                        }
+                        let actor = admitted.runtime_actor.ok_or("fixture actor")?;
+                        let mut channel = authority
+                            .observe_visible_entities(actor)
+                            .await
+                            .ok_or("fixture visibility")?;
+                        let mut visibility = SessionVisibility::with_objects(true);
+                        let mut ground = external_container_map(HERE);
+                        let key = |id| {
+                            if is_corpse {
+                                corpse(id)
+                            } else {
+                                instance(u16::from(id))
+                            }
+                        };
+                        let mut disclose =
+                            |id: Option<u8>, view: &mut SessionItemView| -> TestResult {
+                                if is_corpse {
+                                    let observer = channel.observer;
+                                    channel
+                                        .entities
+                                        .retain(|entity| entity.identity == observer);
+                                    if let Some(id) = id {
+                                        channel.entities.push(ChannelEntity {
+                                            identity: [id; ENTITY_IDENTITY_BYTES],
+                                            kind: VisibleKind::Corpse {
+                                                native_appearance_id: None,
+                                                item_definition_ref: NonZeroU32::MIN,
+                                            },
+                                            ..channel.entities[0]
+                                        });
+                                    }
+                                    visibility
+                                        .refresh(&channel, &mut |entities| {
+                                            view.attach_spatial_handles(entities)
+                                                .map_err(|_| WorldSpatialError::LimitExceeded)
+                                        })
+                                        .map_err(|e| format!("{e:?}"))?;
+                                } else {
+                                    ground(
+                                        id.and_then(|id| match key(id) {
+                                            ItemKey::Instance(bytes) => Some(bytes),
+                                            _ => None,
+                                        }),
+                                        view,
+                                    );
+                                }
+                                Ok(())
+                            };
+                        let container = |entry| ContainerObservation::Container {
+                            parent: None,
+                            capacity: 20,
+                            entries: vec![item(instance(entry))],
+                        };
+                        let new_view = |continuity| {
+                            SessionItemView::resume(continuity)
+                                .with_container_tree()
+                                .with_map_view()
+                        };
+                        let mut before = new_view(ItemViewContinuity::default());
+                        before
+                            .snapshot(InventoryItems::default(), None)
+                            .map_err(view_error)?;
+                        before.views_snapshot().map_err(view_error)?;
+                        disclose(Some(7), &mut before)?;
+                        let old = before.table().handle(&key(7)).ok_or("original handle")?;
+                        let mut views = (!is_corpse).then(ContainerViewState::default);
+                        let mut items = Some(before);
+                        if is_corpse {
+                            authority.targets.borrow_mut().push_back(Some(observe(
+                                HERE,
+                                HERE,
+                                &[5],
+                            )));
+                        } else {
+                            authority.containers.borrow_mut().push_back(container(5));
+                        }
+                        assert!(matches!(
+                            test_use_container_frame(
+                                &authority,
+                                &mut admitted,
+                                &use_item(1, old)?,
+                                &mut items,
+                                &mut views
+                            )
+                            .await,
+                            Some((OpenDecision::Open, Some(_)))
+                        ));
+                        let mut before = items.ok_or("opened item view")?;
+                        let old_entry = before
+                            .table()
+                            .handle(&instance(5))
+                            .ok_or("original entry handle")?;
+                        // Remove the object from the owner observation. Refresh both its open view
+                        // and the spatial/map projection that had advertised the root handle.
+                        if let Some(views) = views.as_mut() {
+                            authority
+                                .containers
+                                .borrow_mut()
+                                .push_back(ContainerObservation::Gone);
+                            assert!(
+                                refresh::refresh(&authority, actor, None, views, &mut before)
+                                    .await
+                                    .map_err(view_error)?
+                                    .is_some()
+                            );
+                            assert_eq!(views.open_views(), 0);
+                        } else {
+                            authority
+                                .targets
+                                .borrow_mut()
+                                .push_back(Some(ItemTargetObservation {
+                                    actor: HERE,
+                                    target: UseItemTarget::Gone,
+                                }));
+                            let deltas = moved(
+                                &authority,
+                                actor,
+                                UseCommand {
+                                    game_session_id: admitted.game_session_id,
+                                    command_id: 2,
+                                    item_fence: None,
+                                },
+                                &mut before,
+                            )
+                            .await;
+                            assert!(
+                                deltas
+                                    .iter()
+                                    .any(|delta| delta.domain_id == STATE_DOMAIN_OPEN_CONTAINER)
+                            );
+                            assert_eq!(before.continuity().open_corpse, None);
+                        }
+                        disclose(None, &mut before)?;
+                        assert_eq!(before.resolve(old), None);
+                        assert_eq!(before.resolve(old_entry), None);
+
+                        let mut after = new_view(before.continuity());
+                        after
+                            .snapshot(InventoryItems::default(), None)
+                            .map_err(view_error)?;
+                        after.views_snapshot().map_err(view_error)?;
+                        assert_eq!(after.resolve(old), None);
+                        assert!(after.table().handle(&key(8)).is_none());
+                        disclose(Some(8), &mut after)?;
+                        let fresh = after.table().handle(&key(8)).ok_or("replacement handle")?;
+                        assert_ne!(old, fresh);
+                        let mut items = Some(after);
+                        if is_corpse {
+                            authority.targets.borrow_mut().push_back(Some(observe(
+                                HERE,
+                                HERE,
+                                &[6],
+                            )));
+                        } else {
+                            authority.containers.borrow_mut().push_back(container(6));
+                        }
+                        assert!(matches!(
+                            test_use_container_frame(
+                                &authority,
+                                &mut admitted,
+                                &use_item(3, old)?,
+                                &mut items,
+                                &mut views
+                            )
+                            .await,
+                            Some((OpenDecision::StaleState, None))
+                        ));
+                        assert!(matches!(
+                            test_use_container_frame(
+                                &authority,
+                                &mut admitted,
+                                &use_item(4, fresh)?,
+                                &mut items,
+                                &mut views
+                            )
+                            .await,
+                            Some((OpenDecision::Open, Some(_)))
+                        ));
+                        assert_eq!(
+                            *authority.target_reads.borrow(),
+                            if is_corpse {
+                                vec![key(7), key(7), key(8)]
+                            } else {
+                                vec![]
+                            }
+                        );
+                        assert!(authority.containers.borrow().is_empty());
+                    }
+                    Ok(())
+                })
+                .map_err(|error| error.to_string())
+            })?
+            .join()
+            .map_err(|_| "external container scenario panicked")?
+            .map_err(Into::into)
+    }
+
+    fn view_error(error: ItemViewError) -> String {
+        format!("{error:?}")
     }
 
     fn observation(position: ActorPosition) -> WorldSpatialObservation {
@@ -797,6 +1032,15 @@ mod connection {
         ) -> Option<InventoryItems> {
             self.inventory_reads.set(self.inventory_reads.get() + 1);
             self.inventory.borrow().clone()
+        }
+
+        async fn observe_container(
+            &self,
+            _actor: ExactActorRef,
+            _fence: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
+            _target: ItemKey,
+        ) -> Option<ContainerObservation> {
+            self.containers.borrow_mut().pop_front()
         }
 
         async fn observe_item_target(

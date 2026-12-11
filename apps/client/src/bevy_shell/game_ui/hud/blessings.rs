@@ -36,7 +36,12 @@ struct State {
 pub(super) fn spawn(app: &mut App) {
     app.init_resource::<Hover>()
         .init_resource::<UiScale>()
-        .add_systems(Startup, setup.after(super::setup))
+        .add_systems(
+            Startup,
+            setup
+                .after(super::setup)
+                .after(crate::bevy_shell::ui::setup),
+        )
         .add_systems(Update, project_details.after(super::project))
         .add_systems(Update, (hover, project).chain().after(super::project));
 }
@@ -83,14 +88,17 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
         .insert(bevy::picking::Pickable::default())
         .observe(toggle_details)
         .id();
-    let premium = commands
+    let store = commands
         .spawn((
-            Name::new("blessings.premium"),
+            Name::new("blessings.store"),
             bevy::ui_widgets::Button,
-            source::text("Premium offers", source::font(skins.font.clone(), false)),
+            source::text(
+                oteryn_client_ui::tr!("Store"),
+                source::font(skins.font.clone(), false),
+            ),
         ))
         .insert(Pickable::default())
-        .observe(open_premium)
+        .observe(open_store)
         .id();
     let details = commands
         .spawn((
@@ -110,7 +118,7 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
         .id();
     commands
         .entity(root)
-        .add_children(&[title, toggle, premium, icons, details]);
+        .add_children(&[title, toggle, store, icons, details]);
     commands.entity(regions.equipment).add_child(root);
     commands
         .spawn((
@@ -128,7 +136,7 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
         ))
         .insert(TextLayout::default());
 }
-fn open_premium(
+fn open_store(
     event: On<Activate>,
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
@@ -138,7 +146,7 @@ fn open_premium(
         return;
     }
     if let Some(play) = &owner.play {
-        play.link.store_open_premium_time();
+        play.link.store_open_blessings();
     }
 }
 fn toggle_details(
@@ -178,7 +186,7 @@ fn ownership_text(keys: &[String]) -> String {
 }
 fn details_text(keys: &[String]) -> String {
     let mut text = ownership_text(keys);
-    text.push_str("Death penalty details\nRegular blessings reduce experience and skill loss. Promotion also reduces these losses.\nFive or more regular blessings protect equipment and containers; red or black skulls override this protection.\nTwist of Fate protects regular blessings on qualifying PvP deaths, rather than adding regular death-loss protection.\nExact next-death losses, promotion and world modifiers are not supplied by the server.");
+    text.push_str("Death penalty details\nRegular blessings and promotion reduce experience loss. Skill and magic progress are preserved on death.\nFive or more regular blessings protect equipment and containers; red or black skulls override this protection.\nTwist of Fate protects regular blessings on qualifying PvP deaths, rather than adding regular death-loss protection.\nExact next-death losses are unavailable in the ownership-only reply.");
     text
 }
 fn project_details(
@@ -186,22 +194,25 @@ fn project_details(
     mut details: Query<(&mut Text, &mut Node), With<Details>>,
 ) {
     for (mut text, mut node) in &mut details {
-        if let Some(panel) = owner.play.as_ref().map(|play| play.link.blessings_panel())
-            && panel.holdings().is_some()
-        {
-            text.0 = if panel.details.is_some() {
-                format!(
-                    "{}\n{}",
-                    ownership_text(panel.holdings().unwrap_or_default()),
-                    panel.text()
-                )
-            } else {
-                details_text(panel.holdings().unwrap_or_default())
-            };
-        } else {
-            text.0 = "Waiting for blessing ownership from the server.".into();
+        let Some(play) = &owner.play else {
+            text.0.clear();
             node.display = Display::None;
-        }
+            continue;
+        };
+        let panel = play.link.blessings_panel();
+        text.0 = match (panel.holdings(), panel.current_details()) {
+            (Some(keys), Some(details)) => format!(
+                "{}\n{}\n{}",
+                ownership_text(keys),
+                oteryn_client_ui::cyclopedia_character::protection_heading(&details.forecast, None),
+                panel.text()
+            ),
+            (Some(keys), None) if panel.extended_holdings.is_some() => {
+                format!("{}\n{}", ownership_text(keys), panel.text())
+            }
+            (Some(keys), None) => details_text(keys),
+            (None, _) => panel.text(),
+        };
     }
 }
 fn hover(
@@ -261,13 +272,13 @@ fn project(
         };
     }
     // Ownership has no pushed wire delta. Reuse the existing query, bounded to one
-    // refresh per five seconds; request_blessings also serializes character queries.
+    // refresh per five seconds through the shared Cyclopedia request queue.
     if state
         .last_refresh
         .is_none_or(|last| now.saturating_sub(last) >= Duration::from_secs(5))
-        && !character.pending
         && !character.blessings.pending
     {
+        play.link.blessings_set_open(true);
         play.link.blessings_request();
         state.last_refresh = Some(now);
     }

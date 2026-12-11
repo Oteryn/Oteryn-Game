@@ -1,0 +1,1119 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.adventures_of_galthen_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/adventures_of_galthen/actions_galthens_tree",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "operation": "Use the player KV galthens-satchel expiration, defaulting to zero. Grant satchel 36813 with one item 36810 only when the expiration is strictly earlier than now, then set a new 30-day expiration. Teleport to the exit both before and after the cooldown expires.",
+              "cooldown_seconds": 2592000,
+              "destination": [
+                32396,
+                32520,
+                7
+              ]
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_galthens_tree.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_galthens_tree.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_galthens_tree.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_galthens_tree.lua",
+                "line": 7
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_galthens_tree.lua",
+                "line": 11
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/adventures_of_galthen/actions_idol_of_tukh",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "item_id": 40578,
+              "female_looktype": 1598,
+              "male_looktype": 1597,
+              "operation": "Look up the used item by ID. Return if there is no match. If the character lacks the outfit for the current sex, grant both looks and consume one item. An existing entitlement only prompts a rejection."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_idol_of_tukh.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_idol_of_tukh.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_idol_of_tukh.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_idol_of_tukh.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_idol_of_tukh.lua",
+                "line": 21
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/adventures_of_galthen/actions_idol_of_tukh.lua",
+              "line": 12
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/adventures_of_galthen/actions_iksupan_entrance",
+            "operands": [
+              "/rules/0/otherwise/0/otherwise/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "conditions": {
+                "min_level": 150,
+                "match": "used item position"
+              },
+              "routes": [
+                {
+                  "from": [
+                    32728,
+                    32878,
+                    7
+                  ],
+                  "to": [
+                    34015,
+                    31890,
+                    8
+                  ]
+                }
+              ],
+              "operation": "Teleport the player to the destination for the matching position. A failed level or boss eligibility check, where present, teleports the player back to fromPosition and returns false."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_entrance.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_entrance.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_entrance.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_entrance.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_entrance.lua",
+                "line": 19
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_entrance.lua",
+              "line": 17
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/adventures_of_galthen/actions_iksupan_exit",
+            "operands": [
+              "/rules/0/otherwise/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "conditions": {
+                "match": "player position"
+              },
+              "routes": [
+                {
+                  "from": [
+                    34015,
+                    31892,
+                    8
+                  ],
+                  "to": [
+                    32728,
+                    32880,
+                    7
+                  ]
+                },
+                {
+                  "from": [
+                    34041,
+                    31726,
+                    10
+                  ],
+                  "to": [
+                    32728,
+                    32880,
+                    7
+                  ]
+                }
+              ],
+              "operation": "Teleport the player to the destination for the matching position. A failed level or boss eligibility check, where present, teleports the player back to fromPosition and returns false."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_exit.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_exit.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_exit.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_exit.lua",
+                "line": 14
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_exit.lua",
+              "line": 12
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/adventures_of_galthen/actions_mitmah_vanguard_exit",
+            "operands": [
+              "/rules/0/otherwise/1"
+            ],
+            "semantics": {
+              "conditions": {
+                "match": "registered use position"
+              },
+              "routes": [
+                {
+                  "from": [
+                    34068,
+                    31418,
+                    11
+                  ],
+                  "to": [
+                    34053,
+                    31431,
+                    11
+                  ]
+                }
+              ],
+              "operation": "Teleport the player to the destination for the matching position. A failed level or boss eligibility check, where present, teleports the player back to fromPosition and returns false."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_mitmah_vanguard_exit.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_mitmah_vanguard_exit.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_mitmah_vanguard_exit.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_mitmah_vanguard_exit.lua",
+                "line": 16
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/adventures_of_galthen/actions_mitmah_vanguard_exit.lua",
+              "line": 13
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/adventures_of_galthen/actions_yselda_entrances",
+            "operands": [
+              "/rules/0/otherwise/0/otherwise/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "conditions": {
+                "min_level": 250,
+                "match": "player position"
+              },
+              "routes": [
+                {
+                  "from": [
+                    32424,
+                    32500,
+                    10
+                  ],
+                  "to": [
+                    32405,
+                    32497,
+                    10
+                  ]
+                },
+                {
+                  "from": [
+                    32405,
+                    32498,
+                    10
+                  ],
+                  "to": [
+                    32424,
+                    32498,
+                    10
+                  ]
+                }
+              ],
+              "operation": "Teleport the player to the destination for the matching position. A failed level or boss eligibility check, where present, teleports the player back to fromPosition and returns false."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua",
+                "line": 20
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua",
+              "line": 18
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/adventures_of_galthen/actions_yselda_shortcut",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "conditions": {
+                "requires_can_fight_boss": "Megasylvan Yselda",
+                "match": "used item position"
+              },
+              "routes": [
+                {
+                  "from": [
+                    32419,
+                    32458,
+                    7
+                  ],
+                  "to": [
+                    32528,
+                    32489,
+                    11
+                  ]
+                },
+                {
+                  "from": [
+                    32528,
+                    32488,
+                    11
+                  ],
+                  "to": [
+                    32418,
+                    32458,
+                    7
+                  ]
+                }
+              ],
+              "operation": "Teleport the player to the destination for the matching position. A failed level or boss eligibility check, where present, teleports the player back to fromPosition and returns false."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_shortcut.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_shortcut.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_shortcut.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_shortcut.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_shortcut.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_shortcut.lua",
+                "line": 20
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_shortcut.lua",
+              "line": 18
+            }
+          },
+          {
+            "interaction_id": "crystalserver:interaction/adventures_of_galthen/actions_iksupan_teleports",
+            "operands": [
+              "/rules/0/otherwise/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "conditions": {
+                "match": "used item position"
+              },
+              "routes": [
+                {
+                  "from": [
+                    34038,
+                    31726,
+                    10
+                  ],
+                  "to": [
+                    34000,
+                    31733,
+                    9
+                  ]
+                },
+                {
+                  "from": [
+                    34000,
+                    31732,
+                    9
+                  ],
+                  "to": [
+                    34038,
+                    31727,
+                    10
+                  ]
+                }
+              ],
+              "operation": "Teleport the player to the destination for the matching position. A failed level or boss eligibility check, where present, teleports the player back to fromPosition and returns false."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_teleports.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_teleports.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_teleports.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_teleports.lua",
+                "line": 14
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_teleports.lua",
+              "line": 12
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/adventures_of_galthen/actions_galthens_tree.lua",
+        "line": 4
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/adventures_of_galthen/actions_galthens_tree",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "operation": "Use the player KV galthens-satchel expiration, defaulting to zero. Grant satchel 36813 with one item 36810 only when the expiration is strictly earlier than now, then set a new 30-day expiration. Teleport to the exit both before and after the cooldown expires.",
+              "cooldown_seconds": 2592000,
+              "destination": [
+                32396,
+                32520,
+                7
+              ]
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_galthens_tree.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_galthens_tree.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_galthens_tree.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_galthens_tree.lua",
+                "line": 7
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_galthens_tree.lua",
+                "line": 11
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/adventures_of_galthen/actions_idol_of_tukh",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "item_id": 40578,
+              "female_looktype": 1598,
+              "male_looktype": 1597,
+              "operation": "Look up the used item by ID. Return if there is no match. If the character lacks the outfit for the current sex, grant both looks and consume one item. An existing entitlement only prompts a rejection."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_idol_of_tukh.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_idol_of_tukh.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_idol_of_tukh.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_idol_of_tukh.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_idol_of_tukh.lua",
+                "line": 21
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/adventures_of_galthen/actions_idol_of_tukh.lua",
+              "line": 12
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/adventures_of_galthen/actions_iksupan_entrance",
+            "operands": [
+              "/rules/0/otherwise/0/otherwise/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "conditions": {
+                "min_level": 150,
+                "match": "used item position"
+              },
+              "routes": [
+                {
+                  "from": [
+                    32728,
+                    32878,
+                    7
+                  ],
+                  "to": [
+                    34015,
+                    31890,
+                    8
+                  ]
+                }
+              ],
+              "operation": "Teleport the player to the destination for the matching position. A failed level or boss eligibility check, where present, teleports the player back to fromPosition and returns false."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_entrance.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_entrance.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_entrance.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_entrance.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_entrance.lua",
+                "line": 19
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_entrance.lua",
+              "line": 17
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/adventures_of_galthen/actions_iksupan_exit",
+            "operands": [
+              "/rules/0/otherwise/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "conditions": {
+                "match": "player position"
+              },
+              "routes": [
+                {
+                  "from": [
+                    34015,
+                    31892,
+                    8
+                  ],
+                  "to": [
+                    32728,
+                    32880,
+                    7
+                  ]
+                },
+                {
+                  "from": [
+                    34041,
+                    31726,
+                    10
+                  ],
+                  "to": [
+                    32728,
+                    32880,
+                    7
+                  ]
+                }
+              ],
+              "operation": "Teleport the player to the destination for the matching position. A failed level or boss eligibility check, where present, teleports the player back to fromPosition and returns false."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_exit.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_exit.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_exit.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_exit.lua",
+                "line": 14
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_exit.lua",
+              "line": 12
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/adventures_of_galthen/actions_mitmah_vanguard_exit",
+            "operands": [
+              "/rules/0/otherwise/1"
+            ],
+            "semantics": {
+              "conditions": {
+                "match": "registered use position"
+              },
+              "routes": [
+                {
+                  "from": [
+                    34068,
+                    31418,
+                    11
+                  ],
+                  "to": [
+                    34053,
+                    31431,
+                    11
+                  ]
+                }
+              ],
+              "operation": "Teleport the player to the destination for the matching position. A failed level or boss eligibility check, where present, teleports the player back to fromPosition and returns false."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_mitmah_vanguard_exit.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_mitmah_vanguard_exit.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_mitmah_vanguard_exit.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_mitmah_vanguard_exit.lua",
+                "line": 16
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/adventures_of_galthen/actions_mitmah_vanguard_exit.lua",
+              "line": 13
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/adventures_of_galthen/actions_yselda_entrances",
+            "operands": [
+              "/rules/0/otherwise/0/otherwise/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "conditions": {
+                "min_level": 250,
+                "match": "player position"
+              },
+              "routes": [
+                {
+                  "from": [
+                    32424,
+                    32500,
+                    10
+                  ],
+                  "to": [
+                    32405,
+                    32497,
+                    10
+                  ]
+                },
+                {
+                  "from": [
+                    32405,
+                    32498,
+                    10
+                  ],
+                  "to": [
+                    32424,
+                    32498,
+                    10
+                  ]
+                }
+              ],
+              "operation": "Teleport the player to the destination for the matching position. A failed level or boss eligibility check, where present, teleports the player back to fromPosition and returns false."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua",
+                "line": 20
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua",
+              "line": 18
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/adventures_of_galthen/actions_yselda_shortcut",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "conditions": {
+                "requires_can_fight_boss": "Megasylvan Yselda",
+                "match": "used item position"
+              },
+              "routes": [
+                {
+                  "from": [
+                    32419,
+                    32458,
+                    7
+                  ],
+                  "to": [
+                    32528,
+                    32489,
+                    11
+                  ]
+                },
+                {
+                  "from": [
+                    32528,
+                    32488,
+                    11
+                  ],
+                  "to": [
+                    32418,
+                    32458,
+                    7
+                  ]
+                }
+              ],
+              "operation": "Teleport the player to the destination for the matching position. A failed level or boss eligibility check, where present, teleports the player back to fromPosition and returns false."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_shortcut.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_shortcut.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_shortcut.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_shortcut.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_shortcut.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_shortcut.lua",
+                "line": 20
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_shortcut.lua",
+              "line": 18
+            }
+          },
+          {
+            "interaction_id": "crystalserver:interaction/adventures_of_galthen/actions_iksupan_teleports",
+            "operands": [
+              "/rules/0/otherwise/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "conditions": {
+                "match": "used item position"
+              },
+              "routes": [
+                {
+                  "from": [
+                    34038,
+                    31726,
+                    10
+                  ],
+                  "to": [
+                    34000,
+                    31733,
+                    9
+                  ]
+                },
+                {
+                  "from": [
+                    34000,
+                    31732,
+                    9
+                  ],
+                  "to": [
+                    34038,
+                    31727,
+                    10
+                  ]
+                }
+              ],
+              "operation": "Teleport the player to the destination for the matching position. A failed level or boss eligibility check, where present, teleports the player back to fromPosition and returns false."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_teleports.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_teleports.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_teleports.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_teleports.lua",
+                "line": 14
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/adventures_of_galthen/actions_iksupan_teleports.lua",
+              "line": 12
+            }
+          },
+          {
+            "coverage_check": "questlog/manifest.json#/source_checks/quest_requirement_interpretations/7",
+            "semantics": {
+              "operation": "Evaluate the threshold at the Forest of Life step-in for the Lost Queen mission.",
+              "scope": "Lost Queen mission, Forest of Life step-in",
+              "min_level": 250
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua",
+              "line": 12
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/adventures_of_galthen/actions_galthens_tree.lua",
+        "line": 4
+      }
+    }
+  ],
+  "unresolved": []
+}

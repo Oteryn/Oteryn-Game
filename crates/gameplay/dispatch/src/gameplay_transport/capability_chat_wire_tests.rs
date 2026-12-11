@@ -121,6 +121,8 @@ fn admitted(
         ..SessionContinuity::FRESH
     })?;
     admitted.game_session_id = session;
+    admitted.world_id = actor.runtime_scope().world_id();
+    admitted.channel_id = actor.channel_id().ok_or("chat fixture Channel")?;
     admitted.runtime_actor = Some(actor);
     Ok(admitted)
 }

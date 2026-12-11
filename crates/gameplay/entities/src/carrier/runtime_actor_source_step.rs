@@ -321,6 +321,18 @@ impl ChannelRuntimeV1 {
             {
                 return Err(CarrierError::PositionSnapshotMismatch);
             }
+            let destination = LocalPosition {
+                x: change.destination.x,
+                y: change.destination.y,
+                floor: change.destination.floor,
+            };
+            if matches!(
+                &carrier.slots[index],
+                Slot::NpcOccupied { hireling: None, .. }
+            ) && carrier.house_exit_reserves(destination, Some(change.actor.0))
+            {
+                return Err(CarrierError::PositionSnapshotMismatch);
+            }
             if let Slot::NpcOccupied {
                 position,
                 hireling: None,
@@ -332,11 +344,7 @@ impl ChannelRuntimeV1 {
                     .checked_add(1)
                     .ok_or(CarrierError::PositionRevisionExhausted)?;
                 *position = VersionedPosition {
-                    position: LocalPosition {
-                        x: change.destination.x,
-                        y: change.destination.y,
-                        floor: change.destination.floor,
-                    },
+                    position: destination,
                     revision,
                     last_translation_revision: revision,
                     ..*position
@@ -351,11 +359,7 @@ impl ChannelRuntimeV1 {
                 &self.continuity,
                 change.expected.0,
                 change.expected.0.version.context,
-                LocalPosition {
-                    x: change.destination.x,
-                    y: change.destination.y,
-                    floor: change.destination.floor,
-                },
+                destination,
             )?;
             // Forced source transport preserves the actual facing.
             committed.version.facing = change.expected.facing();

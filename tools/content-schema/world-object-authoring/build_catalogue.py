@@ -499,6 +499,7 @@ def outputs(
         ).encode()
         import blood_vestibule_ground
         import classic_quest_ground
+        import cradle_arena_ground
         import spawn_ground
         import spawn_map_ground
         from scoped_spawn_ground import catalogue_outputs
@@ -507,6 +508,9 @@ def outputs(
         files.update(catalogue_outputs(files[index_path]))
         files[blood_vestibule_ground.SHARD] = blood_vestibule_ground.outputs()[
             blood_vestibule_ground.SHARD
+        ]
+        files[cradle_arena_ground.SHARD] = cradle_arena_ground.outputs()[
+            cradle_arena_ground.SHARD
         ]
         files.update(
             (path, value.encode())
@@ -521,6 +525,7 @@ def outputs(
             + blood_vestibule_ground.NOTE
             + spawn_map_ground.NOTE
             + crystal_delta_ground.MARKER_NOTE
+            + cradle_arena_ground.NOTE
         )
         files[index_path] = (
             json.dumps(index, indent=2, ensure_ascii=False) + "\n"
@@ -578,6 +583,7 @@ def qualified_shards():
     import alawar_static
     import blood_vestibule_ground
     import classic_quest_ground
+    import cradle_arena_ground
     import crystal_delta_ground
     import feroxa_static
     import spawn_ground
@@ -602,6 +608,7 @@ def qualified_shards():
             *activity_static.TRAVERSAL_SHARDS.values(),
             feroxa_static.SHARD,
             blood_vestibule_ground.SHARD,
+            cradle_arena_ground.SHARD,
             spawn_ground.SHARD,
             SCOPED_SPAWN_GROUND_SHARD,
             classic_quest_ground.SHARD,

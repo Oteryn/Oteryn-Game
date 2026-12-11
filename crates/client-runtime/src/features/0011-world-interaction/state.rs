@@ -19,7 +19,21 @@ pub(super) fn current<S: SessionStream>(
             return false;
         }
         if command.selection.is_none() {
-            return matches!(command.target, Target::Item(handle) if inventory_or_container_has(session, handle));
+            return match command.target {
+                Target::Item(handle) => inventory_or_container_has(session, handle),
+                // Party rows bind the visible player, independently of its tile.
+                Target::Creature(reference) => session.world_entities().is_some_and(|entities| {
+                    entities.get(&reference).is_some_and(|entity| {
+                        entity.kind == oteryn_session::EntityKind::Player
+                            && live_actor(entity.detail)
+                            && entities.iter().any(|own| {
+                                own.entity.identity == *entities.own_identity()
+                                    && own.position.floor == entity.position.floor
+                            })
+                    })
+                }),
+                _ => false,
+            };
         }
     }
     let Some(selection) = &command.selection else {
@@ -66,16 +80,7 @@ pub(super) fn current<S: SessionStream>(
                     ))
                     && entity.entity == reference
                     && entity.position == spatial_position
-                    && matches!(
-                        entity.detail,
-                        EntityDetail::Actor {
-                            health_percent: 1..=100,
-                            ..
-                        } | EntityDetail::ActorWithIcons {
-                            health_percent: 1..=100,
-                            ..
-                        }
-                    )
+                    && live_actor(entity.detail)
             })
         });
     }
@@ -108,6 +113,18 @@ pub(super) fn current<S: SessionStream>(
         entity.position == spatial_position && matches!((&command.target, entity.detail), (Target::Item(handle), EntityDetail::Object { item_handle: Some(current), .. } | EntityDetail::ObjectWithAppearance { item_handle: Some(current), .. }) if *handle == current)
     }))
 }
+fn live_actor(detail: EntityDetail) -> bool {
+    matches!(
+        detail,
+        EntityDetail::Actor {
+            health_percent: 1..=100,
+            ..
+        } | EntityDetail::ActorWithIcons {
+            health_percent: 1..=100,
+            ..
+        }
+    )
+}
 fn placement(
     header: MapViewHeader,
     position: oteryn_session::ActorPosition,
@@ -123,6 +140,25 @@ fn placement(
     Some(placement)
 }
 
+pub(super) fn carried_item<S: SessionStream>(
+    session: &Session<S>,
+    handle: oteryn_session::ItemHandle,
+) -> Option<oteryn_session::ItemEntry> {
+    session
+        .inventory()
+        .into_iter()
+        .flat_map(|inventory| inventory.entries.iter())
+        .chain(
+            session
+                .container_views()
+                .into_iter()
+                .flat_map(|containers| &containers.views)
+                .flat_map(|view| &view.entries),
+        )
+        .find(|item| item.handle == handle)
+        .copied()
+}
+
 fn inventory_or_container_has<S: SessionStream>(
     session: &Session<S>,
     handle: oteryn_session::ItemHandle,
@@ -134,11 +170,15 @@ fn inventory_or_container_has<S: SessionStream>(
             .chain(&inventory.entries)
             .chain(inventory.equipment.iter().map(|equipped| &equipped.item))
             .any(|item| item.handle == handle)
-    }) || session.container_views().is_some_and(|containers| {
-        containers.views.iter().any(|view| {
-            view.container_handle == handle || view.entries.iter().any(|item| item.handle == handle)
+    }) || session
+        .open_container()
+        .is_some_and(|corpse| corpse.entries.iter().any(|item| item.handle == handle))
+        || session.container_views().is_some_and(|containers| {
+            containers.views.iter().any(|view| {
+                view.container_handle == handle
+                    || view.entries.iter().any(|item| item.handle == handle)
+            })
         })
-    })
 }
 pub fn item_current<S: SessionStream>(
     session: &Session<S>,

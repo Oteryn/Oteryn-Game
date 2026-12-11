@@ -1,0 +1,10 @@
+{
+  "operation": "player.message",
+  "operation_version": 1,
+  "params": {
+    "text": "Please contact support."
+  },
+  "result": {
+    "delivered": true
+  }
+}

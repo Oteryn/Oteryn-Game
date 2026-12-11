@@ -152,6 +152,39 @@ class CollectRustFastResultsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.extract / "lib/junit.xml").exists())
 
+    def assert_dispatch_role_is_collected(self, role):
+        self.env["ARCHIVE_ROLES"] = json.dumps([role, "dispatch-1"])
+        source = self.results["lib"]
+        report_dir = self.reports / f"rust-fast-results-2-{role}-tests-2-5" / role
+        report_dir.parent.mkdir()
+        source.parent.parent.rename(report_dir)
+        (self.reports / "rust-fast-results-2-lib-tests-2-5").rmdir()
+        result = report_dir / "tests-2-5" / "result.json"
+        result.write_text(json.dumps(json.loads(result.read_text()) | {"role": role}))
+        observed = self.invoke()
+        self.assertEqual(observed.returncode, 0, observed.stderr)
+
+    def test_fourth_library_role_is_collected(self):
+        self.assert_dispatch_role_is_collected("lib-4")
+
+    def test_fifth_library_role_is_collected(self):
+        self.assert_dispatch_role_is_collected("lib-5")
+
+    def test_fourth_dedicated_role_is_collected(self):
+        self.assert_dispatch_role_is_collected("dispatch-4")
+
+    def test_sixth_library_role_is_collected(self):
+        self.assert_dispatch_role_is_collected("lib-6")
+
+    def test_seventh_library_role_is_collected(self):
+        self.assert_dispatch_role_is_collected("lib-7")
+
+    def test_fifth_dedicated_role_is_collected(self):
+        self.assert_dispatch_role_is_collected("dispatch-5")
+
+    def test_sixth_dedicated_role_is_collected(self):
+        self.assert_dispatch_role_is_collected("dispatch-6")
+
     def test_duplicate_unexpected_roles_and_symlinks_are_rejected(self):
         self.env["ARCHIVE_ROLES"] = '["lib", "lib"]'
         self.assert_rejected()
@@ -288,6 +321,165 @@ class CollectRustFastResultsTests(unittest.TestCase):
             self.downloaded(api)
         self.assertFalse(self.archives.exists())
         self.assertFalse((self.root / "downloaded").exists())
+
+    def test_late_finalized_step_evidence_is_awaited_then_accepted(self):
+        api = self.api()
+        steps = api.jobs[0]["steps"]
+        final = copy.deepcopy(steps)
+        steps[0].update({"status": "in_progress", "conclusion": None, "completed_at": None})
+        reads, now = [], [0.0]
+
+        def sleep(seconds):
+            now[0] += seconds
+            reads.append(seconds)
+            if len(reads) == 2:
+                api.jobs[0]["steps"] = final
+
+        directory = self.root / "downloaded"
+        attempts = collector.download_reports(directory, self.env, api=api,
+                                              clock=lambda: now[0], sleep=sleep)
+        self.assertEqual(reads, [collector.STEP_SETTLE_INTERVAL] * 2)
+        self.assertEqual(sum("/jobs?" in call for call in api.calls), 3)
+        self.assertEqual(collector.collect(directory, self.archives, self.extract, self.env,
+                                           attempts=attempts), (0, True))
+
+    def test_never_finalized_step_evidence_is_rejected_after_the_bound(self):
+        api = self.api()
+        api.jobs[0]["steps"][0].update({"status": "in_progress", "conclusion": None,
+                                        "completed_at": None})
+        now = [0.0]
+
+        def sleep(seconds):
+            now[0] += seconds
+
+        with self.assertRaisesRegex(ValueError, "incomplete copied GitHub step evidence"):
+            collector.download_reports(self.root / "downloaded", self.env, api=api,
+                                       clock=lambda: now[0], sleep=sleep)
+        self.assertGreaterEqual(now[0], collector.STEP_SETTLE_TIMEOUT)
+        self.assertEqual(api.downloads, [])
+
+    def test_job_inventory_drift_while_awaiting_steps_fails_closed(self):
+        # An unfinished attempt-2 job that drops out of a refresh must never
+        # let the prior attempt-1 execution be selected instead.
+        api = self.api()
+        api.jobs.append({**copy.deepcopy(api.jobs[0]), "id": 90, "run_attempt": 1})
+        api.jobs[0]["run_attempt"] = 2
+        api.jobs[0]["steps"][0].update({"status": "in_progress", "conclusion": None,
+                                        "completed_at": None})
+        now = [0.0]
+
+        def sleep(seconds):
+            now[0] += seconds
+            api.jobs.pop(0)
+
+        with self.assertRaisesRegex(ValueError, "inventory changed"):
+            collector.download_reports(self.root / "downloaded", self.env, api=api,
+                                       clock=lambda: now[0], sleep=sleep)
+        self.assertEqual(api.downloads, [])
+
+    def test_job_first_visible_during_the_wait_reaches_the_strict_check(self):
+        api = self.api()
+        late = api.jobs.pop(1)
+        api.jobs[0]["steps"][0].update({"status": "in_progress", "conclusion": None,
+                                        "completed_at": None})
+        final = copy.deepcopy(late)
+        now = [0.0]
+
+        def sleep(seconds):
+            now[0] += seconds
+            api.jobs[0]["steps"][0].update({"status": "completed", "conclusion": "success",
+                                            "completed_at": api.jobs[0]["completed_at"]})
+            api.jobs.append(final)
+
+        directory = self.root / "downloaded"
+        attempts = collector.download_reports(directory, self.env, api=api,
+                                              clock=lambda: now[0], sleep=sleep)
+        self.assertEqual(collector.collect(directory, self.archives, self.extract, self.env,
+                                           attempts=attempts), (0, True))
+        self.assertEqual(api.downloads, [201, 202])
+
+    def test_duplicate_job_id_within_one_poll_fails_closed(self):
+        api = self.api()
+        api.jobs[0]["steps"][0].update({"status": "in_progress", "conclusion": None,
+                                        "completed_at": None})
+        now = [0.0]
+
+        def sleep(seconds):
+            now[0] += seconds
+            api.jobs.insert(0, {**copy.deepcopy(api.jobs[0]), "run_attempt": 2})
+            api.jobs[1]["run_attempt"] = 1
+
+        with self.assertRaisesRegex(ValueError, "duplicate archive-shard job id"):
+            collector.download_reports(self.root / "downloaded", self.env, api=api,
+                                       clock=lambda: now[0], sleep=sleep)
+        self.assertEqual(api.downloads, [])
+
+    def test_job_first_seen_during_the_wait_that_disappears_fails_closed(self):
+        api = self.api()
+        late = api.jobs.pop(1)
+        api.jobs[0]["steps"][0].update({"status": "in_progress", "conclusion": None,
+                                        "completed_at": None})
+        late["steps"][0].update({"status": "in_progress", "conclusion": None, "completed_at": None})
+        now, sleeps = [0.0], []
+
+        def sleep(seconds):
+            now[0] += seconds
+            sleeps.append(seconds)
+            if len(sleeps) == 1:
+                api.jobs.append(late)
+            else:
+                api.jobs.remove(late)
+
+        with self.assertRaisesRegex(ValueError, "inventory changed"):
+            collector.download_reports(self.root / "downloaded", self.env, api=api,
+                                       clock=lambda: now[0], sleep=sleep)
+        self.assertEqual(api.downloads, [])
+
+    def test_step_wait_never_exceeds_or_accepts_data_after_the_deadline(self):
+        api = self.api()
+        steps = api.jobs[0]["steps"]
+        final = copy.deepcopy(steps)
+        steps[0].update({"status": "in_progress", "conclusion": None, "completed_at": None})
+        now, sleeps = [0.0], []
+        original = api.json
+
+        def json(path):
+            if "/jobs?" in path and len(sleeps) == 59:
+                # This read starts before the deadline and finishes after it
+                # with final evidence, which must be discarded.
+                self.assertLess(now[0], collector.STEP_SETTLE_TIMEOUT)
+                now[0] += 10
+                api.jobs[0]["steps"] = final
+            return original(path)
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            now[0] += seconds
+
+        api.json = json
+        with self.assertRaisesRegex(ValueError, "incomplete copied GitHub step evidence"):
+            collector.download_reports(self.root / "downloaded", self.env, api=api,
+                                       clock=lambda: now[0], sleep=sleep)
+        self.assertLessEqual(sum(sleeps), collector.STEP_SETTLE_TIMEOUT)
+        self.assertEqual(api.downloads, [])
+
+    def test_completed_job_without_completed_at_is_awaited(self):
+        api = self.api()
+        stamp = api.jobs[0]["completed_at"]
+        api.jobs[0]["completed_at"] = None
+        now, sleeps = [0.0], []
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            now[0] += seconds
+            api.jobs[0]["completed_at"] = stamp
+
+        directory = self.root / "downloaded"
+        attempts = collector.download_reports(directory, self.env, api=api,
+                                              clock=lambda: now[0], sleep=sleep)
+        self.assertEqual(sleeps, [collector.STEP_SETTLE_INTERVAL])
+        self.assertEqual(collector.collect(directory, self.archives, self.extract, self.env,
+                                           attempts=attempts), (0, True))
 
     def test_latest_skipped_incomplete_or_wrong_job_identity_is_rejected(self):
         for update in ({"conclusion": "skipped"}, {"status": "in_progress"},

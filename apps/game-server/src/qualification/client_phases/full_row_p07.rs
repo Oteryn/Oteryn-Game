@@ -81,7 +81,10 @@ async fn query(
         .into());
     }
     let state = atelier_reply(&response)?;
-    let bytes = response.resources.ok_or("query omitted resource frame")?;
+    let bytes = response
+        .resources
+        .ok_or("query omitted resource frame")?
+        .map_err(|status| format!("query resource frame status={status:?}"))?;
     let resources = atelier::resources::decode_reply(&bytes)
         .map_err(|error| format!("P07 resources: {error:?}"))?;
     Ok((state, resources))

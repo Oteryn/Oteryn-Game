@@ -1,5 +1,7 @@
 //! A local marker editor bound to the exact viewed minimap coordinate.
 use super::*;
+use crate::play::feature_local_minimap::state::Marker;
+use bevy::ui::Checked;
 use bevy::{
     input_focus::InputFocus,
     text::EditableText,
@@ -16,6 +18,8 @@ pub(super) struct Editor {
 #[derive(Component)]
 struct Field;
 #[derive(Component)]
+struct IconLabel;
+#[derive(Component)]
 struct Control {
     key: MarkerKey,
     action: Action,
@@ -25,10 +29,11 @@ enum Action {
     Save,
     Remove,
     Cancel,
+    ChooseIcon(u8),
 }
 pub(super) fn install(app: &mut App) {
     app.init_resource::<Editor>()
-        .add_systems(Update, project)
+        .add_systems(Update, (project, project_icon_selection).chain())
         .add_systems(
             PostUpdate,
             finish
@@ -61,21 +66,14 @@ pub(super) fn click(
     if node.0 != owner.generation() || play.view.gameplay_input_blocked(&play.link) {
         return;
     }
-    let (x, y, floor, zoom, _) = play.view.minimap_camera();
-    let (Some(x), Some(y)) = (
-        x.checked_add(((point.x * 31.) as i32 - 15) * zoom),
-        y.checked_add(((point.y * 25.) as i32 - 12) * zoom),
-    ) else {
-        return;
-    };
-    if !(0..=65535).contains(&x) || !(0..=65535).contains(&y) {
-        return;
+    let pixel = (point.as_dvec2() * SIZE.as_dvec2()).as_ivec2();
+    if let Some(at) = play.view.minimap_marker_edit_position(pixel.x, pixel.y) {
+        editor.open((
+            owner.generation(),
+            at,
+            play.view.minimap_binding_generation(),
+        ));
     }
-    editor.open((
-        owner.generation(),
-        (x, y, floor),
-        play.view.minimap_binding_generation(),
-    ));
 }
 impl Editor {
     fn open(&mut self, key: MarkerKey) {
@@ -149,6 +147,7 @@ fn project(
     commands.entity(root).add_child(caption);
     let mut label = String::new();
     let mut existing = false;
+    let mut remembered = false;
     editor.color = 0;
     if let Some(play) = &owner.play {
         play.view.satellite_map(|_, markers| {
@@ -160,6 +159,7 @@ fn project(
         });
         if !existing && let Some(mark) = play.view.remembered_minimap_mark(key.1) {
             existing = true;
+            remembered = true;
             label.clone_from(&mark.label);
         }
     }
@@ -185,6 +185,10 @@ fn project(
         .id();
     commands.entity(root).add_child(field);
     focus.set(field, bevy::input_focus::FocusCause::Navigated);
+    // Older preference imports use a separate label-only format.
+    if !remembered {
+        icon_choices(&mut commands, &skin, root, key, editor.color);
+    }
     for (action, label) in [
         (Action::Save, "Save mark"),
         (Action::Remove, "Remove mark"),
@@ -208,6 +212,97 @@ fn project(
     }
     editor.root = Some((key, root));
 }
+fn icon_choices(commands: &mut Commands, skin: &Skins, root: Entity, key: MarkerKey, selected: u8) {
+    commands.spawn((
+        ChildOf(root),
+        IconLabel,
+        source::text(icon_label(selected), source::font(skin.font.clone(), false)),
+    ));
+    let grid = commands
+        .spawn((
+            ChildOf(root),
+            Node {
+                display: Display::Grid,
+                grid_template_columns: RepeatedGridTrack::px(10, 26.),
+                row_gap: px(3.),
+                column_gap: px(3.),
+                ..default()
+            },
+        ))
+        .id();
+    for (id, icon) in Marker::ICONS.iter().enumerate() {
+        let button = commands
+            .spawn((
+                ChildOf(grid),
+                Name::new(icon.name),
+                source::button(skin.buttons.clone(), 26.),
+                Control {
+                    key,
+                    action: Action::ChooseIcon(id as u8),
+                },
+            ))
+            .observe(activate)
+            .id();
+        if id == usize::from(selected) {
+            commands.entity(button).insert(Checked);
+        }
+        let preview = commands
+            .spawn((
+                ChildOf(button),
+                Node {
+                    width: px(12.),
+                    height: px(12.),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ))
+            .id();
+        for (x, y) in icon.pixels() {
+            commands.spawn((
+                ChildOf(preview),
+                Pickable::IGNORE,
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(3. * x as f32),
+                    top: px(3. * y as f32),
+                    width: px(3.),
+                    height: px(3.),
+                    ..default()
+                },
+                BackgroundColor(palette_color(icon.palette)),
+            ));
+        }
+    }
+}
+
+fn icon_label(id: u8) -> String {
+    format!("Icon: {}", Marker::ICONS[usize::from(id)].name)
+}
+
+fn project_icon_selection(
+    mut commands: Commands,
+    editor: Res<Editor>,
+    controls: Query<(Entity, &Control, Has<Checked>)>,
+    mut labels: Query<&mut Text, With<IconLabel>>,
+) {
+    if !editor.is_changed() {
+        return;
+    }
+    for (button, control, checked) in &controls {
+        if let Action::ChooseIcon(id) = control.action {
+            let selected = id == editor.color;
+            if selected && !checked {
+                commands.entity(button).insert(Checked);
+            } else if checked && !selected {
+                commands.entity(button).remove::<Checked>();
+            }
+        }
+    }
+    for mut label in &mut labels {
+        label.0 = icon_label(editor.color);
+    }
+}
+
 fn activate(
     event: On<Activate>,
     controls: Query<&Control>,
@@ -222,6 +317,7 @@ fn activate(
         return;
     }
     match control.action {
+        Action::ChooseIcon(id) => editor.color = id,
         Action::Save => editor.pending = Some(event.entity),
         Action::Cancel => {
             editor.at = None;

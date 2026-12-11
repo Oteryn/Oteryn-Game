@@ -1,38 +1,13 @@
-pub use oteryn_client_runtime::vip::{VipCommand, VipResponse, vip};
+mod protocol;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Intent {
-    Add(String),
-    Remove(u64),
-    Edit {
-        number: u64,
-        text: String,
-        icon: u8,
-        notify: bool,
-        groups: Vec<u8>,
-    },
-    GroupAdd(String),
-    GroupRename(u64, String),
-    GroupRemove(u64),
-    Accept(u64),
-    Reject(u64),
-    Revoke(u64),
-    Withdraw(u64),
-    Status(u64),
-    Query(u64),
-    MainCharacter,
-    FriendInvite(String),
-    FriendAccept(u64),
-    FriendRevoke(u64),
-    FriendsQuery(u64),
-    FriendReject(u64),
-}
+pub use oteryn_client_runtime::vip::{VipCommand, VipResponse, vip};
+pub use protocol::{Intent, apply_result, request};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VipPanel {
     pub account_view: Option<String>,
     pub account_open: bool,
-    pub account_fields: [String; 2],
+    pub account_fields: [String; 3],
     pub friends_filter: FriendsFilter,
     pub selected: bool,
     pub open: bool,
@@ -40,124 +15,6 @@ pub struct VipPanel {
     pub revision: u64,
     pub view: Option<String>,
     pub feedback: Option<String>,
-}
-
-pub fn request(panel: &mut VipPanel, intent: Intent) -> Option<VipCommand> {
-    if !panel.selected || panel.pending {
-        return None;
-    }
-    let (operation, number, text, icon, notify, groups) = match intent {
-        Intent::Add(text) => (vip::Operation::Add, 0, text, 0, false, vec![]),
-        Intent::Remove(n) => (vip::Operation::Remove, n, String::new(), 0, false, vec![]),
-        Intent::Edit {
-            number,
-            text,
-            icon,
-            notify,
-            groups,
-        } => (vip::Operation::Edit, number, text, icon, notify, groups),
-        Intent::GroupAdd(text) => (vip::Operation::GroupAdd, 0, text, 0, false, vec![]),
-        Intent::GroupRename(n, text) => (vip::Operation::GroupRename, n, text, 0, false, vec![]),
-        Intent::GroupRemove(n) => (
-            vip::Operation::GroupRemove,
-            n,
-            String::new(),
-            0,
-            false,
-            vec![],
-        ),
-        Intent::Accept(n) => (vip::Operation::Accept, n, String::new(), 0, false, vec![]),
-        Intent::Reject(n) => (vip::Operation::Reject, n, String::new(), 0, false, vec![]),
-        Intent::Revoke(n) => (vip::Operation::Revoke, n, String::new(), 0, false, vec![]),
-        Intent::Withdraw(n) => (vip::Operation::Withdraw, n, String::new(), 0, false, vec![]),
-        Intent::Status(n) => (vip::Operation::Status, n, String::new(), 0, false, vec![]),
-        Intent::Query(n) => (vip::Operation::Query, n, String::new(), 0, false, vec![]),
-        Intent::MainCharacter => (
-            vip::Operation::MainCharacter,
-            0,
-            String::new(),
-            0,
-            false,
-            vec![],
-        ),
-        Intent::FriendInvite(text) => (vip::Operation::FriendInvite, 0, text, 0, false, vec![]),
-        Intent::FriendAccept(n) => (
-            vip::Operation::FriendAccept,
-            n,
-            String::new(),
-            0,
-            false,
-            vec![],
-        ),
-        Intent::FriendRevoke(n) => (
-            vip::Operation::FriendRevoke,
-            n,
-            String::new(),
-            0,
-            false,
-            vec![],
-        ),
-        Intent::FriendsQuery(n) => (
-            vip::Operation::FriendsQuery,
-            n,
-            String::new(),
-            0,
-            false,
-            vec![],
-        ),
-        Intent::FriendReject(n) => (
-            vip::Operation::FriendReject,
-            n,
-            String::new(),
-            0,
-            false,
-            vec![],
-        ),
-    };
-    let command = VipCommand::new(&vip::Request {
-        operation,
-        number,
-        text,
-        icon,
-        notify,
-        groups,
-    });
-    if command.is_some() {
-        panel.pending = true;
-        panel.feedback = None;
-    } else {
-        panel.feedback = Some(tr!("Invalid VIP request").into());
-    }
-    command
-}
-
-pub fn apply_result(panel: &mut VipPanel, response: &VipResponse) {
-    panel.pending = false;
-    panel.revision = response.result.revision;
-    if !response.result.view.is_empty() {
-        if serde_json::from_str::<serde_json::Value>(&response.result.view)
-            .ok()
-            .is_some_and(|value| value.get("account_friends").is_some())
-        {
-            panel.account_view = Some(response.result.view.clone());
-        } else {
-            panel.view = Some(response.result.view.clone());
-        }
-    }
-    panel.feedback = (response.result.code != 1).then(|| {
-        match response.result.code {
-            2 => tr!("Unknown character name"),
-            3 => tr!("Character is already listed"),
-            4 => tr!("VIP list is full"),
-            5 => tr!("VIP group limit reached"),
-            6 => tr!("That group name is taken"),
-            7 => tr!("VIP entry was not found"),
-            8 => tr!("VIP request rate limited"),
-            9 => tr!("VIP service unavailable"),
-            _ => tr!("VIP request rejected"),
-        }
-        .to_owned()
-    });
 }
 
 #[must_use]
@@ -180,6 +37,68 @@ pub fn panel_text(panel: &VipPanel) -> String {
 mod tests {
     use super::*;
     use oteryn_client_runtime::vip::CommandStatus;
+    #[test]
+    fn vip_rate_limit_feedback_includes_server_wait() -> Result<(), &'static str> {
+        let mut panel = VipPanel {
+            selected: true,
+            revision: 7,
+            view: Some(r#"{"entries":[]}"#.into()),
+            ..VipPanel::default()
+        };
+        request(&mut panel, Intent::Query(0)).ok_or("VIP query")?;
+        apply_result(
+            &mut panel,
+            &VipResponse {
+                status: CommandStatus::Accepted,
+                result: vip::ResultView {
+                    code: 8,
+                    revision: 7,
+                    number: 0,
+                    wait: 3,
+                    view: String::new(),
+                },
+            },
+        );
+        assert!(!panel.pending);
+        assert!(panel_text(&panel).contains("VIP request rate limited. Wait 3 s"));
+        Ok(())
+    }
+
+    #[test]
+    fn vip_unavailable_detail_is_feedback_and_preserves_the_list() -> Result<(), &'static str> {
+        let confirmed = r#"{"entries":[]}"#;
+        let mut panel = VipPanel {
+            selected: true,
+            revision: 7,
+            view: Some(confirmed.into()),
+            ..VipPanel::default()
+        };
+        for (view, feedback) in [
+            (
+                r#"{"reason":"holder_unavailable"}"#,
+                "VIP data is temporarily unavailable. Try again in a moment.",
+            ),
+            ("", "VIP service unavailable"),
+            (r#"{"reason":"unknown"}"#, "VIP service unavailable"),
+            ("{", "VIP service unavailable"),
+        ] {
+            request(&mut panel, Intent::Query(0)).ok_or("VIP query")?;
+            let bytes = vip::encode_result(9, 0, 0, 0, view).map_err(|_| "encode reply")?;
+            apply_result(
+                &mut panel,
+                &VipResponse {
+                    status: CommandStatus::Accepted,
+                    result: vip::decode_result(&bytes).map_err(|_| "decode reply")?,
+                },
+            );
+            assert_eq!(panel.feedback.as_deref(), Some(feedback));
+            assert!(!panel.pending);
+            assert_eq!(panel.revision, 7);
+            assert_eq!(panel.view.as_deref(), Some(confirmed));
+        }
+        Ok(())
+    }
+
     #[test]
     fn requests_every_operation_and_displays_refusals() {
         let mut panel = VipPanel {

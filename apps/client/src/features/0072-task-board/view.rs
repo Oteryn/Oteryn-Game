@@ -1,31 +1,51 @@
-use crate::play::{PlayLink, mailbox::lock};
+use crate::play::{
+    PlayLink,
+    mailbox::{Mailbox, lock},
+};
 impl PlayLink {
     pub fn task_board_set_open(&self, open: bool) {
         if open {
             self.open_task_board();
         } else {
-            lock(&self.mailbox).task_board.open = false;
+            lock(&self.mailbox).close_task_board();
         }
     }
     #[must_use]
     pub fn task_board_panel(&self) -> oteryn_client_ui::task_board::TaskBoardPanel {
-        lock(&self.mailbox).task_board.clone()
+        use crate::play::activity_scope::PanelRead;
+        let mailbox = lock(&self.mailbox);
+        let mut panel = mailbox.task_board.clone();
+        panel.pending |= mailbox.panel_read_pending(PanelRead::TaskBoard)
+            || mailbox.panel_read_pending(PanelRead::Soulseals);
+        panel
     }
     pub fn open_task_board(&self) {
         self.open_task_board_tab(false);
     }
     pub fn open_task_board_tab(&self, weekly: bool) {
-        self.task_board_full_request(oteryn_client_ui::task_board::FullIntent::Refresh);
         let mut mailbox = lock(&self.mailbox);
+        mailbox.market_shortcut.cancel();
         mailbox.task_board.open_weekly = weekly;
-        mailbox.task_board.open = true;
+        mailbox.open_panel_read(crate::play::activity_scope::PanelRead::TaskBoard, &self.commands, |mailbox, commands| {
+            super::input::submit_full(mailbox, commands, oteryn_client_ui::task_board::FullIntent::Refresh);
+        });
     }
 }
 
 impl PlayLink {
     pub fn open_soulseals(&self) {
-        self.task_board_full_request(oteryn_client_ui::task_board::FullIntent::Refresh);
-        self.soulseal_catalogue_request(0);
-        lock(&self.mailbox).task_board.soulseals_open = true;
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.open_panel_read(crate::play::activity_scope::PanelRead::Soulseals, &self.commands, |mailbox, commands| {
+            super::input::submit_full(mailbox, commands, oteryn_client_ui::task_board::FullIntent::Refresh);
+            super::input::soulseals::send(mailbox, commands, oteryn_client_ui::task_board::fights::FightIntent::Catalogue { after: 0 });
+        });
+    }
+}
+
+impl Mailbox {
+    pub(in crate::play) fn close_task_board(&mut self) {
+        self.task_board.open = false;
+        self.task_board.weekly_market_feedback = None;
+        self.market_shortcut.cancel();
     }
 }

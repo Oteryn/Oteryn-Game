@@ -1,23 +1,85 @@
+fn can_toggle_elite(panel: &TaskBoardPanel) -> bool {
+    panel.open
+        && panel.selected
+        && panel.weekly_results_selected
+        && !panel.pending
+        && panel.weekly.as_ref().is_some_and(|reply| {
+            let bounty = &reply.bounty;
+            bounty.state < 2 && bounty.selected == 0 && bounty.active.is_none()
+        })
+}
+
+fn bounty_marker_labels(panel: &TaskBoardPanel, bit: u8) -> (&'static str, &'static str) {
+    let bestiary = if panel.markers.bounty_bestiary & bit != 0 {
+        " | Bestiary complete"
+    } else {
+        ""
+    };
+    let rarity = if panel.markers.bounty_rarity_bonus & bit != 0 {
+        " | Rarity bonus"
+    } else {
+        ""
+    };
+    (bestiary, rarity)
+}
+
 fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
     if matches!(tab, Tab::Preferences | Tab::Soulseals) { return extras::entries(panel, tab); }
     let mut rows = Vec::new();
+    let daily_claim_entry = |rows: &mut Vec<Entry>| {
+        use model::DailyBountyClaim;
+        let (text, action) = match panel.daily_bounty_claim() {
+            DailyBountyClaim::Unavailable => ("Daily token claim unavailable in this session", None),
+            DailyBountyClaim::Unknown => (
+                "Daily token claim status is unknown; refresh the Task Board",
+                None,
+            ),
+            DailyBountyClaim::AtTokenCap => (
+                "Daily token claim unavailable: reroll token limit reached",
+                None,
+            ),
+            DailyBountyClaim::AlreadyClaimed => (
+                "The daily reroll token is unavailable until the World resets",
+                None,
+            ),
+            DailyBountyClaim::Available => (
+                "Claim daily reroll token",
+                Some(Kind::ClaimDailyBountyToken),
+            ),
+        };
+        entry(rows, text, action);
+    };
     let Some(r) = &panel.weekly else {
         entry(&mut rows, "Refresh to load the Task Board", None);
+        if tab == Tab::Bounty {
+            daily_claim_entry(&mut rows);
+        }
         return rows;
     };
     match tab {
         Tab::Bounty => {
             let b = &r.bounty;
+            let elite = model::displayed_bounty_elite(b);
+            if panel.weekly_results_selected {
+                let can_toggle = can_toggle_elite(panel);
+                let label = match elite {
+                    Some(true) => "Elite: On",
+                    Some(false) => "Elite: Off",
+                    None if can_toggle => "Mixed offers — enable Elite for all",
+                    None => "Elite: Mixed offers",
+                };
+                entry(
+                    &mut rows,
+                    label,
+                    can_toggle.then_some(Kind::Elite(elite != Some(true))),
+                );
+            }
             entry(
                 &mut rows,
                 format!("Reroll Tokens: {} / {}", b.rerolls, model::REROLL_TOKEN_CAP),
                 None,
             );
-            entry(
-                &mut rows,
-                "Daily tokens: claim at the Daily Reward Wall",
-                None,
-            );
+            daily_claim_entry(&mut rows);
             if unopened(b) {
                 entry(&mut rows, "Open bounty", Some(Kind::OpenBounty));
             }
@@ -31,15 +93,26 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
                 } else {
                     "Available"
                 };
+                let bit = if active && b.active.as_ref() == Some(offer) {
+                    model::task_board::full::ACTIVE_BOUNTY_MARKER
+                } else {
+                    1 << index
+                };
+                let (bestiary, rarity) = bounty_marker_labels(panel, bit);
                 entry(
                     &mut rows,
                     format!(
-                        "{}: {}/{} | {} | {}",
+                        "{}: {}/{} | {} | {}{}{bestiary}{rarity}",
                         model::creature_name(&offer.race),
                         progress,
                         offer.required,
                         model::rarity_name(offer.grade),
-                        state
+                        state,
+                        if elite.is_none() && offer.elite {
+                            " | Elite"
+                        } else {
+                            ""
+                        }
                     ),
                     if b.selected == 0 {
                         u8::try_from(index).ok().map(Kind::Select)
@@ -51,10 +124,12 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
             if let Some(active) = &b.active
                 && b.offers.get(usize::from(b.selected.saturating_sub(1))) != Some(active)
             {
+                let (bestiary, rarity) =
+                    bounty_marker_labels(panel, model::task_board::full::ACTIVE_BOUNTY_MARKER);
                 entry(
                     &mut rows,
                     format!(
-                        "Active: {}: {}/{} | {} | {}",
+                        "Active: {}: {}/{} | {} | {}{bestiary}{rarity}",
                         model::creature_name(&active.race),
                         b.current,
                         active.required,
@@ -115,11 +190,17 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
                 ),
                 None,
             );
-            for task in &w.kills {
+            for (index, task) in w.kills.iter().enumerate() {
+                let bestiary =
+                    if !task.race.is_empty() && panel.markers.weekly_bestiary & (1 << index) != 0 {
+                        " | Bestiary complete"
+                    } else {
+                        ""
+                    };
                 entry(
                     &mut rows,
                     format!(
-                        "{}: {}/{}",
+                        "{}: {}/{}{bestiary}",
                         if task.race.is_empty() {
                             "Any creature".into()
                         } else {
@@ -132,18 +213,19 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
                 );
             }
             for (i, task) in w.deliveries.iter().enumerate() {
-                entry(
-                    &mut rows,
-                    format!(
+                rows.push(Entry {
+                    text: format!(
                         "Item {}: {}/{}{}",
                         task.item,
                         task.current,
                         task.required,
-                        if task.delivered { " (delivered)" } else { "" }
+                        if task.delivered { " (delivered)" } else { "" },
                     ),
-                    (!task.delivered && task.current >= task.required)
+                    action: (!task.delivered && task.current >= task.required)
                         .then_some(Kind::Deliver(i as u8)),
-                );
+                    delivery_market: (panel.daily_bounty_selected && task.item != 0)
+                        .then_some(task.item),
+                });
             }
             if !w.started {
                 for (i, (name, _)) in model::DIFFICULTIES.iter().enumerate() {
@@ -155,14 +237,7 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
                 }
             }
             if let Some(results) = &r.weekly_results {
-                entry(
-                    &mut rows,
-                    format!(
-                        "Week {} rewards already paid: {} points, {} soulseals",
-                        results.period, results.points, results.soulseals
-                    ),
-                    None,
-                );
+                entry(&mut rows, weekly_results::summary(results), None);
             }
         }
         Tab::Preferences | Tab::Soulseals => {}

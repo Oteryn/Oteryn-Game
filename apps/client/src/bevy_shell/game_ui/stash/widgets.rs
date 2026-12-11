@@ -2,7 +2,7 @@ use super::*;
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
     text::TextCursorStyle,
-    ui::InteractionDisabled,
+    ui::{Checked, InteractionDisabled},
     ui_widgets::{ScrollArea, TextInput},
 };
 pub(super) fn build(
@@ -53,15 +53,47 @@ pub(super) fn build(
         .id();
     commands.entity(overlay).add_child(root);
     source::dialog_caption(commands, root, "Supply Stash — Ctrl+S", skins.font.clone());
-    if let Some(amount) = &state.amount {
-        if let Some(index) = visible_rows(panel).get(amount.row) {
-            label(
-                commands,
-                skins,
-                root,
-                format!("Withdraw {}", panel.rows[*index].definition_key),
-            );
-        }
+    if let ContainerStow::Quoted { quantity, .. } = panel.container_stow {
+        label(
+            commands,
+            skins,
+            root,
+            format!("Stow {quantity} objects from this container?"),
+        );
+        let actions = line(commands, root);
+        button(
+            commands,
+            skins,
+            actions,
+            state,
+            Kind::ConfirmContainer,
+            "Confirm stow",
+            true,
+        );
+        button(
+            commands,
+            skins,
+            actions,
+            state,
+            Kind::CancelContainer,
+            "Cancel (Esc)",
+            true,
+        );
+    } else if let Some(amount) = &state.amount {
+        let caption = match amount.target {
+            AmountTarget::Withdraw(row) => {
+                if let Some(index) = visible_rows(panel).get(row) {
+                    label(
+                        commands,
+                        skins,
+                        root,
+                        format!("Withdraw {}", panel.rows[*index].definition_key),
+                    );
+                }
+                "Withdraw (Enter)"
+            }
+            AmountTarget::Stow(_) => "Stow (Enter)",
+        };
         label(commands, skins, root, format!("Amount (1–{})", amount.max));
         let mut text = EditableText::new(amount.value.to_string());
         text.max_characters = Some(10);
@@ -92,15 +124,7 @@ pub(super) fn build(
             root,
             "Up/Down: ±10 · PageUp: maximum · PageDown: minimum",
         );
-        button(
-            commands,
-            skins,
-            root,
-            state,
-            Kind::Confirm,
-            "Withdraw (Enter)",
-            true,
-        );
+        button(commands, skins, root, state, Kind::Confirm, caption, true);
         button(
             commands,
             skins,
@@ -111,10 +135,16 @@ pub(super) fn build(
             true,
         );
     } else {
+        let supply = SupplyFilter::parse(&panel.category);
+        let category = if supply.special_label().is_some() {
+            ""
+        } else {
+            &supply.category
+        };
         for (field, caption, value) in [
-            (Field::Search, "Search", &panel.query),
-            (Field::Category, "Category", &panel.category),
-            (Field::Trader, "Trader", &panel.trader),
+            (Field::Search, "Search", panel.query.as_str()),
+            (Field::Category, "Category", category),
+            (Field::Trader, "Trader", panel.trader.as_str()),
         ] {
             label(commands, skins, root, caption);
             let mut text = EditableText::new(value);
@@ -142,15 +172,24 @@ pub(super) fn build(
             commands.entity(root).add_child(entity);
         }
         let enabled = panel.selected && !panel.pending;
-        label(
-            commands,
-            skins,
-            root,
-            "Carried items — click to stow the whole stack at a depot",
-        );
-        let carried = line(commands, root);
+        supply_controls(commands, skins, root, state, &supply, enabled);
+        label(commands, skins, root, "Carried items");
+        let carried = commands
+            .spawn((
+                ScrollArea,
+                crate::bevy_shell::game_ui::install::RememberScroll("stash", 1),
+                Node {
+                    max_height: px(90.),
+                    overflow: Overflow::scroll_y(),
+                    column_gap: px(5.),
+                    flex_wrap: FlexWrap::Wrap,
+                    ..default()
+                },
+            ))
+            .id();
+        commands.entity(root).add_child(carried);
         for (row, item) in panel.carried.iter().enumerate() {
-            button(
+            let entity = button(
                 commands,
                 skins,
                 carried,
@@ -159,6 +198,40 @@ pub(super) fn build(
                 &format!("Stow item {} × {}", item.item_definition_ref, item.count),
                 enabled,
             );
+            if state
+                .carried_menu
+                .is_some_and(|(selected, _)| selected == row)
+            {
+                commands.entity(entity).insert(Checked);
+            }
+        }
+        if let Some((_, container)) = state.carried_menu {
+            let menu = line(commands, root);
+            let actions: &[(Kind, &str)] = if container {
+                &[(Kind::StowContents, "Stow contents")]
+            } else {
+                &[
+                    (Kind::StowAmount, "Stow quantity"),
+                    (Kind::StowStack, "Stow stack"),
+                    (Kind::StowMatching, "Stow all matching"),
+                ]
+            };
+            if panel.actions_selected {
+                for &(kind, caption) in actions {
+                    button(commands, skins, menu, state, kind, caption, enabled);
+                }
+            }
+            if container && panel.container_selected {
+                button(
+                    commands,
+                    skins,
+                    menu,
+                    state,
+                    Kind::PreviewContainer,
+                    "Preview whole container",
+                    enabled,
+                );
+            }
         }
         let filters = line(commands, root);
         for (kind, caption) in [
@@ -209,8 +282,44 @@ pub(super) fn build(
                 &oteryn_client_ui::stash::row_label(row),
                 enabled && row.quantity > 0,
             );
-            commands.entity(entity).insert(Row);
+            commands.entity(entity).observe(open_row_menu).insert((
+                Row(row.handle),
+                TabIndex(0),
+                bevy::picking::hover::Hovered::default(),
+            ));
+            if state.row_menu == Some(row.handle) {
+                let menu = line(commands, list);
+                for (action, caption, available) in [
+                    (StashRowAction::Market, "Market", state.market_available),
+                    (StashRowAction::LootAdd, "Loot add", state.loot_available),
+                    (
+                        StashRowAction::LootRemove,
+                        "Loot remove",
+                        state.loot_available,
+                    ),
+                ] {
+                    if available {
+                        button(
+                            commands,
+                            skins,
+                            menu,
+                            state,
+                            Kind::RowAction(row.handle, action),
+                            caption,
+                            enabled,
+                        );
+                    }
+                }
+            }
         }
+        commands.spawn((
+            ChildOf(overlay),
+            prices::Label,
+            source::text("", source::font(skins.font.clone(), false)),
+            prices::tooltip_node(None),
+            BackgroundColor(Color::srgb(0.08, 0.08, 0.08)),
+            ZIndex(1),
+        ));
         label(
             commands,
             skins,
@@ -222,6 +331,7 @@ pub(super) fn build(
             (Kind::Previous, "Previous", enabled && panel.page > 0),
             (Kind::Next, "Next", enabled && panel.has_more),
             (Kind::Refresh, "Refresh", enabled),
+            (Kind::Market, "Open Market", state.market_available),
             (Kind::Close, "Close (Esc)", true),
         ] {
             button(commands, skins, footer, state, kind, caption, enabled);
@@ -243,6 +353,78 @@ pub(super) fn build(
     }
     overlay
 }
+fn supply_controls(
+    commands: &mut Commands,
+    skins: &Skins,
+    root: Entity,
+    state: &State,
+    supply: &SupplyFilter,
+    enabled: bool,
+) {
+    let filters = line(commands, root);
+    let caption = format!("{} ▾", supply.special_label().unwrap_or("Show All"));
+    button(
+        commands,
+        skins,
+        filters,
+        state,
+        Kind::SupplyMenu,
+        &caption,
+        enabled,
+    );
+    for (selection, checked, caption) in [
+        (
+            SupplySelection::ExcludeDelivery,
+            supply.exclude_delivery,
+            "Exclude Delivery Items",
+        ),
+        (
+            SupplySelection::ExcludeImbuement,
+            supply.exclude_imbuement,
+            "Exclude Imbuement Items",
+        ),
+    ] {
+        let entity = button(
+            commands,
+            skins,
+            filters,
+            state,
+            Kind::Supply(selection),
+            caption,
+            enabled,
+        );
+        if checked {
+            commands.entity(entity).insert(Checked);
+        }
+    }
+
+    let menu = line(commands, root);
+    commands.entity(menu).insert((
+        SupplyMenu,
+        Node {
+            display: Display::None,
+            column_gap: px(5.),
+            flex_wrap: FlexWrap::Wrap,
+            ..default()
+        },
+    ));
+    for (selection, caption) in [
+        (SupplySelection::ShowAll, "Show All"),
+        (SupplySelection::Delivery, "Show Delivery Items"),
+        (SupplySelection::Imbuement, "Show Imbuement Items"),
+    ] {
+        button(
+            commands,
+            skins,
+            menu,
+            state,
+            Kind::Supply(selection),
+            caption,
+            enabled,
+        );
+    }
+}
+
 fn label(commands: &mut Commands, skins: &Skins, parent: Entity, value: impl Into<String>) {
     let text = commands
         .spawn(source::text(value, source::font(skins.font.clone(), false)))
@@ -259,8 +441,14 @@ fn button(
     caption: &str,
     enabled: bool,
 ) -> Entity {
+    let width = match kind {
+        Kind::SupplyMenu | Kind::PreviewContainer => 175.,
+        Kind::Supply(SupplySelection::ExcludeDelivery | SupplySelection::ExcludeImbuement) => 195.,
+        Kind::Supply(_) => 175.,
+        _ => 130.,
+    };
     let mut entity = commands.spawn((
-        source::button(skins.buttons.clone(), 130.),
+        source::button(skins.buttons.clone(), width),
         Control {
             generation: state.generation,
             revision: state.revision,

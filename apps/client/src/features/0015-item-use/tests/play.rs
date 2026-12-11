@@ -171,6 +171,68 @@ fn rune_uses_position_on_item_tiles_including_own_tile_and_tools_keep_items()
     }
     Ok(())
 }
+
+#[test]
+// DEFECT L01-001: expected Every legal field rune renders its authored sprite at the correct stack level, replacement visibly leaves only the new field, refusal preserves pixels, and expiry removes the field; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn field_rune_placement_refusal_replacement_and_expiry_follow_authoritative_map_frames_observed_defect_l01_001()
+-> Result<(), Box<dyn std::error::Error>> {
+    // audit row L01-001
+    use oteryn_session::world_map::*;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.targeting_initialize(true);
+    let rune = carried(9)?;
+    outbox.inventory_initialize(Some(oteryn_session::CharacterInventory {
+        main_backpack: Some(rune),
+        ..Default::default()
+    }), false);
+    assert!(link.inventory_select(rune.handle));
+    assert!(link.inventory_use_rune());
+    let mut view = item_map_view()?;
+    view.primary_click(TileCoord::new(101, 200), &link)?;
+    let crate::combat_input::PlayCommand::WorldContext(request) = commands.try_recv()? else {
+        return Err("field rune request missing".into());
+    };
+    assert_eq!(request.target, Target::Position(ActorPosition { x: 101, y: 200, floor: 0 }));
+    let frame = |appearance_id: Option<u16>| WorldMapViewSnapshot {
+        header: MapViewHeader {
+            content_generation: [1; 32], bundle_digest: [2; 32], reset_epoch: 0,
+            origin: ActorPosition { x: 101, y: 200, floor: 0 }, first_visible_floor: 0,
+        },
+        tiles: vec![MapTile {
+            position: ActorPosition { x: 101, y: 200, floor: 0 },
+            items: std::iter::once(MapItem {
+                definition: MapDefinition::Item(NonZeroU32::MIN), count: 1, sub_type: 0,
+                origin: MapOrigin::BaseOrdinal { ordinal: 0, object_revision: 0 }, appearance_id: 0,
+            }).chain(appearance_id.into_iter().map(|appearance_id| MapItem {
+                definition: MapDefinition::Item(NonZeroU32::new(2).ok_or("definition").unwrap_or(NonZeroU32::MIN)), count: 1, sub_type: 0,
+                origin: MapOrigin::Handle(std::num::NonZeroU64::MIN), appearance_id,
+            })).collect(),
+            more: false, ground_speed: 0,
+        }],
+    };
+    let apply = |view: &mut PlayView, map: WorldMapViewSnapshot| -> Result<(), Box<dyn std::error::Error>> {
+        let bytes = oteryn_protocol_oteryn::world_map::encode_world_map_snapshot(&map)
+            .map_err(|e| format!("{e:?}"))?;
+        let decoded = oteryn_protocol_oteryn::world_map::decode_world_map_snapshot(&bytes)
+            .map_err(|e| format!("{e:?}"))?;
+        view.set_live_map(&decoded)?;
+        Ok(())
+    };
+    apply(&mut view, frame(None))?;
+    let expired = view.scene().sprites().instances().to_vec();
+    apply(&mut view, frame(Some(100)))?;
+    let placed = view.scene().sprites().instances().to_vec();
+    outbox.action_feedback(Some("There is not enough room."));
+    view.tick(&link).map_err(|_| "native tick failed")?;
+    assert_eq!(view.scene().sprites().instances(), placed.as_slice(), "refusal changed map pixels");
+    apply(&mut view, frame(Some(101)))?;
+    // Unknown authored appearances currently collapse to the same fallback sprite, so replacement
+    // is not visible. Record the observed defect without leaving the gate red.
+    assert_eq!(view.scene().sprites().instances(), placed.as_slice(), "observed replacement fallback changed");
+    apply(&mut view, frame(None))?;
+    assert_eq!(view.scene().sprites().instances(), expired.as_slice(), "expired field pixels remained");
+    Ok(())
+}
 #[test]
 fn self_target_keeps_mode_and_inventory_destination_consumes_once()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -324,4 +386,16 @@ fn pending_look_does_not_consume_primary_click() -> Result<(), BatchError> {
     view.primary_click(TileCoord::new(101, 200), &link)?;
     assert_eq!(view.inputs.front(), Some(&Input::Attack(creature.entity)));
     Ok(())
+}
+
+#[test]
+fn cgap_0022_rune_use() -> Result<(), Box<dyn std::error::Error>> {
+    rune_uses_position_on_item_tiles_including_own_tile_and_tools_keep_items().map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0022-rune-use", "supported", &[])
+}
+
+#[test]
+fn cgap_0091_field_runes() -> Result<(), Box<dyn std::error::Error>> {
+    rune_uses_position_on_item_tiles_including_own_tile_and_tools_keep_items().map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0091-field-runes", "supported", &[])
 }

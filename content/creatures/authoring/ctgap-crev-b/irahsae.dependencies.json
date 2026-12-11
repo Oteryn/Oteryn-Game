@@ -1,0 +1,52 @@
+{
+  "abilities": [
+    {
+      "identity": {
+        "key": "oteryn:ability.creature.irahsae.attack-1",
+        "revision": "definition-r1"
+      },
+      "kind": "melee",
+      "effects": [
+        {
+          "family": "Effect",
+          "key": "oteryn:effect.creature.irahsae.attack-1",
+          "revision": "definition-r1"
+        }
+      ],
+      "range_tiles": 1,
+      "needs_target": true,
+      "needs_direction": false
+    }
+  ],
+  "effects": [
+    {
+      "identity": {
+        "key": "oteryn:effect.creature.irahsae.attack-1",
+        "revision": "definition-r1"
+      },
+      "operation": "damage",
+      "damage_type": "physical",
+      "formula": {
+        "family": "Formula",
+        "key": "oteryn:formula.creature.irahsae.attack-1",
+        "revision": "definition-r1"
+      },
+      "mitigated_by": [
+        "armor",
+        "shield"
+      ]
+    }
+  ],
+  "formulas": [
+    {
+      "identity": {
+        "key": "oteryn:formula.creature.irahsae.attack-1",
+        "revision": "definition-r1"
+      },
+      "kind": "caster_magnitude"
+    }
+  ],
+  "documents": [],
+  "items": [],
+  "loot_tables": []
+}

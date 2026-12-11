@@ -1,0 +1,107 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.soil_guardian_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "outfit_ids": {
+          "female": 514,
+          "male": 516
+        },
+        "gnomally_offers": [
+          {
+            "keyword": "basic soil guardian outfit",
+            "token_item_id": 16129,
+            "token_count": 20,
+            "item_id": 16252,
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/npc/gnomally.lua",
+              "line": 92
+            }
+          },
+          {
+            "keyword": "addition to the soil guardian outfit",
+            "token_item_id": 16128,
+            "token_count": 70,
+            "item_id": 16253,
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/npc/gnomally.lua",
+              "line": 81
+            }
+          },
+          {
+            "keyword": "supply",
+            "token_item_id": 16128,
+            "token_count": 2,
+            "item_id": 15698,
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/npc/gnomally.lua",
+              "line": 76
+            }
+          }
+        ],
+        "exchange": "Confirm the selected offer. Require enough tokens, admit the item to inventory, then consume the tokens.",
+        "exchange_source": {
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "path": "data-global/npc/gnomally.lua",
+          "line": 145
+        },
+        "addon_2_source": {
+          "supply_item_id": 15698,
+          "item_id": 16254,
+          "roll_min": 1,
+          "roll_max": 10001,
+          "matching_range": [
+            9748,
+            9836
+          ],
+          "source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/scripts/actions/valuables/random_items.lua",
+            "line": 69
+          },
+          "roll_source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/scripts/actions/valuables/random_items.lua",
+            "line": 202
+          }
+        },
+        "redemption": {
+          "base_item_id": 16252,
+          "addon_item_ids": {
+            "16253": 1,
+            "16254": 2
+          },
+          "premium_required": true,
+          "base_required_for_addons": true,
+          "consume_on_grant": 1,
+          "achievement_with_both": "Funghitastic",
+          "source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data/scripts/actions/items/usable_outfit_items.lua",
+            "line": 57
+          }
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data/scripts/actions/items/usable_outfit_items.lua",
+        "line": 3
+      }
+    }
+  ],
+  "unresolved": []
+}

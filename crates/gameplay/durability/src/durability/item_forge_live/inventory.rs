@@ -262,12 +262,12 @@ pub(super) async fn produce(
     definition: &TypedDefinitionRef,
     amount: u32,
     inputs: &mut Vec<Value>,
-) -> NativeResult<std::result::Result<Vec<Value>, &'static str>> {
+) -> NativeResult<std::result::Result<Vec<Value>, actions::Rejection>> {
     let Some(facts) = content.loop_facts(definition) else {
-        return Ok(Err("UNSUPPORTED_ITEM"));
+        return Ok(Err((RefusalReason::UnsupportedItem, "UNSUPPORTED_ITEM")));
     };
     let Ok((maximum, _)) = super::super::super::item_transfer::stack_maximum(facts.stack) else {
-        return Ok(Err("UNSUPPORTED_ITEM"));
+        return Ok(Err((RefusalReason::UnsupportedItem, "UNSUPPORTED_ITEM")));
     };
     let mut remaining = amount;
     for item in inventory.items.iter().filter(|item| {
@@ -284,7 +284,7 @@ pub(super) async fn produce(
     if remaining > 0 {
         // PR2785 Q3: a fresh output needs a slot before consuming any source.
         let Some((parent, kind, ordinal)) = inventory.free_slot(&[]) else {
-            return Ok(Err("NO_ROOM"));
+            return Ok(Err((RefusalReason::NoRoom, "NO_ROOM")));
         };
         if remaining > maximum
             || inventory.items.len() + 1
@@ -294,7 +294,7 @@ pub(super) async fn produce(
                     .count()
                 > 500
         {
-            return Ok(Err("NO_ROOM"));
+            return Ok(Err((RefusalReason::NoRoom, "NO_ROOM")));
         }
         let item: String = sqlx::query_scalar("SELECT game_character_uuid_v7()::text")
             .fetch_one(&mut **tx)
@@ -310,7 +310,7 @@ pub(super) async fn produce(
     .await
     {
         Ok(weight) => weight,
-        Err(LoopError::Refused(_)) => return Ok(Err("UNSUPPORTED_ITEM")),
+        Err(LoopError::Refused(_)) => return Ok(Err((RefusalReason::UnsupportedItem, "UNSUPPORTED_ITEM"))),
         Err(LoopError::Durability(error)) => return Err(error),
         Err(LoopError::Database(error)) => return Err(error.into()),
     };
@@ -325,7 +325,7 @@ pub(super) async fn produce(
             return Err(DurabilityError::InvalidStoredState);
         };
         let Some(weight) = item.facts.weight else {
-            return Ok(Err("UNSUPPORTED_ITEM"));
+            return Ok(Err((RefusalReason::UnsupportedItem, "UNSUPPORTED_ITEM")));
         };
         after += (i128::from(
             line["quantity_after"]
@@ -335,11 +335,11 @@ pub(super) async fn produce(
             * i128::from(weight);
     }
     let Some(weight) = facts.weight else {
-        return Ok(Err("UNSUPPORTED_ITEM"));
+        return Ok(Err((RefusalReason::UnsupportedItem, "UNSUPPORTED_ITEM")));
     };
     after += i128::from(remaining) * i128::from(weight);
     if after < 0 || after > i128::from(capacity) {
-        return Ok(Err("OVERWEIGHT"));
+        return Ok(Err((RefusalReason::Overweight, "OVERWEIGHT")));
     }
     Ok(Ok(outputs))
 }

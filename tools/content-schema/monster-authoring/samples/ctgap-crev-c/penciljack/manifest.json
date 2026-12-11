@@ -1,0 +1,1055 @@
+{
+  "sources": [
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Penciljack (Creature)",
+      "page_id": 58018,
+      "revision_id": 968562,
+      "content_sha256": "e594e3adf3fd2ed305efef784182c9d31e140a9a709d5ab4822cbfca15acd9ec"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Tibia's 15th Anniversary",
+      "page_id": 57648,
+      "revision_id": 995061,
+      "content_sha256": "bebaed71c0b3e404002a49a63533e44bbac53e31d12fdf83b24c88e2249adf48"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Tibia's 15th Anniversary/Raids",
+      "page_id": 58194,
+      "revision_id": 880676,
+      "content_sha256": "d2e54ac77dc96bcb2c06dd62924b5d9182210477cd34a853b13d999eb711b7e4"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Tibia's 20th Anniversary",
+      "page_id": 80039,
+      "revision_id": 1036339,
+      "content_sha256": "4d89723086da417bdb70cd2128a58563b48ab88967e54f84e5819a7d39b695ca"
+    },
+    {
+      "repository": "https://github.com/Oteryn/Oteryn-Game",
+      "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Template:Melee",
+      "page_id": 65065,
+      "revision_id": 930251,
+      "content_sha256": "86c8a318c79cb7aa3c0528d05522aeb78c972bc7226898e0e60db6cf2fb6a661"
+    }
+  ],
+  "entries": [
+    {
+      "source_index": 1,
+      "source_file": "Tibia's 15th Anniversary",
+      "source_line": 50,
+      "source_field": "Event or encounter timing",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Tibia's 15th and 20th Anniversaries · Penciljack raid. Jan 15–Feb 15, 2012 (raid from Jan 26) and Jan 5–31, 2017 (raid from Jan 9). The Muse is listed as Penciljack’s summon."
+    },
+    {
+      "source_index": 2,
+      "source_file": "Tibia's 15th Anniversary/Raids",
+      "source_line": 124,
+      "source_field": "Event or encounter timing",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Tibia's 15th and 20th Anniversaries · Penciljack raid. Jan 15–Feb 15, 2012 (raid from Jan 26) and Jan 5–31, 2017 (raid from Jan 9). The Muse is listed as Penciljack’s summon."
+    },
+    {
+      "source_index": 3,
+      "source_file": "Tibia's 20th Anniversary",
+      "source_line": 32,
+      "source_field": "Event or encounter timing",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Tibia's 15th and 20th Anniversaries · Penciljack raid. Jan 15–Feb 15, 2012 (raid from Jan 26) and Jan 5–31, 2017 (raid from Jan 9). The Muse is listed as Penciljack’s summon."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 16,
+      "source_field": "Event or encounter timing",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Tibia's 15th and 20th Anniversaries · Penciljack raid. Jan 15–Feb 15, 2012 (raid from Jan 26) and Jan 5–31, 2017 (raid from Jan 9). The Muse is listed as Penciljack’s summon."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 45,
+      "source_field": "Infobox Creature.location",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states South of [[Vengoth/Castle|Vengoth Castle]] entrance, {{Mapper Coords|128.187|123.9|6|2|text=here}}.."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 2,
+      "source_field": "Infobox Creature.name",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Penciljack (Creature)."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 3,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Penciljack."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 35,
+      "source_field": "Infobox Creature.implemented",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states 9.44."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 14,
+      "source_field": "Infobox Creature.isboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states yes."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 15,
+      "source_field": "Infobox Creature.isarenaboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states no."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 47,
+      "source_field": "Infobox Creature.status",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states unavailable."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 11,
+      "source_field": "Infobox Creature.creatureclass",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Special."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 12,
+      "source_field": "Infobox Creature.primarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Event Creatures."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 13,
+      "source_field": "Infobox Creature.secondarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Canines."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 3,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states Penciljack.",
+      "destination": "/monster/creature/display_name"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 1,
+      "source_field": "Infobox Creature.race_id",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No verified race ID in the matched client tables or source page."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 4,
+      "source_field": "Infobox Creature.plural",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states Penciljack.",
+      "destination": "/monster/creature/name_forms/plural"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 5,
+      "source_field": "Infobox Creature.hp",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 150000.",
+      "destination": "/monster/creature/stats/max_health"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 6,
+      "source_field": "Infobox Creature.exp",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Adopts the explicitly qualified Wiki estimate '35000<!-- estimation -->'. The exact Global value remains unconfirmed.",
+      "destination": "/monster/creature/stats/experience"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 42,
+      "source_field": "Infobox Creature.speed",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed speed."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 7,
+      "source_field": "Infobox Creature.armor",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed armor."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 1,
+      "source_field": "Infobox Creature.mitigation",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No confirmed mitigation percentage."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 10,
+      "source_field": "Infobox Creature.illusionable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states no.",
+      "destination": "/monster/creature/flags/illusionable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 23,
+      "source_field": "Infobox Creature.senseinvis",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed boolean value."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 18,
+      "source_field": "Infobox Creature.pushable",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed boolean value."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 19,
+      "source_field": "Infobox Creature.pushobjects",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed item-pushing flag."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 1,
+      "source_field": "Infobox Creature.runsat",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No confirmed flee health."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 20,
+      "source_field": "Infobox Creature.walksaround",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states ?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 21,
+      "source_field": "Infobox Creature.walksthrough",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states ?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 8,
+      "source_field": "Infobox Creature.summon",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states --.",
+      "destination": "/monster/creature/summoning/summonable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 9,
+      "source_field": "Infobox Creature.convince",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states --.",
+      "destination": "/monster/creature/summoning/convinceable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 33,
+      "source_field": "Infobox Creature.healMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states 100%?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 24,
+      "source_field": "Infobox Creature.physicalDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 25,
+      "source_field": "Infobox Creature.earthDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '39%<?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 26,
+      "source_field": "Infobox Creature.fireDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "105 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 27,
+      "source_field": "Infobox Creature.deathDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "50 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/1"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 28,
+      "source_field": "Infobox Creature.energyDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '85%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 29,
+      "source_field": "Infobox Creature.holyDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "105 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/2"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 30,
+      "source_field": "Infobox Creature.iceDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "100 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/3"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 31,
+      "source_field": "Infobox Creature.hpDrainDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 32,
+      "source_field": "Infobox Creature.drownDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 22,
+      "source_field": "Infobox Creature.paraimmune",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed paralysis immunity."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 1,
+      "source_field": "Infobox Creature.looktype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No numeric outfit or object look type proved."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 17,
+      "source_field": "Infobox Creature.maxdmg",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states ?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Cast timings, probabilities or exact mechanics are missing. Source list: {{Ability List| {{Melee|0-500?}}|{{Healing|range=400-800}}|{{Summon|Muse of Penciljack|4}} }}"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Melee 0-500?. Timing is supplied by repository defaults.",
+      "destination": "/monster/behavior/attacks/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Melee 0-500?. Uses its stated geometry where available and the converter fallback otherwise.",
+      "destination": "/dependencies/abilities/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Melee 0-500?. Effect and element are stated or follow the named Wiki ability template.",
+      "destination": "/dependencies/effects/0"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 842,
+      "source_field": "interval_ms",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository schedule fallback.",
+      "destination": "/monster/behavior/attacks/0/interval_ms"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 838,
+      "source_field": "chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository schedule fallback.",
+      "destination": "/monster/behavior/attacks/0/chance_percent"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2662,
+      "source_field": "geometry",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository melee uses adjacent tile targeting with no direction.",
+      "destination": "/dependencies/abilities/0"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2658,
+      "source_field": "mitigated_by",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository physical damage mitigation mapping.",
+      "destination": "/dependencies/effects/0/mitigated_by"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2657,
+      "source_field": "magnitude",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. The converter uses zero for omitted damage or healing bounds.",
+      "destination": "/dependencies/formulas/0/magnitude"
+    },
+    {
+      "source_index": 5,
+      "source_file": "Template:Melee",
+      "source_line": 7,
+      "source_field": "Melee default element",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Melee defaults to physical damage in the Wiki template.",
+      "destination": "/dependencies/effects/0/damage_type"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Healing 400-800. Timing is supplied by repository defaults.",
+      "destination": "/monster/behavior/defenses/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Healing 400-800. Uses its stated geometry where available and the converter fallback otherwise.",
+      "destination": "/dependencies/abilities/1"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Healing 400-800. Effect and element are stated or follow the named Wiki ability template.",
+      "destination": "/dependencies/effects/1"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Healing 400-800. Source gives a hit or healing range.",
+      "destination": "/dependencies/formulas/1"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 842,
+      "source_field": "interval_ms",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository schedule fallback.",
+      "destination": "/monster/behavior/defenses/0/interval_ms"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 838,
+      "source_field": "chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository schedule fallback.",
+      "destination": "/monster/behavior/defenses/0/chance_percent"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2694,
+      "source_field": "range_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Uses the stated setting when the Wiki provides it. Omitted source settings follow the converter.",
+      "destination": "/dependencies/abilities/1/range_tiles"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2274,
+      "source_field": "needs_target",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Uses the stated setting when the Wiki provides it. Omitted source settings follow the converter.",
+      "destination": "/dependencies/abilities/1/needs_target"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2274,
+      "source_field": "needs_direction",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Unstated directional geometry defaults to false.",
+      "destination": "/dependencies/abilities/1/needs_direction"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Summons Muse of Penciljack. The Wiki template count 4 is the upper end of its stated summon quantity. A concurrent maximum and cast schedule are unknown.",
+      "destination": "/monster/behavior/summons/entries/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 16,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Provisional concurrent cap uses the maximum number stated in the Wiki summon entry, or the one-summon repository fallback when unstated.",
+      "destination": "/monster/behavior/summons/max_summons"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 842,
+      "source_field": "interval_ms",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Uses the converter fallback for unstated summoned per-cast quantity or schedule.",
+      "destination": "/monster/behavior/summons/entries/0/interval_ms"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 838,
+      "source_field": "chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Uses the converter fallback for unstated summoned per-cast quantity or schedule.",
+      "destination": "/monster/behavior/summons/entries/0/chance_percent"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1099,
+      "source_field": "count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Uses the converter fallback for unstated summoned per-cast quantity or schedule.",
+      "destination": "/monster/behavior/summons/entries/0/count"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 46,
+      "source_field": "Infobox Creature.loot",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "The Wiki table lists no standard loot."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Penciljack (Creature)",
+      "source_line": 3,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Inspection is derived from the selected name and the Wiki article, following the Dark Merudri authoring rule.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 38,
+      "source_field": "description",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki authoring convention concatenates article and actual name.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 921,
+      "source_field": "speed",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated speed.",
+      "destination": "/monster/creature/stats/speed"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "armor",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated armor.",
+      "destination": "/monster/creature/stats/armor"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "defense",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated defense.",
+      "destination": "/monster/creature/stats/defense"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 923,
+      "source_field": "critical_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated critical_chance_percent.",
+      "destination": "/monster/creature/stats/critical_chance_percent"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 50,
+      "source_field": "initial_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The wiki-authored creature starts at the adopted maximum HP. Initial HP is a derivation.",
+      "destination": "/monster/creature/stats/initial_health"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 925,
+      "source_field": "attackable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated attackable.",
+      "destination": "/monster/creature/flags/attackable"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 926,
+      "source_field": "health_hidden",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated health_hidden.",
+      "destination": "/monster/creature/flags/health_hidden"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 928,
+      "source_field": "is_familiar",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated is_familiar.",
+      "destination": "/monster/creature/summoning/is_familiar"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "can_walk",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated can_walk.",
+      "destination": "/monster/behavior/movement/can_walk"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "pass_through",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated pass_through.",
+      "destination": "/monster/behavior/movement/pass_through"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "pushable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated pushable.",
+      "destination": "/monster/behavior/movement/pushable"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_items",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated push_items.",
+      "destination": "/monster/behavior/movement/push_items"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1049,
+      "source_field": "push_creatures",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated push_creatures.",
+      "destination": "/monster/behavior/movement/push_creatures"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1050,
+      "source_field": "energy",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated energy.",
+      "destination": "/monster/behavior/movement/field_permissions/energy"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1050,
+      "source_field": "fire",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated fire.",
+      "destination": "/monster/behavior/movement/field_permissions/fire"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1051,
+      "source_field": "poison",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated poison.",
+      "destination": "/monster/behavior/movement/field_permissions/poison"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "hostile",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated hostile.",
+      "destination": "/monster/behavior/targeting/hostile"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "can_target",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated can_target.",
+      "destination": "/monster/behavior/targeting/can_target"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "sense_invisible",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated sense_invisible.",
+      "destination": "/monster/behavior/targeting/sense_invisible"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1053,
+      "source_field": "target_distance_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated target_distance_tiles.",
+      "destination": "/monster/behavior/targeting/target_distance_tiles"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1054,
+      "source_field": "static_attack_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated static_attack_chance_percent.",
+      "destination": "/monster/behavior/targeting/static_attack_chance_percent"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1055,
+      "source_field": "flee_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated flee_health.",
+      "destination": "/monster/behavior/targeting/flee_health"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "damage_reflection",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved modifiers of this kind.",
+      "destination": "/monster/creature/damage_reflection"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "healing_from_damage",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved modifiers of this kind.",
+      "destination": "/monster/creature/healing_from_damage"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "damage_types",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No confirmed immunities in this group.",
+      "destination": "/monster/creature/immunities/damage_types"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "conditions",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No confirmed immunities in this group.",
+      "destination": "/monster/creature/immunities/conditions"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No additional source-qualified entries. Encounter bindings are outside this authoring scope.",
+      "destination": "/monster/behavior/event_bindings"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1143,
+      "source_field": "selection",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback when no look type/asset is available. A captured appearance is still needed.",
+      "destination": "/monster/presentation/appearance/selection"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1144,
+      "source_field": "palette_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved appearance components.",
+      "destination": "/monster/presentation/appearance/palette_bindings"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "attachment_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved appearance components.",
+      "destination": "/monster/presentation/appearance/attachment_bindings"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "visual_effect_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved appearance components.",
+      "destination": "/monster/presentation/appearance/visual_effect_bindings"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "level",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository fallback for no confirmed light level.",
+      "destination": "/monster/presentation/light/level"
+    },
+    {
+      "source_index": 4,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository fallback for no confirmed audio bindings.",
+      "destination": "/monster/presentation/audio/event_bindings"
+    }
+  ]
+}

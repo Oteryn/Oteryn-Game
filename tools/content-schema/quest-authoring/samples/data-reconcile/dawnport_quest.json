@@ -1,0 +1,1391 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.dawnport_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/dawnport/actions_legion_helmet",
+            "operands": [
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "item_id": 21469,
+              "sacrifice_tiles": [
+                [
+                  32111,
+                  31933,
+                  8
+                ],
+                [
+                  32112,
+                  31933,
+                  8
+                ]
+              ],
+              "effect_tiles": [
+                [
+                  32110,
+                  31933,
+                  8
+                ],
+                [
+                  32113,
+                  31933,
+                  8
+                ]
+              ],
+              "operation": "For item 21469, check each sacrifice position in order and take the branch for the matching use target. On an undiscovered route the callback makes both removal calls, writes discovered in the lizard-god-teleport player KV scope, emits the effects and returns. A previously discovered route only presents feedback."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 30
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/dawnport/actions_the_rare_herb",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "uid": 40027,
+              "item_id": 21377,
+              "tile": [
+                32028,
+                31882,
+                7
+              ],
+              "operation": "Run the herb branch when ItemUnique contains the used UID. At TheRareHerb storage 1, show harvest feedback and set storage to 2. A matching UID with another storage value returns false."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_the_rare_herb.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_the_rare_herb.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_the_rare_herb.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_the_rare_herb.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/startup/tables/item.lua",
+                "line": 4658
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/startup/tables/item.lua",
+                "line": 4659
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/startup/tables/item.lua",
+                "line": 4660
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dawnport/actions_the_rare_herb.lua",
+              "line": 5
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/dawnport/actions_vocation_reward",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/1/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2",
+              "/unresolved/3",
+              "/unresolved/4",
+              "/unresolved/5",
+              "/unresolved/6",
+              "/unresolved/7"
+            ],
+            "semantics": {
+              "container_item_id": 2854,
+              "common_items": [
+                {
+                  "item_id": 16277,
+                  "count": 1
+                },
+                {
+                  "item_id": 2819,
+                  "count": 1,
+                  "text_source": "adventurersGuildText"
+                }
+              ],
+              "vocation_items_by_uid": {
+                "14025": [
+                  {
+                    "item_id": 7992,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 7991,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3559,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3552,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3074,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3059,
+                    "count": 1
+                  }
+                ],
+                "14026": [
+                  {
+                    "item_id": 7992,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 7991,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3559,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3552,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3066,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3059,
+                    "count": 1
+                  }
+                ],
+                "14027": [
+                  {
+                    "item_id": 3355,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3571,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 8095,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3552,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3350,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3277,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 35562,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3447,
+                    "count": 100
+                  }
+                ],
+                "14028": [
+                  {
+                    "item_id": 3375,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3359,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3372,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3552,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 7774,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 17824,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 7773,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3409,
+                    "count": 1
+                  }
+                ]
+              },
+              "operation": "Use the chest UID to select its item list. Return if the UID is unknown or the reward storage equals 1. Compute weight from the container weight plus unit weight times quantity for common and vocation items. Require free capacity at least that weight and at least one free backpack slot. Create the container. Insert common items and then vocation items, iterating each list backward. For the common document, set ITEM_ATTRIBUTE_TEXT from the configured source before inserting with addItemEx. Hand the packed container to the player with ground fallback disabled. Record reward storage 1 only if addItemEx returns RETURNVALUE_NOERROR."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 31
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 40
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 48
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 51
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 69
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 73
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 78
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 80
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 83
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 86
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 91
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 96
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 99
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 103
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 104
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 106
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 110
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 111
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 114
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 116
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+              "line": 67
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/dawnport/creaturescripts_goblin_kill",
+            "operands": [
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "recipient": "Most-damage player, or members and leader of their party if shared experience is active.",
+              "flag_storage": "Storage.Quest.U10_55.Dawnport.MorrisGoblin",
+              "count_storage": "Storage.Quest.U10_55.Dawnport.MorrisGoblinCount",
+              "operation": "For each recipient with the mission flag equal to 1 and prior count below 20, increment the stored count by one."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/creaturescripts_goblin_kill.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/creaturescripts_goblin_kill.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/creaturescripts_goblin_kill.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1064
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/party.lua",
+                "line": 129
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dawnport/creaturescripts_goblin_kill.lua",
+              "line": 3
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/dawnport/creaturescripts_minotaur_kill",
+            "operands": [
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "recipient": "Most-damage player, or members and leader of their party if shared experience is active.",
+              "flag_storage": "Storage.Quest.U10_55.Dawnport.MorrisMinos",
+              "count_storage": "Storage.Quest.U10_55.Dawnport.MorrisMinosCount",
+              "operation": "For each recipient with the mission flag equal to 1 and prior count below 20, increment the stored count by one."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/creaturescripts_minotaur_kill.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/creaturescripts_minotaur_kill.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/creaturescripts_minotaur_kill.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1064
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/party.lua",
+                "line": 129
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dawnport/creaturescripts_minotaur_kill.lua",
+              "line": 3
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/dawnport/creaturescripts_troll_kill",
+            "operands": [
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "recipient": "Most-damage player, or members and leader of their party if shared experience is active.",
+              "flag_storage": "Storage.Quest.U10_55.Dawnport.MorriskTroll",
+              "count_storage": "Storage.Quest.U10_55.Dawnport.MorrisTrollCount",
+              "operation": "For each recipient with the mission flag equal to 1 and prior count below 20, increment the stored count by one."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/creaturescripts_troll_kill.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/creaturescripts_troll_kill.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/creaturescripts_troll_kill.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1064
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/party.lua",
+                "line": 129
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dawnport/creaturescripts_troll_kill.lua",
+              "line": 3
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/dawnport/movements_legion_helmet",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/quest_stage/progress"
+            ],
+            "semantics": {
+              "uid": 35010,
+              "success_destination": [
+                32124,
+                31938,
+                8
+              ],
+              "operation": "Crystal replaces the imported numeric LizardGodTeleport predicate with the discovered flag of the lizard-god-teleport player KV scope. This is the same flag written by its paired sacrifice callback. Enter on a true flag, otherwise return to fromPosition."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/movements_legion_helmet.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/movements_legion_helmet.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/movements_legion_helmet.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 20
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dawnport/movements_legion_helmet.lua",
+              "line": 9
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+        "line": 15
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/dawnport/actions_legion_helmet",
+            "operands": [
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "item_id": 21469,
+              "sacrifice_tiles": [
+                [
+                  32111,
+                  31933,
+                  8
+                ],
+                [
+                  32112,
+                  31933,
+                  8
+                ]
+              ],
+              "effect_tiles": [
+                [
+                  32110,
+                  31933,
+                  8
+                ],
+                [
+                  32113,
+                  31933,
+                  8
+                ]
+              ],
+              "operation": "For item 21469, check each sacrifice position in order and take the branch for the matching use target. On an undiscovered route the callback makes both removal calls, writes discovered in the lizard-god-teleport player KV scope, emits the effects and returns. A previously discovered route only presents feedback."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 30
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/dawnport/actions_the_rare_herb",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "uid": 40027,
+              "item_id": 21377,
+              "tile": [
+                32028,
+                31882,
+                7
+              ],
+              "operation": "Run the herb branch when ItemUnique contains the used UID. At TheRareHerb storage 1, show harvest feedback and set storage to 2. A matching UID with another storage value returns false."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_the_rare_herb.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_the_rare_herb.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_the_rare_herb.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_the_rare_herb.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/startup/tables/item.lua",
+                "line": 4658
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/startup/tables/item.lua",
+                "line": 4659
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/startup/tables/item.lua",
+                "line": 4660
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dawnport/actions_the_rare_herb.lua",
+              "line": 5
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/dawnport/actions_vocation_reward",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/0/otherwise/1/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2",
+              "/unresolved/3",
+              "/unresolved/4",
+              "/unresolved/5",
+              "/unresolved/6",
+              "/unresolved/7"
+            ],
+            "semantics": {
+              "container_item_id": 2854,
+              "common_items": [
+                {
+                  "item_id": 16277,
+                  "count": 1
+                },
+                {
+                  "item_id": 2819,
+                  "count": 1,
+                  "text_source": "adventurersGuildText"
+                }
+              ],
+              "vocation_items_by_uid": {
+                "14025": [
+                  {
+                    "item_id": 7992,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 7991,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3559,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3552,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3074,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3059,
+                    "count": 1
+                  }
+                ],
+                "14026": [
+                  {
+                    "item_id": 7992,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 7991,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3559,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3552,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3066,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3059,
+                    "count": 1
+                  }
+                ],
+                "14027": [
+                  {
+                    "item_id": 3355,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3571,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 8095,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3552,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3350,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3277,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 35562,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3447,
+                    "count": 100
+                  }
+                ],
+                "14028": [
+                  {
+                    "item_id": 3375,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3359,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3372,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3552,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 7774,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 17824,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 7773,
+                    "count": 1
+                  },
+                  {
+                    "item_id": 3409,
+                    "count": 1
+                  }
+                ]
+              },
+              "operation": "Use the chest UID to select its item list. Return if the UID is unknown or the reward storage equals 1. Compute weight from the container weight plus unit weight times quantity for common and vocation items. Require free capacity at least that weight and at least one free backpack slot. Create the container. Insert common items and then vocation items, iterating each list backward. For the common document, set ITEM_ATTRIBUTE_TEXT from the configured source before inserting with addItemEx. Hand the packed container to the player with ground fallback disabled. Record reward storage 1 only if addItemEx returns RETURNVALUE_NOERROR."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 1
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 31
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 40
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 48
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 51
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 69
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 73
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 78
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 80
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 83
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 86
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 91
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 96
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 99
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 103
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 104
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 106
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 110
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 111
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 114
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+                "line": 116
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dawnport/actions_vocation_reward.lua",
+              "line": 67
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/dawnport/creaturescripts_goblin_kill",
+            "operands": [
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "recipient": "Most-damage player, or members and leader of their party if shared experience is active.",
+              "flag_storage": "Storage.Quest.U10_55.Dawnport.MorrisGoblin",
+              "count_storage": "Storage.Quest.U10_55.Dawnport.MorrisGoblinCount",
+              "operation": "For each recipient with the mission flag equal to 1 and prior count below 20, increment the stored count by one."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/creaturescripts_goblin_kill.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/creaturescripts_goblin_kill.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/creaturescripts_goblin_kill.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1064
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/party.lua",
+                "line": 129
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dawnport/creaturescripts_goblin_kill.lua",
+              "line": 3
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/dawnport/creaturescripts_minotaur_kill",
+            "operands": [
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "recipient": "Most-damage player, or members and leader of their party if shared experience is active.",
+              "flag_storage": "Storage.Quest.U10_55.Dawnport.MorrisMinos",
+              "count_storage": "Storage.Quest.U10_55.Dawnport.MorrisMinosCount",
+              "operation": "For each recipient with the mission flag equal to 1 and prior count below 20, increment the stored count by one."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/creaturescripts_minotaur_kill.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/creaturescripts_minotaur_kill.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/creaturescripts_minotaur_kill.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1064
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/party.lua",
+                "line": 129
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dawnport/creaturescripts_minotaur_kill.lua",
+              "line": 3
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/dawnport/creaturescripts_troll_kill",
+            "operands": [
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "recipient": "Most-damage player, or members and leader of their party if shared experience is active.",
+              "flag_storage": "Storage.Quest.U10_55.Dawnport.MorriskTroll",
+              "count_storage": "Storage.Quest.U10_55.Dawnport.MorrisTrollCount",
+              "operation": "For each recipient with the mission flag equal to 1 and prior count below 20, increment the stored count by one."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/creaturescripts_troll_kill.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/creaturescripts_troll_kill.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/creaturescripts_troll_kill.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1064
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/party.lua",
+                "line": 129
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dawnport/creaturescripts_troll_kill.lua",
+              "line": 3
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/dawnport/movements_legion_helmet",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/quest_stage/progress"
+            ],
+            "semantics": {
+              "uid": 35010,
+              "success_destination": [
+                32124,
+                31938,
+                8
+              ],
+              "operation": "Crystal replaces the imported numeric LizardGodTeleport predicate with the discovered flag of the lizard-god-teleport player KV scope. This is the same flag written by its paired sacrifice callback. Enter on a true flag, otherwise return to fromPosition."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/movements_legion_helmet.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/movements_legion_helmet.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/movements_legion_helmet.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+                "line": 20
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/dawnport/movements_legion_helmet.lua",
+              "line": 9
+            }
+          },
+          {
+            "coverage_check": "questlog/manifest.json#/source_checks/quest_requirement_interpretations/0",
+            "semantics": {
+              "min_level": 2,
+              "max_level": 20,
+              "scope": "Dawnport Quest"
+            },
+            "source": {
+              "wiki": "tibia.fandom.com",
+              "curid": 68640,
+              "revid": 683819,
+              "field": "lvl"
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/dawnport/actions_legion_helmet.lua",
+        "line": 15
+      }
+    }
+  ],
+  "unresolved": []
+}

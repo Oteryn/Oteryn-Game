@@ -67,6 +67,6 @@ pub(super) fn project(
     }
     Some((nodes, revelations))
 }
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "tests.rs"]
 mod tests;

@@ -20,7 +20,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 GATE = ROOT / ".github/workflows/merge-group-gate.yml"
 LIFECYCLE = ROOT / "tools/agents/tests/test_governance_lifecycle_discovery.py"
-APPROVED = "a64a1a0ad2fdbdd6f8d3bdf470c66e5659b29faf"
+APPROVED = "9a2b9c55bb596417d92f7467eba57078ef6a0cd0"
 LIFECYCLE_COMMAND = "python tools/agents/tests/test_governance_lifecycle_discovery.py"
 REGISTERED_POSTGRES_TARGETS = (
     ("durability_postgres", "apps/game-server/tests/durability_postgres.rs"),
@@ -33,13 +33,13 @@ NATIVE_POLICY = (
     "$PSNativeCommandUseErrorActionPreference = $true",
 )
 WINDOWS_REQUIRED_FRAGMENTS = (
-    "cargo +1.100.0 build --locked --release -p oteryn-client --target x86_64-pc-windows-msvc",
-    "cargo +1.100.0 clippy --locked -p oteryn-client --all-targets --target x86_64-pc-windows-msvc -- -D warnings",
+    "cargo +1.100.1 build --locked --release -p oteryn-client --target x86_64-pc-windows-msvc",
+    "cargo +1.100.1 clippy --locked -p oteryn-client --all-targets --target x86_64-pc-windows-msvc -- -D warnings",
     '$client = ".\\target\\x86_64-pc-windows-msvc\\release\\oteryn-client.exe"',
     "Test-Path -LiteralPath $client -PathType Leaf",
     "& $client --smoke",
-    "cargo +1.100.0 run --locked -p oteryn-synthetic-client-harness --target x86_64-pc-windows-msvc",
-    "cargo +1.100.0 test --locked -p oteryn-input-platform --target x86_64-pc-windows-msvc",
+    "cargo +1.100.1 run --locked -p oteryn-synthetic-client-harness --target x86_64-pc-windows-msvc",
+    "cargo +1.100.1 test --locked -p oteryn-input-platform --target x86_64-pc-windows-msvc",
 )
 
 
@@ -159,8 +159,8 @@ def _postgres_cache_consumer_regressions() -> None:
         block = re.split(r"^  [A-Za-z_][A-Za-z_0-9-]*:\n", block, maxsplit=1, flags=re.M)[0]
         assert "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9" in block
         assert "actions/cache/save@" not in block
-        assert "key: rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}" in block
-        assert "            rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-\n" in block
+        assert "key: rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}" in block
+        assert "            rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-\n" in block
         assert block.index("Restore trimmed Cargo cache") < block.index("Verify locked metadata")
         assert block.index("Verify locked metadata") < block.index("Archive registered PostgreSQL E2E targets")
     # The PostgreSQL partitions only download and run the archives: no toolchain, cache or compile.
@@ -219,7 +219,7 @@ def _atlas_queue_canaries(original: str, core) -> None:
     script = textwrap.dedent(gate.split("        run: |\n", 1)[1])
     base = dict(os.environ, **dict.fromkeys((
         "CANDIDATE", "DEPENDENCY_REVIEW", "CODEQL", "RUST_LINUX", "RUST_DISPATCH",
-        "DURABILITY_POSTGRES", "RUST_WINDOWS", "RUST_SUPPLY_CHAIN",
+        "DURABILITY_POSTGRES", "RUST_WINDOWS", "RUST_LINUX_CLIENT", "RUST_SUPPLY_CHAIN",
         "NODE_BOOT", "SERVER_SEAM", "WORLD_BUNDLE",
     ), "success"))
     for required in ("true", "", "invalid", "False", "0", "false"):
@@ -233,7 +233,7 @@ def _atlas_queue_canaries(original: str, core) -> None:
     assert subprocess.run(["bash", "-c", script], env=base, capture_output=True).returncode != 0
     atlas_only = dict(base, RUST_REQUIRED="false", WINDOWS_REQUIRED="false",
         SERVER_QUALIFICATION_REQUIRED="false", ATLAS_FULLWORLD_REQUIRED="true",
-        RUST_LINUX="skipped", RUST_DISPATCH="skipped", DURABILITY_POSTGRES="skipped", RUST_WINDOWS="skipped",
+        RUST_LINUX="skipped", RUST_DISPATCH="skipped", DURABILITY_POSTGRES="skipped", RUST_WINDOWS="skipped", RUST_LINUX_CLIENT="skipped",
         RUST_SUPPLY_CHAIN="skipped", NODE_BOOT="skipped", SERVER_SEAM="skipped",
         WORLD_BUNDLE_REQUIRED="false", WORLD_BUNDLE="skipped")
     for result in ("success", "skipped"):
@@ -291,7 +291,7 @@ def _world_bundle_queue_canaries(original: str, core) -> None:
     script = textwrap.dedent(gate.split("        run: |\n", 1)[1])
     base = dict(os.environ, **dict.fromkeys((
         "CANDIDATE", "DEPENDENCY_REVIEW", "CODEQL", "ATLAS_FULLWORLD", "RUST_LINUX", "RUST_DISPATCH",
-        "DURABILITY_POSTGRES", "RUST_WINDOWS", "RUST_SUPPLY_CHAIN",
+        "DURABILITY_POSTGRES", "RUST_WINDOWS", "RUST_LINUX_CLIENT", "RUST_SUPPLY_CHAIN",
         "NODE_BOOT", "SERVER_SEAM",
     ), "success"))
     base.pop("WORLD_BUNDLE_REQUIRED", None)
@@ -330,7 +330,7 @@ def test_cargo_deny_install_fallback_preserves_findings():
                     "curl": 'exit "$DOWNLOAD"',
                     "sha256sum": 'cat >/dev/null; exit "$CHECKSUM"',
                     "tar": 'cp "$BINARY" "$RUNNER_TEMP/deny-root/bin/cargo-deny"',
-                    "cargo": 'echo install >> "$CALLS"; test "$*" = "+1.100.0 install --locked --quiet cargo-deny --version =0.20.2 --root $RUNNER_TEMP/deny-root" || exit 90; test "$INSTALL" = 0 || exit 1; cp "$BINARY" "$RUNNER_TEMP/deny-root/bin/cargo-deny"',
+                    "cargo": 'echo install >> "$CALLS"; test "$*" = "+1.100.1 install --locked --quiet cargo-deny --version =0.20.2 --root $RUNNER_TEMP/deny-root" || exit 90; test "$INSTALL" = 0 || exit 1; cp "$BINARY" "$RUNNER_TEMP/deny-root/bin/cargo-deny"',
                 }.items():
                     tool = root / command
                     tool.write_text("#!/bin/bash\n" + body + "\n")
@@ -378,7 +378,7 @@ def main() -> int:
         "      - name: Classify trusted merge-group lanes",
         "path.startswith('docs/architecture/') and path.endswith('.md')",
         "result = {'rust': 'false', 'windows': 'false', 'surface': 'architecture-docs'}",
-        "cargo +1.100.0 metadata --locked --no-deps --all-features --format-version 1 > \"$RUNNER_TEMP/queue-metadata.json\"",
+        "cargo +1.100.1 metadata --locked --no-deps --all-features --format-version 1 > \"$RUNNER_TEMP/queue-metadata.json\"",
         "if result['surface'] == 'full' and isinstance(records, list) and records:",
         "candidate_modes_verified=module.candidate_modes_safe(head),",
         "if routed.get('rust') is False and routed.get('windows') is False:",
@@ -412,7 +412,7 @@ def main() -> int:
         '            if git cat-file -e "$HEAD_SHA:$path" 2>/dev/null; then',
         '            if [[ "$base_present" == true && "$head_present" == false ]]; then',
         "          verify_registered_target_binding() {",
-        '          cargo +1.100.0 metadata --locked --no-deps --format-version 1 > "$metadata"',
+        '          cargo +1.100.1 metadata --locked --no-deps --format-version 1 > "$metadata"',
         "              owners = [package for package in packages if package.get('name') == 'oteryn-game-server']",
         "              expected_manifest = (pathlib.Path.cwd() / 'apps/game-server/Cargo.toml').resolve(strict=True)",
         "              observed_manifest = pathlib.Path(owners[0]['manifest_path']).resolve(strict=True)",
@@ -423,15 +423,37 @@ def main() -> int:
         "              observed = pathlib.Path(matches[0]['src_path']).resolve(strict=True)",
         '              verify_registered_target_binding "$name" "$path"',
         '              archived_targets+=(--test "$name")',
-        '          cargo +1.100.0 nextest archive --locked --workspace "${archived_targets[@]}" --archive-file "$RUNNER_TEMP/pg-archives/pg-e2e.tar.zst"',
+        '          cargo +1.100.1 nextest archive --locked --workspace "${archived_targets[@]}" --archive-file "$RUNNER_TEMP/pg-archives/pg-e2e.tar.zst"',
     ):
         assert fragment in postgres, f"Merge Queue PostgreSQL routing missing: {fragment}"
     for name, target in REGISTERED_POSTGRES_TARGETS:
         marker = f"          run_registered_target {name} {target}"
         assert postgres.count(marker) == 1, marker
-    # The only dynamic matrix selects between two fixed producer sets. E2E
-    # target custody and all route-less unit consumers remain in both.
-    trusted_matrix = """fromJSON(needs.candidate.outputs.postgres == 'false' && '["e2e","lib-1","lib-2","lib-3"]' || '["e2e","lib","lib-1","lib-2","lib-3"]')"""
+    # The trusted layout step supplies the archive roles. E2E custody and
+    # route-less unit consumers remain in every producer matrix.
+    trusted_matrix = "fromJSON(needs.candidate.outputs.builds)"
+    layout = candidate.split("      - name: Select PostgreSQL shard layout\n", 1)[1]
+    script = textwrap.dedent(layout.split("        run: |\n", 1)[1])
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        checker = root / "tools/repository/check_dispatch_pg_shards.py"
+        checker.parent.mkdir(parents=True)
+        output = root / "outputs"
+        for count, source in ((3, "legacy checker"), (4, "--units-separate"),
+                              (5, "DEFAULT_FAMILY_SHARDS = 4\n--units-separate"),
+                              (7, "DEFAULT_FAMILY_SHARDS = 6\n--units-separate")):
+            checker.write_text(source)
+            roles = [f"lib-{shard}" for shard in range(1, count + 1)]
+            for pg in ("true", "false"):
+                output.write_text("")
+                env = dict(os.environ, EXPECTED_SHA="f" * 40, POSTGRES=pg, GITHUB_OUTPUT=str(output))
+                git = 'git() { [[ "$*" == "rev-parse HEAD" ]] && printf "%s\\n" "$EXPECTED_SHA"; }\n'
+                subprocess.run(["bash", "-c", git + script], cwd=root, env=env, check=True)
+                values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                assert values["shards"] == str(count)
+                assert json.loads(values["archives"]) == ["e2e", "lib", *roles]
+                assert json.loads(values["dispatch"]) == list(range(1, count + 1))
+                assert json.loads(values["builds"]) == (["e2e", "lib", *roles] if pg == "true" else ["e2e", *roles])
     assert postgres.count(trusted_matrix) == 1
     target_routing = postgres.replace(trusted_matrix, "")
     for forbidden in ("glob(", "rglob(", "fnmatch", "TARGETS_JSON", "fromJSON(", "postgres-target-manifest"):
@@ -491,7 +513,7 @@ def main() -> int:
         assert policy in windows, f"Merge Queue Windows block lacks fail-closed policy: {policy}"
     for fragment in WINDOWS_REQUIRED_FRAGMENTS:
         assert windows.count(fragment) == 1, f"required Windows fragment missing or duplicated: {fragment}"
-    assert "cargo +1.100.0 run --locked -p oteryn-client --target x86_64-pc-windows-msvc -- --smoke" not in windows
+    assert "cargo +1.100.1 run --locked -p oteryn-client --target x86_64-pc-windows-msvc -- --smoke" not in windows
     # Release identity must be embedded before compiling the exact queue client;
     # installer lifecycle runs after that production build, never just on the PR.
     assert windows.index("- name: Derive release identity") < windows.index("- name: Build lint and smoke production client")
@@ -536,10 +558,10 @@ def main() -> int:
             assert changed != original and validate(changed) != 0, (job, key)
             mutations += 1
     for command in (
-        '          cargo +1.100.0 nextest archive --locked --workspace "${archived_targets[@]}" --archive-file "$RUNNER_TEMP/pg-archives/pg-e2e.tar.zst"',
-        '          cargo +1.100.0 nextest archive --locked -p oteryn-gameplay-durability -p oteryn-game-server',
-        "        run: cargo +1.100.0 test --locked -p oteryn-input-platform --target x86_64-pc-windows-msvc",
-        "        run: cargo +1.100.0 test --locked -p oteryn-simulation-determinism --target x86_64-pc-windows-msvc",
+        '          cargo +1.100.1 nextest archive --locked --workspace "${archived_targets[@]}" --archive-file "$RUNNER_TEMP/pg-archives/pg-e2e.tar.zst"',
+        '          cargo +1.100.1 nextest archive --locked -p oteryn-gameplay-durability -p oteryn-game-server',
+        "        run: cargo +1.100.1 test --locked -p oteryn-input-platform --target x86_64-pc-windows-msvc",
+        "        run: cargo +1.100.1 test --locked -p oteryn-simulation-determinism --target x86_64-pc-windows-msvc",
     ):
         assert command in original
         for replacement in (
@@ -575,7 +597,7 @@ def main() -> int:
         assert original.count(verification) == 1, verification
         assert validate(original.replace(verification, "", 1)) != 0, verification
         mutations += 1
-    for compile_step in ("        run: rustup toolchain install 1.100.0 --profile minimal\n",):
+    for compile_step in ("        run: rustup toolchain install 1.100.1 --profile minimal\n",):
         partitions = core.indented_yaml_mapping_block(original, "durability_postgres", 2)
         marker = "      - name: Install pinned cargo-nextest\n"
         changed = original.replace(partitions, partitions.replace(marker, "      - name: Install Rust toolchain\n" + compile_step + "\n" + marker, 1), 1)
@@ -600,7 +622,7 @@ def main() -> int:
     mutations += 1
 
     binding_fragments = (
-        '          cargo +1.100.0 metadata --locked --no-deps --format-version 1 > "$metadata"',
+        '          cargo +1.100.1 metadata --locked --no-deps --format-version 1 > "$metadata"',
         "              expected_manifest = (pathlib.Path.cwd() / 'apps/game-server/Cargo.toml').resolve(strict=True)",
         "              observed_manifest = pathlib.Path(owners[0]['manifest_path']).resolve(strict=True)",
         "              if observed_manifest != expected_manifest:",
@@ -623,12 +645,17 @@ def main() -> int:
     script = textwrap.dedent(block.split("        run: |\n", 1)[1])
     predicates = (
         "CANDIDATE", "DEPENDENCY_REVIEW", "CODEQL", "ATLAS_FULLWORLD", "WORLD_BUNDLE",
-        "RUST_LINUX", "RUST_DISPATCH", "DURABILITY_POSTGRES", "RUST_WINDOWS", "RUST_SUPPLY_CHAIN",
+        "RUST_LINUX", "RUST_DISPATCH", "DURABILITY_POSTGRES", "RUST_WINDOWS", "RUST_LINUX_CLIENT", "RUST_SUPPLY_CHAIN",
         "NODE_BOOT", "SERVER_SEAM",
     )
     env = dict(os.environ, **dict.fromkeys(predicates, "success"))
     env.pop("SERVER_QUALIFICATION_REQUIRED", None)
     assert subprocess.run(["bash", "-c", script], env=env, check=False).returncode == 0
+    # The desktop result is required even if its environment binding is missing.
+    missing = dict(env)
+    missing.pop("RUST_LINUX_CLIENT")
+    omitted = subprocess.run(["bash", "-c", script], env=missing, capture_output=True)
+    assert omitted.returncode != 0 and b"unbound variable" not in omitted.stderr
     for predicate in predicates:
         for failure in ("failure", "skipped", "cancelled", ""):
             assert subprocess.run(
@@ -642,6 +669,7 @@ def main() -> int:
         RUST_LINUX="skipped", RUST_DISPATCH="skipped",
         DURABILITY_POSTGRES="skipped",
         RUST_WINDOWS="skipped",
+        RUST_LINUX_CLIENT="skipped",
         RUST_SUPPLY_CHAIN="skipped",
         SERVER_QUALIFICATION_REQUIRED="false",
         NODE_BOOT="skipped",
@@ -656,10 +684,10 @@ def main() -> int:
     for result in ("success", "skipped", "failure", "cancelled", ""):
         rc = subprocess.run(["bash", "-c", script], env=dict(client_env, DURABILITY_POSTGRES=result)).returncode
         assert (rc == 0) == (result in {"success", "skipped"}), result
-    server_env = dict(env, RUST_REQUIRED="true", WINDOWS_REQUIRED="false", RUST_WINDOWS="skipped")
+    server_env = dict(env, RUST_REQUIRED="true", WINDOWS_REQUIRED="false", RUST_WINDOWS="skipped", RUST_LINUX_CLIENT="skipped")
     assert subprocess.run(["bash", "-c", script], env=server_env, check=False).returncode == 0
     for predicate in predicates:
-        failures = ("failure", "cancelled", "") if predicate == "RUST_WINDOWS" else ("failure", "skipped", "cancelled", "")
+        failures = ("failure", "cancelled", "") if predicate in {"RUST_WINDOWS", "RUST_LINUX_CLIENT"} else ("failure", "skipped", "cancelled", "")
         for failure in failures:
             assert subprocess.run(
                 ["bash", "-c", script], env=dict(server_env, **{predicate: failure}), check=False
@@ -682,7 +710,7 @@ def main() -> int:
             assert subprocess.run(
                 ["bash", "-c", script], env=dict(docs_env, **{predicate: failure}), check=False
             ).returncode != 0, (predicate, failure)
-    for predicate in ("RUST_LINUX", "RUST_DISPATCH", "DURABILITY_POSTGRES", "RUST_WINDOWS", "RUST_SUPPLY_CHAIN"):
+    for predicate in ("RUST_LINUX", "RUST_DISPATCH", "DURABILITY_POSTGRES", "RUST_WINDOWS", "RUST_LINUX_CLIENT", "RUST_SUPPLY_CHAIN"):
         for failure in ("failure", "cancelled", ""):
             assert subprocess.run(
                 ["bash", "-c", script], env=dict(docs_env, **{predicate: failure}), check=False

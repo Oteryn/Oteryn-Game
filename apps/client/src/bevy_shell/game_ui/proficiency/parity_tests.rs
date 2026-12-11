@@ -24,7 +24,7 @@ fn proficiency_search_edits_filter_rows_without_changing_identity() -> Result {
 
 #[test]
 fn reset_committed_weapon_perks_requires_apply_and_clears_selected_level() -> Result {
-    let (mut app, mut commands, _) = app()?;
+    let (mut app, mut commands, outbox) = app()?;
     click(&mut app, |kind| matches!(kind, Kind::Weapon(0)))?;
     app.update();
     let label = app
@@ -38,7 +38,7 @@ fn reset_committed_weapon_perks_requires_apply_and_clears_selected_level() -> Re
     app.update();
     assert!(commands.try_recv().is_err());
     click(&mut app, |kind| matches!(kind, Kind::Apply))?;
-    let sent = command(&mut commands)?;
+    let sent = command(&outbox, &mut commands)?;
     let selection = SelectPerkRequest::decode(&sent.payload).ok_or("perk request")?;
     assert_eq!(
         (selection.definition.get(), selection.level, selection.perk),

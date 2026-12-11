@@ -27,8 +27,8 @@ pub(in crate::play) fn panel_text(panel: &HotkeyEquipPanel) -> String {
     if let Some(feedback) = &panel.feedback {
         return feedback.clone();
     }
-    panel.outcome.as_ref().map_or_else(
+    panel.outcome.map_or_else(
         || tr!("Enter an item definition to equip").into(),
-        |outcome| lfmt!("Equip result: {outcome:?}", outcome = outcome),
+        |outcome| lfmt!("Equip result: {}", hotkey_equip::outcome_label(outcome)),
     )
 }

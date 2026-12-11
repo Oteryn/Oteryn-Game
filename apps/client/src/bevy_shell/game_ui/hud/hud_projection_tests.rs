@@ -58,7 +58,7 @@ fn compact_status_projects_the_settings_owner() -> TestResult {
         app.update();
         let owner = app.world().non_send::<HostOwner>();
         let play = owner.play.as_ref().ok_or("play")?;
-        let expected = if compact {
+        let status = if compact {
             oteryn_client_ui::spell_action_bar::vitals_text(play.link.actor_vitals().as_ref())
         } else {
             let combined = status_line(play, None);
@@ -77,8 +77,9 @@ fn compact_status_projects_the_settings_owner() -> TestResult {
                     "combined status line misses {part}"
                 );
             }
-            format!("{combined}\n{}", play.view.combat_status())
+            combined
         };
+        let expected = format!("{status}\n{}", play.view.combat_status());
         assert!(
             app.world_mut()
                 .query::<(&InfoText, &Text)>()
@@ -86,6 +87,33 @@ fn compact_status_projects_the_settings_owner() -> TestResult {
                 .any(|(_, text)| text.0 == expected)
         );
     }
+    Ok(())
+}
+
+#[test]
+fn compact_status_shows_server_spell_refusal() -> TestResult {
+    use crate::combat_input::CombatReport;
+    use oteryn_session::SpellCastDisposition;
+
+    let (mut app, _, _) = app()?;
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        owner.settings.preferences.compact_status = true;
+        owner
+            .play
+            .as_mut()
+            .ok_or("play")?
+            .view
+            .apply_combat(CombatReport::Cast(SpellCastDisposition::NotEnoughMana));
+    }
+    app.update();
+    let reason = oteryn_client_runtime::spell::feedback_text(SpellCastDisposition::NotEnoughMana);
+    assert!(
+        app.world_mut()
+            .query::<(&InfoText, &Text)>()
+            .iter(app.world())
+            .any(|(kind, text)| matches!(kind, InfoText::Status) && text.0.contains(reason))
+    );
     Ok(())
 }
 

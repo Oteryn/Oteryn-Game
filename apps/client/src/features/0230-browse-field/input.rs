@@ -5,14 +5,13 @@ impl PlayLink {
         let mut mailbox = lock(&self.mailbox);
         let command = oteryn_client_ui::browse_field::command(payload);
         if let Some(command) =
-            oteryn_client_ui::browse_field::request(&mut mailbox.browse_field, command)
+            super::protocol::request(&mut mailbox.browse_field, command)
             && self
                 .commands
                 .send(PlayCommand::ServerMechanic(command))
                 .is_err()
         {
-            mailbox.browse_field.pending = false;
-            mailbox.browse_field.feedback = Some(tr!("The session has ended").into());
+            super::protocol::send_failed(&mut mailbox.browse_field);
         }
     }
     pub fn browse_field_input(
@@ -42,24 +41,12 @@ pub(in crate::play) fn enqueue_move(
     source: oteryn_session::ItemHandle,
     destination: oteryn_session::ItemMoveDestination,
 ) {
-    let mut m = lock(mailbox);
-    if !m.browse_field.selected || m.browse_field.pending {
-        return;
-    }
-    m.browse_field.pending = true;
-    m.browse_field.feedback = None;
-    if commands
-        .send(PlayCommand::BrowseFieldMove(
-            oteryn_session::ItemMoveIntent {
-                source,
-                destination,
-            },
-        ))
-        .is_err()
-    {
-        m.browse_field.pending = false;
-        m.browse_field.feedback = Some(tr!("The session has ended").into());
-    }
+    use crate::play::feature_0004_item_view_move::protocol::{Feedback, register_move};
+    register_move(&mut lock(mailbox), commands, oteryn_client_runtime::inventory::MoveRequest {
+        source,
+        destination,
+        count: None,
+    }, Feedback::Browse);
 }
 
 #[path = "up.rs"]

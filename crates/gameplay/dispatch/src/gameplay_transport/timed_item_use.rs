@@ -40,7 +40,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             replay,
             Err(crate::durability::item_timed_state::TimedWriteError::Unavailable(_))
         ) {
-            return Some(None);
+            return Some(Some(super::connection::UseOutcome::rejected()));
         }
         if !matches!(replay, Ok(Some(_))) {
             let backpack = self

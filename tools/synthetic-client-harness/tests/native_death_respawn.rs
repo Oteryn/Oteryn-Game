@@ -4,8 +4,9 @@ use oteryn_client::input::StepDir;
 use oteryn_client::play::{PlayView, Stepper, play_channel, run_session};
 use oteryn_renderer::TileCoord;
 use oteryn_session::{
-    ActorPosition, ActorVitals, AppliedDelta, CommandStatus, LogoutResult, SessionError,
-    SessionEvent, StepDirection, StepDisposition, StepOutcome, WorldSpatialObservation,
+    ActorPosition, ActorVitals, AppliedDelta, CommandStatus, ExchangeProgress, LogoutResult,
+    SessionError, SessionEvent, StepDirection, StepDisposition, StepOutcome,
+    WorldSpatialObservation,
 };
 use std::time::{Duration, Instant};
 
@@ -33,6 +34,19 @@ impl Stepper for RespawnSession {
             world_object_overlay_delta: None,
             gate_message_id: None,
         })
+    }
+    async fn step_exchange(
+        &mut self,
+        direction: StepDirection,
+        progress: &ExchangeProgress,
+    ) -> Result<StepOutcome, SessionError> {
+        if !progress.fixture_first_write(
+            oteryn_protocol_oteryn::world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+            1,
+        ) {
+            return Err(SessionError::LogoutInterrupted { sent: false });
+        }
+        self.step(direction).await
     }
     async fn combat(&mut self, _: CombatCommand) -> Result<CombatReport, SessionError> {
         Err(SessionError::SessionUnusable)

@@ -7,10 +7,14 @@
 use super::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack, QuestTransition,
 };
-use serde::Deserialize;
-use std::{collections::BTreeMap, sync::OnceLock};
+use serde::{Deserialize, de::IgnoredAny};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::OnceLock,
+};
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Effect {
     pub track: String,
     pub default: i64,
@@ -23,6 +27,7 @@ pub struct Effect {
     pub raise_to: Option<i64>,
 }
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Comparison {
     kind: String,
     #[serde(default)]
@@ -51,6 +56,7 @@ impl Comparison {
     }
 }
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Rule {
     pub creature: String,
     #[serde(default)]
@@ -65,9 +71,16 @@ pub struct Rule {
     #[serde(default)]
     pub top_damage_party: bool,
     define_transition: bool,
+    #[serde(default)]
+    completes: bool,
     /// Only mission-start guards are revision predecessors for cumulative counters.
     /// Counter increments from earlier queued deaths must not invalidate later ones.
     pub epoch_tracks: Option<Vec<String>>,
+    // Provenance is carried by the content document and has no runtime effect.
+    #[serde(default, rename = "sources")]
+    _sources: IgnoredAny,
+    #[serde(default, rename = "chosen_stage")]
+    _chosen_stage: IgnoredAny,
     #[serde(skip)]
     pub quest: String,
 }
@@ -125,21 +138,27 @@ impl Rule {
                     })
                 })
                 .collect::<Result<_, String>>()?,
-            completes: false,
+            completes: self.completes,
             experience: None,
             world_change: None,
         })
     }
 }
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Document {
     schema: u8,
     runtime_enabled: bool,
     quest: String,
     rules: Vec<Rule>,
     tracks: Vec<Track>,
+    #[serde(default, rename = "inputs")]
+    _inputs: IgnoredAny,
+    #[serde(default, rename = "scope")]
+    _scope: IgnoredAny,
 }
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Track {
     key: String,
     initial: i64,
@@ -157,6 +176,7 @@ const ROOKIE_GUARD_RAT_DEATH: &str =
     "oteryn:quest-transition/rookie-guard/rational-request-rat-death";
 
 const DOCUMENTS: &[&[u8]] = &[
+    include_bytes!("../../../../../content/quests/native-death-bindings/cradle-of-monsters.json"),
     include_bytes!(
         "../../../../../content/quests/native-death-bindings/qmech-m24-a_piece_of_cake.json"
     ),
@@ -182,17 +202,22 @@ const DOCUMENTS: &[&[u8]] = &[
     include_bytes!("../../../../../content/quests/native-death-bindings/secret-service.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/thieves-guild.json"),
 ];
-fn documents() -> Result<Vec<Document>, String> {
-    let mut documents: Vec<Document> = DOCUMENTS
+// The file-backed shared documents are followed by seven built-in shared documents.
+const SHARED_DOCUMENT_COUNT: usize = DOCUMENTS.len() + 7;
+
+fn parse_document(bytes: &[u8]) -> Result<Document, String> {
+    let doc: Document = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    if doc.schema != 1 || !doc.runtime_enabled {
+        return Err("source quest death binding disabled".into());
+    }
+    Ok(doc)
+}
+
+fn load_documents(entries: &[(&str, &str)]) -> Result<Vec<Document>, String> {
+    let mut documents = DOCUMENTS
         .iter()
-        .map(|bytes| {
-            let doc: Document = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-            if doc.schema != 1 || !doc.runtime_enabled {
-                return Err("source quest death binding disabled".into());
-            }
-            Ok(doc)
-        })
-        .collect::<Result<_, String>>()?;
+        .map(|bytes| parse_document(bytes))
+        .collect::<Result<Vec<_>, _>>()?;
     documents.push(dark_trails_deaths());
     // Crystal 9f5a72c and 201189f8, elemental_spheres/creaturescripts_overlord_kill.lua:2-5,24-26.
     // Every damaging player shares BossStorage (storages.lua:1084, numeric key 41652).
@@ -201,6 +226,8 @@ fn documents() -> Result<Vec<Document>, String> {
         schema: 1,
         runtime_enabled: true,
         quest: "oteryn:quest.elemental_spheres_quest".into(),
+        _inputs: IgnoredAny,
+        _scope: IgnoredAny,
         tracks: vec![Track {
             key: track.into(),
             initial: -1,
@@ -230,7 +257,10 @@ fn documents() -> Result<Vec<Document>, String> {
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: true,
+                completes: false,
                 epoch_tracks: None,
+                _sources: IgnoredAny,
+                _chosen_stage: IgnoredAny,
                 quest: String::new(),
             })
             .collect(),
@@ -243,6 +273,8 @@ fn documents() -> Result<Vec<Document>, String> {
         schema: 1,
         runtime_enabled: true,
         quest: "oteryn:quest.the_gravedigger_of_drefia_quest".into(),
+        _inputs: IgnoredAny,
+        _scope: IgnoredAny,
         rules: vec![Rule {
             creature: "oteryn:creature.necromancer_servant".into(),
             creature_aliases: Vec::new(),
@@ -262,7 +294,10 @@ fn documents() -> Result<Vec<Document>, String> {
             top_damage_only: false,
             top_damage_party: false,
             define_transition: false,
+            completes: false,
             epoch_tracks: None,
+            _sources: IgnoredAny,
+            _chosen_stage: IgnoredAny,
             quest: String::new(),
         }],
         tracks: Vec::new(),
@@ -271,6 +306,8 @@ fn documents() -> Result<Vec<Document>, String> {
         schema: 1,
         runtime_enabled: true,
         quest: ROOKIE_GUARD_QUEST.into(),
+        _inputs: IgnoredAny,
+        _scope: IgnoredAny,
         rules: vec![Rule {
             creature: "oteryn:creature.rat".into(),
             creature_aliases: Vec::new(),
@@ -303,11 +340,19 @@ fn documents() -> Result<Vec<Document>, String> {
             top_damage_only: false,
             top_damage_party: true,
             define_transition: true,
+            completes: false,
             epoch_tracks: Some(vec![ROOKIE_GUARD_MISSION.into()]),
+            _sources: IgnoredAny,
+            _chosen_stage: IgnoredAny,
             quest: String::new(),
         }],
         tracks: Vec::new(),
     });
+    documents.reserve(entries.len());
+    for &(name, json) in entries {
+        documents
+            .push(parse_document(json.as_bytes()).map_err(|error| format!("{name}: {error}"))?);
+    }
     Ok(documents)
 }
 
@@ -318,6 +363,8 @@ fn dark_trails_deaths() -> Document {
         schema: 1,
         runtime_enabled: true,
         quest: dark_trails::QUEST.into(),
+        _inputs: IgnoredAny,
+        _scope: IgnoredAny,
         rules: [
             (
                 "death_priest_shargon",
@@ -347,7 +394,10 @@ fn dark_trails_deaths() -> Document {
             top_damage_only: false,
             top_damage_party: party,
             define_transition: true,
+            completes: false,
             epoch_tracks: None,
+            _sources: IgnoredAny,
+            _chosen_stage: IgnoredAny,
             quest: String::new(),
         })
         .collect(),
@@ -392,7 +442,10 @@ fn feaster_of_souls_deaths() -> Document {
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: true,
+                completes: false,
                 epoch_tracks: None,
+                _sources: IgnoredAny,
+                _chosen_stage: IgnoredAny,
                 quest: String::new(),
             },
         )
@@ -402,6 +455,8 @@ fn feaster_of_souls_deaths() -> Document {
         schema: 1,
         runtime_enabled: true,
         quest: "oteryn:quest.feaster_of_souls_quest".into(),
+        _inputs: IgnoredAny,
+        _scope: IgnoredAny,
         rules,
         tracks,
     }
@@ -412,6 +467,8 @@ fn kilmaresh_demon_deaths() -> Document {
         schema: 1,
         runtime_enabled: true,
         quest: "oteryn:quest.kilmaresh_quest".into(),
+        _inputs: IgnoredAny,
+        _scope: IgnoredAny,
         rules: ["bragrumol", "mozradek", "xogixath"]
             .into_iter()
             .map(|boss| Rule {
@@ -435,7 +492,10 @@ fn kilmaresh_demon_deaths() -> Document {
                 top_damage_only: false,
                 top_damage_party: false,
                 define_transition: false,
+                completes: false,
                 epoch_tracks: None,
+                _sources: IgnoredAny,
+                _chosen_stage: IgnoredAny,
                 quest: String::new(),
             })
             .collect(),
@@ -486,8 +546,11 @@ fn liquid_black_deaths() -> Document {
                     top_damage_only: false,
                     top_damage_party: false,
                     define_transition: true,
+                    completes: false,
                     // Another boss can raise the shared stage while this death is queued.
                     epoch_tracks: Some(vec![flag]),
+                    _sources: IgnoredAny,
+                    _chosen_stage: IgnoredAny,
                     quest: String::new(),
                 },
             )
@@ -497,6 +560,8 @@ fn liquid_black_deaths() -> Document {
         schema: 1,
         runtime_enabled: true,
         quest: "oteryn:quest.liquid_black_quest".into(),
+        _inputs: IgnoredAny,
+        _scope: IgnoredAny,
         rules,
         tracks,
     }
@@ -554,7 +619,10 @@ fn arbaziloth_first_clear_rules() -> [Rule; 3] {
         top_damage_only: false,
         top_damage_party: false,
         define_transition: true,
+        completes: false,
         epoch_tracks: None,
+        _sources: IgnoredAny,
+        _chosen_stage: IgnoredAny,
         quest: ARBAZILOTH_QUEST.into(),
     };
     [
@@ -604,7 +672,10 @@ fn arbaziloth_hard_rules() -> Vec<Rule> {
         top_damage_only: false,
         top_damage_party: false,
         define_transition: true,
+        completes: false,
         epoch_tracks: Some(vec![DOOR.into()]),
+        _sources: IgnoredAny,
+        _chosen_stage: IgnoredAny,
         quest: ARBAZILOTH_QUEST.into(),
     };
     // Crystal 201189f8 arbaziloth_death.lua:45-55. Try the tenth-win
@@ -669,41 +740,89 @@ pub fn is_arbaziloth_hard_counter(key: &str) -> bool {
     matches!(key, HARD_UNLOCK | HARD_INCREMENT)
 }
 
-pub fn rules() -> Result<&'static [Rule], &'static str> {
-    static RULES: OnceLock<Result<Vec<Rule>, String>> = OnceLock::new();
-    RULES
-        .get_or_init(|| {
-            let mut rules = Vec::from(arbaziloth_first_clear_rules());
-            rules.extend(arbaziloth_hard_rules());
-            for doc in documents()? {
-                for mut rule in doc.rules {
-                    // Already owned atomically by character_hazard/primal.rs; never issue it twice.
-                    if rule.creature == "oteryn:creature.the_primal_menace" {
-                        continue;
-                    }
-                    rule.quest.clone_from(&doc.quest);
-                    if rule.epoch_tracks.as_ref().is_some_and(|guards| {
-                        guards.is_empty()
-                            || guards
-                                .iter()
-                                .any(|key| !rule.effects.iter().any(|e| &e.track == key))
-                    }) {
-                        return Err("invalid source death mission guards".into());
-                    }
-                    if rule.effects.is_empty()
-                        || (rule.top_damage_party && (rule.top_damage_only || rule.room.is_some()))
-                        || rule.effects.iter().any(|e| e.from.comparison().is_err())
-                        || rules.iter().any(|r: &Rule| r.transition == rule.transition)
-                    {
-                        return Err("invalid source death rule".into());
-                    }
-                    rules.push(rule);
-                }
+struct Registry {
+    documents: Vec<Document>,
+    rules: Vec<Rule>,
+}
+
+fn load_registry(entries: &[(&str, &str)]) -> Result<Registry, String> {
+    let documents = load_documents(entries)?;
+    let mut rules = Vec::from(arbaziloth_first_clear_rules());
+    rules.extend(arbaziloth_hard_rules());
+    let mut transitions: BTreeSet<_> = rules.iter().map(|rule| rule.transition.clone()).collect();
+    let mut quests = BTreeSet::from([ARBAZILOTH_QUEST]);
+    let mut tracks = BTreeSet::from([HARD_KILLS]);
+    for (index, doc) in documents.iter().enumerate() {
+        let entry = index >= SHARED_DOCUMENT_COUNT;
+        let new_quest = quests.insert(&doc.quest);
+        if entry
+            && (!new_quest
+                || !doc.quest.starts_with("oteryn:quest.")
+                || !super::valid_quest_key(&doc.quest)
+                || doc.rules.is_empty())
+        {
+            return Err(format!(
+                "invalid or duplicate source death quest: {}",
+                doc.quest
+            ));
+        }
+        for track in &doc.tracks {
+            if !tracks.insert(&track.key) && entry {
+                return Err(format!("duplicate source death track: {}", track.key));
             }
-            Ok(rules)
-        })
-        .as_deref()
+        }
+        for source in &doc.rules {
+            if entry && source.matches_creature("oteryn:creature.the_primal_menace") {
+                return Err(format!("reserved source death rule: {}", source.transition));
+            }
+            let new_transition = transitions.insert(source.transition.clone());
+            // Already owned atomically by character_hazard/primal.rs.
+            if source.creature == "oteryn:creature.the_primal_menace" {
+                continue;
+            }
+            let mut rule = source.clone();
+            rule.quest.clone_from(&doc.quest);
+            validate_rule(&rule)?;
+            if !new_transition {
+                return Err(format!(
+                    "duplicate source death transition: {}",
+                    rule.transition
+                ));
+            }
+            rules.push(rule);
+        }
+    }
+    Ok(Registry { documents, rules })
+}
+
+fn validate_rule(rule: &Rule) -> Result<(), String> {
+    if rule.epoch_tracks.as_ref().is_some_and(|guards| {
+        guards.is_empty()
+            || guards
+                .iter()
+                .any(|key| !rule.effects.iter().any(|e| &e.track == key))
+    }) {
+        return Err("invalid source death mission guards".into());
+    }
+    if rule.effects.is_empty()
+        || (rule.top_damage_party && (rule.top_damage_only || rule.room.is_some()))
+    {
+        return Err(format!("invalid source death rule: {}", rule.transition));
+    }
+    rule.transition()?;
+    Ok(())
+}
+
+fn registry() -> Result<&'static Registry, &'static str> {
+    static REGISTRY: OnceLock<Result<Registry, String>> = OnceLock::new();
+    REGISTRY
+        .get_or_init(|| load_registry(crate::r4_entries::R4_NATIVE_DEATH_BINDINGS))
+        .as_ref()
         .map_err(String::as_str)
+}
+
+pub fn rules() -> Result<&'static [Rule], &'static str> {
+    Ok(&registry()?.rules)
 }
 pub fn rule(key: &str) -> Option<&'static Rule> {
     rules().ok()?.iter().find(|rule| rule.transition == key)
@@ -748,6 +867,13 @@ pub fn active(tracks: &BTreeMap<String, i64>) -> Vec<&'static str> {
     )
 }
 pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
+    extend_catalogue(catalogue, registry().map_err(str::to_owned)?)
+}
+
+fn extend_catalogue(
+    catalogue: QuestStateCatalogue,
+    registry: &Registry,
+) -> Result<QuestStateCatalogue, String> {
     let mut tracks = catalogue.tracks;
     let mut transitions = catalogue.transitions;
     tracks.insert(
@@ -760,8 +886,8 @@ pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalog
             max: 10,
         },
     );
-    for doc in documents()? {
-        for track in doc.tracks {
+    for (index, doc) in registry.documents.iter().enumerate() {
+        for track in &doc.tracks {
             let candidate = QuestTrack {
                 key: track.key.clone(),
                 quest: doc.quest.clone(),
@@ -770,19 +896,24 @@ pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalog
                 max: track.max,
             };
             if let Some(current) = tracks.get(&track.key) {
-                if current != &candidate {
+                if index >= SHARED_DOCUMENT_COUNT || current != &candidate {
                     return Err(format!("source death track conflict: {}", track.key));
                 }
             } else {
-                tracks.insert(track.key, candidate);
+                tracks.insert(track.key.clone(), candidate);
             }
         }
     }
-    for rule in rules().map_err(str::to_owned)? {
+    let entry_rule_count = registry.documents[SHARED_DOCUMENT_COUNT..]
+        .iter()
+        .map(|doc| doc.rules.len())
+        .sum::<usize>();
+    let shared_rule_count = registry.rules.len() - entry_rule_count;
+    for (index, rule) in registry.rules.iter().enumerate() {
         if rule.define_transition {
             let candidate = rule.transition()?;
             if let Some(existing) = transitions.insert(rule.transition.clone(), candidate.clone())
-                && existing != candidate
+                && (index >= shared_rule_count || existing != candidate)
             {
                 return Err(format!(
                     "source death transition conflict: {}",
@@ -875,8 +1006,22 @@ pub(super) fn retain_overlord_predecessor(
 }
 
 #[cfg(test)]
+mod r4a4_source_deaths;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renegade_orc_credit_depends_only_on_quest_door() {
+        let door = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/quest_door";
+        let questline = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline";
+        let transition = "oteryn:quest-transition/uneasy-alliance/renegade-orc-death";
+        let mut tracks = BTreeMap::from([(questline.into(), 2), (door.into(), 0)]);
+        assert!(active(&tracks).contains(&transition));
+        tracks.insert(door.into(), 1);
+        assert!(!active(&tracks).contains(&transition));
+    }
 
     #[test]
     fn dark_trails_kill_credit_advances_stage() -> Result<(), String> {
@@ -1100,17 +1245,6 @@ mod tests {
                 .is_some()
         );
         Ok(())
-    }
-
-    #[test]
-    fn renegade_orc_credit_depends_only_on_quest_door() {
-        let door = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/quest_door";
-        let questline = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline";
-        let transition = "oteryn:quest-transition/uneasy-alliance/renegade-orc-death";
-        let mut tracks = BTreeMap::from([(questline.into(), 2), (door.into(), 0)]);
-        assert!(active(&tracks).contains(&transition));
-        tracks.insert(door.into(), 1);
-        assert!(!active(&tracks).contains(&transition));
     }
 
     #[test]

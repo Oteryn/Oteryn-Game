@@ -38,8 +38,7 @@ fn screen_messages_reset_watermark_on_scope_namespace_change() -> TestResult {
     Ok(())
 }
 
-#[test]
-fn otc_textmsg_setup_mounts_wrapping_noninteractive_areas_in_world() -> TestResult {
+fn screen_app() -> (App, Entity) {
     let mut app = App::new();
     let world = app.world_mut().spawn_empty().id();
     app.insert_resource(GameRegions {
@@ -65,11 +64,17 @@ fn otc_textmsg_setup_mounts_wrapping_noninteractive_areas_in_world() -> TestResu
         frame: default(),
         inset: default(),
         font: default(),
-    })
-    .add_systems(Startup, setup);
+    });
+    (app, world)
+}
+
+#[test]
+fn otc_textmsg_setup_mounts_wrapping_noninteractive_areas_in_world() -> TestResult {
+    let (mut app, world) = screen_app();
+    app.add_systems(Startup, setup);
     app.update();
-    let mut count = 0;
-    for (_, node, layout, pickable, parent) in app
+    let mut mounted_areas = Vec::new();
+    for (area, node, layout, pickable, parent) in app
         .world_mut()
         .query::<(&ScreenArea, &Node, &TextLayout, &Pickable, &ChildOf)>()
         .iter(app.world())
@@ -79,9 +84,10 @@ fn otc_textmsg_setup_mounts_wrapping_noninteractive_areas_in_world() -> TestResu
         assert_eq!(layout.justify, Justify::Center);
         assert_eq!(layout.linebreak, TextLayout::default().linebreak);
         assert_eq!(*pickable, Pickable::IGNORE);
-        count += 1;
+        mounted_areas.push(area.0);
     }
-    assert_eq!(count, 6);
+    assert_eq!(mounted_areas.len(), 7);
+    assert!(Area::ALL.iter().all(|area| mounted_areas.contains(area)));
     Ok(())
 }
 
@@ -180,7 +186,9 @@ fn otc_textmsg_routes_real_server_delivery_and_keeps_chat() -> TestResult {
             ServerMessage::StatusText(text)
             | ServerMessage::Warning(text)
             | ServerMessage::Advance(text) => text,
-            ServerMessage::BossDefeated(_) => return Err("expected a text message".into()),
+            ServerMessage::BossDefeated(_) | ServerMessage::LeaderMonsterKilled { .. } => {
+                return Err("expected a text message".into());
+            }
         };
         let shown = state
             .visible(area, Duration::ZERO)
@@ -200,6 +208,9 @@ fn otc_textmsg_routes_real_server_delivery_and_keeps_chat() -> TestResult {
     assert!(view.notification_text(true).is_empty());
     Ok(())
 }
+
+#[path = "boss_defeat_tests.rs"]
+mod boss_defeat_tests;
 
 #[test]
 fn otc_textmsg_expiry_replacement_and_identical_new_receipt() -> TestResult {
@@ -543,7 +554,7 @@ fn confirmed_loot_paints_each_item_at_its_own_value() -> TestResult {
         return Err("item query".into());
     };
     assert_eq!(command.kind, 734);
-    outbox.bevy_analyser_catalogue_result(&oteryn_session::GatedCommandResult {
+    outbox.analyser_catalogue_result(&oteryn_session::GatedCommandResult {
         command_id: 1,
         server_sequence: 2,
         status: oteryn_session::CommandStatus::Accepted,
@@ -813,3 +824,160 @@ fn private_message_receipt(project_history: bool) -> TestResult {
     }
     Ok(())
 }
+
+fn drop_tracker_screen_fixture(tracked: bool) -> Result<App, Box<dyn std::error::Error>> {
+    use oteryn_session::analyser_transport::{AnalyserFact, AnalyserItemCount};
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let mut host = HostOwner::new(None)?;
+    host.settings.preferences.game_window.loot_messages = false;
+    let (link, _, outbox) = play_channel();
+    outbox.bevy_analyser_initialize();
+    outbox.bevy_drop_tracker_names();
+    link.analyser_open();
+    assert!(link.analyser_select("loot-tracker"));
+    link.analyser_track_item("1", true);
+    link.analyser_close();
+    let item = NonZeroU32::new(if tracked { 1 } else { 2 }).ok_or("item type")?;
+    host.play = Some(crate::bevy_shell::owner::ActivePlay {
+        link,
+        view: PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+    });
+    let (mut app, _) = screen_app();
+    app.insert_non_send(host).init_resource::<Time<Real>>();
+    install(&mut app);
+    app.update();
+    outbox.push(vec![SessionEvent::AnalyserFacts(AppliedDelta {
+        server_sequence: 1,
+        base_revision: 0,
+        new_revision: 1,
+        value: vec![AnalyserFact::KillLoot {
+            race: Some(NonZeroU32::MIN),
+            corpse_items: vec![AnalyserItemCount {
+                item_type: item,
+                count: NonZeroU16::MIN,
+            }],
+            gold: 0,
+        }],
+    })]);
+    app.update();
+    Ok(app)
+}
+
+#[test]
+fn drop_tracker_tracked_kill_loot_shows_one_highlighted_alert() -> TestResult {
+    let mut app = drop_tracker_screen_fixture(true)?;
+    let alerts: Vec<_> = app
+        .world_mut()
+        .query::<(&Text, &TextColor)>()
+        .iter(app.world())
+        .filter(|(text, _)| !text.0.is_empty())
+        .collect();
+    assert_eq!(alerts.len(), 1);
+    let (text, colour) = alerts[0];
+    assert!(text.0.contains("Crystal coin"));
+    assert!(text.0.contains("Cave rat"));
+    assert_eq!(colour.0, Color::srgb_u8(255, 215, 0));
+
+    app.world_mut()
+        .resource_mut::<Time<Real>>()
+        .advance_by(Duration::from_secs(10));
+    app.update();
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .all(|text| text.0.is_empty())
+    );
+    Ok(())
+}
+
+#[test]
+fn drop_tracker_untracked_kill_loot_shows_no_alert() -> TestResult {
+    let mut app = drop_tracker_screen_fixture(false)?;
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .all(|text| text.0.is_empty())
+    );
+    Ok(())
+}
+
+#[test]
+fn drop_tracker_late_catalogue_reply_shows_the_original_creature() -> TestResult {
+    use oteryn_session::{
+        CommandStatus, GatedCommandResult,
+        analyser_catalogue::{ItemInfo, encode_reply},
+        analyser_transport::{AnalyserFact, AnalyserItemCount},
+    };
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let mut host = HostOwner::new(None)?;
+    host.settings.preferences.game_window.loot_messages = false;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.bevy_analyser_initialize();
+    outbox.bevy_drop_tracker_names();
+    link.analyser_auto_value("100");
+    host.play = Some(crate::bevy_shell::owner::ActivePlay {
+        link,
+        view: PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+    });
+    let (mut app, _) = screen_app();
+    app.insert_non_send(host).init_resource::<Time<Real>>();
+    install(&mut app);
+    app.update();
+    outbox.push(vec![SessionEvent::AnalyserFacts(AppliedDelta {
+        server_sequence: 1,
+        base_revision: 0,
+        new_revision: 1,
+        value: vec![AnalyserFact::KillLoot {
+            race: Some(NonZeroU32::MIN),
+            corpse_items: vec![AnalyserItemCount {
+                item_type: NonZeroU32::new(2).ok_or("item type")?,
+                count: NonZeroU16::MIN,
+            }],
+            gold: 0,
+        }],
+    })]);
+    app.update();
+    let mut texts = app
+        .world_mut()
+        .query_filtered::<&Text, With<TrackedDropAlert>>();
+    assert!(texts.single(app.world())?.0.is_empty());
+    let host = app.world().non_send::<HostOwner>();
+    host.play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .analyser_resolve_items();
+    let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("catalogue request".into());
+    };
+    assert_eq!(
+        oteryn_session::analyser_catalogue::decode_request(&command.payload)?,
+        vec![2]
+    );
+    outbox.analyser_catalogue_result(&GatedCommandResult {
+        command_id: 1,
+        server_sequence: 2,
+        status: CommandStatus::Accepted,
+        payload: encode_reply(&[ItemInfo {
+            item_type: 2,
+            name: "Gold coin".into(),
+            coin_worth: 100,
+        }])?,
+    });
+    app.update();
+    assert_eq!(
+        texts.single(app.world())?.0,
+        "Tracked drop: Gold coin from Cave rat"
+    );
+    Ok(())
+}
+
+#[path = "tracked_drop_tests.rs"]
+mod tracked_drops;
+
+#[path = "audit_cases.rs"]
+mod audit_cases;

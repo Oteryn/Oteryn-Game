@@ -1,0 +1,2193 @@
+{
+  "sources": [
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Moohtant Wallbreaker",
+      "page_id": 69696,
+      "revision_id": 1104959,
+      "content_sha256": "0fb57135f146b0ebfe1b71e68411792f603e473a65fdf33485cb8f901d234ed0"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Underground Glooth Factory",
+      "page_id": 69684,
+      "revision_id": 1117026,
+      "content_sha256": "d9cf8c138f60a264bfa1988e097d0d956c353e747b8fed9504ae209470f5ca7d"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Oramond Factory Raids",
+      "page_id": 77643,
+      "revision_id": 887767,
+      "content_sha256": "f473b2b3b1babf1fea76f401c8e70277dd08cc4a1ebbdeb9f0b464bafe59b3b5"
+    },
+    {
+      "repository": "https://github.com/Oteryn/Oteryn-Game",
+      "revision": "2b59f53a31bf25a7de863a20ce16bcc29947fcc9"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Template:Melee",
+      "page_id": 65065,
+      "revision_id": 930251,
+      "content_sha256": "86c8a318c79cb7aa3c0528d05522aeb78c972bc7226898e0e60db6cf2fb6a661"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Ring of Healing",
+      "page_id": 2187,
+      "revision_id": 1194098,
+      "content_sha256": "9604de5ab365ccc714f0d97f9381cc65446d2cc82d00c21430c84a962b3d5143"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Loot Statistics:Moohtant Wallbreaker",
+      "page_id": 84532,
+      "revision_id": 1207455,
+      "content_sha256": "8f874a1764c3a84289409c378a8fd36b7ea633fd74b9c80b779a1e2ad01f9886"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Red Piece of Cloth",
+      "page_id": 9119,
+      "revision_id": 1114283,
+      "content_sha256": "a3b3d10f5e1c4b25a1aefa49f2eb6afcea829da613726832b0fd6c5dd0f20e34"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Moohtant Horn",
+      "page_id": 67895,
+      "revision_id": 1054475,
+      "content_sha256": "34c7b825654739a82fbbfbdf2170dc2e857acd025bfacaa84a666f3520d2e550"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Mooh'tah Shell",
+      "page_id": 67899,
+      "revision_id": 1099206,
+      "content_sha256": "8978161cc12a9397fef623f8e850597b588bf6587c33aa392c5f82677bf32e33"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Small Diamond",
+      "page_id": 2957,
+      "revision_id": 1113921,
+      "content_sha256": "83fdfb638443199b90f2d2de6d63f576f1bdf0a29b2f3378036ccdbd138ca827"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Giant Pacifier",
+      "page_id": 67893,
+      "revision_id": 1202967,
+      "content_sha256": "f745a69b3ba933cbfd17d68be692500e3cfcfcb043c4eb18c1cf53a59e999a52"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Platinum Coin",
+      "page_id": 2828,
+      "revision_id": 1113898,
+      "content_sha256": "7dd36688e6b7130e609935e3bf84228673b6c73da350d0cee7590af940abb279"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Great Spirit Potion",
+      "page_id": 23923,
+      "revision_id": 1183259,
+      "content_sha256": "3fdb30fa77f4a999e991aa0e5f0b65b1cc1be7e837b1aa1d590abeaa7e583f07"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Great Mana Potion",
+      "page_id": 20052,
+      "revision_id": 1190635,
+      "content_sha256": "19a88bb2878d18584d0eede84fbc33bc1935862a39665a787585c57e19468e40"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Great Health Potion",
+      "page_id": 20058,
+      "revision_id": 1183256,
+      "content_sha256": "458f5c54d101d9950fb5a4c37242d089cff5d0b4f4345f4b78ab1ffa9807a112"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Moohtant Cudgel",
+      "page_id": 67909,
+      "revision_id": 1147864,
+      "content_sha256": "1d6a6bce294136180ca005519775f2cfd3f3d45bfdeb3124c322ff75d9ca00e6"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Roll of Covering",
+      "page_id": 70480,
+      "revision_id": 1115451,
+      "content_sha256": "d8bfdcfe09fcc195bf9c3d088632e15d7e542fdec353d192df9fab577cf43c0e"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Small Ruby",
+      "page_id": 2955,
+      "revision_id": 1113920,
+      "content_sha256": "5eecb06f2545f49fbf08a11e92233b2882a2cd0df2a214bc9e6b4c921fdd37a5"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Red Gem",
+      "page_id": 4799,
+      "revision_id": 1084906,
+      "content_sha256": "751d95972d1b4ebca399f65aa7fc2a8b9447fae73b2d88c19e3f9d2bff65047c"
+    },
+    {
+      "kind": "mediawiki",
+      "api": "https://tibia.fandom.com/api.php",
+      "title": "Gold Ingot",
+      "page_id": 30582,
+      "revision_id": 1130644,
+      "content_sha256": "6af38f50ee66a485a375aa2c01ce4155e677c480fb46d753ac1b41f92efc1eda"
+    }
+  ],
+  "entries": [
+    {
+      "source_index": 1,
+      "source_file": "Underground Glooth Factory",
+      "source_line": 76,
+      "source_field": "Event or encounter timing",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Oramond Factory Raids · east minotaur raid. Random raid with no seasonal window stated."
+    },
+    {
+      "source_index": 2,
+      "source_file": "Oramond Factory Raids",
+      "source_line": 37,
+      "source_field": "Event or encounter timing",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Oramond Factory Raids · east minotaur raid. Random raid with no seasonal window stated."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 44,
+      "source_field": "Infobox Creature.location",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states [[Oramond]] [[Underground Glooth Factory]], second floor, east side during a raid.."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 2,
+      "source_field": "Infobox Creature.name",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Moohtant Wallbreaker."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 4,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states moohtant wallbreaker."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 36,
+      "source_field": "Infobox Creature.implemented",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states 10.70."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 16,
+      "source_field": "Infobox Creature.isboss",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states yes."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 62,
+      "source_field": "Infobox Creature.status",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states event."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 12,
+      "source_field": "Infobox Creature.creatureclass",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Humanoids."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 13,
+      "source_field": "Infobox Creature.primarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Minotaurs."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 14,
+      "source_field": "Infobox Creature.secondarytype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Oramond Minotaurs."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 15,
+      "source_field": "Infobox Creature.spawntype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Raid, Unique."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 4,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states moohtant wallbreaker.",
+      "destination": "/monster/creature/display_name"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 1,
+      "source_field": "Infobox Creature.race_id",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No verified race ID in the matched client tables or source page."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 3,
+      "source_field": "Infobox Creature.article",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source gives this name article.",
+      "destination": "/monster/creature/name_forms/article"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 5,
+      "source_field": "Infobox Creature.plural",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states moohtant wallbreakers.",
+      "destination": "/monster/creature/name_forms/plural"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 6,
+      "source_field": "Infobox Creature.hp",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 250000.",
+      "destination": "/monster/creature/stats/max_health"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 7,
+      "source_field": "Infobox Creature.exp",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed experience."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 40,
+      "source_field": "Infobox Creature.speed",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 40.",
+      "destination": "/monster/creature/stats/speed"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 8,
+      "source_field": "Infobox Creature.armor",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '?'. No confirmed armor."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 1,
+      "source_field": "Infobox Creature.mitigation",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No confirmed mitigation percentage."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 11,
+      "source_field": "Infobox Creature.illusionable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states no.",
+      "destination": "/monster/creature/flags/illusionable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 24,
+      "source_field": "Infobox Creature.senseinvis",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states yes.",
+      "destination": "/monster/behavior/targeting/sense_invisible"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 19,
+      "source_field": "Infobox Creature.pushable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states no.",
+      "destination": "/monster/behavior/movement/pushable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 20,
+      "source_field": "Infobox Creature.pushobjects",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states yes.",
+      "destination": "/monster/behavior/movement/push_items"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 37,
+      "source_field": "Infobox Creature.notes",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The raid boss walks west toward the plant.",
+      "destination": "/monster/behavior/movement/can_walk"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 37,
+      "source_field": "Infobox Creature.notes",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The Wiki states it pushes players backward.",
+      "destination": "/monster/behavior/movement/push_creatures"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 39,
+      "source_field": "Infobox Creature.runsat",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states 0.",
+      "destination": "/monster/behavior/targeting/flee_health"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 21,
+      "source_field": "Infobox Creature.walksaround",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states --."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 22,
+      "source_field": "Infobox Creature.walksthrough",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states Energy, Fire, Poison."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 22,
+      "source_field": "Infobox Creature.walksthrough",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki lists this field under walksthrough.",
+      "destination": "/monster/behavior/movement/field_permissions/energy"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 22,
+      "source_field": "Infobox Creature.walksthrough",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki lists this field under walksthrough.",
+      "destination": "/monster/behavior/movement/field_permissions/fire"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 22,
+      "source_field": "Infobox Creature.walksthrough",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki lists this field under walksthrough.",
+      "destination": "/monster/behavior/movement/field_permissions/poison"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 9,
+      "source_field": "Infobox Creature.summon",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states --.",
+      "destination": "/monster/creature/summoning/summonable"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 10,
+      "source_field": "Infobox Creature.convince",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value 'no'. No confirmed player spell eligibility."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 34,
+      "source_field": "Infobox Creature.healMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states 100%?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 25,
+      "source_field": "Infobox Creature.physicalDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '15%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 26,
+      "source_field": "Infobox Creature.earthDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 27,
+      "source_field": "Infobox Creature.fireDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 28,
+      "source_field": "Infobox Creature.deathDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 29,
+      "source_field": "Infobox Creature.energyDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '15%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 30,
+      "source_field": "Infobox Creature.holyDmgMod",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "15 percent received converted to percent reduction.",
+      "destination": "/monster/creature/resistances/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 31,
+      "source_field": "Infobox Creature.iceDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '15%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 32,
+      "source_field": "Infobox Creature.hpDrainDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 33,
+      "source_field": "Infobox Creature.drownDmgMod",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Source value '100%?'. No confirmed elemental modifier. The repository fallback qualifies no reduction for this element."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 24,
+      "source_field": "Infobox Creature.senseinvis",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The repository converter links vision of invisible targets to invisible condition immunity.",
+      "destination": "/monster/creature/immunities/conditions/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 23,
+      "source_field": "Infobox Creature.paraimmune",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki states paralysis immunity.",
+      "destination": "/monster/creature/immunities/conditions/1"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 1,
+      "source_field": "Infobox Creature.looktype",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "No numeric outfit or object look type proved."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 18,
+      "source_field": "Infobox Creature.maxdmg",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Wiki states ?."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 17,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Cast timings, probabilities or exact mechanics are missing. Source list: {{Ability List| {{Melee|0-163?}}|{{Ability|[[Groundshaker]]|100-200+|element=?}}|{{Healing|range=50-150?}} }}"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 17,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Melee 0-163?. Timing is supplied by repository defaults.",
+      "destination": "/monster/behavior/attacks/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 17,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Melee 0-163?. Uses its stated geometry where available and the converter fallback otherwise.",
+      "destination": "/dependencies/abilities/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 17,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Melee 0-163?. Effect and element are stated or follow the named Wiki ability template.",
+      "destination": "/dependencies/effects/0"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 842,
+      "source_field": "interval_ms",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository schedule fallback.",
+      "destination": "/monster/behavior/attacks/0/interval_ms"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 838,
+      "source_field": "chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository schedule fallback.",
+      "destination": "/monster/behavior/attacks/0/chance_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2662,
+      "source_field": "geometry",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository melee uses adjacent tile targeting with no direction.",
+      "destination": "/dependencies/abilities/0"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2658,
+      "source_field": "mitigated_by",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository physical damage mitigation mapping.",
+      "destination": "/dependencies/effects/0/mitigated_by"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2657,
+      "source_field": "magnitude",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. The converter uses zero for omitted damage or healing bounds.",
+      "destination": "/dependencies/formulas/0/magnitude"
+    },
+    {
+      "source_index": 4,
+      "source_file": "Template:Melee",
+      "source_line": 7,
+      "source_field": "Melee default element",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Melee defaults to physical damage in the Wiki template.",
+      "destination": "/dependencies/effects/0/damage_type"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 17,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Groundshaker 100-200+ is observed. Its effect has insufficient data for a Monster effect definition."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 17,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Healing 50-150?. Timing is supplied by repository defaults.",
+      "destination": "/monster/behavior/defenses/0"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 17,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Healing 50-150?. Uses its stated geometry where available and the converter fallback otherwise.",
+      "destination": "/dependencies/abilities/1"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 17,
+      "source_field": "Infobox Creature.abilities",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Healing 50-150?. Effect and element are stated or follow the named Wiki ability template.",
+      "destination": "/dependencies/effects/1"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 842,
+      "source_field": "interval_ms",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository schedule fallback.",
+      "destination": "/monster/behavior/defenses/0/interval_ms"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 838,
+      "source_field": "chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository schedule fallback.",
+      "destination": "/monster/behavior/defenses/0/chance_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2694,
+      "source_field": "range_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Uses the stated setting when the Wiki provides it. Omitted source settings follow the converter.",
+      "destination": "/dependencies/abilities/1/range_tiles"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2274,
+      "source_field": "needs_target",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Uses the stated setting when the Wiki provides it. Omitted source settings follow the converter.",
+      "destination": "/dependencies/abilities/1/needs_target"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2274,
+      "source_field": "needs_direction",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Unstated directional geometry defaults to false.",
+      "destination": "/dependencies/abilities/1/needs_direction"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 2657,
+      "source_field": "magnitude",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. The converter uses zero for omitted damage or healing bounds.",
+      "destination": "/dependencies/formulas/1/magnitude"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 41,
+      "source_field": "Infobox Creature.strategy",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Breach explosion damages nearby players for 1000 HP on reaching the plant wall. This is a raid mechanic, separate from ordinary spell timing."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 35,
+      "source_field": "Infobox Creature.sounds",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Voice lines appear in the Wiki field. Voice cadence and mode are unknown."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 45,
+      "source_field": "Infobox Creature.loot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Observed standard drops. The Global loot roll algorithm and exact probabilities are unknown.",
+      "destination": "/monster/creature/loot"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1174,
+      "source_field": "algorithm",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses the independent Bernoulli schema for base loot.",
+      "destination": "/monster/loot/algorithm"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 45,
+      "source_field": "Infobox Creature.loot",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "The page supplies drop names and sometimes quantities or rarity classes. The roll algorithm, exact probabilities and duplicate-suppression behavior remain unknown."
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 46,
+      "source_field": "Loot Item.Ring of Healing",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Ring of Healing}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/0"
+    },
+    {
+      "source_index": 5,
+      "source_file": "Ring of Healing",
+      "source_line": 5,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3098.",
+      "destination": "/monster/loot/entries/0/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-18000-18499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3098].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/0/item"
+    },
+    {
+      "source_index": 6,
+      "source_file": "Loot Statistics:Moohtant Wallbreaker",
+      "source_line": 15,
+      "source_field": "Loot2_RC.Ring of Healing",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Archived 12.86.11580 sample: 2 observed drops in 14 kills. Reward chest records describe a separate reward mechanism from standard creature loot."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 889,
+      "source_field": "min_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/0/min_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/0/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/0/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/0/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 47,
+      "source_field": "Loot Item.Red Piece of Cloth",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Red Piece of Cloth}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/1"
+    },
+    {
+      "source_index": 7,
+      "source_file": "Red Piece of Cloth",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 5911.",
+      "destination": "/monster/loot/entries/1/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-29500-29999.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i5911].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/1/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 889,
+      "source_field": "min_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/1/min_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/1/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/1/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/1/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 48,
+      "source_field": "Loot Item.Moohtant Horn",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|1-2|Moohtant Horn}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/2"
+    },
+    {
+      "source_index": 8,
+      "source_file": "Moohtant Horn",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 21200.",
+      "destination": "/monster/loot/entries/2/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-10000-10499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i21200].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: false.",
+      "destination": "/monster/loot/entries/2/item"
+    },
+    {
+      "source_index": 6,
+      "source_file": "Loot Statistics:Moohtant Wallbreaker",
+      "source_line": 10,
+      "source_field": "Loot2_RC.Moohtant Horn",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Archived 12.86.11580 sample: 13 observed drops in 14 kills. Reward chest records describe a separate reward mechanism from standard creature loot."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/2/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/2/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 49,
+      "source_field": "Loot Item.Mooh'tah Shell",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Mooh'tah Shell}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/3"
+    },
+    {
+      "source_index": 9,
+      "source_file": "Mooh'tah Shell",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 21202.",
+      "destination": "/monster/loot/entries/3/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-10000-10499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i21202].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: false.",
+      "destination": "/monster/loot/entries/3/item"
+    },
+    {
+      "source_index": 6,
+      "source_file": "Loot Statistics:Moohtant Wallbreaker",
+      "source_line": 13,
+      "source_field": "Loot2_RC.Mooh'tah Shell",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Archived 12.86.11580 sample: 4 observed drops in 14 kills. Reward chest records describe a separate reward mechanism from standard creature loot."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 889,
+      "source_field": "min_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/3/min_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/3/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/3/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/3/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 50,
+      "source_field": "Loot Item.Small Diamond",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|1-5?|Small Diamond}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/4"
+    },
+    {
+      "source_index": 10,
+      "source_file": "Small Diamond",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3028.",
+      "destination": "/monster/loot/entries/4/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-17500-17999.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3028].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/4/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 50,
+      "source_field": "Loot Item.Small Diamond.quantity",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Qualifier in '1-5?' leaves the exact upper bound unknown. The observation is retained on the source row."
+    },
+    {
+      "source_index": 6,
+      "source_file": "Loot Statistics:Moohtant Wallbreaker",
+      "source_line": 12,
+      "source_field": "Loot2_RC.Small Diamond",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Archived 12.86.11580 sample: 10 observed drops in 14 kills. Reward chest records describe a separate reward mechanism from standard creature loot."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/4/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/4/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/4/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 51,
+      "source_field": "Loot Item.Giant Pacifier",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Giant Pacifier}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/5"
+    },
+    {
+      "source_index": 11,
+      "source_file": "Giant Pacifier",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 21199.",
+      "destination": "/monster/loot/entries/5/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-10000-10499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i21199].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: false.",
+      "destination": "/monster/loot/entries/5/item"
+    },
+    {
+      "source_index": 6,
+      "source_file": "Loot Statistics:Moohtant Wallbreaker",
+      "source_line": 11,
+      "source_field": "Loot2_RC.Giant Pacifier",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Archived 12.86.11580 sample: 10 observed drops in 14 kills. Reward chest records describe a separate reward mechanism from standard creature loot."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 889,
+      "source_field": "min_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/5/min_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/5/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/5/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/5/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 52,
+      "source_field": "Loot Item.Platinum Coin",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|1-30+|Platinum Coin}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/6"
+    },
+    {
+      "source_index": 12,
+      "source_file": "Platinum Coin",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3035.",
+      "destination": "/monster/loot/entries/6/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-17500-17999.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3035].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/6/item"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 52,
+      "source_field": "Loot Item.Platinum Coin.quantity",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Qualifier in '1-30+' leaves the exact upper bound unknown. The observation is retained on the source row."
+    },
+    {
+      "source_index": 6,
+      "source_file": "Loot Statistics:Moohtant Wallbreaker",
+      "source_line": 9,
+      "source_field": "Loot2_RC.Platinum Coin",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Archived 12.86.11580 sample: 14 observed drops in 14 kills. Reward chest records describe a separate reward mechanism from standard creature loot."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/6/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/6/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/6/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 53,
+      "source_field": "Loot Item.Great Spirit Potion",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|1-13|Great Spirit Potion}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/7"
+    },
+    {
+      "source_index": 13,
+      "source_file": "Great Spirit Potion",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 7642.",
+      "destination": "/monster/loot/entries/7/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-31500-31999.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i7642].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/7/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/7/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/7/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 54,
+      "source_field": "Loot Item.Great Mana Potion",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|1-13|Great Mana Potion}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/8"
+    },
+    {
+      "source_index": 14,
+      "source_file": "Great Mana Potion",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 238.",
+      "destination": "/monster/loot/entries/8/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-12500-12999.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i238].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/8/item"
+    },
+    {
+      "source_index": 6,
+      "source_file": "Loot Statistics:Moohtant Wallbreaker",
+      "source_line": 8,
+      "source_field": "Loot2_RC.Great Mana Potion",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Archived 12.86.11580 sample: 14 observed drops in 14 kills. Reward chest records describe a separate reward mechanism from standard creature loot."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/8/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/8/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 55,
+      "source_field": "Loot Item.Great Health Potion",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|1-13|Great Health Potion}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/9"
+    },
+    {
+      "source_index": 15,
+      "source_file": "Great Health Potion",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 239.",
+      "destination": "/monster/loot/entries/9/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-12500-12999.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i239].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/9/item"
+    },
+    {
+      "source_index": 6,
+      "source_file": "Loot Statistics:Moohtant Wallbreaker",
+      "source_line": 7,
+      "source_field": "Loot2_RC.Great Health Potion",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Archived 12.86.11580 sample: 14 observed drops in 14 kills. Reward chest records describe a separate reward mechanism from standard creature loot."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/9/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/9/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 56,
+      "source_field": "Loot Item.Moohtant Cudgel",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Moohtant Cudgel}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/10"
+    },
+    {
+      "source_index": 16,
+      "source_file": "Moohtant Cudgel",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 21173.",
+      "destination": "/monster/loot/entries/10/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-10000-10499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i21173].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: false.",
+      "destination": "/monster/loot/entries/10/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 889,
+      "source_field": "min_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/10/min_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/10/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/10/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/10/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 57,
+      "source_field": "Loot Item.Roll of Covering",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Roll of Covering}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/11"
+    },
+    {
+      "source_index": 17,
+      "source_file": "Roll of Covering",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 21898.",
+      "destination": "/monster/loot/entries/11/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-11000-11499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i21898].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: false.",
+      "destination": "/monster/loot/entries/11/item"
+    },
+    {
+      "source_index": 6,
+      "source_file": "Loot Statistics:Moohtant Wallbreaker",
+      "source_line": 14,
+      "source_field": "Loot2_RC.Roll of Covering",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Archived 12.86.11580 sample: 3 observed drops in 14 kills. Reward chest records describe a separate reward mechanism from standard creature loot."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 889,
+      "source_field": "min_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/11/min_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/11/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/11/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/11/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 58,
+      "source_field": "Loot Item.Small Ruby",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Small Ruby}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/12"
+    },
+    {
+      "source_index": 18,
+      "source_file": "Small Ruby",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3030.",
+      "destination": "/monster/loot/entries/12/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-17500-17999.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3030].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/12/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 889,
+      "source_field": "min_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/12/min_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/12/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/12/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/12/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 59,
+      "source_field": "Loot Item.Red Gem",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Red Gem}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/13"
+    },
+    {
+      "source_index": 19,
+      "source_file": "Red Gem",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 3039.",
+      "destination": "/monster/loot/entries/13/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-17500-17999.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i3039].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/13/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 889,
+      "source_field": "min_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/13/min_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/13/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/13/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/13/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 60,
+      "source_field": "Loot Item.Gold Ingot",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Source entry: {{Loot Item|Gold Ingot}}. The Item ID is verified against the linked item page and the base Item shard.",
+      "destination": "/monster/loot/entries/14"
+    },
+    {
+      "source_index": 20,
+      "source_file": "Gold Ingot",
+      "source_line": 6,
+      "source_field": "itemid",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Archived item ID 9058.",
+      "destination": "/monster/loot/entries/14/item"
+    },
+    {
+      "source_index": 3,
+      "source_file": "content/items/definitions/items-33000-33499.json",
+      "source_line": 1,
+      "source_field": "records[oteryn:item.tibia.i9058].definition.identity",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Exact base Item identity. Materializable: true.",
+      "destination": "/monster/loot/entries/14/item"
+    },
+    {
+      "source_index": 6,
+      "source_file": "Loot Statistics:Moohtant Wallbreaker",
+      "source_line": 16,
+      "source_field": "Loot2_RC.Gold Ingot",
+      "kind": "field",
+      "status": "metadata_only",
+      "resolution": "Archived 12.86.11580 sample: 1 observed drops in 14 kills. Reward chest records describe a separate reward mechanism from standard creature loot."
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 889,
+      "source_field": "min_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/14/min_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "max_count",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Default to a single item when the exact quantity is unknown.",
+      "destination": "/monster/loot/entries/14/max_count"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 890,
+      "source_field": "probability_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Zero is the converter fallback for an unstated probability. The entry is disabled pending qualified loot statistics.",
+      "destination": "/monster/loot/entries/14/probability_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1781,
+      "source_field": "skip_later_same_item_after_success",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No repeated item exists in this table. Duplicate suppression has no effect.",
+      "destination": "/monster/loot/entries/14/skip_later_same_item_after_success"
+    },
+    {
+      "source_index": 0,
+      "source_file": "Moohtant Wallbreaker",
+      "source_line": 4,
+      "source_field": "Infobox Creature.actualname",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Inspection is derived from the selected name and the Wiki article, following the Dark Merudri authoring rule.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 38,
+      "source_field": "description",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Wiki authoring convention concatenates article and actual name.",
+      "destination": "/monster/creature/inspection/description"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 921,
+      "source_field": "experience",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated experience.",
+      "destination": "/monster/creature/stats/experience"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "armor",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated armor.",
+      "destination": "/monster/creature/stats/armor"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 922,
+      "source_field": "defense",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated defense.",
+      "destination": "/monster/creature/stats/defense"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 923,
+      "source_field": "critical_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository registrar fallback for unstated critical_chance_percent.",
+      "destination": "/monster/creature/stats/critical_chance_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/wiki_authored.py",
+      "source_line": 50,
+      "source_field": "initial_health",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "The wiki-authored creature starts at the adopted maximum HP. Initial HP is a derivation.",
+      "destination": "/monster/creature/stats/initial_health"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 925,
+      "source_field": "attackable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated attackable.",
+      "destination": "/monster/creature/flags/attackable"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 926,
+      "source_field": "health_hidden",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated health_hidden.",
+      "destination": "/monster/creature/flags/health_hidden"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 927,
+      "source_field": "convinceable",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated convinceable.",
+      "destination": "/monster/creature/summoning/convinceable"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 928,
+      "source_field": "is_familiar",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated is_familiar.",
+      "destination": "/monster/creature/summoning/is_familiar"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1048,
+      "source_field": "pass_through",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated pass_through.",
+      "destination": "/monster/behavior/movement/pass_through"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "hostile",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated hostile.",
+      "destination": "/monster/behavior/targeting/hostile"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1052,
+      "source_field": "can_target",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated can_target.",
+      "destination": "/monster/behavior/targeting/can_target"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1053,
+      "source_field": "target_distance_tiles",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated target_distance_tiles.",
+      "destination": "/monster/behavior/targeting/target_distance_tiles"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1054,
+      "source_field": "static_attack_chance_percent",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback for unstated static_attack_chance_percent.",
+      "destination": "/monster/behavior/targeting/static_attack_chance_percent"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "damage_reflection",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved modifiers of this kind.",
+      "destination": "/monster/creature/damage_reflection"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 931,
+      "source_field": "healing_from_damage",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved modifiers of this kind.",
+      "destination": "/monster/creature/healing_from_damage"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 924,
+      "source_field": "damage_types",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No confirmed immunities in this group.",
+      "destination": "/monster/creature/immunities/damage_types"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1056,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "No additional source-qualified entries. Encounter bindings are outside this authoring scope.",
+      "destination": "/monster/behavior/event_bindings"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1143,
+      "source_field": "selection",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "NEEDS VERIFICATION. Repository fallback when no look type/asset is available. A captured appearance is still needed.",
+      "destination": "/monster/presentation/appearance/selection"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1144,
+      "source_field": "palette_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved appearance components.",
+      "destination": "/monster/presentation/appearance/palette_bindings"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "attachment_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved appearance components.",
+      "destination": "/monster/presentation/appearance/attachment_bindings"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1145,
+      "source_field": "visual_effect_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository uses an empty list for unobserved appearance components.",
+      "destination": "/monster/presentation/appearance/visual_effect_bindings"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "level",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository fallback for no confirmed light level.",
+      "destination": "/monster/presentation/light/level"
+    },
+    {
+      "source_index": 3,
+      "source_file": "tools/content-schema/monster-authoring/canary_batch.py",
+      "source_line": 1146,
+      "source_field": "event_bindings",
+      "kind": "field",
+      "status": "mapped",
+      "resolution": "Repository fallback for no confirmed audio bindings.",
+      "destination": "/monster/presentation/audio/event_bindings"
+    }
+  ]
+}

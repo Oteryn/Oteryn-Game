@@ -28,11 +28,17 @@ struct State {
     vault_clear_failed: bool,
     key: Option<SessionKey>,
     remembered: bool,
+    #[cfg(target_os = "linux")]
+    storage_failed: bool,
+    #[cfg(target_os = "linux")]
+    unverified_store: bool,
 }
 pub struct DeviceLogin {
     commerce: commerce::Commerce,
     enabled: bool,
     forget_requested: AtomicBool,
+    #[cfg(target_os = "linux")]
+    storage_notice: Arc<AtomicBool>,
     journal: Arc<revocation_journal::Journal>,
     vault: Arc<dyn vault::Vault>,
     state: Arc<tokio::sync::Mutex<State>>,
@@ -43,8 +49,13 @@ impl Default for DeviceLogin {
         Self {
             enabled: false,
             forget_requested: AtomicBool::new(false),
+            #[cfg(target_os = "linux")]
+            storage_notice: Arc::default(),
             journal: Arc::new(revocation_journal::Journal::new(None)),
+            #[cfg(not(target_os = "linux"))]
             vault: vault::system("Oteryn/native-disabled".into()),
+            #[cfg(target_os = "linux")]
+            vault: Arc::new(vault::Unavailable),
             commerce: Default::default(),
             state: Default::default(),
             folder: None,
@@ -66,6 +77,8 @@ impl DeviceLogin {
         Self {
             enabled,
             forget_requested: AtomicBool::new(false),
+            #[cfg(target_os = "linux")]
+            storage_notice: Arc::default(),
             journal: Arc::new(revocation_journal::Journal::new(Some(folder.clone()))),
             vault: vault::system(format!("Oteryn/NativeDevice/{key}")),
             commerce: Default::default(),
@@ -73,6 +86,24 @@ impl DeviceLogin {
             folder: Some(folder),
         }
     }
+    /// Use a caller-provided vault and profile directory for an isolated client host.
+    #[must_use]
+    pub fn with_storage(
+        mut self,
+        folder: PathBuf,
+        vault: Arc<dyn vault::Vault>,
+        revocations: impl Fn(&str) -> Arc<dyn vault::Vault> + Send + Sync + 'static,
+    ) -> Self {
+        let journal =
+            revocation_journal::Journal::with_vault(Some(folder.clone()), Arc::new(revocations));
+        #[cfg(target_os = "linux")]
+        let journal = journal.with_remembered_vault(vault.clone());
+        self.journal = Arc::new(journal);
+        self.folder = Some(folder);
+        self.vault = vault;
+        self
+    }
+
     pub async fn begin(
         &self,
         client: &NativeLoginClient,
@@ -118,15 +149,39 @@ impl DeviceLogin {
             self.journal.finish()?;
             self.forget_requested.store(false, Ordering::Release);
         }
+        #[cfg(target_os = "linux")]
+        let pending_forget = pending
+            && !(state.unverified_store
+                && state.session.is_some()
+                && options.stay_logged_in
+                && !requested);
+        #[cfg(not(target_os = "linux"))]
+        let pending_forget = pending;
         let forget =
-            pending || (requested && !self.journal.has_folder()) || state.vault_clear_failed;
-        if !forget && self.load_remembered(&mut state).is_err() {
-            return Ok(None);
-        }
-        let remembered = !forget && options.remember_device && self.vault.available();
+            pending_forget || (requested && !self.journal.has_folder()) || state.vault_clear_failed;
+        #[cfg(target_os = "linux")]
+        // A process-bound family stays process-bound when the service recovers.
+        let remembered = if forget || (state.session.is_some() && !state.remembered) {
+            false
+        } else {
+            let available = !state.storage_failed && self.load_remembered(&mut state).is_ok();
+            if !available && options.remember_device {
+                self.storage_notice.store(true, Ordering::Release);
+            }
+            options.remember_device && available
+        };
+        #[cfg(not(target_os = "linux"))]
+        let remembered = {
+            if !forget && self.load_remembered(&mut state).is_err() {
+                return Ok(None);
+            }
+            !forget && options.remember_device && self.vault.available()
+        };
         let mut attempt = DeviceAttempt {
             state,
             vault: self.vault.clone(),
+            #[cfg(target_os = "linux")]
+            storage_notice: self.storage_notice.clone(),
             _lock: lock,
             remembered,
             options,
@@ -136,29 +191,41 @@ impl DeviceLogin {
         if forget {
             let drain = async {
                 if !pending && attempt.state.vault_clear_failed {
-                    attempt.revoke_before_vault_clear(client).await
-                } else {
-                    self.finish_attempt_sign_out(&mut attempt, client).await
+                    #[cfg(target_os = "linux")]
+                    self.fence_remembered_revocation()?;
+                    #[cfg(not(target_os = "linux"))]
+                    return attempt.revoke_before_vault_clear(client).await;
                 }
+                self.finish_attempt_sign_out(&mut attempt, client).await
             };
-            if !matches!(tokio::time::timeout_at(deadline, drain).await, Ok(Ok(()))) {
+            if !matches!(tokio::time::timeout_at(deadline, drain).await, Ok(Ok(true))) {
                 return Ok(None);
             }
         } else {
             let sign_out = !options.stay_logged_in || attempt.state.remembered != remembered;
+            #[cfg(target_os = "linux")]
+            let sign_out = sign_out && attempt.has_session();
             let revoke_first = sign_out && self.folder.is_some() && attempt.state.remembered;
             let drain = async {
                 if revoke_first {
-                    attempt.revoke_before_vault_clear(client).await?;
+                    #[cfg(target_os = "linux")]
+                    {
+                        self.fence_remembered_revocation()?;
+                        return self.finish_attempt_sign_out(&mut attempt, client).await;
+                    }
+                    #[cfg(not(target_os = "linux"))]
+                    return attempt.revoke_before_vault_clear(client).await;
                 } else if sign_out {
                     attempt.sign_out(client).await;
                 } else {
                     let _ = attempt.revoke_pending(client).await;
                 }
-                Ok::<(), NativeLoginError>(())
+                Ok(true)
             };
             if let Ok(result) = tokio::time::timeout_at(deadline, drain).await {
-                result?;
+                if !result? {
+                    return Ok(None);
+                }
             } else if revoke_first {
                 return Ok(None);
             }
@@ -228,6 +295,10 @@ impl DeviceLogin {
     fn load_remembered(&self, state: &mut State) -> Result<(), NativeLoginError> {
         if state.remembered {
             state.session = None;
+            #[cfg(target_os = "linux")]
+            {
+                state.remembered = false;
+            }
         }
         if state.session.is_none() {
             match self.vault.read() {
@@ -242,6 +313,9 @@ impl DeviceLogin {
                 },
                 Ok(None) => {}
                 Err(_) => {
+                    #[cfg(target_os = "linux")]
+                    return Err(storage_error());
+                    #[cfg(not(target_os = "linux"))]
                     self.vault.clear().map_err(|_| storage_error())?;
                 }
             }
@@ -258,49 +332,94 @@ impl DeviceLogin {
         &self,
         client: &NativeLoginClient,
     ) -> Result<(), NativeLoginError> {
-        let state = tokio::time::timeout(CREDENTIAL_LOCK_TIMEOUT, self.state.clone().lock_owned())
-            .await
-            .map_err(|_| storage_error())?;
+        let mut state =
+            tokio::time::timeout(CREDENTIAL_LOCK_TIMEOUT, self.state.clone().lock_owned())
+                .await
+                .map_err(|_| storage_error())?;
         let lock = self.lock_credential().await?;
-        if self.folder.is_some() && !self.revocation_pending()? {
+        if let Some(path) = self.intent_path()
+            && !self.revocation_pending()?
+        {
+            #[cfg(target_os = "linux")]
+            let unavailable = self.vault.process_only();
+            #[cfg(target_os = "linux")]
+            let memory_only = unavailable
+                || state.storage_failed
+                || (state.session.is_some() && !state.remembered);
+            #[cfg(not(target_os = "linux"))]
             self.journal.replay(client, &[]).await?;
-            let mut state = state;
             state.session = None;
             state.remembered = false;
             state.key = None;
-            self.journal.finish()?;
-            self.forget_requested.store(false, Ordering::Release);
-            return Ok(());
+            #[cfg(target_os = "linux")]
+            {
+                self.journal.replay(client, &[]).await?;
+                if memory_only {
+                    self.journal.finish()?;
+                    self.forget_requested.store(false, Ordering::Release);
+                    return if unavailable {
+                        Err(storage_error())
+                    } else {
+                        Ok(())
+                    };
+                }
+                revocation_intent::publish_intent(&path)?;
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                let _ = path;
+                self.journal.finish()?;
+                self.forget_requested.store(false, Ordering::Release);
+                return Ok(());
+            }
         }
         let mut attempt = DeviceAttempt {
             state,
             vault: self.vault.clone(),
+            #[cfg(target_os = "linux")]
+            storage_notice: self.storage_notice.clone(),
             _lock: lock,
             remembered: false,
             options: MiscellaneousPreferences::default(),
             folder: self.folder.clone(),
             journal: self.journal.clone(),
         };
-        self.finish_attempt_sign_out(&mut attempt, client).await
+        self.finish_attempt_sign_out(&mut attempt, client)
+            .await
+            .map(|_| ())
     }
 
-    pub(crate) async fn finish_attempt_sign_out(
+    async fn finish_attempt_sign_out(
         &self,
         attempt: &mut DeviceAttempt,
         client: &NativeLoginClient,
-    ) -> Result<(), NativeLoginError> {
+    ) -> Result<bool, NativeLoginError> {
         if self.journal.has_folder() && !self.revocation_pending()? {
+            #[cfg(not(target_os = "linux"))]
             self.journal.replay(client, &[]).await?;
             attempt.state.session = None;
             attempt.state.key = None;
             attempt.state.remembered = false;
+            #[cfg(target_os = "linux")]
+            self.journal.replay(client, &[]).await?;
         } else {
-            attempt.revoke_before_vault_clear(client).await?;
+            if !attempt.revoke_before_vault_clear(client).await? {
+                return Ok(false);
+            }
             self.complete_local_revocation()?;
+            #[cfg(target_os = "linux")]
+            {
+                attempt.state.unverified_store = false;
+            }
         }
         self.journal.finish()?;
         self.forget_requested.store(false, Ordering::Release);
-        Ok(())
+        Ok(true)
+    }
+
+    #[cfg(all(target_os = "linux", any(bevy_shell, test)))]
+    pub(crate) fn take_storage_notice(&self) -> bool {
+        self.storage_notice.swap(false, Ordering::AcqRel)
     }
 
     pub fn vault_available(&self) -> bool {

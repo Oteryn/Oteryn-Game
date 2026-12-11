@@ -11,7 +11,7 @@ fn facts() -> Facts {
         has_vocation: true,
         amulet: false,
         adventurer: false,
-        pvp_available: true,
+        world: Some(FieldWorldType::Pvp),
     }
 }
 #[test]
@@ -118,11 +118,26 @@ fn forecast_matches_death_ladders_skull_aol_and_adventurer_precedence()
     assert!(project(Facts { regular: 8, ..f }).is_err());
     assert!(
         project(Facts {
-            pvp_available: false,
+            world: Some(FieldWorldType::NoPvp),
             ..f
         })?
         .pvp
         .is_none()
     );
+    Ok(())
+}
+
+#[test]
+fn retro_forecast_consumes_regular_blessings_and_applies_higher_loss()
+-> Result<(), DurabilityError> {
+    let f = facts();
+    let open = project(Facts { world: Some(FieldWorldType::RetroOpen), ..f })?;
+    let hardcore = project(Facts { world: Some(FieldWorldType::RetroHardcore), ..f })?;
+    let open_pvp = open.pvp.ok_or(DurabilityError::InvalidStoredState)?;
+    let hardcore_pvp = hardcore.pvp.ok_or(DurabilityError::InvalidStoredState)?;
+    assert_eq!(open_pvp.consumption, Consumption::Regular);
+    assert_eq!(hardcore_pvp.consumption, Consumption::Regular);
+    assert!(open_pvp.experience_lost > open.pve.experience_lost);
+    assert!(hardcore_pvp.experience_lost > open_pvp.experience_lost);
     Ok(())
 }

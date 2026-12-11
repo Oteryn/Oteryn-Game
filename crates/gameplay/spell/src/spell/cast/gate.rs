@@ -117,6 +117,7 @@ pub(super) fn cast_resolved(
 > {
     let has_target = match target {
         SpellTarget::None => false,
+        SpellTarget::SelfOrigin => return Err(SpellCastDisposition::Rejected),
         // The attack target is owned by the Channel owner's
         // `gameplay_transport::attack::ChannelAttackStates` (ATTACK-0 §4). SPELL-TARGET-1 resolves
         // it in ordinary combat, which holds the world; this V1 self-effect path composes no

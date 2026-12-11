@@ -31,7 +31,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return false;
         };
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
         let (fence, request, cosmetic) = {
@@ -70,7 +70,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 memo.effects.kind == NoveltyKind::Cosmetic,
             )
         };
-        let content = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let content = NativeItemWeights(native).for_admission(self);
         // The existing owner takes the original command's transaction advisory
         // lock before reading history. Absence therefore proves that its former
         // writer has ended without a commit; it is safe to release the memo.

@@ -15,8 +15,10 @@ fn committed() -> TaskBoardCommit {
             database_now: 1_800_000_000,
             reroll_tokens: 0,
             daily_reroll_at: 0,
+            daily_reset_day: None,
             delivery_definition_refs: BTreeMap::new(),
             delivery_available: BTreeMap::new(),
+            bestiary_counts: BTreeMap::new(),
         },
         refusal: None,
         transition: None,
@@ -36,6 +38,7 @@ fn the_board_reply_projects_every_task_and_the_stored_tracks() {
         any_kills: 4_000,
         kills: (0..8)
             .map(|i| rules::WeeklyKillTask {
+                content_generation: None,
                 race: format!("oteryn:creature.test{i}"),
                 required: 500,
                 current: 500,
@@ -53,6 +56,7 @@ fn the_board_reply_projects_every_task_and_the_stored_tracks() {
     commit.view.balances = rules::TaskBoardBalances {
         points: 100,
         bounty_points: 50,
+        elite_bounty_points: 0,
         soulseals: 9,
         talisman_levels: [1, 15, 55, 355],
     };
@@ -96,6 +100,7 @@ fn board_wire_rejects_an_overflowed_durable_completion_snapshot() {
         any_kills: 1,
         kills: (0..255)
             .map(|index| rules::WeeklyKillTask {
+                content_generation: None,
                 race: format!("oteryn:creature.overflow{index}"),
                 required: 1,
                 current: 1,
@@ -192,4 +197,131 @@ fn finished_weekly_results_require_negotiation_and_do_not_change_balances() {
         (original.points, original.soulseals)
     );
     assert!(!current.weekly.started);
+}
+
+#[test]
+fn task_board_markers_require_matching_bestiary_generation_and_completion() {
+    let mut commit = committed();
+    let races = super::super::charm_progression::canonical_races().expect("canonical Bestiary");
+    let [race, incomplete, unavailable, ..] = races else {
+        unreachable!("canonical Bestiary has at least three races");
+    };
+    let generation = [1; 32];
+    let weekly = |key: &str, content_generation: Option<[u8; 32]>| rules::WeeklyKillTask {
+        content_generation,
+        race: key.to_owned(),
+        required: 25,
+        current: 0,
+    };
+    commit.view.data.weekly = Some(rules::WeeklyBoard {
+        period: commit.view.period,
+        difficulty: 0,
+        any_required: 1000,
+        any_kills: 0,
+        kills: vec![
+            weekly(race.key(), Some(generation)),
+            weekly(incomplete.key(), Some(generation)),
+            weekly(race.key(), Some([2; 32])),
+            weekly(race.key(), None),
+            weekly("oteryn:creature.unknown", Some(generation)),
+            weekly(unavailable.key(), Some(generation)),
+        ],
+        deliveries: Vec::new(),
+        finished: false,
+    });
+    commit.view.bestiary_counts = BTreeMap::from([
+        (race.key().to_owned(), race.final_kill_threshold()),
+        (
+            incomplete.key().to_owned(),
+            incomplete.final_kill_threshold() - 1,
+        ),
+        ("oteryn:creature.unknown".to_owned(), u32::MAX),
+        (
+            unavailable.key().to_owned(),
+            unavailable.final_kill_threshold(),
+        ),
+    ]);
+    let bounty = rules::BountyTask {
+        content_generation: Some(generation),
+        rarity_bonus_raised_grade: Some(true),
+        elite: false,
+        dust: 0,
+        race: race.key().to_owned(),
+        required: 25,
+        current: 0,
+        experience: 100,
+        points: 3,
+        grade: 1,
+        difficulty: 0,
+        slot: 0,
+    };
+    commit.view.data.bounty.state = rules::BountyStatus::Selection;
+    commit.view.data.bounty.offers.push(bounty);
+
+    let is_native = |key: &str, _: &str| key != unavailable.key();
+    let markers = projection::markers(&commit, Some((generation, races)), is_native);
+    let reply = projection::full(&commit, false, None).expect("full board reply");
+    let any = reply.weekly.kills.len() - 1;
+    assert!(reply.weekly.kills[any].race.is_empty());
+    assert_eq!(markers.weekly_bestiary & (1 << any), 0);
+    assert_eq!(markers.weekly_bestiary, 1);
+    assert_eq!(markers.bounty_bestiary, 1);
+    assert_eq!(markers.bounty_rarity_bonus, 1);
+    let mismatched_revision = format!("{}-mismatch", race.definition_revision());
+    let native_definitions = BTreeMap::from([(race.key(), mismatched_revision.as_str())]);
+    let matches_definition = |key: &str, revision: &str| {
+        native_definitions
+            .get(key)
+            .is_some_and(|native| *native == revision)
+    };
+    let mismatched = projection::markers(&commit, Some((generation, races)), matches_definition);
+    assert_eq!(mismatched.weekly_bestiary, 0);
+    assert_eq!(mismatched.bounty_bestiary, 0);
+    commit.view.data.bounty.active = commit.view.data.bounty.offers.pop();
+    commit.view.data.bounty.state = rules::BountyStatus::Active;
+    let active = projection::markers(&commit, Some((generation, races)), is_native);
+    assert_eq!(active.bounty_bestiary, wire::full::ACTIVE_BOUNTY_MARKER);
+    assert_eq!(active.bounty_rarity_bonus, wire::full::ACTIVE_BOUNTY_MARKER);
+    assert_eq!(
+        projection::markers(&commit, Some((generation, races)), matches_definition).bounty_bestiary,
+        0
+    );
+    assert_eq!(
+        projection::markers(&commit, None, is_native).weekly_bestiary,
+        0
+    );
+    assert_eq!(
+        projection::markers(&commit, Some(([3; 32], races)), is_native).bounty_bestiary,
+        0
+    );
+    commit.view.bestiary_counts.clear();
+    assert_eq!(
+        projection::markers(&commit, Some((generation, races)), is_native).weekly_bestiary,
+        0
+    );
+}
+
+
+#[test]
+fn task_board_staging_body_has_unknown_rarity_and_no_markers() {
+    let mut commit = committed();
+    let races = super::super::charm_progression::canonical_races().expect("canonical Bestiary");
+    let race = &races[0];
+    let generation = [1; 32];
+    commit.view.bestiary_counts.insert(race.key().into(), race.final_kill_threshold());
+    let mut staging = serde_json::to_value(rules::TaskBoardData::default()).expect("board body");
+    staging["bounty"]["state"] = "Selection".into();
+    staging["bounty"]["offers"] = serde_json::json!([{
+        "race": race.key(), "required": 25, "current": 0, "experience": 100,
+        "points": 3, "grade": 1, "difficulty": 0, "slot": 0
+    }]);
+    staging["weekly"] = serde_json::json!({
+        "period": commit.view.period, "difficulty": 0, "any_required": 1000, "any_kills": 0,
+        "kills": [{"race": race.key(), "required": 25, "current": 0}],
+        "deliveries": [], "finished": false
+    });
+    commit.view.data = serde_json::from_value(staging).expect("staging Task Board body");
+    assert_eq!(commit.view.data.bounty.offers[0].rarity_bonus_raised_grade, None);
+    assert_eq!(projection::markers(&commit, Some((generation, races)), |_, _| true),
+        wire::full::Markers::default());
 }

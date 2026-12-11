@@ -19,11 +19,18 @@ fn run(name: &'static str) -> TestResult {
 }
 #[test]
 fn m49_energy_native_arrival_summons_once() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     run("m49-energy")
 }
 #[test]
 fn m49_energy_durable_fields_summon_once() -> TestResult {
     run("m49-energy-fields")
+}
+#[test]
+fn m49_energy_fields_committed_during_ground_read_summon_once() -> TestResult {
+    run("m49-energy-fields-race")
 }
 #[test]
 fn m49_missing_durable_energy_field_keeps_corpse_and_boss_absent() -> TestResult {

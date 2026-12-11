@@ -1,12 +1,16 @@
 # Character Authority services v2 (G-3)
 
-Status: **implemented against Platform PROPOSED revision 2 @a85b5da;
-activation pending**. This records the Game implementation and the resolved
-LCFA interpretation below; it does not activate services.
+Status: **implemented against Platform proposal revision 2 @01fe12b and
+accepted for testing, pre-production and staging; canonical merge and
+activation pending**. This records
+the Game producer-side contract and the resolved LCFA interpretation below;
+it does not activate services or authorize production.
 
 Owner implementation authorization: 2026-11-13. Source:
-[Platform proposal at the pinned revision](https://github.com/Oteryn/oteryn-platform/blob/a85b5da4de23f3e8633cfb25a2db1ad7f6133acd/docs/contracts/OTERYN_V2_CHARACTER_SERVICES_COMMAND_CONTRACT_PROPOSAL.md).
-The proposal's pending acceptance status is retained.
+[Platform proposal at the pinned revision](https://github.com/Oteryn/oteryn-platform/blob/01fe12b496672089d09e70936f2781f9dded0410/docs/contracts/OTERYN_V2_CHARACTER_SERVICES_COMMAND_CONTRACT_PROPOSAL.md).
+The proposal is accepted with notes for testing, pre-production and staging
+(owner 2026-11-28, as its status line records). Production requires a separate
+owner decision.
 
 ## Wire implementation
 
@@ -35,8 +39,10 @@ wire; 60 days must not be enforced as a wire invariant.
 The twelve §9 golden blocks are copied byte-for-byte, without a terminal
 newline, into `fixtures/character-services-v2/`. Nine are valid; three are
 intentionally invalid. Other canonical request/response examples are tested
-inline. V1 codecs and decisions are unchanged; their fixture assertions are
-not modified.
+inline. The binding cancellation/finalization examples are in
+`docs/contracts/fixtures/character-authority-commands-v2/`; all decimal u64
+values remain JSON strings and member order is canonical. V1 codecs and
+decisions are unchanged; their fixture assertions are not modified.
 
 ## Decisions and storage
 
@@ -48,6 +54,8 @@ separate delivery part. Full original intent and receipt bytes are immutable.
 The existing issuer-wide operation advisory lock serializes all receipt writers.
 
 `DELETION_GRACE_SECONDS` is 60 days; `RELEASED_NAME_HOLD_SECONDS` is 30 days.
+The fixture schedule is synthetic wire data chosen to exercise ordering and
+binding; it is not evidence of the runtime scheduler's 60-day deletion policy.
 The portfolio lock precedes the root/CharacterLease locks. Cancel and finalizer
 recheck the same durable deletion under those locks. Pending and deleted roots
 cannot acquire a fresh session or ordinary gameplay revision. Finalization
@@ -68,15 +76,175 @@ selected. Production clock assurance remains a deployment prerequisite.
 Refusals use the closed §5 codes. A same-comparison-key rename uses
 `CHAR_CMD_NAME_UNAVAILABLE`: the closed vocabulary has no separate no-op code.
 A mismatched deletion generation uses `CHAR_CMD_STALE_PRECONDITION`. A second
-schedule uses `CHAR_CMD_LIFECYCLE_CONFLICT`. Reserved sex/world commands are
-`CHAR_CMD_UNSUPPORTED` and cannot mutate state. Definite refusals store only
+schedule uses `CHAR_CMD_LIFECYCLE_CONFLICT`. A sex change requires a known, different current sex. Same-sex requests and
+legacy roots with no authenticated sex use `CHAR_CMD_SEX_CHANGE_NOT_ALLOWED`.
+The change preserves outfit selections and grants by key. Appearance resolves
+the selected outfit's look for the new sex when the character next logs in.
+Definite refusals store only
 REJECTED facts; dependencies and ambiguous database outcomes store no refusal.
-Exact replay publishes the original bytes; contradictory binding cannot overwrite it.
+Subject to the current process/incarnation and recovery fences, exact replay
+publishes the original bytes unless durable publication has been stopped for
+that receipt. A contradictory binding cannot overwrite it.
 
-Detailed bindings are retained while financial/restore resolution is unknown;
-no automatic premature GC is introduced. As required by §8, the configured
-backup retention/restore horizon must be pinned before activation. No production
-activation or certificate allocation is authorized.
+### Restore/cancel before finalization
+
+The `RestoreCharacter` service operation is represented on this wire by
+`CancelCharacterDeletion`. Game commits it only while the character is in
+`DELETION_PENDING`, trusted service time is strictly before the deletion's
+`deletion_effective_at`, `deletion_operation_id` matches the pending deletion generation,
+and `expected_character_revision` matches the current CharacterRevision. The
+same ownership, account-security, offline, process and recovery fences described
+above also apply.
+
+On success, Game atomically returns the character to `ACTIVE`, clears the
+pending deletion schedule from current state, advances CharacterRevision and
+the applicable projections, and stores a `COMMITTED` receipt with `CHAR_CMD_OK`
+in the same transaction; HTTP publication of that stored receipt follows later
+through the receipt route and its retry rules. The receipt retains the matched `deletion_operation_id` as the
+immutable audit binding.
+
+For a fresh decision, refusal precedence for a cancel, in the order Game decides
+(`crates/gameplay/durability/src/durability/character_services.rs`):
+
+1. after the process/incarnation and recovery fences, a receipt already stored
+   for this operation is handled as replay or binding conflict; a durable
+   publication stop returns conflict rather than publishing it
+   (`crates/gameplay/durability/src/durability/character_services.rs:87-105,203-226`);
+2. an operation already occupied by a v1, creation/bootstrap, Bazaar or account
+   deletion decision, or a command, operation-id or listed-revision binding
+   mismatch, is an
+   existing-operation conflict (`character_services.rs:227-248`);
+3. canonical JSON with a unique matching command, operation id, source revision
+   and command variant stores `CHAR_CMD_INTENT_INVALID` when its remaining
+   payload is invalid. Opaque, oversized, non-canonical or ambiguous input
+   remains non-terminal. A fully decoded intent checks the stored
+   `(variant, source_revision)` uniqueness and leaves a contradictory prior
+   pair non-terminal
+   (`character_services.rs:249-279`);
+4. intent time and account-closure checks produce `CHAR_CMD_INTENT_INVALID`,
+   `CHAR_CMD_INTENT_EXPIRED` or `CHAR_CMD_ACCOUNT_NOT_ELIGIBLE`;
+5. unknown account-security evidence is unavailable and stores no refusal;
+   refused security produces `CHAR_CMD_ACCOUNT_NOT_ELIGIBLE`;
+6. after allowed security, a missing root produces
+   `CHAR_CMD_CHARACTER_NOT_FOUND`, while a root owned by another account
+   produces `CHAR_CMD_OWNER_MISMATCH` (`character_services.rs:283-303`);
+7. only then, in `execute`, a finalized character produces
+   `CHAR_CMD_DELETION_WINDOW_CLOSED`, before any revision check;
+8. `expected_character_revision` mismatch: `CHAR_CMD_STALE_PRECONDITION`;
+9. a character that is not pending deletion: `CHAR_CMD_LIFECYCLE_CONFLICT`;
+10. the session and Store-reservation checks;
+11. `deletion_operation_id` mismatch: `CHAR_CMD_STALE_PRECONDITION`;
+12. trusted time at or after `deletion_effective_at`:
+   `CHAR_CMD_DELETION_WINDOW_CLOSED`.
+
+Thus an expired cancel against a finalized character is refused with
+`CHAR_CMD_INTENT_EXPIRED`, but unknown security and other unavailable
+dependencies do not enter `execute` or create a durable refusal.
+
+### Terminal finalization
+
+After the current process/incarnation and recovery fences, stored-receipt lookup
+precedes every fresh-decision check. When the same operation, command, listed
+source revision and exact intent has a stored receipt, Game returns that receipt
+byte-for-byte unless the
+durable publication-stop row applies; a stopped receipt or contradictory
+binding returns conflict (`crates/gameplay/durability/src/durability/character_services.rs:87-105,203-226`).
+
+Finalization is terminal. Once the pending deletion has finalized, no command
+can reactivate or otherwise mutate the character. `CancelCharacterDeletion`
+(restore) against a finalized character is refused with
+`CHAR_CMD_DELETION_WINDOW_CLOSED`, decided after the intent-level checks of the
+cancel precedence above and before the revision check, the same
+code a cancel receives when the deadline is reached or finalization wins a race
+(`crates/gameplay/durability/src/durability/character_services.rs`, `execute`).
+Every other enabled character service command is refused with
+`CHAR_CMD_LIFECYCLE_CONFLICT`, after the revision check. A command outside the
+activation allowlist is refused with `CHAR_CMD_UNSUPPORTED` only after canonical
+decoding and an exact command, operation-id and source-revision match to the
+listed key. The refusal claims the same variant/revision occupancy and uses the
+same account-scoped clock rollback check as an enabled command.
+
+Automatic finalization is not a command and has no command receipt: Game
+records a `FINALIZE` change without an operation id
+(`crates/gameplay/durability/src/durability/character_services.rs:133-166`) and emits a
+private `DELETED` tombstone on the services feed
+(`apps/game-server/migrations/2833_character_service_projection.sql:31-49`). LCFA
+omits the finalized character
+(`crates/gameplay/durability/src/durability/account_characters_projection.rs:32-47`);
+the private services feed keeps the tombstone.
+A refused cancel after finalization stores its REJECTED receipt like any other
+decision. Subject to the process/incarnation and recovery fences, that stored
+receipt is replayed byte-for-byte unless its durable publication stop applies.
+The refused
+post-finalization golden carries only the REJECTED prefix and suffix; this
+contract introduces no new result code.
+
+The fixtures in `docs/contracts/fixtures/character-authority-commands-v2/`
+are two alternative branches from the proposal's §9 schedule receipt
+(operation `...0001`, character revision 9), not one history: branch A is the
+cancel before the deadline (`cancel-before-finalization-*`); branch B skips
+that cancel, lets finalization run, and sends the late cancel
+(`post-finalization-*`). A successful cancel removes the schedule it
+references, so branch B cannot follow branch A.
+
+## Standard World transfer
+
+The existing `TransferCharacterWorld` intent requests standard transfer. The
+session and portfolio fences cover the source World and revision check, the
+eligibility decision, the root and progression revision advance, the offline
+admission guard rebind, both projections, and the immutable receipt. The
+committed change's timestamp begins a six-calendar-month cooldown in UTC.
+Recovery verifies World continuity from the original creation World through
+each immutable transfer to the current root. Creation audit bytes retain the
+original World.
+The destination must have a ready channel with a current assignment and a
+published PvP policy. Retro Open and Retro Hardcore follow their respective
+Open and Hardcore transfer rules. Optional and the Open types accept both
+transfer directions by owner decision. Only the Hardcore types can send
+characters to a Hardcore type.
+[TibiaWiki Character World Transfer](https://www.tibiawiki.com.br/wiki/Character_World_Transfer)
+World-bound item custody and unresolved source obligations defer eligibility
+until their owners provide a safe disposition. Payment and express transfer
+remain Platform concerns.
+
+A pending Store character-service reservation requires its original World for
+recovery. The shared eligibility check also covers forced admin World
+placement. Game returns `ADM_PRECONDITION_FAILED` if a pending reservation
+exists at preview or commit, preserving the reservation and source World.
+
+## Commands outside this activation slice
+
+`ChangeCharacterSex` remains unsupported and flag-off. Its presence in the
+closed v2 vocabulary and its validation/refusal shape do not authorize serving
+or enabling sex changes.
+
+The shared v2 consumer switch (`OTERYN_CHARACTER_COMMANDS_V2_ENABLED` /
+`platform.services_v2_enabled`) dispatches the closed v2 vocabulary, but fresh
+execution is always limited by the durability allowlist to
+`ScheduleCharacterDeletion` and `CancelCharacterDeletion`.
+In generation 1, `RenameCharacter`, `ChangeCharacterSex` and
+`TransferCharacterWorld` receive
+`CHAR_CMD_UNSUPPORTED`. Before that gate, Game first returns conflict for a
+readable command or operation-id contradiction or an operation id occupied by
+another command profile. An existing receipt replays only when its command and
+intent bytes match exactly and no applicable durable publication stop exists.
+
+Fresh portal rename requires a trusted ADM5 purchase binding and qualified
+commerce integration. The current v2 rename intent carries no purchase
+binding or paid/free distinction. The in-game Store continues fulfilling
+its bound purchases through the existing Store delivery flow.
+
+[#3882](https://github.com/Oteryn/Oteryn-Game/pull/3882) landed the unbound
+portal rename refusal and the admin World placement hold guard. Fresh
+portal rename receives `CHAR_CMD_UNSUPPORTED` until a trusted ADM5 purchase
+binding exists. Retained rename receipts still replay under the existing
+receipt rules. See [rename v1](OTERYN_GAME_CHARACTER_RENAME_V1.md#reuse-the-adm5-reservation-and-name-namespace).
+
+`TransferCharacterWorld` keeps the Game behaviour recorded under *Standard
+World transfer* above, but its activation is a follow-up tracked by
+Oteryn/Oteryn-Platform#320 only. It is outside G-3 and is not enabled or
+authorized by this contract lock; payment, express transfer and rollout
+require their own accepted contract and authority.
 
 ## Consumer and configuration
 
@@ -100,7 +268,9 @@ profile before attempting a mutation. The shared 40-operation issuance backlog
 and 256 pending ceiling remain obligations of the one Platform issuer, not two
 separate version-specific issuance capacities. Game issues no operations and
 uses one serialized consumer/deciding writer; reading a key never authorizes it.
-Receipts refused with 404/409 remain durable and automatic publication stops.
+Receipts refused with 404/409 remain durable. Automatic publication stops
+only after the receipt stop commits. A stop write failure leaves the key
+retryable.
 
 ## Companion delivery and resync
 
@@ -147,6 +317,18 @@ bound to immutable receipt bytes and recovery generation, including restart.
 
 ## Conservative readings and activation prerequisites
 
+The activation rule and replay conditions are defined under *Commands outside
+this activation slice* above and apply in every environment.
+
+From recovery generation 2 onward, the Character Services consumer replays
+surviving receipts under their existing publication fences. A command without
+a retained receipt defers before mutation or receipt creation, including an
+expired intent.
+The v2 intent cannot prove freshness after restore, so keep issuance off
+in a restored scope until the peers qualify such proof. This command fence
+leaves automatic finalization of retained schedules and projection drain
+available.
+
 The proposal says, verbatim:
 
 > backoff on 429/503 at most 10 s
@@ -170,7 +352,9 @@ An absent initialized progression baseline therefore keeps a service pending;
 this path does not fabricate gameplay initialization metadata or an admitted
 session to obtain it. Existing gameplay initialization must establish that
 owning dependency first. Same-key contradictory heads remain conflicts even
-when another malformed member prevents full decoding.
+when another malformed member prevents full decoding. In generation 1, a
+canonical, unique and matching identity with an invalid payload is attributable
+and settles deterministically as `CHAR_CMD_INTENT_INVALID`.
 
 For retention the proposal says:
 
@@ -183,11 +367,11 @@ horizon must also be pinned before activation, as §8/Q7 require. Legal erasure
 or a paused grace window requires operator recovery review. No deployment,
 production enablement, PKI allocation or joint Platform E2E is implied.
 
-## Resolved interpretation, pending Platform wording confirmation
+## Resolved interpretation, confirmed by the pinned proposal
 
 The proposal §6 says, verbatim:
 
-> service changes must not advance LCFA v1 revisions
+> A change to service-state facts only (deletion operation id and times, sex, `character_revision`) must not advance LCFA v1 revisions.
 
 The accepted Game LCFA contract §5 says, verbatim:
 
@@ -210,8 +394,11 @@ outbox path. Rename advances both feeds; schedule/cancel/finalize change LCFA
 availability or membership and also advance both. Services revisions remain an
 independent per-account namespace under the shared epoch. Receipt
 `projection_revision` always means the services revision. Each feed has its own
-acknowledgement. A services-only change queues only services work. Platform is
-asked to confirm this wording; implementation does not wait for confirmation.
+acknowledgement. A services-only change queues only services work. The pinned
+proposal revision 2 confirms this rule (its revision-2 changes and Q1 answer,
+and §6 `projection_epoch`/`projection_revision`): service-only changes leave
+LCFA unchanged; a change to an LCFA-listed field or to membership advances
+both feeds in one Character Authority transaction.
 
 ## Projection isolation and conservative lifecycle handling
 
@@ -221,10 +408,14 @@ progression writes cannot fail on service clock unavailability or a backward
 clock step. Initial migration and epoch changes queue bounded resync work;
 they do not synchronously walk all roots. JSONB is internal facts storage:
 the publisher reconstructs the specified member order through the production
-canonical codec before sending any bytes. A Bazaar-locked lifecycle has no
-matching lifecycle in this proposal; its scope remains unavailable rather
-than advertising ACTIVE. A later eligible root change queues replacement work;
-publication quarantine still requires an approved epoch/resync repair.
+canonical codec before sending any bytes. Capture represents Bazaar custody
+(root lifecycle 2) with an internal sentinel. The publisher emits the
+existing `REMOVED_FROM_ACCOUNT` shape for that private service subject, with
+null sex and deletion facts. It suppresses service eligibility while Bazaar
+holds the character and conveys no ownership transfer. Acknowledgement
+releases that revision's delivery hold on the watermark. A newer eligible
+snapshot can restore service eligibility. Previously quarantined delivery
+still requires an approved epoch/resync repair.
 
 
 ## Review repairs
@@ -233,9 +424,17 @@ Terminal lifecycle-4 roots remain immutable history but do not occupy portfolio
 slots or enter a new CloseAccount manifest. The existing account-wide closure
 fence still covers their account; lifecycle 4 independently denies admission.
 Bazaar capacity uses the same live-root view. Receipt replay checks the original
-binding, process and recovery fences before any account-security refresh.
-Oversized reads reuse v1's bounded oversized-command binding and store a terminal
-invalid-intent receipt; a corrected intent cannot reuse that operation.
+command, operation id, listed revision and intent-byte binding, process and
+recovery fences before any account-security refresh. An oversized, non-JSON,
+non-canonical, ambiguous or listed-key contradictory intent returns conflict
+without execution or a terminal receipt; historical command-only oversized
+markers are never replay bindings. Canonical JSON with a unique matching
+identity but an invalid payload receives terminal `CHAR_CMD_INTENT_INVALID`.
+Exact stored-receipt replay remains byte-bound and precedes fresh eligibility
+checks only after the listed revision matches. A disabled command receives
+`CHAR_CMD_UNSUPPORTED` only for a canonical matching intent. A pending page
+containing two operations for one command variant and source revision is
+rejected as a whole before either operation is decided.
 
 Resync rereads ownership under the portfolio and root locks and preserves
 same-epoch quarantine. Phase one pages by the existing CharacterId primary key,

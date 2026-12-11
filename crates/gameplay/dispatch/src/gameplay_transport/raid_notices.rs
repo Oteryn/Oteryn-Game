@@ -3,16 +3,20 @@
 //! one atomic publication to the currently connected recipient snapshot.
 use super::{
     ComposedFreshAdmission,
+    capabilities::SelectedCapabilities,
     connection::{AdmittedSession, FreshAdmissionAuthority},
 };
 use crate::durability::DurabilityError;
 use crate::durability::raid_runner::{CommittedRaidAction, CommittedRaidStep, RaidStepIdentity};
-use crate::foundation::GameSessionId;
+use crate::foundation::{
+    ChannelRuntimeV1, GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration,
+};
 use crate::map::boot::BundleCollisionIndexExt;
 use oteryn_gameplay_encounter_rules::raid::{MAX_ANNOUNCEMENTS, MAX_CANDIDATES};
 use oteryn_protocol_oteryn::zones_nologout::{
-    CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage, ServerMessageCategory, ServerNotification,
-    encode_server_message,
+    CAPABILITY_BOSS_DEFEATED_V1, CAPABILITY_LEADER_MONSTER_KILLED_V1,
+    CAPABILITY_SERVER_MESSAGE_CATEGORY_V1, CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage,
+    ServerMessageCategory, ServerNotification, encode_server_message,
 };
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -29,6 +33,9 @@ struct Recipient {
     connection_root: ConnectionRoot,
     boss_defeats: bool,
     categorized: bool,
+    raid_subscribed: bool,
+    delivered_raid_revisions: VecDeque<u64>,
+    leader_monster_killed: bool,
     soulpit_completion: Option<[u8; 16]>,
     queue: VecDeque<Arc<ServerNotification>>,
 }
@@ -38,6 +45,16 @@ struct NoticeState {
     recipients: HashMap<GameSessionId, Recipient>,
     published: BTreeMap<NoticeKey, Arc<ServerNotification>>,
     staff_published: HashMap<String, (Option<GameSessionId>, Arc<ServerNotification>)>,
+}
+
+impl NoticeState {
+    fn current_recipient(&mut self, admitted: AdmittedSession) -> Option<&mut Recipient> {
+        self.recipients
+            .get_mut(&admitted.game_session_id)
+            .filter(|recipient| {
+                recipient.connection_generation == admitted.continuity.connection_generation
+            })
+    }
 }
 
 #[derive(Default)]
@@ -59,15 +76,14 @@ impl ServerMessageHub {
 
     #[cfg(test)]
     pub(super) fn join(&self, session: GameSessionId, connection_generation: u64) -> bool {
-        self.join_selected(session, connection_generation, false, false)
+        self.join_selected(session, connection_generation, &SelectedCapabilities::NONE)
     }
 
     pub(super) fn join_selected(
         &self,
         session: GameSessionId,
         connection_generation: u64,
-        boss_defeats: bool,
-        categorized: bool,
+        selected: &SelectedCapabilities,
     ) -> bool {
         if connection_generation == 0 {
             return false;
@@ -99,13 +115,61 @@ impl ServerMessageHub {
             Recipient {
                 connection_generation,
                 connection_root,
-                boss_defeats,
-                categorized,
+                boss_defeats: selected.contains(CAPABILITY_BOSS_DEFEATED_V1),
+                categorized: selected.contains(CAPABILITY_SERVER_MESSAGE_CATEGORY_V1),
+                raid_subscribed: true,
+                delivered_raid_revisions: VecDeque::new(),
+                leader_monster_killed: selected.contains(CAPABILITY_LEADER_MONSTER_KILLED_V1),
                 soulpit_completion: None,
                 queue: VecDeque::new(),
             },
         );
         true
+    }
+
+    pub(super) fn set_raid_subscription(
+        &self,
+        admitted: AdmittedSession,
+        subscribed: bool,
+    ) -> Option<bool> {
+        let mut state = self.state.lock().ok()?;
+        let recipient = state.current_recipient(admitted)?;
+        recipient.raid_subscribed = subscribed;
+        if !subscribed {
+            recipient
+                .queue
+                .retain(|notice| notice.category != ServerMessageCategory::Raid);
+        }
+        Some(subscribed)
+    }
+
+    pub(super) fn record_delivered_raid_notice(&self, admitted: AdmittedSession) {
+        if let Ok(mut state) = self.state.lock()
+            && let Some(recipient) = state.current_recipient(admitted)
+        {
+            let revisions = &mut recipient.delivered_raid_revisions;
+            if revisions.len() == MAX_ANNOUNCEMENTS {
+                revisions.pop_front();
+            }
+            revisions.push_back(admitted.continuity.server_message_revision);
+        }
+    }
+
+    pub(super) fn acknowledge_delivered_raid_notice(
+        &self,
+        admitted: AdmittedSession,
+        revision: Option<u64>,
+    ) -> Option<bool> {
+        let mut state = self.state.lock().ok()?;
+        let revisions = &mut state.current_recipient(admitted)?.delivered_raid_revisions;
+        let known = revision
+            .and_then(|revision| {
+                revisions
+                    .iter()
+                    .position(|&delivered| delivered == revision)
+            })
+            .and_then(|index| revisions.remove(index));
+        Some(known.is_some())
     }
 
     /// The one physical connection guard retains its original identity across
@@ -124,6 +188,32 @@ impl ServerMessageHub {
     /// A source callback's personal notice uses the currently joined native
     /// session, without a broadcast identity or a durable gameplay grant.
     pub(super) fn send_current(&self, session: GameSessionId, message: ServerMessage) -> bool {
+        self.send_personal(session, None, message)
+    }
+
+    pub(super) fn send_leader_monster_killed(
+        &self,
+        session: GameSessionId,
+        generation: u64,
+        creature: &str,
+        charm_points: u32,
+    ) {
+        self.send_personal(
+            session,
+            Some(generation),
+            ServerMessage::LeaderMonsterKilled {
+                creature: creature.to_owned(),
+                charm_points,
+            },
+        );
+    }
+
+    fn send_personal(
+        &self,
+        session: GameSessionId,
+        generation: Option<u64>,
+        message: ServerMessage,
+    ) -> bool {
         if encode_server_message(&message).is_err() {
             return false;
         }
@@ -133,9 +223,15 @@ impl ServerMessageHub {
         let Some(recipient) = state.recipients.get_mut(&session) else {
             return false;
         };
-        if recipient.queue.len() >= MAX_ANNOUNCEMENTS
-            || (matches!(message, ServerMessage::BossDefeated(_)) && !recipient.boss_defeats)
-        {
+        let selected = match &message {
+            ServerMessage::BossDefeated(_) => recipient.boss_defeats,
+            ServerMessage::LeaderMonsterKilled { .. } => {
+                recipient.leader_monster_killed
+                    && generation == Some(recipient.connection_generation)
+            }
+            _ => true,
+        };
+        if !selected || recipient.queue.len() >= MAX_ANNOUNCEMENTS {
             return false;
         }
         recipient.queue.push_back(Arc::new(message.into()));
@@ -273,16 +369,19 @@ impl ServerMessageHub {
             };
         }
         if state.published.len() >= MAX_RECEIPTS
-            || state
-                .recipients
-                .values()
-                .any(|recipient| recipient.queue.len() >= MAX_ANNOUNCEMENTS)
+            || state.recipients.values().any(|recipient| {
+                recipient.raid_subscribed && recipient.queue.len() >= MAX_ANNOUNCEMENTS
+            })
         {
             return Err(());
         }
         let message = Arc::new(message);
-        for recipient in state.recipients.values_mut() {
-            recipient.queue.push_back(message.clone());
+        for recipient in state
+            .recipients
+            .values_mut()
+            .filter(|recipient| recipient.raid_subscribed)
+        {
+            recipient.queue.push_back(Arc::clone(&message));
         }
         state.published.insert(key, message);
         drop(state);
@@ -413,6 +512,41 @@ impl ServerMessageHub {
     }
 }
 
+/// Local outcomes at the Channel notification boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelBroadcastRefusal {
+    Busy,
+    StaleScope,
+    PublicationRefused,
+}
+
+fn enqueue_channel_broadcast(
+    runtime: &ChannelRuntimeV1,
+    hub: &ServerMessageHub,
+    scope: RuntimeScopeRefV1,
+    generation: ScopeOwnershipGeneration,
+    publication_id: [u8; 16],
+    text: &str,
+) -> Result<(), ChannelBroadcastRefusal> {
+    let binding = runtime.binding();
+    if scope.channel_id().is_none()
+        || binding.runtime_scope() != scope
+        || binding.scope_generation() != generation
+        || runtime.owner_fence().is_err()
+    {
+        return Err(ChannelBroadcastRefusal::StaleScope);
+    }
+
+    // Both ADM wrappers share this publication namespace. In-game staff
+    // operation IDs retain their existing namespace and receipt lifecycle.
+    let key = format!(
+        "node-broadcast:{:032x}",
+        u128::from_be_bytes(publication_id)
+    );
+    hub.staff_publish(&key, None, text)
+        .map_err(|()| ChannelBroadcastRefusal::PublicationRefused)
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn acknowledge_raid_notice(&self, identity: RaidStepIdentity) -> Result<(), ()> {
         if identity.channel != self.channel_id {
@@ -428,11 +562,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.states.server_messages.acknowledge_end(identity)
     }
 
+    /// Enqueue to this live Channel while the caller holds its durable effect
+    /// fence. Never wait for the runtime under the caller's transaction.
+    pub fn enqueue_channel_broadcast(
+        &self,
+        scope: RuntimeScopeRefV1,
+        generation: ScopeOwnershipGeneration,
+        publication_id: [u8; 16],
+        text: &str,
+    ) -> Result<(), ChannelBroadcastRefusal> {
+        let runtime = self
+            .runtime
+            .try_lock()
+            .map_err(|_| ChannelBroadcastRefusal::Busy)?;
+        enqueue_channel_broadcast(
+            &runtime,
+            &self.states.server_messages,
+            scope,
+            generation,
+            publication_id,
+            text,
+        )
+    }
+
     pub(super) async fn broadcast_raid_notice(&self, step: &CommittedRaidStep) -> Result<(), ()> {
         let CommittedRaidAction::Announcement { text, advance } = &step.action else {
             return Err(());
         };
-        let permit = self.spell_lane_permit().await.ok_or(())?;
+        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let runtime = self.runtime.lock().await;
         runtime.owner_fence().map_err(|_| ())?;
         let binding = runtime.binding();
@@ -454,7 +611,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             ServerMessage::Warning(text.clone())
         };
-        let pass = self.root.try_issue_semantic_pass().map_err(|_| ())?;
+        let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                Err(())
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                Err(())
+            }
+        })?;
         let mut context = (self, &*runtime, &permit, step, &message);
         pass.run_with_context(&mut context, move |holder, deadline, context| {
             Box::pin(async move {
@@ -537,6 +704,6 @@ impl<A: FreshAdmissionAuthority> Drop for ServerMessageConnection<'_, A> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "raid_notices_tests.rs"]
 mod tests;

@@ -11,6 +11,8 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (17, &[11, 12, 740], &[10]),
         // WU26 retires picker commands 6122/6123; their numbers remain reserved.
         (182, &[354, 355, 738, 6124, 6125], &[]),
+        // B09 Daily Reward access adds remote claim, remote query, and reset details.
+        (580, &[6321, 6322, 6323], &[]),
         (49, &[56, 57, 6129], &[]),
         (51, &[60, 61], &[]),
         // P-C06 routes existing timed-item, cyclopedia-map and party-skull queries/intents.
@@ -27,22 +29,19 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (59, &[76, 77], &[]),
         (86, &[102], &[51]),
         (99, &[115], &[]),
-        // P-C01 already routes charm progression and expert fight modes on this base.
-        (67, &[84], &[]),
-        (87, &[103], &[52]),
         (60, &[78], &[26]),
         (62, &[79], &[27]),
+        // Capability 588 changes the catalogue payload on the existing Market route.
         (63, &[80, 6126, 6128], &[28]),
         (64, &[81], &[]),
-        // P-C01 already enables charm progression and PvP expert; preserve that exact table.
-        (67, &[84], &[]),
-        (87, &[103], &[52]),
         (68, &[85], &[]),
         (72, &[89, 6120], &[]),
         (75, &[], &[40]),
+        // B13: Player Report retains its legacy submission command.
         (76, &[93], &[]),
         (81, &[97], &[]),
         (82, &[98], &[]),
+        (93, &[109], &[]),
         // P-C03 routes the existing character-info and raid-schedule commands.
         (97, &[113], &[]),
         (149, &[171, 172, 173], &[]),
@@ -57,9 +56,10 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         // P-C05 exposes the existing 117 routes (133, 169, 178-180, 340, 491); no table change.
         // C49: the boss status panel uses the registry-owned capability 117 route.
         (117, &[133, 169, 178, 179, 180, 340, 491, 710], &[99]),
-        (140, &[160], &[]),
         (165, &[220], &[]),
         (16, &[22], &[16]),
+        // B06: native quest mission tracking uses command 6318.
+        (577, &[6318], &[]),
         (18, &[], &[17]),
         (19, &[], &[18]),
         (23, &[], &[19, 20]),
@@ -77,6 +77,10 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (8, &[], &[13]),
         (9, &[14], &[]),
         (10, &[734, 735], &[15]),
+        // B21 Analyser: shared party intervals, party valuation and NPC mean buy prices.
+        (597, &[6357, 6358], &[]),
+        (598, &[6359], &[]),
+        (599, &[6360], &[]),
         // C12 enables the existing world-interaction and item-look command routes.
         (11, &[15, 31], &[]),
         (28, &[30], &[]),
@@ -94,6 +98,10 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (497, &[6240], &[]),
         (512, &[6247, 6248, 6251], &[]),
         (513, &[], &[]),
+        // B22: player status and actor live-state queries use their gated routes.
+        (600, &[6363], &[]),
+        (604, &[6369, 6370], &[]),
+        (605, &[6371, 6372], &[]),
         (500, &[6241], &[]),
         (502, &[6242], &[]),
         (150, &[174, 175, 176, 739], &[]),
@@ -129,11 +137,15 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (463, &[6147], &[]),
         (470, &[], &[]),
         (474, &[6172, 6174], &[]),
+        // B07: Task Board daily bounty token claim.
+        (578, &[6319], &[]),
         (449, &[733], &[]),
         (207, &[402], &[]),
         (445, &[730], &[]),
         (446, &[], &[]),
         (447, &[731], &[]),
+        // B10: imbuement shrine protection and affordability.
+        (582, &[6327, 6328], &[]),
         // CL25J: native feature adapters now use these existing gated wire routes.
         (151, &[177], &[]),
         (152, &[181, 668, 6116], &[]),
@@ -144,6 +156,7 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (199, &[387, 388], &[]),
         (504, &[6243], &[]),
         (224, &[428, 429, 430], &[]),
+        // Advertised 225 still sends command 431 through the gated feature route.
         (225, &[431], &[]),
         (230, &[440], &[]),
         (233, &[447], &[]),
@@ -156,9 +169,160 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (87, &[103], &[52]),
         (507, &[6244, 6245], &[]),
         (511, &[6246], &[]),
+        // B27: native Animus Mastery and Bestiary XP queries.
+        (613, &[6388, 6389], &[]),
+        // B20: Item inscription attribution.
+        (596, &[6356], &[]),
+        // B14: Store Home and Character Name Change syntax validation.
+        (586, &[6335, 6336], &[]),
+        (587, &[6337], &[]),
+        // B13: named rule violations and report conversation requests.
+        (585, &[6333, 6334], &[]),
+        // Character Reports: blessing holdings, death reports, and combat occurrences.
+        (584, &[6330, 6331], &[]),
+        (595, &[6352, 6354], &[]),
+        (579, &[6324, 6325], &[]),
+        // B11: Highscores BattlEye catalogue (command 6329).
+        (583, &[6329], &[]),
+        // B04: house guild ACL and auction ordering use their gated command routes.
+        (515, &[6252], &[]),
+        (614, &[6390], &[]),
+        (591, &[6345], &[]),
+        (601, &[6364], &[]),
+        (602, &[6365], &[]),
+        // Raid warnings extend command 72 with a separately gated selector.
+        (626, &[], &[]),
+        (631, &[], &[]),
+        // B03: Container Pages uses the gated seek command.
+        (606, &[6375], &[]),
+        (607, &[6376, 6377], &[]),
+        (
+            forge_world_open::CAPABILITY_FORGE_WORLD_OPEN_V1,
+            &[forge_world_open::COMMAND_TYPE_FORGE_WORLD_OPEN],
+            &[],
+        ),
+        (693, &[6466], &[]),
+        (694, &[6467], &[]),
+        (733, &[6475], &[]),
+        (737, &[], &[]),
+        (736, &[6476], &[]),
+        (738, &[6478], &[]),
     ];
     let expected: std::collections::BTreeSet<_> = expected.iter().copied().collect();
     let derived: std::collections::BTreeSet<_> = gated_routes().collect();
     assert_eq!(derived, expected);
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn native_session_negotiates_vip_unavailable_detail() -> Result<(), BoxError> {
+    use vip::{CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1, CAPABILITY_VIP_V1, COMMAND_TYPE_VIP_QUERY};
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            block_on(async {
+                let (client, mut server) = tokio::io::duplex(64 * 1024);
+                let selected = [CAPABILITY_VIP_V1, CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1];
+                let (kind, request) = vip::encode_request(&vip::Request {
+                    operation: vip::Operation::Query,
+                    number: 0,
+                    text: String::new(),
+                    icon: 0,
+                    notify: false,
+                    groups: Vec::new(),
+                })
+                .map_err(|_| "encode VIP query")?;
+                let peer = tokio::spawn(async move {
+                    join_peer(&mut server, CLIENT_SUPPORTED_CAPABILITIES, &selected, &[]).await?;
+                    let frame = read_frame(&mut server).await?;
+                    let command = decode_wire_envelope(&frame)?.client_command(1)?;
+                    assert_eq!(command.command_type, COMMAND_TYPE_VIP_QUERY);
+                    let detail = vip::encode_result(9, 0, 0, 0, r#"{"reason":"holder_unavailable"}"#)
+                        .map_err(|_| "encode VIP detail")?;
+                    write_frame(
+                        &mut server,
+                        &encode_command_result(
+                            1, 41, command.command_id, CommandStatus::Accepted, &detail,
+                        )?,
+                    )
+                    .await?;
+                    Ok::<(), BoxError>(())
+                });
+                let mut session =
+                    Session::admit(client, admission_with(CLIENT_SUPPORTED_CAPABILITIES)?).await?;
+                assert!(session.is_selected(CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1));
+                let result = session.gated_command(CAPABILITY_VIP_V1, kind, &request).await?;
+                let reply = vip::decode_result(&result.payload).map_err(|_| "decode VIP detail")?;
+                assert_eq!(reply.code, 9);
+                assert_eq!(reply.view, r#"{"reason":"holder_unavailable"}"#);
+                peer.await??;
+                Ok(())
+            })?
+        })?
+        .join()
+        .map_err(|_| "VIP detail session test panicked")?
+}
+
+#[cfg(test)]
+#[test]
+fn native_session_negotiates_character_info_refusal() -> Result<(), BoxError> {
+    use property_services::character_info::{
+        CAPABILITY_CHARACTER_INFO_REFUSAL_V1, CAPABILITY_CHARACTER_INFO_V1,
+        COMMAND_TYPE_CHARACTER_INFO, CharacterInfoOperation, CharacterInfoRefusal, PageRequest,
+        encode_operation,
+    };
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            block_on(async {
+                let (client, mut server) = tokio::io::duplex(64 * 1024);
+                let selected = [
+                    CAPABILITY_CHARACTER_INFO_V1,
+                    CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
+                ];
+                let peer = tokio::spawn(async move {
+                    join_peer(&mut server, CLIENT_SUPPORTED_CAPABILITIES, &selected, &[]).await?;
+                    let frame = read_frame(&mut server).await?;
+                    let command = decode_wire_envelope(&frame)?.client_command(1)?;
+                    assert_eq!(command.command_type, COMMAND_TYPE_CHARACTER_INFO);
+                    write_frame(
+                        &mut server,
+                        &encode_command_result(
+                            1,
+                            41,
+                            command.command_id,
+                            CommandStatus::Rejected,
+                            &[CharacterInfoRefusal::AuthorizationDenied as u8],
+                        )?,
+                    )
+                    .await?;
+                    Ok::<(), BoxError>(())
+                });
+                let mut session =
+                    Session::admit(client, admission_with(CLIENT_SUPPORTED_CAPABILITIES)?).await?;
+                assert!(session.is_selected(CAPABILITY_CHARACTER_INFO_REFUSAL_V1));
+                let payload = encode_operation(CharacterInfoOperation::QueryVisible {
+                    character: uuid_v7(4),
+                    page: PageRequest {
+                        offset: 0,
+                        limit: 1,
+                    },
+                });
+                let result = session
+                    .gated_command(CAPABILITY_CHARACTER_INFO_V1, COMMAND_TYPE_CHARACTER_INFO, &payload)
+                    .await?;
+                assert_eq!(result.status, CommandStatus::Rejected);
+                assert_eq!(
+                    result.payload,
+                    [CharacterInfoRefusal::AuthorizationDenied as u8]
+                );
+                peer.await??;
+                Ok(())
+            })?
+        })?
+        .join()
+        .map_err(|_| "Character Info refusal session test panicked")?
 }

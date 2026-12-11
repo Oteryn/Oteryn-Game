@@ -5,11 +5,42 @@ use oteryn_client_runtime::quest_log::{
 };
 use oteryn_session::GatedSnapshot;
 
+#[path = "journeys.rs"]
+mod journeys;
+
 #[path = "list_options.rs"]
 mod list_options;
 
 #[path = "snapshot.rs"]
 mod snapshot;
+
+#[test]
+fn completion_before_delayed_progress_keeps_quest_final_and_notices_once() {
+    // audit row L13-319
+    use oteryn_client_runtime::quest_log::{QuestLine, QuestMission};
+    let (link, _commands, outbox) = play_channel();
+    let log = |completed, text: &str| QuestLog { map_marks: vec![], view: Some(QuestLogView::Line(QuestLine {
+        quest_index: 7, completed,
+        missions: vec![QuestMission { mission_index: 1, name: "Trial".into(), text: text.into(), done: completed }],
+    })), tracked: vec![] };
+    {
+        let mut mailbox = mailbox::lock(&outbox.0);
+        mailbox.quest.state.selected = true;
+        mailbox.quest.state.revision = Some(0);
+        mailbox.quest.state.log = log(false, "started");
+        mailbox.quest.state.list = vec![QuestListEntry { quest_index: 7, completed: false }];
+        mailbox.quest.tracker.auto_add = true;
+    }
+    outbox.push(vec![SessionEvent::QuestLog(AppliedDelta { server_sequence: 2, base_revision: 0,
+        new_revision: 2, value: log(true, "complete") })]);
+    outbox.push(vec![SessionEvent::QuestLog(AppliedDelta { server_sequence: 1, base_revision: 0,
+        new_revision: 1, value: log(false, "halfway") })]);
+    let panel = link.quest_panel();
+    assert_eq!(panel.state.revision, Some(2));
+    assert!(matches!(&panel.state.log.view, Some(QuestLogView::Line(line)) if line.completed && line.missions[0].text == "complete"));
+    #[cfg(bevy_shell)]
+    assert_eq!(mailbox::lock(&outbox.0).achievement_banners.len(), 1);
+}
 
 #[test]
 fn tracker_read_only_reply_preserves_the_current_quest_and_revision() -> Result<(), String> {
@@ -204,3 +235,48 @@ mod tracker_filters;
 
 #[path = "../native.rs"]
 mod native_projection;
+
+#[test]
+fn empty_mission_tracking_refusal_does_not_imply_a_tracker_limit() {
+    use oteryn_client_runtime::quest_log::{MAX_FREE_TRACKED_MISSIONS, QuestLine, QuestMission};
+    let (link, mut commands, outbox) = play_channel();
+    let mission = |mission_index| QuestMission {
+        mission_index,
+        name: format!("Mission {mission_index}"),
+        text: "Objective".into(),
+        done: false,
+    };
+    let new_mission = MAX_FREE_TRACKED_MISSIONS as u32 + 1;
+    let tracked = QuestLine {
+        quest_index: 1,
+        completed: false,
+        missions: (1..new_mission).map(mission).collect(),
+    };
+    {
+        let mut mailbox = mailbox::lock(&outbox.0);
+        let panel = &mut mailbox.quest;
+        panel.state.selected = true;
+        panel.state.mission_tracking = true;
+        panel.state.log.tracked.push(tracked.clone());
+        panel.state.log.view = Some(QuestLogView::Line(QuestLine {
+            quest_index: 1,
+            completed: false,
+            missions: vec![mission(new_mission)],
+        }));
+        panel.mission = Some(new_mission);
+    }
+
+    assert!(link.quest_toggle_tracking());
+    assert!(matches!(commands.try_recv(), Ok(PlayCommand::QuestLog(_))));
+    outbox.quest_result(&oteryn_session::GatedCommandResult {
+        command_id: 1,
+        status: oteryn_client_runtime::CommandStatus::Rejected,
+        server_sequence: 1,
+        payload: Vec::new(),
+    });
+    let panel = link.quest_panel();
+    assert_eq!(panel.state.log.tracked, [tracked]);
+    assert!(panel.pending_missions.is_none());
+    assert!(oteryn_client_ui::quest_log::panel_text(&panel)
+        .contains("Quest request refused; refresh the list"));
+}

@@ -1,0 +1,23 @@
+{
+  "recipes": [
+    {
+      "wiki_title": "Radiant Expedition",
+      "stages": [
+        {
+          "key": "briefing",
+          "kind": "talk",
+          "targets": [
+            "Arden Cole"
+          ]
+        },
+        {
+          "key": "return",
+          "kind": "talk",
+          "targets": [
+            "Mira Sedge"
+          ]
+        }
+      ]
+    }
+  ]
+}

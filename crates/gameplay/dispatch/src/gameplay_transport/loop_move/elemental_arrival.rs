@@ -39,7 +39,7 @@ pub(super) fn corpse_facts(
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[cfg(test)]
     pub(in crate::gameplay_transport) async fn drain_elemental_altar_bosses(&self) {
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         self.realize_elemental_altar_bosses(&permit).await;
@@ -53,7 +53,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let index = self.background_start("source-altar-realizations", rules.len());
         self.background_unit("source-altar-realizations", index + 1, async {
-            let Some(permit) = self.spell_lane_permit().await else {
+            let Some(permit) = self.optional_spell_lane_permit().await else {
                 return;
             };
             self.realize_elemental_altar_bosses_selected(&permit, Some(rules[index].key))
@@ -348,7 +348,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             CommandId::new(command.command_id).ok()?,
         );
         let map = self.bundle_map()?;
-        let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let weights = NativeItemWeights(native).for_admission(self);
         let corpse = match self
             .root
             .item_loop_elemental_corpse(
@@ -550,7 +550,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod arrival_frame_tests {
     use super::*;
     use crate::durability::item_loop_move::LoopGroundItem;

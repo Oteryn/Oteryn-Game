@@ -3,7 +3,7 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{
     ChannelId, MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements,
 };
-use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
+use crate::gameplay_transport::connection::{AdmittedSession, FreshAdmissionAuthority, UseCommand};
 use crate::gameplay_transport::npc_command::NpcTalkOutcome;
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
@@ -86,6 +86,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
 pub(super) struct Bank {
     pub(super) runtime: tokio::sync::Mutex<ChannelRuntimeV1>,
     actor: ExactActorRef,
+    admitted: AdmittedSession,
     naji: EntityRef,
     suzy: EntityRef,
     origin: MovementLocalPosition,
@@ -95,7 +96,7 @@ impl Bank {
     pub(super) fn new(
         scope: RuntimeScopeRefV1,
         pin: ChannelContentPin,
-        session: GameSessionId,
+        mut admitted: AdmittedSession,
         origin: MovementLocalPosition,
     ) -> TestResult<Self> {
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(
@@ -110,8 +111,11 @@ impl Bank {
             pin,
         )
         .map_err(debug)?;
-        let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let reservation = runtime
+            .reserve_fresh_session(admitted.game_session_id)
+            .map_err(debug)?;
         let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+        admitted.runtime_actor = Some(actor);
         runtime
             .initialize_pinned_test_position(actor, origin)
             .map_err(debug)?;
@@ -145,6 +149,7 @@ impl Bank {
         Ok(Self {
             runtime: tokio::sync::Mutex::new(runtime),
             actor,
+            admitted,
             naji: entity(0),
             suzy: entity(1),
             origin,
@@ -532,6 +537,7 @@ impl Bank {
             floor: i8::try_from(-self.origin.floor)?,
         };
         let placement = crate::map::view::placement_key(pos, 1).ok_or("Board placement")?;
+        owner.states.chat.drain(fence.game_session_id);
         let result = owner
             .use_object(
                 self.actor,
@@ -550,14 +556,69 @@ impl Bank {
             result.disposition,
             oteryn_protocol_oteryn::world_object::UseDisposition::Committed
         );
+        use oteryn_protocol_oteryn::chat::{CAPABILITY_CHAT_SYSTEM_MESSAGE_V1, CAPABILITY_CHAT_V1};
+        let mut admitted = self.admitted;
+        admitted.continuity.selected_capabilities =
+            crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                owner.offered_capabilities(),
+                &[CAPABILITY_CHAT_V1, CAPABILITY_CHAT_SYSTEM_MESSAGE_V1],
+            )
+            .ok_or("World Board chat capabilities")?;
+        let mut board_lines = Vec::new();
+        let mut remaining = 64;
+        while let Some(line) = owner.chat_next_bound(admitted, &mut remaining).await {
+            board_lines.push(line);
+            owner.chat_delivered(admitted.game_session_id).await;
+        }
         assert!(
-            owner
-                .states
-                .chat
-                .drain(fence.game_session_id)
+            board_lines
                 .iter()
                 .any(|value| format!("{value:?}").contains(bank_robbery::BOARD_LINE))
         );
+        let world = fence.runtime_scope.world_id();
+        let day = h
+            .root
+            .world_changes(world, owner.reset_epoch)
+            .await?
+            .ok_or("World Board day")?;
+        let nightmare = match day.nightmare_isles {
+            "nightmare_isle/ankrahmun-north" => "Avoid the Ankhramun tar pits!.",
+            "nightmare_isle/darashia-north" => "Avoid the northernmost coast!",
+            "nightmare_isle/darashia-west" => "Avoid the river near Drefia!",
+            _ => return Err("unknown Nightmare Isles variant".into()),
+        };
+        let nightmare = format!("A sandstorm travels through Darama, leading to isles full of deadly creatures inside a nightmare. {nightmare}");
+        let mut expected = vec![
+            bank_robbery::BOARD_LINE,
+            "Granary Watch: defeat rats anywhere on this world before the next save. Cleared 0/3.",
+            "A fiery fury gate has opened near one of the major cities somewhere in Tibia.",
+            "The full moon has a strange impact on the island of Grimvale. The small forest there seems darker, filled with nightly howls.",
+            &nightmare,
+            "Oriental ships sighted! A trader for exotic creature products may currently be visiting Carlin, Ankrahmun or Liberty Bay.",
+        ];
+        if oteryn_gameplay_world_change::owner::is_active(&day, "fire_from_the_earth") {
+            expected.push("The volcano on Goroma sends its fiery message into the sky. A lot of creatures are flooding the lands together with its lava.");
+        }
+        if h.root.world_change_active(world, "lumberjack").await? {
+            expected.push("Looks like the Queen's own royal trees are being cut down! The lumberjacks responsible shall be put to justice.");
+        }
+        if day.stampede {
+            expected.push("Stampede! The Ape God has stirred up Tiquanda's elephants again!");
+        }
+        if day.thawing {
+            expected.push("Judging by the unnerved mammoths in Svargrond, enough snow has melted away to reveal some very special flora.");
+        }
+        let mut actual: Vec<&str> = board_lines
+            .iter()
+            .filter_map(|line| match line {
+                oteryn_protocol_oteryn::chat::ChatLine::System { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        expected.sort_unstable();
+        actual.sort_unstable();
+        assert_eq!(actual, expected);
+        eprintln!("N19_WORLD_BOARD_USE_EXECUTED");
         let mut cycle = {
             let runtime = self.runtime.lock().await;
             let talk = owner.states.chat.npc_talk().ok_or("Towncryer voice book")?;
@@ -606,15 +667,19 @@ impl Bank {
 }
 
 async fn seed_december_robbery(h: &Harness, world: crate::foundation::WorldId) -> TestResult<u64> {
-    // Use an odd epoch with all three daily changes from the real, independent draws.
+    // Use an odd epoch with the daily changes from the real, independent draws.
     let epoch = (1..=255)
         .step_by(2)
         .find(|&epoch| {
             let day =
                 oteryn_gameplay_world_change::daily::roll_calendar(world.as_bytes(), epoch, 12, 13);
-            day.fury_gates.is_some() && day.grimvale_full_moon && day.their_masters_voice
+            day.fury_gates.is_some()
+                && day.grimvale_full_moon
+                && day.their_masters_voice
+                && day.oriental_trader.is_some()
+                && day.stampede
         })
-        .ok_or("December 13 with all three daily changes")?;
+        .ok_or("December 13 with Fury Gates, Grimvale, Their Master's Voice, Yasir and Stampede")?;
     let epoch_id = epoch.to_string();
     let world_id = world.as_bytes().as_slice();
     sqlx::query("INSERT INTO game_world_reset_epochs

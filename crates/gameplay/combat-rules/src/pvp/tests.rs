@@ -116,6 +116,33 @@ fn level_zone_and_no_pvp_tile_refuse_in_order() {
 }
 
 #[test]
+fn world_protection_level_controls_both_sides_of_field_harm() {
+    let actor = PvpActor {
+        level: 7,
+        ..actor()
+    };
+    let target = target();
+    let relation = relation();
+    let world = WorldPvpType::Open;
+    for (threshold, result) in [(7, Ok(())), (8, Err(PvpRefusal::Level))] {
+        assert_eq!(
+            check_pvp_legality_with_protection_level(world, &actor, &target, &relation, threshold),
+            result
+        );
+    }
+    assert_eq!(
+        check_pvp_legality_with_protection_level(
+            world,
+            &PvpActor { level: 51, ..actor },
+            &target,
+            &relation,
+            51,
+        ),
+        Err(PvpRefusal::Level)
+    );
+}
+
+#[test]
 fn post_login_immunity_blocks_aggression_but_not_answering() {
     let fresh = PvpActor {
         post_login_immune: true,
@@ -323,5 +350,59 @@ fn aggression_relations_track_first_and_retaliation_and_cap() {
     assert_eq!(
         full.record(99, false, t(60_000)),
         AggressionOutcome::Started
+    );
+}
+
+#[test]
+fn retro_open_uses_secure_mode_and_allows_party_combat() {
+    let world = WorldPvpType::RetroOpen;
+    let mut attacker = actor();
+    attacker.expert_mode = ExpertMode::Dove;
+    let mut relation = relation();
+    relation.same_party_or_guild = Some(true);
+    assert_eq!(check(world, attacker, target(), relation), Ok(()));
+    attacker.secure_mode = true;
+    assert_eq!(
+        check(world, attacker, target(), relation),
+        Err(PvpRefusal::SecureMode)
+    );
+    let marked = PvpTarget {
+        marked: true,
+        ..target()
+    };
+    assert_eq!(check(world, attacker, marked, relation), Ok(()));
+    attacker.secure_mode = false;
+    attacker.black_skull = true;
+    assert_eq!(
+        check(world, attacker, target(), relation),
+        Err(PvpRefusal::BlackSkull)
+    );
+}
+
+#[test]
+fn retro_hardcore_ignores_skulls_and_modes_but_keeps_zone_guards() {
+    let world = WorldPvpType::RetroHardcore;
+    let attacker = PvpActor {
+        black_skull: true,
+        secure_mode: true,
+        expert_mode: ExpertMode::Dove,
+        ..actor()
+    };
+    assert_eq!(check(world, attacker, target(), relation()), Ok(()));
+    let protected = PvpTarget {
+        in_protection_zone: true,
+        ..target()
+    };
+    assert_eq!(
+        check(world, attacker, protected, relation()),
+        Err(PvpRefusal::ProtectionZone)
+    );
+    let unknown = PvpTarget {
+        on_no_pvp_tile: None,
+        ..target()
+    };
+    assert_eq!(
+        check(world, attacker, unknown, relation()),
+        Err(PvpRefusal::NoPvpTile)
     );
 }

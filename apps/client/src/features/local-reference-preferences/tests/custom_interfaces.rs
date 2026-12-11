@@ -352,6 +352,8 @@ fn closed_rune_requires_a_handle_before_arming_or_dispatching()
         available: true,
         cooldown_groups: vec![],
         rune_item: Some(3153),
+        needs_direction: None,
+        target_or_direction: None,
     };
     let catalog = encode_catalog(&[rune]).map_err(|e| format!("{e:?}"))?;
     outbox.spell_catalog_initialize(true, Some(catalog))?;
@@ -506,6 +508,8 @@ fn item_shortcuts_resolve_production_rune_definitions() -> Result<(), Box<dyn st
             available: true,
             cooldown_groups: vec![],
             rune_item: Some(item),
+            needs_direction: None,
+            target_or_direction: None,
         },
     ))
     .map_err(|e| format!("{e:?}"))?;

@@ -39,9 +39,11 @@ enum Case {
     Echo,
     EchoCorners,
     EchoHeldTarget,
+    EchoSelfOrigin,
     Grenade,
     GrenadeBlocked,
     GrenadeHeld { position_cast: bool },
+    GrenadeSelfOrigin,
     Pz,
     StageZero,
     Outburst(u8),
@@ -64,6 +66,11 @@ fn delayed_strikes_postgres_death_echo_hits_all_four_corners_twice() -> TestResu
 #[test]
 fn delayed_strikes_postgres_death_echo_centers_on_caster_without_cursor() -> TestResult {
     echo(Case::EchoHeldTarget, "echo_held")
+}
+
+#[test]
+fn delayed_strikes_postgres_death_echo_self_origin_ignores_held_target() -> TestResult {
+    echo(Case::EchoSelfOrigin, "echo_self_origin")
 }
 
 fn echo(case: Case, tag: &'static str) -> TestResult {
@@ -104,6 +111,11 @@ fn delayed_strikes_postgres_grenade_hotkey_uses_caster_and_position_cast_uses_ai
         Case::GrenadeHeld { position_cast: false },
         "delayed_grenade_hotkey",
     )
+}
+
+#[test]
+fn delayed_strikes_postgres_grenade_self_origin_places_caster_timer() -> TestResult {
+    grenade(Case::GrenadeSelfOrigin, "grenade_self_origin")
 }
 
 fn grenade(case: Case, tag: &'static str) -> TestResult {
@@ -304,7 +316,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             y: 13,
             floor: -7,
         },
-        Case::EchoHeldTarget => crate::content::NativeEntryStart {
+        Case::EchoHeldTarget | Case::EchoSelfOrigin => crate::content::NativeEntryStart {
             x: 0,
             y: 13,
             floor: -7,
@@ -315,7 +327,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             y: -10,
             floor: -7,
         },
-        Case::GrenadeHeld { .. } => crate::content::NativeEntryStart {
+        Case::GrenadeHeld { .. } | Case::GrenadeSelfOrigin => crate::content::NativeEntryStart {
             // Thalom has clear ground six cells east.
             x: -10,
             y: -9,
@@ -329,6 +341,32 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             floor: -7,
         },
     };
+    let self_origin = matches!(plan.case, Case::EchoSelfOrigin | Case::GrenadeSelfOrigin);
+    let (room, start) = if self_origin {
+        // Keep the source-relative combat geometry inside the bundle's unsigned tile space.
+        // Bundle storage uses floor -7; its movement frame uses floor 7.
+        let start = crate::content::NativeEntryStart {
+            x: start.x + 16,
+            y: start.y + 16,
+            floor: 7,
+        };
+        let bundle =
+            crate::map::spell_tiles::tests::movement_arena::rectangle((0, 0), (24, 36), -7);
+        let cells = bundle
+            .movement_cells(room.movement_cells())
+            .map_err(debug)?;
+        let room = room
+            .bundle_view(
+                cells,
+                bundle.frame_binding_digest(world),
+                bundle.map_revision_digest(),
+                start,
+            )
+            .ok_or("self-origin bundle room")?;
+        (room, start)
+    } else {
+        (room, start)
+    };
     let cp = ChannelContentPin::from_activation(
         world,
         1,
@@ -341,7 +379,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
     // Live spawns reserve half of these small fixtures' slots for players.
     let capacity = match plan.case {
         Case::EchoCorners => 12,
-        Case::EchoHeldTarget => 6,
+        Case::EchoHeldTarget | Case::EchoSelfOrigin => 6,
         _ => 3,
     };
     let mut deps = Dependencies::with_content_and_capacity(
@@ -423,9 +461,20 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
         .map_err(debug)?;
     if matches!(
         plan.case,
-        Case::Grenade | Case::GrenadeBlocked | Case::GrenadeHeld { .. } | Case::Pz | Case::Outburst(_)
+        Case::Grenade
+            | Case::GrenadeBlocked
+            | Case::GrenadeHeld { .. }
+            | Case::GrenadeSelfOrigin
+            | Case::Pz
+            | Case::Outburst(_)
     ) {
-        let purchase = super::atelier_fixtures::fixture::prepare(&h).await?;
+        let mut purchase = super::atelier_fixtures::fixture::prepare(&h).await?;
+        if plan.vocation == "monk" {
+            purchase.npc_key = "oteryn:npc.enpa_rudra".into();
+            purchase.service = crate::durability::npc_purchase::PurchaseService::Promotion(
+                "oteryn:service.promotion.enpa_rudra".into(),
+            );
+        }
         let fence = current_fence(&owner, session).await?;
         let promoted = owner
             .revision_sequencer
@@ -437,7 +486,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
         assert!(matches!(
             promoted,
             crate::durability::npc_purchase::PurchaseOutcome::Committed(_)
-        ));
+        ), "promotion outcome: {promoted:?}");
         let mut points = [0; 36];
         for (i, slot) in data.wheel()["topology"]
             .as_array()
@@ -527,8 +576,8 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             .map_err(debug)?
             .position();
         let offset_x = match plan.case {
-            Case::EchoCorners | Case::EchoHeldTarget => -1,
-            Case::GrenadeHeld { .. } => 6,
+            Case::EchoCorners | Case::EchoHeldTarget | Case::EchoSelfOrigin => -1,
+            Case::GrenadeHeld { .. } | Case::GrenadeSelfOrigin => 6,
             _ => match plan.tag {
                 "monk_flurry" => 3,
                 "monk_takedown" => 4,
@@ -566,7 +615,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                 spawns.push((position.x + dx, position.y + dy, position.floor));
             }
         }
-        if plan.case == Case::EchoHeldTarget {
+        if matches!(plan.case, Case::EchoHeldTarget | Case::EchoSelfOrigin) {
             spawns.push((p.x + 3, p.y, p.floor));
         }
         runtime
@@ -594,7 +643,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                 ));
             } else if plan.case == Case::EchoCorners {
                 corners.push((row.actor, at));
-            } else if plan.case == Case::EchoHeldTarget {
+            } else if matches!(plan.case, Case::EchoHeldTarget | Case::EchoSelfOrigin) {
                 held_target = Some((
                     row.actor,
                     oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
@@ -653,6 +702,13 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7])
             .ok_or("chat capabilities")?;
+    if self_origin {
+        let capability = actor_spell::CAPABILITY_SPELL_SELF_ORIGIN_V1;
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7, 17, capability])
+                .ok_or("self-origin capabilities")?;
+        assert!(admitted.continuity.selected_capabilities.contains(capability));
+    }
     if matches!(plan.case, Case::MonkBond { targeted: true, .. }) {
         let entity = {
             let runtime = deps.runtime.lock().await;
@@ -702,7 +758,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                     .map_err(debug)?;
             }
         }
-        if plan.case == Case::EchoHeldTarget {
+        if matches!(plan.case, Case::EchoHeldTarget | Case::EchoSelfOrigin) {
             let (_, entity) = held_target.ok_or("held rat")?;
             assert_eq!(
                 owner
@@ -717,21 +773,26 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             .ok_or("before vitals")?
             .1
             .mana;
-        if matches!(plan.case, Case::GrenadeBlocked | Case::GrenadeHeld { .. }) {
+        if matches!(
+            plan.case,
+            Case::GrenadeBlocked | Case::GrenadeHeld { .. } | Case::GrenadeSelfOrigin
+        ) {
             let caster = crate::foundation::MovementLocalPosition {
                 x: start.x,
                 y: start.y,
                 floor: start.floor,
             };
             let mut commands = Vec::new();
-            if matches!(plan.case, Case::GrenadeHeld { .. }) {
+            if matches!(plan.case, Case::GrenadeHeld { .. } | Case::GrenadeSelfOrigin) {
                 commands.push((
                     attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
                     attack::encode_attack_target_intent(Some(&target_ref)).map_err(debug)?,
                 ));
-                admitted.continuity.selected_capabilities =
-                    SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7, 17])
-                        .ok_or("attack capabilities")?;
+                if plan.case != Case::GrenadeSelfOrigin {
+                    admitted.continuity.selected_capabilities =
+                        SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7, 17])
+                            .ok_or("attack capabilities")?;
+                }
             }
             let blocked = crate::foundation::MovementLocalPosition {
                 x: caster.x + 5,
@@ -754,6 +815,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                     };
                     (wire_position(aimed), Some(aimed))
                 }
+                Case::GrenadeSelfOrigin => (actor_spell::SpellTarget::SelfOrigin, Some(caster)),
                 _ => (actor_spell::SpellTarget::AttackTarget, Some(caster)),
             };
             commands.push((
@@ -870,31 +932,52 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                 );
             }
         }
-        let outcome = owner
-            .complete_actor_spell(
-                actor,
-                session,
-                10 + index as u64,
-                actor_spell::SpellCastIntent {
+        let disposition = if plan.case == Case::EchoSelfOrigin {
+            let command = (
+                actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+                actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
                     spell,
-                    target: if matches!(plan.case, Case::MonkBond { targeted: true, .. }) {
-                        actor_spell::SpellTarget::AttackTarget
-                    } else if matches!(plan.case, Case::Outburst(_) | Case::MonkBond { .. } | Case::EchoHeldTarget) {
-                        actor_spell::SpellTarget::None
-                    } else {
-                        actor_spell::SpellTarget::Position(actor_spell::SpellTargetPosition {
-                            x: position.x,
-                            y: position.y,
-                            floor: position.floor,
-                        })
-                    },
+                    target: actor_spell::SpellTarget::SelfOrigin,
                     aim_at_target: false,
-                },
+                }),
+            );
+            let (results, _) = super::parameter_spell_fixtures::exchange(
+                &owner,
+                &mut admitted,
+                &[command],
+                false,
+                false,
             )
-            .await
-            .ok_or("cast completed")?;
+            .await?;
+            actor_spell::decode_spell_cast_result(&results.first().ok_or("spell result")?.1)
+                .map_err(debug)?
+        } else {
+            owner
+                .complete_actor_spell(
+                    actor,
+                    session,
+                    10 + index as u64,
+                    actor_spell::SpellCastIntent {
+                        spell,
+                        target: if matches!(plan.case, Case::MonkBond { targeted: true, .. }) {
+                            actor_spell::SpellTarget::AttackTarget
+                        } else if matches!(plan.case, Case::Outburst(_) | Case::MonkBond { .. } | Case::EchoHeldTarget) {
+                            actor_spell::SpellTarget::None
+                        } else {
+                            actor_spell::SpellTarget::Position(actor_spell::SpellTargetPosition {
+                                x: position.x,
+                                y: position.y,
+                                floor: position.floor,
+                            })
+                        },
+                        aim_at_target: false,
+                    },
+                )
+                .await
+                .ok_or("cast completed")?.disposition
+        };
         if matches!(plan.case, Case::Pz | Case::StageZero) {
-            assert_ne!(outcome.disposition, actor_spell::SpellCastDisposition::Cast);
+            assert_ne!(disposition, actor_spell::SpellCastDisposition::Cast);
             let costs: i64 = sqlx::query_scalar("SELECT count(*) FROM game_spell_item_receipts")
                 .fetch_one(&h.pool)
                 .await?;
@@ -927,7 +1010,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             continue;
         }
         assert_eq!(
-            outcome.disposition,
+            disposition,
             actor_spell::SpellCastDisposition::Cast,
             "{key}"
         );
@@ -1330,7 +1413,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
         } else {
             None
         };
-        let advance_ms = if matches!(plan.case, Case::EchoCorners | Case::EchoHeldTarget) {
+        let advance_ms = if matches!(plan.case, Case::EchoCorners | Case::EchoHeldTarget | Case::EchoSelfOrigin) {
             1000
         } else {
             1100

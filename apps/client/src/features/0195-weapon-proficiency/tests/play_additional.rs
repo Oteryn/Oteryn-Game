@@ -37,7 +37,7 @@ fn proficiency_visual_selection_uses_named_server_choices_and_exact_track_revisi
         payload: catalogue.encode().ok_or("catalogue encode")?,
     });
     link.weapon_proficiency_select_weapon(0);
-    let crate::combat_input::PlayCommand::Feature(query) = commands.try_recv()? else {
+    let Some(query) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("missing shaping state request".into());
     };
     assert_eq!(
@@ -177,7 +177,7 @@ fn proficiency_catalogue_keeps_all_pages_and_presents_mastery_tree()
             link.weapon_proficiency_request(Intent::Catalogue);
         }
         link.weapon_proficiency_tick(std::time::Instant::now());
-        let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
+        let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
             return Err("catalogue command".into());
         };
         assert_eq!(command.payload, offset.to_be_bytes());
@@ -219,7 +219,7 @@ fn proficiency_catalogue_keeps_all_pages_and_presents_mastery_tree()
     assert!(native_controls::choose(&mut panel, 6, 1));
     crate::play::mailbox::lock(&link.mailbox).weapon_proficiency = panel;
     link.weapon_proficiency_request(Intent::SelectPerk);
-    let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("perk command".into());
     };
     let selected =
@@ -285,7 +285,7 @@ fn proficiency_clear_requires_explicit_confirmation() -> Result<(), Box<dyn std:
     assert!(native_controls::display(&panel).contains("╔"));
     assert!(!panel.pending);
     assert!(panel.feedback.is_some_and(|text| text.contains("Confirm")));
-    let (link, mut commands, _) = crate::play::play_channel();
+    let (link, mut commands, outbox) = crate::play::play_channel();
     crate::play::mailbox::lock(&link.mailbox).weapon_proficiency = panel;
     link.weapon_proficiency_request(Intent::CancelClear);
     link.weapon_proficiency_request(Intent::ConfirmClear);
@@ -303,7 +303,7 @@ fn proficiency_clear_requires_explicit_confirmation() -> Result<(), Box<dyn std:
     assert!(commands.try_recv().is_err());
     link.weapon_proficiency_request(Intent::Clear);
     link.weapon_proficiency_request(Intent::ConfirmClear);
-    let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("clear command".into());
     };
     let clear = oteryn_client_runtime::weapon_proficiency::ModificationRequest::decode(
@@ -386,7 +386,7 @@ fn proficiency_advancement_is_detected_from_real_play_results()
         Some("Weapon proficiency improved: Sword")
     );
     link.weapon_proficiency_open_track(true);
-    let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("notification open".into());
     };
     assert_eq!(
@@ -402,7 +402,7 @@ fn proficiency_advancement_is_detected_from_real_play_results()
         mailbox.weapon_proficiency.pending = false;
     }
     link.weapon_proficiency_open_track(false);
-    let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("progress bar open".into());
     };
     assert_eq!(

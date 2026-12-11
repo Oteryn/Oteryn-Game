@@ -27,7 +27,7 @@ async fn holder_case(admin: String) -> TestResult {
     let result = async {
         let mut worker = h.root.register_cast_consent_worker(&h.node, id(97)).await?;
         let version = worker.version();
-        let held = h.root.try_issue_semantic_pass()?;
+        let held = (match h.root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy)), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })?;
         let mut refresh = Box::pin(DurabilityRoot::with_holder_owner(
             h.root.refresh_cast_consent_worker(&h.node, &mut worker),
         ));
@@ -47,7 +47,7 @@ async fn holder_case(admin: String) -> TestResult {
         assert!(worker.valid());
         assert_eq!(worker.version(), version);
 
-        let held = h.root.try_issue_semantic_pass()?;
+        let held = (match h.root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy)), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })?;
         let mut ack = Box::pin(DurabilityRoot::with_holder_owner(
             h.root.acknowledge_cast_consent(&h.node, &mut worker, batch),
         ));
@@ -66,7 +66,7 @@ async fn holder_case(admin: String) -> TestResult {
         assert_eq!(worker.version(), version);
 
         let until = worker.valid_until();
-        let held = h.root.try_issue_semantic_pass()?;
+        let held = (match h.root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy)), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })?;
         let error = DurabilityRoot::with_holder_owner(
             h.root.refresh_cast_consent_worker(&h.node, &mut worker),
         )
@@ -75,7 +75,7 @@ async fn holder_case(admin: String) -> TestResult {
         .ok_or("an occupied holder must not renew beyond the original lease")?;
         assert!(matches!(
             error,
-            DurabilityError::RootPassDeadlineExceeded | DurabilityError::RootUnavailable
+            DurabilityError::RootPassDeadlineExceeded | DurabilityError::RootNotReady
         ));
         assert_eq!(worker.valid_until(), until);
         assert!(!worker.valid());

@@ -1,0 +1,23 @@
+{
+  "completeness": "PARTIAL",
+  "context": {
+    "active_characters": "50",
+    "content_revision": "content-8",
+    "ruleset_revision": "ruleset-3",
+    "world_age_days": 90,
+    "world_id": "w-antica"
+  },
+  "filters": {
+    "from": "2026-11-05T11:00:00Z",
+    "grain": "hour",
+    "params": {
+      "source": "ADMIN"
+    },
+    "query_id": "gold_sources_sinks",
+    "to": "2026-11-05T12:00:00Z"
+  },
+  "metric_revision": "1",
+  "query_id": "gold_sources_sinks",
+  "rows": [],
+  "watermark": null
+}

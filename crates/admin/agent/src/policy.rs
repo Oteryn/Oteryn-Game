@@ -10,6 +10,20 @@ pub fn timestamp(value: &str) -> Option<i64> {
         .ok()
         .map(|t| t.unix_timestamp())
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum Environment {
+    Test,
+    PreProduction,
+    Staging,
+}
+
+pub(crate) fn decode_key(value: &str) -> Option<VerifyingKey> {
+    let bytes: [u8; 32] = URL_SAFE_NO_PAD.decode(value).ok()?.try_into().ok()?;
+    VerifyingKey::from_bytes(&bytes).ok()
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Signer {
@@ -29,6 +43,7 @@ pub struct OperationPolicy {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Policy {
+    pub(crate) environment: Option<Environment>,
     pub signers: Vec<Signer>,
     pub operations: BTreeMap<String, OperationPolicy>,
 }
@@ -39,10 +54,12 @@ impl Policy {
             return Err("one or two signers required".into());
         }
         let mut ids = BTreeSet::new();
+        let mut keys = BTreeSet::new();
         for s in &policy.signers {
+            let key = s.key().ok_or("invalid signer public key")?;
             if s.key_id.is_empty()
                 || !ids.insert(&s.key_id)
-                || s.key().is_none()
+                || (policy.environment.is_some() && (key.is_weak() || !keys.insert(key.to_bytes())))
                 || timestamp(&s.not_before)
                     .zip(timestamp(&s.not_after))
                     .is_none_or(|(a, b)| a >= b)
@@ -83,12 +100,7 @@ impl Policy {
 }
 impl Signer {
     pub fn key(&self) -> Option<VerifyingKey> {
-        let bytes: [u8; 32] = URL_SAFE_NO_PAD
-            .decode(&self.public_key)
-            .ok()?
-            .try_into()
-            .ok()?;
-        VerifyingKey::from_bytes(&bytes).ok()
+        decode_key(&self.public_key)
     }
     pub fn trusted_at(&self, now: i64) -> bool {
         timestamp(&self.not_before)

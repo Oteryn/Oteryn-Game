@@ -81,7 +81,10 @@ message ServerAccepted {
   // Present only when CONNECTION_TRACE_V1 (20) is selected.
   bytes connection_trace = 11;
 
-  reserved 12 to 20;
+  // Committed Game fast-reconnect proof for this session and generation.
+  optional bytes reconnect_material = 12;
+
+  reserved 13 to 20;
   // Optional operator news/events JSON, bounded to 256 KiB; presentation only.
   string operator_bulletin_json = 21;
 }
@@ -116,7 +119,20 @@ message ServerResumeAccepted {
   // Present only when CONNECTION_TRACE_V1 (20) is selected.
   bytes connection_trace = 7;
 
-  reserved 8 to 16;
+  // Committed successor Game fast-reconnect proof for this generation.
+  optional bytes reconnect_material = 8;
+
+  reserved 9 to 16;
+}
+
+// Bootstrap message type 6440. PREPARE conveys no gameplay authority.
+message ServerResumePrepared {
+  bytes game_session_id = 1;
+  uint64 reconnect_attempt_ref = 2;
+  uint64 candidate_generation = 3;
+  // Inactive successor. Echo in ClientResume.reconnect_material on the same
+  // authenticated candidate transport to request COMMIT.
+  bytes reconnect_material = 4;
 }
 
 message LivenessProbe {
@@ -253,6 +269,11 @@ enum ProtocolDisposition {
   PROTOCOL_DISPOSITION_TRANSPORT_FATAL = 4;
 }
 
+enum PremiumTriggerKind {
+  PREMIUM_TRIGGER_UNSPECIFIED = 0;
+  PREMIUM_TRIGGER_PREMIUM_ONLY_CHANNEL = 1;
+}
+
 message ProtocolError {
   uint32 error_code = 1;
   ProtocolDisposition disposition = 2;
@@ -272,4 +293,8 @@ message ProtocolError {
   // Only ADMISSION_CAPACITY_EXCEEDED (1115), transport-fatal and uncorrelated.
   uint32 admission_queue_position = 16;
   uint32 admission_retry_after_ms = 17;
+
+  // Required for ADMISSION_PREMIUM_REQUIRED (1126), transport-fatal and uncorrelated.
+  // Sent before ServerAccepted only when the bootstrap selects PREMIUM_REFUSAL_V1 (739).
+  PremiumTriggerKind premium_trigger = 19;
 }

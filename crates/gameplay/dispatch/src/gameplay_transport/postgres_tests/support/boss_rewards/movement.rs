@@ -50,7 +50,7 @@ pub(super) async fn walk_corridor(
     ys: [i32; 3],
 ) -> TestResult {
     let _permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("W03 fixture movement lane")?;
     let actor = admitted.runtime_actor.ok_or("W03 fixture movement actor")?;

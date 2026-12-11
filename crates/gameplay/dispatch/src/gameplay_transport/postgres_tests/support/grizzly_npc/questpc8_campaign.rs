@@ -15,6 +15,7 @@ pub(in super::super) enum Part {
     ThirdRound,
     HydraProgress,
     HydraCompletion,
+    Journey,
 }
 
 thread_local! {
@@ -51,7 +52,8 @@ pub(super) async fn exercise(
         .await
         .map_err(|()| "campaign fence")?
         .ok_or("campaign fence")?;
-    if part == Part::FirstRound {
+    let starts_fresh = matches!(part, Part::FirstRound | Part::Journey);
+    if starts_fresh {
         assert!(owner.track_restored(
             admitted.game_session_id,
             actor,
@@ -87,7 +89,7 @@ pub(super) async fn exercise(
     .into_iter()
     .find(|(race, _)| race.key() == "oteryn:creature.bane_of_light")
     .ok_or("Bane of Light Bestiary entry")?;
-    if part == Part::FirstRound {
+    if starts_fresh {
         assert_eq!(race.kill_thresholds(), [2, 3, 5]);
     }
     hunt_with_decay(
@@ -100,7 +102,7 @@ pub(super) async fn exercise(
         HunterRefresh::OncePerHunt,
     )
     .await?;
-    if part == Part::FirstRound {
+    if starts_fresh {
         let permit: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/hunting_permit'",
         ).fetch_one(&h.pool).await?;
@@ -116,10 +118,10 @@ pub(super) async fn exercise(
         Part::FirstRound => 0,
         Part::SecondRound => 1,
         Part::ThirdRound => 2,
-        Part::HydraProgress | Part::HydraCompletion => 3,
+        Part::HydraProgress | Part::HydraCompletion | Part::Journey => 3,
     };
     for repetition in 0..=round.min(2) {
-        let verify = repetition == round;
+        let verify = repetition == round || part == Part::Journey;
         for (task, name, boss) in [(1, "crocodiles", 1), (4, "carniphilas", 3)] {
             say(owner, admitted, npc, &mut command, &["hi", name, "yes"]).await?;
             let source = quest::task(u8::try_from(task)?).ok_or("native task")?;
@@ -129,12 +131,25 @@ pub(super) async fn exercise(
                     1
                 );
                 assert_eq!(source.required, if task == 1 { 300 } else { 150 });
+                let kills = if part == Part::Journey && repetition > 0 {
+                    // A repeat must reset the same character's counter. Set up
+                    // the penultimate checkpoint and earn the last credit live.
+                    assert_eq!(
+                        value(owner, authority, quest::KILL_COUNTER_BASE + task).await?,
+                        0
+                    );
+                    seed_prior_hunt(h, owner, admitted, task, repetition, source.required - 1)
+                        .await?;
+                    1
+                } else {
+                    u32::try_from(source.required)?
+                };
                 let hunt_xp = experience(h).await?;
                 hunt_with_decay(
                     owner,
                     admitted,
                     source.creatures[0].key.as_str(),
-                    u32::try_from(source.required)?,
+                    kills,
                     command,
                     Some(h),
                     HunterRefresh::OncePerHunt,
@@ -169,7 +184,7 @@ pub(super) async fn exercise(
                     source.required
                 );
             } else {
-                seed_prior_hunt(h, owner, admitted, task, repetition).await?;
+                seed_prior_hunt(h, owner, admitted, task, repetition, source.required).await?;
                 say(owner, admitted, npc, &mut command, &["hi", "tasks"]).await?;
             }
             if repetition == 0 {
@@ -207,7 +222,7 @@ pub(super) async fn exercise(
             return Ok(());
         }
         // Replay the promotion to reach phase 7 and earn the Huntsman achievement.
-        Part::HydraProgress | Part::HydraCompletion => {
+        Part::HydraProgress | Part::HydraCompletion | Part::Journey => {
             say(owner, admitted, npc, &mut command, &["hi", "promotion"]).await?;
         }
     }
@@ -279,7 +294,9 @@ pub(super) async fn exercise(
         owner,
         admitted,
         HYDRA,
-        if part == Part::HydraProgress {
+        if part == Part::Journey {
+            HYDRA_TOTAL
+        } else if part == Part::HydraProgress {
             HYDRA_CHECKPOINT
         } else {
             HYDRA_TOTAL - HYDRA_CHECKPOINT
@@ -490,14 +507,14 @@ async fn seed_prior_hunt(
     admitted: &AdmittedSession,
     task: u32,
     repetition: i32,
+    kills: i64,
 ) -> TestResult {
-    // Seed the post-hunt state: 300 Crocodiles or 150 Carniphilas. In the first
-    // round their last deaths advance the chosen campaign to phase 2 or 5 and
+    // In the first round the last deaths advance the chosen campaign to phase 2 or 5 and
     // reset COUNT to 0. Repeat hunts leave the chosen campaign unchanged.
     // Real completions and boss reports leave repeat counts 1/2/3 for both tasks,
     // 4/8/12 points and phase 6 (7 after promotion). Snapper and Deathbine reach
     // storage 3 in round one; the next round makes their portals available again.
-    let (kills, phase, occurrence) = if task == 1 { (300, 2, 0) } else { (150, 5, 1) };
+    let (phase, occurrence) = if task == 1 { (2, 0) } else { (5, 1) };
     let mut tracks = vec![(quest::storage_track(quest::KILL_COUNTER_BASE + task), kills)];
     if repetition == 0 {
         tracks.push((quest::campaign::PHASE.into(), phase));
@@ -917,7 +934,7 @@ async fn teleport(
     admitted: &AdmittedSession,
     destination: MovementLocalPosition,
 ) -> TestResult {
-    let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+    let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
     let map = owner.bundle_map().ok_or("map")?;
     let mut runtime = owner.runtime.lock().await;
     let actor = admitted.runtime_actor.ok_or("hunter")?;

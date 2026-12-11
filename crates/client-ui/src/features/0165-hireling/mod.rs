@@ -24,6 +24,7 @@ pub enum Intent {
 pub struct HirelingPanel {
     pub selected: bool,
     pub open: bool,
+    pub managed_identity: Option<[u8; 16]>,
     pub active: Option<bool>,
     pub target: Option<(u16, u16, i8)>,
     pub pending: Option<HirelingCommand>,
@@ -59,18 +60,28 @@ pub fn request(panel: &mut HirelingPanel, intent: Intent) -> Option<HirelingComm
 }
 
 pub fn apply_result(panel: &mut HirelingPanel, response: &HirelingResponse) -> bool {
-    if panel.pending.take().is_none() {
+    let Some(command) = panel.pending.take() else {
         return false;
-    }
+    };
     match (response.status, response.active) {
-        (CommandStatus::Accepted, Some(active))
-        | (CommandStatus::DuplicateReplay, Some(active)) => {
+        (CommandStatus::Accepted | CommandStatus::DuplicateReplay, Some(true))
+            if command.0 == hireling::Request::Dismiss =>
+        {
+            panel.active = Some(true);
+            panel.feedback = Some(refusal_text());
+            false
+        }
+        (CommandStatus::Accepted | CommandStatus::DuplicateReplay, Some(active))
+            if active || !matches!(command.0, hireling::Request::Summon { .. }) =>
+        {
             panel.active = Some(active);
             panel.feedback = Some(tr!("The server confirmed the hireling status"));
             true
         }
-        (CommandStatus::Rejected, _) => {
-            panel.feedback = Some(tr!("The server refused the hireling request"));
+        // Older servers reported a refused summon as an accepted inactive reply.
+        (CommandStatus::Rejected, _)
+        | (CommandStatus::Accepted | CommandStatus::DuplicateReplay, Some(false)) => {
+            panel.feedback = Some(refusal_text());
             false
         }
         _ => {
@@ -80,7 +91,14 @@ pub fn apply_result(panel: &mut HirelingPanel, response: &HirelingResponse) -> b
     }
 }
 
+fn refusal_text() -> &'static str {
+    tr!("The server refused the hireling request")
+}
+
 pub fn panel_text(panel: &HirelingPanel) -> String {
+    if panel.active != Some(true) && panel.feedback == Some(refusal_text()) {
+        return refusal_text().to_owned();
+    }
     let status = match panel.active {
         Some(true) => tr!("Banker hireling: summoned"),
         Some(false) => tr!("Banker hireling: dismissed"),
@@ -136,6 +154,29 @@ mod tests {
             }
         ));
         assert!(panel_text(&panel).contains("refused"));
+    }
+
+    #[test]
+    fn dismiss_reply_with_active_hireling_reports_refusal() {
+        for status in [CommandStatus::Accepted, CommandStatus::DuplicateReplay] {
+            let mut panel = HirelingPanel {
+                selected: true,
+                ..Default::default()
+            };
+            assert!(request(&mut panel, Intent::Dismiss).is_some());
+            assert!(!apply_result(
+                &mut panel,
+                &HirelingResponse {
+                    status,
+                    active: Some(true),
+                },
+            ));
+            assert_eq!(panel.active, Some(true));
+            assert!(panel.pending.is_none());
+            let text = panel_text(&panel);
+            assert!(text.contains("summoned"));
+            assert!(text.contains("refused"));
+        }
     }
 
     #[test]

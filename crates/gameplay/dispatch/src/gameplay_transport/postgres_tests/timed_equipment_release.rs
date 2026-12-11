@@ -1,5 +1,6 @@
 use super::death_ml_loss_composed_fixtures::{current_fence, production_generation_with_pin};
 use super::fixture::{Harness, debug, id, run};
+use super::item_mutation_receipt::{recover, reserve};
 use super::{Dependencies, TestResult, item_look_fixtures, prepare_current_session};
 use crate::gameplay_transport::{
     connection::{GraceExpiryResult, UseCommand},
@@ -7,7 +8,7 @@ use crate::gameplay_transport::{
     item_move::{EquipmentMove, EquipmentMoveResult},
     item_view::ItemKey,
 };
-use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+use oteryn_protocol_oteryn::item_view::{self, EquipmentSlot};
 
 #[test]
 fn timed_equipment_repairs_committed_moves_and_settles_expired_grace_postgres() -> TestResult {
@@ -59,6 +60,18 @@ fn exercise() -> TestResult {
             .bind(active.identity().client_artifact_digest().as_slice())
             .bind(frame.as_slice()).execute(&h.pool).await?;
         let item = ItemKey::Instance(id(71));
+        let (current, _) =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                .current_session_at(session)
+                .await?;
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(deps.actor, session, current.current_character_lease())
+            .map_err(debug)?;
+        let mut admitted = deps.admitted;
+        admitted.item_fence = Some(fence);
+        admitted.runtime_actor = Some(deps.actor);
         for (command_id, worn) in [(1, true), (2, false), (3, true)] {
             let request = if worn {
                 EquipmentMove::Equip {
@@ -71,26 +84,101 @@ fn exercise() -> TestResult {
                     from: EquipmentSlot::Ring,
                 }
             };
-            fail_post_equip_refresh_once();
-            assert_eq!(
-                move_equipment(
-                    &owner,
-                    deps.actor,
-                    UseCommand {
-                        game_session_id: session,
-                        command_id,
-                        item_fence: Some(fence),
+            let wire = item_view::encode_item_move_intent_for(
+                &item_view::ItemMoveIntent {
+                    source: std::num::NonZeroU64::MIN,
+                    destination: if worn {
+                        item_view::ItemMoveDestination::Equipment(EquipmentSlot::Ring)
+                    } else {
+                        item_view::ItemMoveDestination::MainBackpack
                     },
-                    request
-                )
-                .await,
-                EquipmentMoveResult::Unknown,
+                },
+                item_view::ItemMoveSelection {
+                    equip_drop: true,
+                    ..Default::default()
+                },
+            )
+            .map_err(debug)?;
+            let (stream, reference) = reserve(&owner, &admitted, &wire)?;
+            assert_eq!(reference.command_id().get(), command_id);
+            owner.mark_item_mutation(
+                reference,
+                crate::gameplay_transport::session_ingress::ItemMutationReceipt::Move,
             );
-            let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
-            assert!(
-                owner
-                    .checkpoint_timed_equipment(deps.actor, session, false)
+            let moving = move_equipment(
+                &owner,
+                deps.actor,
+                UseCommand {
+                    game_session_id: session,
+                    command_id,
+                    item_fence: Some(fence),
+                },
+                request,
+            );
+            let outcome = if command_id == 1 {
+                let (outcome, lost_ack) =
+                    crate::durability::character_equipment::with_lost_equipment_move_ack(moving).await;
+                assert!(lost_ack, "the acknowledgement must be lost after PostgreSQL commits");
+                outcome
+            } else {
+                fail_post_equip_refresh_once();
+                moving.await
+            };
+            assert_eq!(outcome, EquipmentMoveResult::Unknown);
+            assert!(stream.requires_receipt(command_id));
+            drop(stream);
+            // The lost COMMIT acknowledgement retires the single holder. Observe its
+            // replacement before starting either of the two follow-up operations.
+            owner.root.await_ready().await?;
+            use crate::durability::DurabilityError;
+            use crate::gameplay_transport::use_receipt_recovery::MOVE_RECOVERY_TERMINAL_BUSY;
+
+            let checkpoint = || async {
+                owner.root.await_ready().await?;
+                let _permit = owner.spell_lane_permit().await?;
+                owner.checkpoint_equipment_clock(deps.actor, session, false).await
+            };
+            let recovering = || async {
+                MOVE_RECOVERY_TERMINAL_BUSY
+                    .scope(std::cell::Cell::new(None), async {
+                        let result = recover(&owner, admitted, reference).await;
+                        match (result, MOVE_RECOVERY_TERMINAL_BUSY.with(std::cell::Cell::get)) {
+                            (Err(_), Some(busy)) => Err(DurabilityError::HolderBusy(busy).into()),
+                            (result, _) => result,
+                        }
+                    })
                     .await
+            };
+            let (next, payload) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                let (recovered, checkpointed) = tokio::join!(recovering(), checkpoint());
+                let replay = match recovered {
+                    Err(error) if matches!(error.downcast_ref::<DurabilityError>(),
+                        Some(DurabilityError::HolderBusy(_))) => {
+                        eprintln!("TIMED_EQUIPMENT_RECEIPT_CHECKOUT_BUSY command={command_id}");
+                        owner.root.await_ready().await?;
+                        recovering().await?
+                    }
+                    result => result?,
+                };
+                let checkpointed = match checkpointed {
+                    Err(error) if error.terminal_holder_busy() => {
+                        eprintln!("TIMED_EQUIPMENT_CHECKPOINT_CHECKOUT_BUSY command={command_id}");
+                        checkpoint().await
+                    }
+                    result => result,
+                };
+                checkpointed.map_err(|error| format!("the concurrent timed checkpoint failed: {error:?}"))?;
+                Ok::<_, Box<dyn std::error::Error>>(replay)
+            })
+            .await
+            .map_err(|_| "receipt settlement/checkpoint interleaving timed out")??;
+            admitted = next;
+            assert_eq!(
+                item_view::decode_item_move_result(&payload).map_err(debug)?,
+                item_view::ItemMoveOutcome::Moved
+            );
+            eprintln!(
+                "TIMED_EQUIPMENT_RECEIPT_RECOVERED command={command_id} worn={worn} outcome=Moved"
             );
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
@@ -121,12 +209,15 @@ fn exercise() -> TestResult {
             .ok_or("test clock")?;
         deps.loss(&h, -1).await?;
         assert_eq!(
-            owner.expire_session_control_loss(deps.admitted).await,
+            owner.expire_session_control_loss(admitted).await,
             GraceExpiryResult::Released
         );
         let remaining = budget().await?.ok_or("forced grace checkpoint")?;
         assert!(remaining <= saved - i64::try_from(elapsed.as_millis())?);
         assert!(remaining > saved - 60_000);
+        eprintln!(
+            "TIMED_EQUIPMENT_GRACE_RELEASED remaining_ms={remaining} saved_ms={saved}"
+        );
         Ok(())
     })
 }

@@ -191,6 +191,7 @@ impl DurabilityRoot {
                         return Ok(Reply::Refused(Refusal::Stale));
                     }
                     receipts::write(&mut tx, &current, command, None, digest, &reply, None).await?;
+                    super::super::db::house_command_ordinal_issued(current.game_session_id, command);
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(reply)
                 })

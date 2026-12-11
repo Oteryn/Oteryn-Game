@@ -534,7 +534,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.character,
                 self.holder,
                 prepared.fence,
-                &NativeItemWeights(native).with_wheel(self.premium_coordinator),
+                &NativeItemWeights(native).for_admission(self),
                 prepared.moves,
             )
             .await;
@@ -550,8 +550,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let mut receipt = self.read_scene_item_receipt(&attempt.intent).await;
                 if matches!(
                     receipt,
-                    Err(DurabilityError::RootUnavailable
-                        | DurabilityError::RootPassDeadlineExceeded
+                    Err(ref error) if error.is_holder_unavailable() || matches!(error, DurabilityError::RootPassDeadlineExceeded
                         | DurabilityError::CommitOutcomeUnknown
                         | DurabilityError::Database(
                             SqlxFailureClass::Transport
@@ -579,7 +578,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Ok(SourceSceneReceipt::Conflict) | Err(_) => return UseDisposition::Rejected,
                 }
                 let resumed = tokio::time::timeout(SCENE_RESOLUTION_BUDGET, async {
-                    let permit = self.spell_lane_permit().await?;
+                    let permit = self.optional_spell_lane_permit().await?;
                     let current = self.current_quest_fence(session).await.ok().flatten()?;
                     (current.item_fence() == prepared.fence).then_some(permit)
                 })

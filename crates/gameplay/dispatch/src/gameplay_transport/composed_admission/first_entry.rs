@@ -85,7 +85,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         stage("resolve_session");
         phase.set("resolve_session");
         let store = FreshAdmissionStore::from_root(self.root.clone());
-        let current = match store.observe_committed_admission(request.operation()).await {
+        let current = match budget
+            .retry_durability("entry", async || {
+                store.observe_committed_admission(request.operation()).await
+            })
+            .await
+        {
             Ok(Some(current)) => current,
             Ok(None) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
             Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
@@ -208,6 +213,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(fence) = item_fence_of(current) else {
                 return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
             };
+            // Equipment also checks interpretation, but reports a generic durability failure.
+            // Classify the stale starter authority before asking the equipment owner to write.
+            phase.set("interpretation");
+            let interpretation = match self
+                .root
+                .read_character_root_interpretation(self.character, character_id)
+                .await
+            {
+                Ok(Some(interpretation)) => interpretation,
+                Ok(None) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
+                Err(_) => return (FirstEntryOutcome::RefusedUnavailable, None, None),
+            };
+            let newhaven_template = interpretation.revisions()[3]
+                == oteryn_gameplay_items::starter_grant::NEWHAVEN_STARTER_TEMPLATE_REVISION;
             #[cfg(test)]
             stage("equipment_initialize");
             phase.set("equipment");
@@ -229,7 +248,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Err(outcome) = self
                 .initialize_starter_items(
                     native,
-                    character_id,
+                    newhaven_template,
                     fence,
                     &build,
                     facts.vocation,
@@ -262,11 +281,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return (FirstEntryOutcome::RefusedUnavailable, None, None);
             }
         }
-        // EQUIP-0 §4 / SPELL-LOCK-2: acquire the lane before final authority revalidation.
-        phase.set("spell_lane");
-        let Some(permit) = self.spell_lane_permit().await else {
-            return (FirstEntryOutcome::RefusedUnavailable, None, None);
-        };
         // Character facts, monk and stance loads are data reads, never current session authority.
         // Reject a changed root and resolve session, guard and assignment again after them.
         phase.set("revalidate_character");
@@ -314,7 +328,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
         phase.set("death_items");
         if self
-            .resume_pending_player_death_items(&permit, position_fence)
+            .resume_pending_entry_death_items(position_fence)
             .await
             .is_err()
         {
@@ -352,9 +366,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Err(_) => return (FirstEntryOutcome::RefusedStaleAuthority, None, None),
         }
-        // Hold the lane through installation; the equipment reader runs before runtime locks.
         phase.set("equipment_effects");
         let Ok(equipment_effects) = self.read_admission_effects(game_session_id).await else {
+            return (FirstEntryOutcome::RefusedUnavailable, None, None);
+        };
+        // Finish detached reads under one captured lane predecessor. The final
+        // session read proves the exact transport/lease before local publication.
+        phase.set("spell_lane");
+        let Some(permit) = self.optional_spell_lane_permit().await else {
+            return (FirstEntryOutcome::RefusedUnavailable, None, None);
+        };
+        let lane = permit.read_fence();
+        drop(permit);
+        let Ok(latest) = self
+            .root
+            .read_current_character(self.character, character_id)
+            .await
+        else {
+            return (FirstEntryOutcome::RefusedUnavailable, None, None);
+        };
+        if latest.revision != character_revision {
+            return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
+        }
+        let Ok(Some(fresh)) = store.observe_committed_admission(request.operation()).await else {
+            return (FirstEntryOutcome::RefusedUnavailable, None, None);
+        };
+        if item_fence_of(fresh) != item_fence_of(current)
+            || fresh.current_transport() != current.current_transport()
+        {
+            return (FirstEntryOutcome::RefusedStaleAuthority, None, None);
+        }
+        let Some(permit) = self.spell_lane.try_resume_read(&lane) else {
             return (FirstEntryOutcome::RefusedUnavailable, None, None);
         };
         // One Channel-owner lock covers the binding comparison and the write.

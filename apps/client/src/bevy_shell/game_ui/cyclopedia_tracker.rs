@@ -23,6 +23,9 @@ use oteryn_client_ui::{
 };
 use oteryn_client_ui_bevy as source;
 
+// Mirrors the durable Bestiary tracker add limit.
+const MAX_BESTIARY_TRACKED: usize = 50;
+
 #[derive(Clone, PartialEq, Eq)]
 enum Action {
     Track,
@@ -48,6 +51,7 @@ struct View {
     rows: Vec<(String, String)>,
     status: Option<&'static str>,
     busy: bool,
+    full: bool,
     sort: TrackerSort,
     reversed: bool,
     hide_completed: bool,
@@ -110,6 +114,13 @@ pub(in crate::bevy_shell) fn toggle(owner: &mut HostOwner, boss: bool) {
     }
     owner.settings.apply(preferences);
 }
+fn bestiary_full(panel: &CyclopediaTrackerPanel) -> bool {
+    panel
+        .bestiary_snapshot
+        .as_ref()
+        .is_some_and(|snapshot| snapshot.entries.len() >= MAX_BESTIARY_TRACKED)
+}
+
 fn view(panel: &CyclopediaTrackerPanel, boss: bool) -> View {
     let rows = tracker_rows(panel, boss)
         .into_iter()
@@ -137,6 +148,7 @@ fn view(panel: &CyclopediaTrackerPanel, boss: bool) -> View {
             panel.widget_feedback[usize::from(boss)]
         },
         busy: busy || !panel.selected,
+        full: !boss && bestiary_full(panel),
         reversed: panel.reversed[usize::from(boss)],
         sort: if boss { panel.boss_sort } else { panel.sort },
         hide_completed: if boss {
@@ -381,6 +393,14 @@ fn fill(
     if let Some(status) = view.status {
         text(commands, skins, window.rows, status);
     }
+    if view.full {
+        text(
+            commands,
+            skins,
+            window.rows,
+            &format!("Bestiary Tracker is full ({MAX_BESTIARY_TRACKED} creatures)"),
+        );
+    }
     let next_sort = match view.sort {
         TrackerSort::Name => TrackerSort::Kills,
         TrackerSort::Kills => TrackerSort::Remaining,
@@ -394,7 +414,7 @@ fn fill(
     };
     let mut actions = Vec::new();
     if !boss {
-        actions.push((Action::Track, "Track", view.busy));
+        actions.push((Action::Track, "Track", view.busy || view.full));
     }
     actions.extend([
         (Action::Refresh, "Refresh", view.busy),
@@ -567,6 +587,9 @@ fn finish(
             .link
             .cyclopedia_tracker_change(boss, Intent::Remove, &key),
         Action::Track => {
+            if !boss && bestiary_full(&panel()) {
+                return;
+            }
             let key = fields
                 .iter()
                 .find(|(field, _)| field.0 == boss)

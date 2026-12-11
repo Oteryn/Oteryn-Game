@@ -9,17 +9,26 @@ fn participant(slot: u8, level: u32) -> EntryParticipant {
 }
 
 #[test]
-fn entry_accepts_one_to_five_players_and_checks_every_level() {
-    assert_eq!(validate_entry(0, &[participant(0, 8)], false, 1), Ok(()));
-    let mut party: Vec<_> = (0..5).map(|slot| participant(slot, 8)).collect();
+fn core_entry_accepts_players_below_the_soulseal_level() {
+    let level = REQUIRED_LEVEL - 1;
+    let party: Vec<_> = (0..MAX_PARTICIPANTS as u8)
+        .map(|slot| participant(slot, level))
+        .collect();
+    assert_eq!(validate_entry(0, &party[..1], false, 1), Ok(()));
     assert_eq!(validate_entry(0, &party, false, 1), Ok(()));
-    party[3].level = 7;
+}
+
+#[test]
+fn soulseal_level_check_preserves_the_trusted_staff_exception() {
+    let mut participant = participant(0, REQUIRED_LEVEL);
+    assert_eq!(participant.validate_soulseal_level(), Ok(()));
+    participant.level -= 1;
     assert_eq!(
-        validate_entry(0, &party, false, 1),
+        participant.validate_soulseal_level(),
         Err(SoulpitError::LevelTooLow)
     );
-    party[3].game_master = true;
-    assert_eq!(validate_entry(0, &party, false, 1), Ok(()));
+    participant.game_master = true;
+    assert_eq!(participant.validate_soulseal_level(), Ok(()));
 }
 
 #[test]

@@ -1,0 +1,106 @@
+use super::*;
+use model::task_board::full::WeeklyResults;
+
+#[derive(Component, Clone, PartialEq, Eq)]
+pub(super) struct Dialog {
+    generation: u64,
+    results: WeeklyResults,
+}
+
+impl Dialog {
+    pub(super) fn dismiss(&self, owner: &HostOwner) {
+        if self.generation == owner.generation()
+            && let Some(play) = &owner.play
+        {
+            play.link.task_board_dismiss_results(self.results.period);
+        }
+    }
+}
+
+pub(super) fn project(
+    mut commands: Commands,
+    owner: NonSend<HostOwner>,
+    skins: Res<Skins>,
+    roots: Query<(Entity, &Dialog)>,
+) {
+    let due = owner
+        .play
+        .as_ref()
+        .and_then(|play| play.link.task_board_due_results())
+        .map(|results| Dialog {
+            generation: owner.generation(),
+            results,
+        });
+    for (entity, dialog) in &roots {
+        if due.as_ref() == Some(dialog) {
+            return;
+        }
+        commands.entity(entity).despawn();
+    }
+    let Some(dialog) = due.filter(|_| !owner.modal_active()) else {
+        return;
+    };
+    let root = commands
+        .spawn((
+            dialog.clone(),
+            GameModal,
+            GlobalZIndex(160),
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100.),
+                height: percent(100.),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ))
+        .id();
+    let frame = commands
+        .spawn((
+            bevy::input_focus::tab_navigation::TabGroup {
+                order: 3,
+                modal: true,
+            },
+            source::frame(skins.frame.clone(), [4., 17., 4., 4.]),
+            Node {
+                width: px(360.),
+                max_width: percent(96.),
+                padding: UiRect {
+                    top: px(25.),
+                    ..px(10.).all()
+                },
+                flex_direction: FlexDirection::Column,
+                row_gap: px(8.),
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
+    source::dialog_caption(&mut commands, frame, "Weekly Results", skins.font.clone());
+    commands
+        .spawn((
+            source::text(
+                summary(&dialog.results),
+                source::font(skins.font.clone(), false),
+            ),
+            ChildOf(frame),
+        ))
+        .insert(TextLayout::default());
+    commands
+        .spawn((source::button(skins.buttons.clone(), 100.), ChildOf(frame)))
+        .with_child(source::button_caption("Close", skins.font.clone()))
+        .observe(
+            move |event: On<Activate>, owner: NonSend<HostOwner>, guard: ModalGuard| {
+                if !owner.modal_active() && guard.allows(event.entity) {
+                    dialog.dismiss(&owner);
+                }
+            },
+        );
+}
+
+pub(super) fn summary(results: &WeeklyResults) -> String {
+    format!(
+        "Week {} rewards already paid: {} points, {} soulseals",
+        results.period, results.points, results.soulseals
+    )
+}

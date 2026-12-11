@@ -2,6 +2,7 @@
 mod exercise;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use exercise::EXERCISE_READBACK_BARRIER;
+mod multi_statue;
 pub(super) mod wire;
 use super::capabilities::OfferedCapability;
 use super::connection::{AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, UseCommand};
@@ -113,37 +114,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         expected: CurrentCharacterItemFence,
     ) -> Result<Option<CurrentCharacterGameplayFence>, crate::durability::DurabilityError> {
-        use crate::durability::character_authority::CharacterAuthorityError;
-        let current = FreshAdmissionStore::from_root(self.root.clone())
-            .current_session(expected.game_session_id)
+        let current = self
+            .current_quest_fence_durable(expected.game_session_id)
             .await?;
-        if current.session_state() == crate::foundation::GameSessionState::Terminal
-            || super::item_fence_of(current) != Some(expected)
-        {
-            return Ok(None);
-        }
-        let revision = self
-            .root
-            .read_current_character(self.character, expected.character_id)
-            .await
-            .map_err(|error| match error {
-                CharacterAuthorityError::Unavailable(error) => error,
-                CharacterAuthorityError::Rejected
-                | CharacterAuthorityError::Conflict
-                | CharacterAuthorityError::NameUnavailable => {
-                    crate::durability::DurabilityError::CommitRejected
-                }
-            })?
-            .revision;
-        Ok(Some(CurrentCharacterGameplayFence {
-            expected_character_revision: revision,
-            character_id: expected.character_id,
-            game_session_id: expected.game_session_id,
-            connection_generation: expected.connection_generation,
-            character_lease_generation: expected.character_lease_generation,
-            runtime_scope: expected.runtime_scope,
-            scope_ownership_generation: expected.scope_ownership_generation,
-        }))
+        Ok(current.filter(|fence| fence.item_fence() == expected))
     }
     pub(in crate::gameplay_transport) async fn admit_loop_training(
         &self,
@@ -254,7 +228,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if selected.is_some_and(|(bound, _)| bound != item) {
             return None;
         }
-        let fence = self.training_fence(item).await?;
+        let fence = super::AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("training_session", async || {
+                self.training_fence_durable(item).await
+            })
+            .await
+            .ok()??;
         let selected = selected.map(|(_, skill)| skill);
         let house = if let Some(actor) = admitted.runtime_actor {
             let runtime = self.runtime.lock().await;
@@ -668,7 +647,7 @@ fn same_training_house(player_house: Option<&str>, dummy_house: Option<&str>) ->
     player_house == dummy_house
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod donor_house_tests {
     use crate::foundation::WorldId;
 
@@ -709,7 +688,9 @@ pub(super) fn offer(
     with_training_offer(base)
 }
 
-fn with_training_offer(base: &'static [OfferedCapability]) -> &'static [OfferedCapability] {
+pub(super) fn with_training_offer(
+    base: &'static [OfferedCapability],
+) -> &'static [OfferedCapability] {
     type Cache = Vec<(&'static [OfferedCapability], &'static [OfferedCapability])>;
     static CACHE: std::sync::Mutex<Cache> = std::sync::Mutex::new(Vec::new());
     let Ok(mut cache) = CACHE.lock() else {
@@ -729,13 +710,20 @@ fn with_training_offer(base: &'static [OfferedCapability]) -> &'static [OfferedC
             requires: &[CAPABILITY_TRAINING_V1],
         },
     ]);
+    offer.push(OfferedCapability {
+        id: oteryn_protocol_oteryn::world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1,
+        requires: &[
+            oteryn_protocol_oteryn::world_object::CAPABILITY_WORLD_INTERACTION_V1,
+            CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
+        ],
+    });
     offer.sort_unstable_by_key(|entry| entry.id);
     let offer = Box::leak(offer.into_boxed_slice());
     cache.push((base, offer));
     offer
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::TrainingRuntime;
 

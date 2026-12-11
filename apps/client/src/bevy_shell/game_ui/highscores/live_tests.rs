@@ -1,5 +1,8 @@
 //! Drive native Activate observers through the real retained session owner.
 use super::*;
+
+mod battleye;
+mod loyalty;
 use crate::{
     combat_input::{CombatCommand, CombatReport},
     play::{Stepper, play_channel, run_session},
@@ -18,6 +21,24 @@ use std::{
 type Result<T = ()> = std::result::Result<T, String>;
 struct Peer(Arc<Mutex<Vec<wire::HighscoresQuery>>>);
 impl Stepper for Peer {
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> std::result::Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+        let reply = self
+            .server_mechanic(
+                &oteryn_client_runtime::server_mechanic::ServerMechanicCommand {
+                    capability: command.capability,
+                    command_type: command.kind,
+                    payload: command.payload.clone(),
+                },
+            )
+            .await?;
+        crate::play::fixture_feature_exchange(command, progress, reply)
+    }
+
     fn drain(&mut self) -> Vec<SessionEvent> {
         Vec::new()
     }
@@ -106,7 +127,7 @@ fn settle(app: &mut App) -> Result {
         std::thread::yield_now();
     }
 }
-fn click(app: &mut App, kind: Kind) -> Result {
+fn activate_kind(app: &mut App, kind: Kind) -> Result {
     let entity = app
         .world_mut()
         .query::<(Entity, &Action)>()
@@ -115,6 +136,11 @@ fn click(app: &mut App, kind: Kind) -> Result {
         .ok_or("button")?;
     app.world_mut().trigger(Activate { entity });
     app.update();
+    Ok(())
+}
+
+fn click(app: &mut App, kind: Kind) -> Result {
+    activate_kind(app, kind)?;
     settle(app)
 }
 #[test]
@@ -126,14 +152,8 @@ fn highscores_bevy_buttons_request_filters_and_bounded_pages() -> Result {
         .join()
         .map_err(|_| "highscores UI scenario panicked".to_string())?
 }
-fn scenario() -> Result {
+fn open_highscores(link: crate::play::PlayLink) -> Result<App> {
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
-    let queries = Arc::new(Mutex::new(Vec::new()));
-    let (link, commands, outbox) = play_channel();
-    let runtime = oteryn_client_runtime::ClientRuntime::new().map_err(|e| e.to_string())?;
-    runtime
-        .spawn(run_session(Peer(queries.clone()), commands, outbox))
-        .map_err(|e| e.to_string())?;
     let deadline = Instant::now() + Duration::from_secs(5);
     while !link.highscores_panel().selected {
         if Instant::now() >= deadline {
@@ -204,24 +224,17 @@ fn scenario() -> Result {
         }],
         false,
     );
-    let mut app = App::new();
-    app.insert_non_send(owner)
-        .init_resource::<State>()
-        .init_resource::<InputFocus>()
-        .insert_resource(Skins {
-            buttons: source::ButtonImages {
-                up: Handle::default(),
-                down: Handle::default(),
-            },
-            checked: Handle::default(),
-            unchecked: Handle::default(),
-            frame: Handle::default(),
-            inset: Handle::default(),
-            font: Handle::default(),
-        })
-        .add_systems(Startup, setup)
-        .add_systems(Update, project)
-        .add_systems(PostUpdate, finish);
+    Ok(highscores_app(owner))
+}
+
+fn scenario() -> Result {
+    let queries = Arc::new(Mutex::new(Vec::new()));
+    let (link, commands, outbox) = play_channel();
+    let runtime = oteryn_client_runtime::ClientRuntime::new().map_err(|e| e.to_string())?;
+    runtime
+        .spawn(run_session(Peer(queries.clone()), commands, outbox))
+        .map_err(|e| e.to_string())?;
+    let mut app = open_highscores(link)?;
     settle(&mut app)?;
     assert!(
         app.world_mut()
@@ -316,5 +329,75 @@ fn scenario() -> Result {
     assert_eq!(owner.selection.known_worlds().len(), 1);
     owner.close();
     assert!(owner.selection.known_worlds().is_empty());
+    Ok(())
+}
+
+fn highscores_app(owner: HostOwner) -> App {
+    let mut app = App::new();
+    app.insert_non_send(owner)
+        .init_resource::<State>()
+        .init_resource::<InputFocus>()
+        .insert_resource(Skins {
+            buttons: source::ButtonImages {
+                up: Handle::default(),
+                down: Handle::default(),
+            },
+            checked: Handle::default(),
+            unchecked: Handle::default(),
+            frame: Handle::default(),
+            inset: Handle::default(),
+            font: Handle::default(),
+        })
+        .add_systems(Startup, setup)
+        .add_systems(Update, project)
+        .add_systems(PostUpdate, finish);
+    app
+}
+
+#[test]
+fn highscores_closed_during_admission_sends_no_read() -> Result {
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
+    let (link, mut commands, outbox) = play_channel();
+    outbox.fixture_begin_admission();
+    outbox.fixture_select_highscores();
+    let mut owner = HostOwner::new(None).map_err(|error| error.to_string())?;
+    owner.play = Some(crate::bevy_shell::owner::ActivePlay {
+        link,
+        view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])
+            .map_err(|error| error.to_string())?,
+    });
+    owner
+        .settings
+        .preferences
+        .rebind("0009-highscores-open", "ALT+H")
+        .map_err(|error| error.to_string())?;
+    owner.route_input(
+        &[NormalizedInputEvent::Key {
+            code: KeyCode::new(11).map_err(|error| error.to_string())?,
+            state: ButtonState::Pressed,
+            modifiers: Modifiers::one(Modifier::Alt),
+            repeat: false,
+        }],
+        false,
+    );
+    assert_eq!(
+        owner.controls.highscores_generation,
+        Some(owner.generation())
+    );
+    let mut app = highscores_app(owner);
+    app.update();
+    activate_kind(&mut app, Kind::Close)?;
+    assert_eq!(
+        app.world()
+            .non_send::<HostOwner>()
+            .controls
+            .highscores_generation,
+        None
+    );
+    outbox.fixture_finish_admission();
+    assert!(
+        commands.try_recv().is_err(),
+        "closed highscores enqueued a read"
+    );
     Ok(())
 }

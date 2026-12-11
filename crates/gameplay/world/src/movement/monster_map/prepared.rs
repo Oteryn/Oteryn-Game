@@ -54,10 +54,28 @@ impl PreparedMonsterMapRead {
         }
         Some(ReadPreparedMonsterMap { cells })
     }
+
+    /// The observer's lane predecessor must still be current at publication.
+    pub async fn observe(
+        &self,
+        observation: &mut oteryn_gameplay_durability::durability::spell_item_transaction::SpellItemScopeObservation<'_, '_>,
+    ) -> Option<ReadPreparedMonsterMap> {
+        let mut cells = Vec::new();
+        cells.try_reserve_exact(self.cells.len()).ok()?;
+        for cell in &self.cells {
+            cells.push(
+                crate::native_world_read::observe_prepared_creature_tile(observation, cell)
+                    .await
+                    .ok()?,
+            );
+        }
+        Some(ReadPreparedMonsterMap { cells })
+    }
 }
 impl ReadPreparedMonsterMap {
-    /// Keep the read transaction and its row locks alive until the synchronous
-    /// consumer finishes. Child-specific occupancy MUST be reread at admission;
+    /// Keep the transaction alive until the synchronous consumer finishes.
+    /// A detached observation also needs its unchanged spell-lane predecessor.
+    /// Child-specific occupancy MUST be reread at admission;
     /// this view contains only current Map/Item DATA, never an occupancy grant.
     pub fn into_current_view(
         self,
@@ -94,6 +112,8 @@ impl ReadPreparedMonsterMap {
                 None => Tile {
                     ground_clear: false,
                     admits: false,
+                    admits_after_item_push: false,
+                    block_path: true,
                     solid: true,
                     source_spawn_admits: false,
                     projectile: true,

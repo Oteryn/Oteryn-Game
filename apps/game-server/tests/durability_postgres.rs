@@ -1623,7 +1623,7 @@ fn wp3_process_root_is_singleton_ready_only_and_detached_task_safe()
     let config = production_config()?;
     assert!(matches!(
         production_config(),
-        Err(DurabilityError::RootUnavailable)
+        Err(DurabilityError::RootNotReady)
     ));
     let root = DurabilityRoot::new(config)?;
 
@@ -1631,8 +1631,8 @@ fn wp3_process_root_is_singleton_ready_only_and_detached_task_safe()
     assert!(!root.is_ready());
     assert!(root.has_ready_demand());
     assert!(matches!(
-        root.try_acquire_ready(),
-        Err(DurabilityError::RootUnavailable)
+        root.checkout_ready().checkout_outcome(),
+        oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_)
     ));
 
     let (started_tx, started_rx) = mpsc::channel();
@@ -1655,7 +1655,7 @@ fn wp3_process_root_is_singleton_ready_only_and_detached_task_safe()
     assert_eq!(runtime.block_on(task)?, 7);
     assert!(matches!(
         production_config(),
-        Err(DurabilityError::RootUnavailable)
+        Err(DurabilityError::RootNotReady)
     ));
     Ok(())
 }
@@ -1687,7 +1687,7 @@ fn wp3_root_journal_ready_miss_is_fail_closed_without_connect()
 
         assert!(matches!(
             journal.prepare(&request).await,
-            Err(DurabilityError::RootUnavailable)
+            Err(DurabilityError::RootNotReady)
         ));
         assert!(!root.is_ready());
         assert!(root.has_ready_demand());
@@ -1753,7 +1753,17 @@ fn wp3_shared_root_deadline_retires_and_rearms_on_configured_postgres()
                 assert!(root.is_ready());
                 assert!(!root.has_ready_demand());
 
-                let issued = root.try_issue_semantic_pass()?;
+                let issued = (match root.checkout_semantic_pass().checkout_outcome() {
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => {
+                        Ok(value)
+                    }
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(
+                        oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy),
+                    ),
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => {
+                        Err(error)
+                    }
+                })?;
                 let result = issued
                     .run(|_holder, _deadline| {
                         Box::pin(async move {
@@ -1800,30 +1810,65 @@ fn wp3_commit_outcome_unknown_retires_holder_and_preserves_success_path()
                 let root = DurabilityRoot::connect_test_runtime(&url)?;
                 assert!(root.maintain_ready_once().await?);
 
-                let ambiguous: Result<(), DurabilityError> = root
-                    .try_issue_semantic_pass()?
-                    .run(|holder, _deadline| {
-                        Box::pin(async move {
-                            sqlx::query(
-                                "SELECT set_config('oteryn.wp3_holder_marker', 'ambiguous', false)",
-                            )
-                            .execute(&mut **holder)
-                            .await?;
-                            Err(DurabilityError::CommitOutcomeUnknown)
-                        })
+                let ambiguous: Result<(), DurabilityError> = (match root
+                    .checkout_semantic_pass()
+                    .checkout_outcome()
+                {
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => {
+                        Ok(value)
+                    }
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(
+                        oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy),
+                    ),
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => {
+                        Err(error)
+                    }
+                })?
+                .run(|holder, _deadline| {
+                    Box::pin(async move {
+                        sqlx::query(
+                            "SELECT set_config('oteryn.wp3_holder_marker', 'ambiguous', false)",
+                        )
+                        .execute(&mut **holder)
+                        .await?;
+                        Err(DurabilityError::CommitOutcomeUnknown)
                     })
-                    .await;
+                })
+                .await;
 
                 assert!(matches!(
                     ambiguous,
                     Err(DurabilityError::CommitOutcomeUnknown)
                 ));
                 assert!(!root.is_ready(), "ambiguous holder must not return to idle");
-                assert!(root.has_ready_demand());
-                assert!(root.maintain_ready_once().await?);
+                // Retraction schedules recovery asynchronously. Observe the
+                // successor without requesting maintenance from this caller.
+                tokio::time::timeout(durability::ROOT_RECOVERY_WINDOW, async {
+                    loop {
+                        let returned = root.holder_return_notification();
+                        if root.is_ready() {
+                            break;
+                        }
+                        returned.await;
+                    }
+                })
+                .await
+                .map_err(|_| std::io::Error::other("retired holder did not recover"))?;
 
-                let marker: Option<String> = root
-                    .try_issue_semantic_pass()?
+                let marker: Option<String> =
+                    (match root.checkout_semantic_pass().checkout_outcome() {
+                        oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(
+                            value,
+                        ) => Ok(value),
+                        oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(
+                            oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(
+                                busy,
+                            ),
+                        ),
+                        oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => {
+                            Err(error)
+                        }
+                    })?
                     .run(|holder, _deadline| {
                         Box::pin(async move {
                             sqlx::query_scalar(
@@ -1847,7 +1892,9 @@ fn wp3_commit_outcome_unknown_retires_holder_and_preserves_success_path()
             .await;
 
             database.cleanup().await?;
-            result
+            result.inspect(|()| {
+                eprintln!("POSTGRES_CASE_COMPLETED wp3_commit_outcome_unknown_retires_holder_and_preserves_success_path");
+            })
         })
 }
 

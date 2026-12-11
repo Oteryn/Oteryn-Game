@@ -12,6 +12,7 @@ use std::{
 struct WaitingAdmission {
     scope: RuntimeScopeRefV1,
     key: [u8; 32],
+    premium: bool,
     until: Instant,
 }
 
@@ -21,68 +22,121 @@ pub(super) struct AdmissionWaitQueue {
 }
 
 impl AdmissionWaitQueue {
+    /// Avoid reading Premium on the uncontended path. A pending waiter always
+    /// sends the caller through the ordered reservation below.
+    pub(super) fn try_reserve_unqueued(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        session: GameSessionId,
+        now: Instant,
+    ) -> Result<Option<PlayerActorReservation>, AdmissionRefusal> {
+        self.entries.retain(|entry| entry.until > now);
+        let scope = runtime.binding().runtime_scope();
+        if self.entries.iter().any(|entry| entry.scope == scope) {
+            return Ok(None);
+        }
+        match runtime.reserve_fresh_session(session) {
+            Ok(reservation) => Ok(Some(reservation)),
+            Err(CarrierError::CapacityExceeded) => Ok(None),
+            Err(_) => Err(AdmissionRefusal::Unavailable),
+        }
+    }
+
     pub(super) fn reserve(
         &mut self,
         runtime: &mut ChannelRuntimeV1,
         session: GameSessionId,
         key: [u8; 32],
+        premium: bool,
         now: Instant,
     ) -> Result<PlayerActorReservation, AdmissionRefusal> {
         self.entries.retain(|entry| entry.until > now);
         let scope = runtime.binding().runtime_scope();
-        let blocked = self
-            .entries
-            .iter()
-            .find(|entry| entry.scope == scope)
-            .is_some_and(|entry| entry.key != key);
-        if blocked {
-            return Err(self.wait(scope, key, now));
-        }
-        match runtime.reserve_fresh_session(session) {
-            Ok(reservation) => {
-                self.entries
-                    .retain(|entry| entry.scope != scope || entry.key != key);
-                Ok(reservation)
+        let waiting = if self.entries.iter().any(|entry| entry.scope == scope) {
+            let queue = self.wait(scope, key, premium, now)?;
+            if queue.position != 1 {
+                return Err(AdmissionRefusal::Queued(queue));
             }
-            Err(CarrierError::CapacityExceeded) => Err(self.wait(scope, key, now)),
-            Err(_) => {
+            Some(queue)
+        } else {
+            None
+        };
+
+        match runtime.reserve_fresh_session(session) {
+            Err(CarrierError::CapacityExceeded) => {
+                let queue = match waiting {
+                    Some(queue) => queue,
+                    None => self.wait(scope, key, premium, now)?,
+                };
+                Err(AdmissionRefusal::Queued(queue))
+            }
+            outcome => {
                 self.entries
                     .retain(|entry| entry.scope != scope || entry.key != key);
-                Err(AdmissionRefusal::Unavailable)
+                outcome.map_err(|_| AdmissionRefusal::Unavailable)
             }
         }
     }
 
-    fn wait(&mut self, scope: RuntimeScopeRefV1, key: [u8; 32], now: Instant) -> AdmissionRefusal {
-        if let Some(entry) = self
+    fn wait(
+        &mut self,
+        scope: RuntimeScopeRefV1,
+        key: [u8; 32],
+        premium: bool,
+        now: Instant,
+    ) -> Result<AdmissionQueue, AdmissionRefusal> {
+        let until = now + Duration::from_secs(6);
+        if let Some(index) = self
             .entries
-            .iter_mut()
-            .find(|entry| entry.scope == scope && entry.key == key)
+            .iter()
+            .position(|entry| entry.scope == scope && entry.key == key)
         {
-            entry.until = now + Duration::from_secs(6);
-        } else if self.entries.len() < MAX_QUEUE_POSITION as usize {
-            self.entries.push_back(WaitingAdmission {
+            let entry = &mut self.entries[index];
+            if entry.premium == premium {
+                entry.until = until;
+                return Ok(self.queue_position(scope, key));
+            }
+            // A change in entitlement joins the tail of the new class.
+            self.entries.remove(index);
+        } else if self.entries.len() >= MAX_QUEUE_POSITION as usize {
+            return Err(AdmissionRefusal::Classified(
+                crate::foundation::FoundationProtocolError::AdmissionCapacityExceeded,
+            ));
+        }
+        let index = if premium {
+            self.entries
+                .iter()
+                .position(|entry| entry.scope == scope && !entry.premium)
+                .unwrap_or(self.entries.len())
+        } else {
+            self.entries.len()
+        };
+        self.entries.insert(
+            index,
+            WaitingAdmission {
                 scope,
                 key,
-                until: now + Duration::from_secs(6),
-            });
-        } else {
-            return AdmissionRefusal::Classified(
-                crate::foundation::FoundationProtocolError::AdmissionCapacityExceeded,
-            );
-        }
+                premium,
+                until,
+            },
+        );
+        Ok(self.queue_position(scope, key))
+    }
+
+    fn queue_position(&self, scope: RuntimeScopeRefV1, key: [u8; 32]) -> AdmissionQueue {
         let position = self
             .entries
             .iter()
             .filter(|entry| entry.scope == scope)
-            .position(|entry| entry.key == key)
-            .map_or(1, |index| index as u32 + 1);
-        AdmissionRefusal::Queued(AdmissionQueue {
+            .take_while(|entry| entry.key != key)
+            .count() as u32
+            + 1;
+        AdmissionQueue {
             position,
             retry_after_ms: 2_000,
-        })
+        }
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests;

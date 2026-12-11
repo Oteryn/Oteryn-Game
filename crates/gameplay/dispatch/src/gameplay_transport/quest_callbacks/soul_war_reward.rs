@@ -99,7 +99,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let result = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            let Some(_permit) = self.spell_lane_permit().await else {
+            let Some(_permit) = self.optional_spell_lane_permit().await else {
                 return UseDisposition::Rejected;
             };
             let Some(item_fence) = command.item_fence else {
@@ -257,7 +257,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     self.holder,
                     fence,
                     request,
-                    &NativeItemWeights(native),
+                    &NativeItemWeights(native).with_suspended_imbuements(self, None),
                 )
                 .await;
             slot.observe_endgame_progression();
@@ -285,7 +285,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

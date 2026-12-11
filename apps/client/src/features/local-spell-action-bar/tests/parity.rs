@@ -19,6 +19,8 @@ fn multi_action_uses_first_ready_spell_through_play_queue_and_persists()
             available: true,
             cooldown_groups: vec![id],
             rune_item: None,
+            needs_direction: None,
+            target_or_direction: None,
         })
         .collect::<Vec<_>>();
     outbox.spell_catalog_initialize(
@@ -290,10 +292,12 @@ fn spell_aim_modes_and_diagonal_cursor_use_real_play_queue()
         available: true,
         cooldown_groups: vec![],
         rune_item: None,
+        needs_direction: Some(true),
+        target_or_direction: None,
     };
     outbox.spell_catalog_initialize(
         true,
-        Some(encode_catalog(&[entry]).map_err(|e| format!("{e:?}"))?),
+        Some(encode_catalog_for_session(&[entry], true, false).map_err(|e| format!("{e:?}"))?),
     )?;
     let actor = WorldSpatialEntity {
         motion: None,
@@ -422,6 +426,8 @@ fn native_battle_keys_cast_catalogue_bindings_and_obey_death_gate()
             available: true,
             cooldown_groups: vec![],
             rune_item: None,
+            needs_direction: None,
+            target_or_direction: None,
         };
         outbox.spell_catalog_initialize(
             true,
@@ -546,6 +552,8 @@ fn native_battle_key_uses_hovered_entity_generation_without_crosshair()
 mod parity_multiaction;
 #[path = "parity_renamed_runes.rs"]
 mod parity_renamed_runes;
+#[path = "parity_self_origin.rs"]
+mod parity_self_origin;
 
 #[test]
 fn multiaction_skips_unaffordable_mana_and_soul_in_labels_and_activation()
@@ -602,6 +610,8 @@ fn multiaction_skips_unaffordable_mana_and_soul_in_labels_and_activation()
                 available: true,
                 cooldown_groups: vec![],
                 rune_item: None,
+                needs_direction: None,
+                target_or_direction: None,
             },
             SpellCatalogEntry {
                 cast_index: 2,
@@ -615,6 +625,8 @@ fn multiaction_skips_unaffordable_mana_and_soul_in_labels_and_activation()
                 available: true,
                 cooldown_groups: vec![],
                 rune_item: None,
+                needs_direction: None,
+                target_or_direction: None,
             },
         ];
         outbox.spell_catalog_initialize(
@@ -670,6 +682,8 @@ fn auto_insert_survives_archive_resolution_and_records_identity_edit()
         available: true,
         cooldown_groups: vec![],
         rune_item: None,
+        needs_direction: None,
+        target_or_direction: None,
     };
     outbox.spell_catalog_initialize(
         true,
@@ -850,4 +864,57 @@ fn multiaction_editor_rejects_changed_origin_scope() {
     mailbox.bar_actions.scope = 1;
     assert!(!crate::play::feature_local_spell_action_bar::view::editor_active(&mailbox, 0));
     assert!(crate::play::feature_local_spell_action_bar::view::editor_active(&mailbox, 1));
+}
+
+#[test]
+fn s6_facing_default_auto_insert_uses_negotiated_direction_classification()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::{CombatCommand, PlayCommand};
+    use oteryn_protocol_oteryn::actor_spell_catalog::*;
+    let spell = std::num::NonZeroU32::new(71).ok_or("spell")?;
+    for directional in [None, Some(true)] {
+        let (link, mut commands, outbox) = play_channel();
+        let entry = SpellCatalogEntry {
+            cast_index: spell.get(),
+            name: "Energy Wave".into(),
+            words: "exevo vis hur".into(),
+            level: 37,
+            mana: 170,
+            mana_percent: false,
+            soul: 0,
+            learned: true,
+            available: true,
+            cooldown_groups: vec![],
+            rune_item: None,
+            needs_direction: directional,
+            target_or_direction: None,
+        };
+        outbox.spell_catalog_initialize(
+            true,
+            Some(
+                encode_catalog_for_session(&[entry], directional.is_some(), false)
+                    .map_err(|error| format!("{error:?}"))?,
+            ),
+        )?;
+        assert!(link.assign_spell_slot(0, None));
+        crate::play::mailbox::lock(&link.mailbox)
+            .local_preferences
+            .action_bar
+            .auto_insert = true;
+        assert!(link.spell_slot_labels()[0].contains("Energy Wave"));
+        link.cast_spell_slot(std::num::NonZeroU32::MIN);
+        let PlayCommand::Combat(command) = commands.try_recv()? else {
+            return Err("slot cast missing".into());
+        };
+        let expected = if directional.is_some() {
+            CombatCommand::CastFacing {
+                spell,
+                direction: None,
+            }
+        } else {
+            CombatCommand::Cast(spell)
+        };
+        assert_eq!(command, expected);
+    }
+    Ok(())
 }

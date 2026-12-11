@@ -672,7 +672,32 @@ mod main_native_contract {
         let after = explicit.catalogue();
         // Lowering includes the new Feaster of Souls kill flags (Dread Maiden, Fear Feaster,
         // Pale Worm, Unwelcome) and Liquid Black kill flags (Jaul, Obujos, Tanjis).
-        assert_eq!(before.tracks.len(), 2_424);
+        // S06 adds one track each for Stampor, Rift Runner, and Frosty's Bright
+        // Percht Sleigh, Cold Percht Sleigh, and Dark Percht Sleigh.
+        // Cradle adds the battle cooldown and The Monster's defeat tracks.
+        let quarry_stage = "oteryn:quest-progress/quarry-survey/stage";
+        assert_eq!(
+            before.tracks.get(quarry_stage),
+            Some(&QuestTrack {
+                key: quarry_stage.into(),
+                quest: "oteryn:quest.authored.quarry_survey".into(),
+                initial: 0,
+                min: 0,
+                max: 3,
+            })
+        );
+        let windward_stage = "oteryn:quest-progress/windward-survey/stage";
+        assert_eq!(
+            before.tracks.get(windward_stage),
+            Some(&QuestTrack {
+                key: windward_stage.into(),
+                quest: "oteryn:quest.authored.windward_survey".into(),
+                initial: 0,
+                min: 0,
+                max: 3,
+            })
+        );
+        assert_eq!(before.tracks.len(), 2_438);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(
@@ -793,4 +818,40 @@ mod main_native_contract {
         assert!(rejected.is_err_and(|error| error.contains("recipe digest differs")));
         Ok(())
     }
+}
+
+#[test]
+fn authored_binding_document_budget_fails_closed() {
+    let empty_document = r#"{"schema":1,"quests":[]}"#;
+    let documents = vec![empty_document; MAX_BINDING_DOCUMENTS + 1];
+    assert_eq!(
+        Bindings::parse_documents(&documents),
+        Err("authored binding document set exceeds limits".into())
+    );
+}
+
+#[test]
+fn authored_binding_quest_budget_fails_closed() -> Result<(), String> {
+    let mut bindings = binding()?;
+    let quest = bindings.quests.first().ok_or("expected a fixture quest")?;
+    bindings.quests = vec![quest.clone(); super::super::MAX_BOUND_QUESTS + 1];
+    assert_eq!(
+        bindings.validate(),
+        Err("authored binding bounds/schema".into())
+    );
+    Ok(())
+}
+
+#[test]
+fn authored_binding_stage_budget_fails_closed() -> Result<(), String> {
+    let mut bindings = binding()?;
+    let mut quest = bindings.quests.pop().ok_or("expected a fixture quest")?;
+    let stage = quest.stages.first().ok_or("expected a fixture stage")?;
+    quest.stages = vec![stage.clone(); 128];
+    bindings.quests = vec![quest; super::super::MAX_BOUND_STAGES / 128 + 1];
+    assert_eq!(
+        bindings.validate(),
+        Err("authored binding bounds/schema".into())
+    );
+    Ok(())
 }

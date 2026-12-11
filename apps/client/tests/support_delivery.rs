@@ -83,20 +83,66 @@ impl Stepper for Peer {
     }
 }
 #[test]
-fn support_play_delivery_acknowledges_only_durable_success() -> Result<(), String> {
+fn crash_delivery_reports_durable_success_and_retention() -> Result<(), String> {
+    support_delivery_feedback(6144, "Crash report")
+}
+
+#[test]
+fn survey_delivery_reports_durable_success_and_retention() -> Result<(), String> {
+    support_delivery_feedback(6145, "Survey")
+}
+
+fn support_delivery_feedback(kind: u32, subject: &'static str) -> Result<(), String> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| -> Result<(), String> {
+        .spawn(move || -> Result<(), String> {
             oteryn_client_runtime::ClientRuntime::new()
                 .map_err(|e| format!("{e:?}"))?
                 .block_on(async {
-                    for (selected, status, reply, removed, kind) in [
-                        (true, CommandStatus::Accepted, vec![1], true, 6144),
-                        (true, CommandStatus::Accepted, vec![1], true, 6145),
-                        (true, CommandStatus::DuplicateReplay, vec![1], true, 6145),
-                        (true, CommandStatus::Accepted, vec![0], false, 6145),
-                        (true, CommandStatus::Rejected, vec![1], false, 6145),
-                        (false, CommandStatus::Accepted, vec![1], false, 6145),
+                    for (selected, status, reply, removed, expected) in [
+                        (true, CommandStatus::Accepted, vec![1], true, "delivered."),
+                        (
+                            true,
+                            CommandStatus::DuplicateReplay,
+                            vec![1],
+                            true,
+                            "delivered.",
+                        ),
+                        (
+                            true,
+                            CommandStatus::Accepted,
+                            vec![0],
+                            false,
+                            "delivery could not be confirmed. Saved for retry.",
+                        ),
+                        (
+                            true,
+                            CommandStatus::Rejected,
+                            vec![1],
+                            false,
+                            "was refused by the server. Saved for retry.",
+                        ),
+                        (
+                            true,
+                            CommandStatus::Rejected,
+                            vec![],
+                            false,
+                            "was refused by the server. Saved for retry.",
+                        ),
+                        (
+                            true,
+                            CommandStatus::DuplicateOutcomeExpired,
+                            vec![],
+                            false,
+                            "delivery receipt expired. Saved for retry.",
+                        ),
+                        (
+                            false,
+                            CommandStatus::Accepted,
+                            vec![1],
+                            false,
+                            "delivery is unavailable in this session. Saved for retry.",
+                        ),
                     ] {
                         let fixture = tempfile::tempdir().map_err(|e| e.to_string())?;
                         let dir = fixture.path();
@@ -157,6 +203,15 @@ fn support_play_delivery_acknowledges_only_durable_success() -> Result<(), Strin
                             .map_err(|e| e.to_string())?;
                         assert_eq!(path.exists(), !removed);
                         assert!(received.try_recv().is_err());
+                        let chat = link.chat_panel();
+                        let notices = chat
+                            .console
+                            .notices
+                            .text(chat.console.filters, chat.console.display);
+                        assert!(
+                            notices.contains(&format!("{subject} {expected}")),
+                            "{notices}"
+                        );
                     }
                     Ok(())
                 })

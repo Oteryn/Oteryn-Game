@@ -25,6 +25,7 @@ fn reply(outcome: stash::StashOutcome, stowed: u32, quantity: u32) -> Result<Vec
             definition_revision: "r1".into(),
             quantity,
             migration_required: false,
+            stack_maximum: None,
         }]
     };
     stash::encode_stash_reply(&stash::StashReply {

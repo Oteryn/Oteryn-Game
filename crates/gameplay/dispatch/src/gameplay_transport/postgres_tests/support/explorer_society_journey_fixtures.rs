@@ -116,7 +116,7 @@ async fn relocate(
 ) -> TestResult {
     // Between distant map crops, arrange the approach only. All local movement,
     // interactions and persistent quest changes use their gameplay callers.
-    let _lane = owner.spell_lane_permit().await.ok_or("movement lane")?;
+    let _lane = owner.optional_spell_lane_permit().await.ok_or("movement lane")?;
     let map = owner.bundle_map().ok_or("bundle")?;
     let mut runtime = owner.runtime.lock().await;
     let actor = session.runtime_actor.ok_or("player")?;
@@ -835,5 +835,12 @@ pub(super) async fn exercise(
         .map_err(debug)?
         .position();
     assert_eq!(arrived, local(CALASSA));
-    state(h, 20, Some((poetry, 38)), &[4872, 9605]).await
+    state(h, 20, Some((poetry, 38)), &[4872, 9605]).await?;
+
+    relocate(owner, session, angus_side).await?;
+    assert_eq!(
+        conversation(owner, session, angus, &["hi", "memory stone", "yes"]).await?,
+        NpcIntentDisposition::Ok
+    );
+    state(h, 20, Some(("the_memory_stone", 39)), &[4872, 9605]).await
 }

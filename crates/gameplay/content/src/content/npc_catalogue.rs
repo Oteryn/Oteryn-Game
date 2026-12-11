@@ -19,6 +19,7 @@ pub mod premium_services;
 pub mod quest_access;
 pub mod quest_shops;
 pub mod replies;
+pub mod rotem_valos;
 mod s10_nonquest;
 pub mod service;
 pub mod subtype_trades;
@@ -57,8 +58,8 @@ pub fn npc_catalogue_preproduction_limits() -> ProjectFilesystemLimits {
             max_locator_segments: 8,
             // Generated source-cohort bounds: regenerate_content.py measures the
             // already admitted normal World package; limit+1 remains rejected.
-            max_reference_records: 63_505,
-            max_import_records: 35,
+            max_reference_records: 64_906,
+            max_import_records: 36,
             // #1807 adds 4 reimport states to g4-creature-crystal-1530-r1: 404, measured.
             max_reimport_states: 104 + 296 + 4,
         },

@@ -90,7 +90,7 @@ pub(super) async fn exercise(
             party: Vec::new(),
         };
         drop(runtime);
-        (context, owner.spell_lane_permit().await.ok_or("permit")?)
+        (context, owner.optional_spell_lane_permit().await.ok_or("permit")?)
     };
     let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
     let command = request(mead::KEY, 7001)?;

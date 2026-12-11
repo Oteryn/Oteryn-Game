@@ -5,7 +5,12 @@ use super::movement::PlacementCheck;
 use super::*;
 use crate::durability::character_last_position::ScopedLastPosition;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
 use crate::foundation::{ExactActorRef, GameSessionState};
+use crate::gameplay_transport::connection::join_recovery::{
+    HouseJoinStage, retain_house_join, retain_house_stage,
+};
 use crate::gameplay_transport::connection::{
     AdmissionRefusal, ControllerBinding, FreshAdmissionAttempt,
 };
@@ -14,13 +19,45 @@ use oteryn_gameplay_entities::carrier::house_custody::HouseActorState;
 mod source;
 #[path = "admission/source_progression.rs"]
 mod source_progression;
+#[path = "admission/unpublished.rs"]
+mod unpublished;
+
+#[cfg(test)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::gameplay_transport) enum SavedHouseJoinPause {
+    BeforeIssue,
+    AfterCommit,
+    AfterPlacement,
+}
+
+#[cfg(test)]
+pub(in crate::gameplay_transport) struct SavedHouseJoinBarrier {
+    pub stage: SavedHouseJoinPause,
+    pub reached: tokio::sync::Notify,
+    pub release: tokio::sync::Notify,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static SAVED_HOUSE_JOIN_BARRIER:
+        std::sync::Arc<SavedHouseJoinBarrier>;
+}
+
+#[cfg(test)]
+async fn pause_saved_house_join(stage: SavedHouseJoinPause) {
+    if let Ok(barrier) = SAVED_HOUSE_JOIN_BARRIER.try_with(Clone::clone)
+        && barrier.stage == stage
+    {
+        barrier.reached.notify_one();
+        barrier.release.notified().await;
+    }
+}
 
 struct RestoreCheck<'a, 'r, 'c, 's> {
     owner: &'a ComposedFreshAdmission<'r, 'c, 's>,
-    runtime: &'a crate::foundation::ChannelRuntimeV1,
     candidate: HouseActorState,
     saved: &'a ScopedLastPosition,
-    doors: &'a std::collections::BTreeSet<crate::content::LogicalCell>,
+    contended: bool,
     actor: ExactActorRef,
 }
 
@@ -52,7 +89,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 Ok(())
             } else {
-                Err(DurabilityError::Unavailable)
+                Err(DurabilityError::SessionUseAuthorization(
+                    GameSessionUseAuthorizationErrorV1::StaleAuthority,
+                ))
             };
         }
         if !admitted
@@ -63,20 +102,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(());
         }
         let (Some(fence), Some(controller)) = (admitted.item_fence, admitted.controller) else {
-            return Err(DurabilityError::Unavailable);
+            return Err(DurabilityError::SessionUseAuthorization(
+                GameSessionUseAuthorizationErrorV1::StaleAuthority,
+            ));
         };
-        // Every attempt re-proves the fences and transport. The unique ingress
-        // marker can be inserted again after an ambiguous commit acknowledgement.
+        // Re-prove the fences and transport on each retry of the idempotent marker.
         let budget =
             crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(self.root)?;
         budget
-            .retry_command_guard(async || {
+            .retry_input_guard(async || {
                 self.root
                     .note_house_transfer_input(self.holder, fence, controller.transport)
                     .await
                     .map_err(|error| match error {
-                        DurabilityError::Database(SqlxFailureClass::RetryableStatement)
-                        | DurabilityError::CommitOutcomeUnknown => DurabilityError::RootUnavailable,
+                        DurabilityError::Database(SqlxFailureClass::RetryableStatement) => {
+                            DurabilityError::RootNotReady
+                        }
                         _ => error,
                     })
             })
@@ -183,6 +224,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             item_fence: Some(fence),
         };
+        Box::pin(crate::gameplay_transport::store::recover_at_login(
+            self,
+            pending_source,
+        ))
+        .await;
         let Some((saved, prepared)) = self.prepare_house_source(pending_source, request).await?
         else {
             // The existing source owner selected respawn/arrival/tutorial or a
@@ -196,9 +242,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.ensure_source_map_initialized().await {
             return Err(Unavailable);
         }
-        let _lane = self.spell_lane_permit().await.ok_or(Unavailable)?;
-        self.reserve_precondition().await?;
-        let mut runtime = self.runtime.lock().await;
         let destination = SecureIdentifiers.game_session_id().ok_or(Unavailable)?;
         let transfer = *SecureIdentifiers
             .game_session_id()
@@ -252,64 +295,120 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             lease,
             origin_position: origin,
         };
-        let doors = self.door.lock().await.blocking_cells().clone();
-        let mut check = RestoreCheck {
-            owner: self,
-            runtime: &runtime,
-            candidate,
-            saved: &saved,
-            doors: &doors,
-            actor,
-        };
-        let (ack, _) = self
-            .root
-            .commit_saved_house_admission(
-                self.character,
-                self.holder,
-                request,
-                saved.clone(),
-                capabilities.current_check(),
-                &mut check,
-                |read, check| {
-                    let Ok(generation) =
-                        ScopeOwnershipGeneration::new(read.interior.ownership_generation)
-                    else {
-                        return false;
-                    };
-                    check.candidate.generation = generation;
-                    PlacementCheck {
-                        owner: check.owner,
-                        runtime: check.runtime,
-                        candidate: &check.candidate,
-                        record: &check.saved.position.record,
-                        doors: check.doors,
-                        except: Some(check.actor),
-                        retain_hireling_overlap: false,
-                        valid: false,
+        retain_house_join(pending_source, &request, &candidate);
+        #[cfg(test)]
+        pause_saved_house_join(SavedHouseJoinPause::BeforeIssue).await;
+        let (ack, mut house) = loop {
+            retry
+                .retry_unavailable(async || self.reserve_precondition().await)
+                .await?;
+            let mut check = RestoreCheck {
+                owner: self,
+                candidate: candidate.clone(),
+                saved: &saved,
+                contended: false,
+                actor,
+            };
+            retain_house_stage(HouseJoinStage::Issuing);
+            let result = self
+                .root
+                .commit_saved_house_admission(
+                    self.character,
+                    self.holder,
+                    request.clone(),
+                    saved.clone(),
+                    capabilities.current_check(),
+                    &mut check,
+                    move |read, check| {
+                        let Ok(generation) =
+                            ScopeOwnershipGeneration::new(read.interior.ownership_generation)
+                        else {
+                            return false;
+                        };
+                        check.candidate.generation = generation;
+                        let Some(_lane) = check.owner.spell_lane.try_acquire() else {
+                            check.contended = true;
+                            return false;
+                        };
+                        let (Ok(runtime), Ok(states), Ok(doors)) = (
+                            check.owner.runtime.try_lock(),
+                            check.owner.states.spell_states.try_lock(),
+                            check.owner.door.try_lock(),
+                        ) else {
+                            check.contended = true;
+                            return false;
+                        };
+                        let session = fence.game_session_id;
+                        if runtime.binding().runtime_scope() != fence.runtime_scope
+                            || runtime.binding().scope_generation()
+                                != fence.scope_ownership_generation
+                            || !states.current_cooldown_transport(
+                                check.actor,
+                                session,
+                                fence.connection_generation.get(),
+                            )
+                            || runtime.read_actor_position(check.actor).is_ok()
+                            || !runtime
+                                .player_control_facts(check.actor, session)
+                                .is_ok_and(|facts| facts.control_loss.is_none())
+                            || !runtime
+                                .unfenced_player_lease(check.actor, session)
+                                .is_ok_and(|lease| {
+                                    lease.is_none_or(|lease| {
+                                        lease.generation() == fence.character_lease_generation
+                                            && lease.character_id().as_bytes()
+                                                == fence.character_id.as_bytes()
+                                    })
+                                })
+                        {
+                            return false;
+                        }
+                        PlacementCheck {
+                            owner: check.owner,
+                            runtime: &runtime,
+                            candidate: &check.candidate,
+                            record: &check.saved.position.record,
+                            doors: doors.blocking_cells(),
+                            except: Some(check.actor),
+                            retain_hireling_overlap: false,
+                            allow_entry_threshold: false,
+                        }
+                        .validates(read)
+                    },
+                )
+                .await;
+            match result {
+                Ok((ack, _)) => {
+                    #[cfg(test)]
+                    pause_saved_house_join(SavedHouseJoinPause::AfterCommit).await;
+                    let house = check.candidate;
+                    break (ack, house);
+                }
+                Err(error) if check.contended || error.is_holder_unavailable() => {
+                    retain_house_stage(HouseJoinStage::Prepared);
+                    if !retry.retries_unavailable(Unavailable).await {
+                        return Err(Unavailable);
                     }
-                    .validates(read)
-                },
-            )
-            .await
-            .map_err(|_| Unavailable)?;
-        let mut house = check.candidate;
+                }
+                // The exact operation already belongs to recovery. Only a
+                // checkout failure is eligible to repeat this native writer.
+                Err(_) => return Err(Unavailable),
+            }
+        };
         house.generation =
             ScopeOwnershipGeneration::new(ack.scope_generation).map_err(|_| Unavailable)?;
-        runtime
-            .restore_admitted_house_actor(
-                actor,
-                attempt.game_session_id,
-                destination,
-                source.current_character_lease(),
-                house,
+        let committed_fence = CurrentCharacterItemFence {
+            character_id: fence.character_id,
+            game_session_id: destination,
+            connection_generation: crate::foundation::ConnectionGeneration::new(
+                ack.connection_generation,
             )
-            .map_err(|_| Unavailable)?;
-        drop(runtime);
-        let (current, _) = store
-            .current_session_at(destination)
-            .await
-            .map_err(|_| Unavailable)?;
-        let admitted = AdmittedSession {
+            .map_err(|_| Unavailable)?,
+            character_lease_generation: ack.lease_generation,
+            runtime_scope: house.scope,
+            scope_ownership_generation: house.generation,
+        };
+        let mut admitted = AdmittedSession {
             game_session_id: destination,
             world_id: self.world_id,
             channel_id: self.channel_id,
@@ -324,8 +423,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 house_input_pending: Some(true),
                 ..SessionContinuity::FRESH
             },
-            item_fence: crate::gameplay_transport::item_fence_of(current),
+            item_fence: Some(committed_fence),
         };
+        let install = unpublished::SavedHousePlacement {
+            source: attempt.game_session_id,
+            source_lease: source.current_character_lease(),
+            actor,
+            house,
+            record: saved.position.record,
+        };
+        let installed = retry
+            .retry_unavailable(async || {
+                self.place_saved_house(committed_fence, &history.house, &install)
+                    .await
+                    .map_err(|_| Unavailable)
+            })
+            .await?;
+        if !installed {
+            retain_house_stage(HouseJoinStage::PlacementRefused(committed_fence));
+            return Err(Rejected);
+        }
+        // Until placement succeeds, recovery must recheck the exact handoff and placement.
+        retain_house_stage(HouseJoinStage::Committed(Box::new(admitted)));
+        #[cfg(test)]
+        pause_saved_house_join(SavedHouseJoinPause::AfterPlacement).await;
+        let (current, _) = retry
+            .retry_unavailable(async || {
+                store
+                    .current_session_at(destination)
+                    .await
+                    .map_err(|_| Unavailable)
+            })
+            .await?;
+        admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         crate::gameplay_transport::item_use::gourmet::restore_house(
             self,
             &admitted,
@@ -403,8 +533,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
-        let _lane = self.spell_lane_permit().await?;
         self.reserve_precondition().await.ok()?;
+        let _lane = self.optional_spell_lane_permit().await?;
         // This also proves the exact committed slot/session. It adds only the
         // authenticated source lease, never a fallback position or House grant.
         self.runtime
@@ -432,7 +562,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod input_guard_tests {
     use crate::durability::DurabilityError;
     use crate::foundation::GameSessionId;
@@ -442,12 +572,46 @@ mod input_guard_tests {
     use std::cell::Cell;
 
     #[tokio::test(start_paused = true)]
+    async fn input_guard_preserves_unknown_commit_if_its_retry_expires()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let session =
+            GameSessionId::decode(&[1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 16])?;
+        for recovered in [false, true] {
+            let budget = AdmissionRetryBudget {
+                deadline: tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW,
+                backoff: RECONCILE_BACKOFF,
+                ..AdmissionRetryBudget::new(&session)
+            };
+            let mut attempts = 0;
+            let result = budget
+                .retry_input_guard(async || {
+                    attempts += 1;
+                    if attempts == 1 {
+                        Err(DurabilityError::CommitOutcomeUnknown)
+                    } else if recovered {
+                        Ok(())
+                    } else {
+                        Err(DurabilityError::RootNotReady)
+                    }
+                })
+                .await;
+            assert!(attempts > 1);
+            if recovered {
+                result?;
+            } else {
+                assert!(matches!(result, Err(DurabilityError::CommitOutcomeUnknown)));
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn house_transfer_input_guard_retries_only_holder_failures_within_budget()
     -> Result<(), Box<dyn std::error::Error>> {
         let session =
             GameSessionId::decode(&[1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 16])?;
         for failure in [
-            (|| DurabilityError::RootUnavailable) as fn() -> DurabilityError,
+            (|| DurabilityError::RootNotReady) as fn() -> DurabilityError,
             || DurabilityError::RootPassDeadlineExceeded,
             || DurabilityError::Unavailable,
             || DurabilityError::CommitOutcomeUnknown,
@@ -473,7 +637,7 @@ mod input_guard_tests {
             );
             if matches!(
                 error,
-                DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded
+                DurabilityError::RootNotReady | DurabilityError::RootPassDeadlineExceeded
             ) {
                 assert!(attempts.get() > 1);
                 assert!(started.elapsed() >= COMMAND_HOLDER_WINDOW - RECONCILE_BACKOFF);

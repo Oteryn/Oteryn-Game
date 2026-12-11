@@ -27,9 +27,17 @@ pub const SNAPSHOT_TYPE_ACTOR_VITALS_V1: u32 = 1;
 /// WU26-14 `SPELL_AIM_MODE_V1`: with it selected, the cast intent may carry field 5 `aim_mode`.
 /// Without it, field 5 fails closed as any unknown field does.
 pub const CAPABILITY_SPELL_AIM_MODE_V1: u32 = 480;
+/// Enables target intent SELF_ORIGIN without client coordinates.
+pub const CAPABILITY_SPELL_SELF_ORIGIN_V1: u32 = 724;
+/// Adds the death occurrence id to the lethal ActorVitals delta.
+pub const CAPABILITY_DEATH_OCCURRENCE_V1: u32 = 742;
 
 pub const CAPABILITY_ACTOR_LIVE_STATE_V1: u32 = 605;
 pub const COMMAND_TYPE_MANA_SHIELD_REMAINING: u32 = 6372;
+
+pub fn decode_mana_shield_remaining(payload: &[u8]) -> Option<u32> {
+    Some(u32::from_le_bytes(payload.try_into().ok()?))
+}
 
 /// SPELL-D7 bound. The canonical worst case is 26 bytes: `spell` (1 tag + 5-byte uint32 varint = 6),
 /// `target` (1 + 1 = 2), `target_position` (1 tag + 1 length + x 6 + y 6 + Global floor 2 = 16) and
@@ -42,6 +50,8 @@ pub const MAX_SPELL_CAST_RESULT_BYTES: usize = 4;
 /// SPELL-D8 byte cap for `ActorVitalsV1`. With the value bounds below the canonical worst case is
 /// 4 x 5 + 3 + 2 + 2 = 27 bytes.
 pub const MAX_ACTOR_VITALS_BYTES: usize = 32;
+/// Capability 742 adds an 18-byte field (tag, length, and 16-byte occurrence).
+pub const MAX_ACTOR_VITALS_DEATH_OCCURRENCE_BYTES: usize = MAX_ACTOR_VITALS_BYTES + 18;
 /// SPELL-D8: `health`, `max_health`, `mana` and `max_mana` are at most 2^28 - 1.
 pub const MAX_VITAL_POOL: u32 = (1 << 28) - 1;
 /// SPELL-D8: `soul` is at most 16383.
@@ -76,6 +86,8 @@ pub enum SpellTarget {
     AttackTarget,
     /// `SPELL_TARGET_INTENT_POSITION = 3` with its `target_position`.
     Position(SpellTargetPosition),
+    /// Resolve the spell origin from the authoritative current caster tile.
+    SelfOrigin,
 }
 
 impl SpellTarget {
@@ -84,6 +96,7 @@ impl SpellTarget {
             Self::None => 1,
             Self::AttackTarget => 2,
             Self::Position(_) => 3,
+            Self::SelfOrigin => 4,
         }
     }
 }
@@ -123,7 +136,7 @@ pub struct AimedSpellCastIntent {
 impl AimedSpellCastIntent {
     fn check(&self) -> Result<(), ActorSpellError> {
         let consistent = match self.aim_mode {
-            None => true,
+            None => self.intent.target != SpellTarget::SelfOrigin || !self.intent.aim_at_target,
             Some(mode) => {
                 !self.intent.aim_at_target
                     && matches!(
@@ -201,6 +214,8 @@ pub struct ActorVitals {
     pub soul: u32,
     pub harmony: u32,
     pub serene: bool,
+    /// Present on the authoritative lethal delta when capability 742 was selected.
+    pub death_occurrence_id: Option<[u8; 16]>,
 }
 
 fn push_varint(output: &mut Vec<u8>, mut value: u64) {
@@ -358,7 +373,7 @@ pub fn encode_spell_cast_intent(intent: &SpellCastIntent) -> Vec<u8> {
 }
 
 pub fn decode_spell_cast_intent(payload: &[u8]) -> Result<SpellCastIntent, ActorSpellError> {
-    decode_intent_fields(payload, false).map(|aimed| aimed.intent)
+    decode_intent_fields(payload, false, false).map(|aimed| aimed.intent)
 }
 
 /// WU26-14: the intent of a session holding `SPELL_AIM_MODE_V1`, with field 5 `aim_mode` emitted
@@ -380,7 +395,7 @@ pub fn encode_aimed_spell_cast_intent(
 pub fn decode_aimed_spell_cast_intent(
     payload: &[u8],
 ) -> Result<AimedSpellCastIntent, ActorSpellError> {
-    decode_intent_fields(payload, true)
+    decode_intent_fields(payload, true, false)
 }
 
 /// The command type 3 decoder of the session's negotiated profile, resolved for the cast owners
@@ -389,16 +404,18 @@ pub fn decode_spell_cast_intent_selected(
     selected: &[u32],
     payload: &[u8],
 ) -> Result<SpellCastIntent, ActorSpellError> {
-    if selected.contains(&CAPABILITY_SPELL_AIM_MODE_V1) {
-        decode_aimed_spell_cast_intent(payload).map(|aimed| aimed.resolved())
-    } else {
-        decode_spell_cast_intent(payload)
-    }
+    decode_intent_fields(
+        payload,
+        selected.contains(&CAPABILITY_SPELL_AIM_MODE_V1),
+        selected.contains(&CAPABILITY_SPELL_SELF_ORIGIN_V1),
+    )
+    .map(|aimed| aimed.resolved())
 }
 
 fn decode_intent_fields(
     payload: &[u8],
     aim_mode_selected: bool,
+    self_origin_selected: bool,
 ) -> Result<AimedSpellCastIntent, ActorSpellError> {
     if payload.len() > MAX_SPELL_CAST_INTENT_BYTES {
         return Err(ActorSpellError::LimitExceeded);
@@ -441,6 +458,9 @@ fn decode_intent_fields(
         (Some(1), None) => SpellTarget::None,
         (Some(2), None) => SpellTarget::AttackTarget,
         (Some(3), Some(position)) => SpellTarget::Position(position),
+        (Some(4), None) if self_origin_selected && aim.is_none() && aim_mode.is_none() => {
+            SpellTarget::SelfOrigin
+        }
         _ => return Err(ActorSpellError::Malformed),
     };
     let aim_mode = match aim_mode {
@@ -586,13 +606,40 @@ pub fn encode_actor_vitals(vitals: &ActorVitals) -> Result<Vec<u8>, ActorSpellEr
     Ok(output)
 }
 
+/// Encodes an ActorVitals delta using the negotiated capability selection.
+pub fn encode_actor_vitals_delta(
+    vitals: &ActorVitals,
+    death_occurrence_selected: bool,
+) -> Result<Vec<u8>, ActorSpellError> {
+    let mut output = encode_actor_vitals(vitals)?;
+    if death_occurrence_selected && let Some(occurrence) = vitals.death_occurrence_id {
+        check_death_occurrence(vitals)?;
+        output.extend_from_slice(&[0x42, 16]);
+        output.extend_from_slice(&occurrence);
+    }
+    Ok(output)
+}
+
 pub fn decode_actor_vitals(payload: &[u8]) -> Result<ActorVitals, ActorSpellError> {
-    if payload.len() > MAX_ACTOR_VITALS_BYTES {
+    decode_actor_vitals_delta(payload, false)
+}
+
+pub fn decode_actor_vitals_delta(
+    payload: &[u8],
+    death_occurrence_selected: bool,
+) -> Result<ActorVitals, ActorSpellError> {
+    let limit = if death_occurrence_selected {
+        MAX_ACTOR_VITALS_DEATH_OCCURRENCE_BYTES
+    } else {
+        MAX_ACTOR_VITALS_BYTES
+    };
+    if payload.len() > limit {
         return Err(ActorSpellError::LimitExceeded);
     }
     let mut cursor = 0;
     let mut fields: [Option<u32>; 6] = [None; 6];
     let mut serene = None;
+    let mut death_occurrence_id = None;
     while cursor < payload.len() {
         let key = read_varint(payload, &mut cursor)?;
         match key {
@@ -608,6 +655,12 @@ pub fn decode_actor_vitals(payload: &[u8]) -> Result<ActorVitals, ActorSpellErro
                 let value = read_bool(payload, &mut cursor)?;
                 set_once(&mut serene, value)?;
             }
+            0x42 if death_occurrence_selected => {
+                let occurrence = read_bytes(payload, &mut cursor)?
+                    .try_into()
+                    .map_err(|_| ActorSpellError::Malformed)?;
+                set_once(&mut death_occurrence_id, occurrence)?;
+            }
             _ => return Err(ActorSpellError::Malformed),
         }
     }
@@ -620,14 +673,71 @@ pub fn decode_actor_vitals(payload: &[u8]) -> Result<ActorVitals, ActorSpellErro
         soul,
         harmony,
         serene: serene.unwrap_or(false),
+        death_occurrence_id,
     };
     check_vitals(&vitals)?;
+    check_death_occurrence(&vitals)?;
     Ok(vitals)
+}
+
+fn check_death_occurrence(vitals: &ActorVitals) -> Result<(), ActorSpellError> {
+    if vitals.death_occurrence_id.is_some() && (vitals.health != 0 || vitals.max_health == 0) {
+        return Err(ActorSpellError::Malformed);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
+    #[test]
+    fn self_origin_requires_selection_and_excludes_position_and_aim_fields() {
+        let wire = [8, 1, 16, 4];
+        let selection = [
+            CAPABILITY_SPELL_AIM_MODE_V1,
+            CAPABILITY_SPELL_SELF_ORIGIN_V1,
+        ];
+        let intent = SpellCastIntent {
+            spell: NonZeroU32::MIN,
+            target: SpellTarget::SelfOrigin,
+            aim_at_target: false,
+        };
+        assert_eq!(encode_spell_cast_intent(&intent), wire);
+        assert_eq!(
+            decode_spell_cast_intent_selected(&selection, &wire),
+            Ok(intent)
+        );
+        assert_eq!(
+            decode_spell_cast_intent_selected(&selection[..1], &wire),
+            Err(ActorSpellError::Malformed),
+        );
+        assert_eq!(
+            decode_spell_cast_intent(&wire),
+            Err(ActorSpellError::Malformed)
+        );
+        for suffix in [[26, 0], [32, 0], [32, 1], [40, 0], [40, 1]] {
+            let extended = [wire.as_slice(), suffix.as_slice()].concat();
+            assert_eq!(
+                decode_spell_cast_intent_selected(&selection, &extended),
+                Err(ActorSpellError::Malformed),
+            );
+        }
+        let position = SpellCastIntent {
+            target: SpellTarget::Position(SpellTargetPosition {
+                x: 2,
+                y: 3,
+                floor: 7,
+            }),
+            ..intent
+        };
+        let wire = encode_spell_cast_intent(&position);
+        assert_eq!(
+            decode_spell_cast_intent_selected(&selection, &wire),
+            Ok(position)
+        );
+        assert_eq!(decode_spell_cast_intent_selected(&[], &wire), Ok(position));
+    }
+
     use super::*;
     use serde_json::Value;
 
@@ -692,6 +802,50 @@ mod tests {
     }
 
     /// Hand-computed canonical proto3 bytes (not produced by the encoder under test).
+    #[test]
+    fn death_occurrence_delta_round_trips_only_with_742() {
+        let legacy = [0x10, 150, 1, 0x18, 25, 0x20, 50, 0x28, 5];
+        let occurrence = [
+            0x71, 0x31, 0x29, 0x26, 0x51, 0x20, 0x7b, 0x4d, 0xbe, 0x37, 0xb4, 0x53, 0x0c, 0x42,
+            0x4a, 0x55,
+        ];
+        let vitals = ActorVitals {
+            max_health: 150,
+            mana: 25,
+            max_mana: 50,
+            soul: 5,
+            death_occurrence_id: Some(occurrence),
+            ..ActorVitals::default()
+        };
+        assert_eq!(
+            encode_actor_vitals_delta(&vitals, false).as_deref(),
+            Ok(legacy.as_slice())
+        );
+        let negotiated = encode_actor_vitals_delta(&vitals, true).expect("negotiated delta");
+        assert_eq!(
+            negotiated,
+            [legacy.as_slice(), &[0x42, 16], &occurrence].concat()
+        );
+        assert_eq!(decode_actor_vitals_delta(&negotiated, true), Ok(vitals));
+        assert_eq!(
+            decode_actor_vitals_delta(&negotiated, false),
+            Err(ActorSpellError::Malformed)
+        );
+        assert!(decode_actor_vitals_delta(&negotiated[..negotiated.len() - 1], true).is_err());
+        assert!(
+            decode_actor_vitals_delta(&[&negotiated[..], &[0x42, 16], &occurrence].concat(), true)
+                .is_err()
+        );
+        let living = ActorVitals {
+            health: 1,
+            ..vitals
+        };
+        assert_eq!(
+            encode_actor_vitals_delta(&living, true),
+            Err(ActorSpellError::Malformed)
+        );
+    }
+
     fn vitals_fixtures() -> Vec<(ActorVitals, Vec<u8>)> {
         vec![
             // All zero: every field omitted.
@@ -706,6 +860,7 @@ mod tests {
                     soul: 100,
                     harmony: 0,
                     serene: false,
+                    death_occurrence_id: None,
                 },
                 vec![
                     0x08, 0x96, 0x01, 0x10, 0x96, 0x01, 0x18, 0x37, 0x20, 0x37, 0x28, 0x64,
@@ -721,6 +876,7 @@ mod tests {
                     soul: 0,
                     harmony: 5,
                     serene: true,
+                    death_occurrence_id: None,
                 },
                 vec![0x08, 0x01, 0x10, 0x02, 0x20, 0x03, 0x30, 0x05, 0x38, 0x01],
             ),
@@ -734,6 +890,7 @@ mod tests {
                     soul: MAX_SOUL,
                     harmony: MAX_HARMONY,
                     serene: true,
+                    death_occurrence_id: None,
                 },
                 vec![
                     0x08, 0xff, 0xff, 0xff, 0x7f, 0x10, 0xff, 0xff, 0xff, 0x7f, 0x18, 0xff, 0xff,
@@ -1143,6 +1300,7 @@ mod tests {
             soul: MAX_SOUL,
             harmony: MAX_HARMONY,
             serene: true,
+            death_occurrence_id: None,
         };
         assert_eq!(encode_actor_vitals(&at_bounds).map(|b| b.len()), Ok(27));
         // The encoder refuses every value one above its bound as a server fault.
@@ -1290,16 +1448,18 @@ mod tests {
             .expect("ACTOR_VITALS registered");
         assert_eq!(domain["name"], "ACTOR_VITALS");
         assert_eq!(domain["owner"], "current ChannelRuntime");
-        for (types, id, name) in [
+        for (types, id, name, max_bytes) in [
             (
                 "delta_types",
                 DELTA_TYPE_ACTOR_VITALS_V1,
                 "ACTOR_VITALS_DELTA_V1",
+                MAX_ACTOR_VITALS_DEATH_OCCURRENCE_BYTES,
             ),
             (
                 "snapshot_types",
                 SNAPSHOT_TYPE_ACTOR_VITALS_V1,
                 "ACTOR_VITALS_SNAPSHOT_V1",
+                MAX_ACTOR_VITALS_BYTES,
             ),
         ] {
             let entries = domain[types].as_array().expect(types);
@@ -1310,10 +1470,7 @@ mod tests {
                 entries[0]["payload_schema"],
                 "docs/contracts/protocol-oteryn/v1/actor_spell_v1.proto#ActorVitalsV1"
             );
-            assert_eq!(
-                entries[0]["max_payload_bytes"],
-                MAX_ACTOR_VITALS_BYTES as u64
-            );
+            assert_eq!(entries[0]["max_payload_bytes"], max_bytes as u64);
         }
 
         // Every registered schema anchor names a message of the proto file.

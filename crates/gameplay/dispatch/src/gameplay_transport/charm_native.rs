@@ -669,6 +669,6 @@ fn remove_disposition(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "charm_native_tests.rs"]
 mod tests;

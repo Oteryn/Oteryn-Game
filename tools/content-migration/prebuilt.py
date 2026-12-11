@@ -15,11 +15,13 @@ VARIANT = "world-project-dev-test-support-v1"
 TARGETS = {
     "canonicalizer": {"name": "oteryn-world-project-canonicalize", "kind": "bin",
                       "features": ["test-support"]},
+    # The example builds with dev-dependencies, so the server's self dev-dependency
+    # (apps/game-server/Cargo.toml) enables its `test-support` feature on it.
     "materializer": {"name": "materialize_content_world_project_v2", "kind": "example",
-                     "features": []},
+                     "features": ["test-support"]},
 }
 BUILD = (
-    "cargo", "+1.100.0", "build", "--locked", "-p", "oteryn-game-server",
+    "cargo", "+1.100.1", "build", "--locked", "-p", "oteryn-game-server",
     "-p", "oteryn-gameplay-content", "--example", TARGETS["materializer"]["name"],
     "--bin", TARGETS["canonicalizer"]["name"],
     "--features", "oteryn-gameplay-content/test-support",
@@ -38,7 +40,7 @@ def identity(repo_root=ROOT):
     # A HEAD receipt must not bless binaries built from unstaged/staged source edits.
     subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=root, check=True)
     return {"head": head, "workspace": workspace, "variant": VARIANT,
-            "toolchain": "1.100.0", "profile": "dev"}
+            "toolchain": "1.100.1", "profile": "dev"}
 
 
 def canonical(path):
@@ -83,7 +85,8 @@ def executable(name, manifest_path, repo_root=ROOT):
 
 def build(output_dir, repo_root=ROOT):
     binding = identity(repo_root)
-    # The server example already requires Content/test-support through dev-dependencies.
+    # The server example already requires Content/test-support and its own
+    # test-support feature through dev-dependencies.
     # Select that exact closure explicitly for both tools in ONE Cargo resolution;
     # test-harness and release builds remain separate variants.
     output = subprocess.check_output(BUILD, cwd=repo_root, text=True)

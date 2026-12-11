@@ -211,6 +211,19 @@ pub fn freeze_personal_rewards<I>(
         .collect()
 }
 
+/// Checks the encounter's committed difficulty for an already rolled personal reward.
+/// Maior Domus and Mimar Haffar can drop scraps at 5 and Cloud in a Bottle at 10.
+/// See https://www.tibiawiki.com.br/wiki/Maior_Domus and
+/// https://www.tibiawiki.com.br/wiki/Mimar_Haffar.
+pub fn difficulty_allows_reward(item_key: &str, difficulty: Option<i16>) -> bool {
+    let minimum = match item_key {
+        "oteryn:item.tibia.i54640" => 5,
+        "oteryn:item.tibia.i54651" => 10,
+        _ => return true,
+    };
+    difficulty.is_some_and(|level| level >= minimum)
+}
+
 /// Computes the fixed Global deadline without allowing caller-selected retention.
 pub fn reward_expiry(minted_at_unix_ms: u64) -> Option<u64> {
     minted_at_unix_ms.checked_add(REWARD_EXPIRY_MS)
@@ -219,6 +232,23 @@ pub fn reward_expiry(minted_at_unix_ms: u64) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn threshold_loot_uses_the_committed_difficulty() {
+        for (item, minimum) in [
+            ("oteryn:item.tibia.i54640", 5),
+            ("oteryn:item.tibia.i54651", 10),
+        ] {
+            assert!(!difficulty_allows_reward(item, None));
+            assert!(!difficulty_allows_reward(item, Some(minimum - 1)));
+            assert!(difficulty_allows_reward(item, Some(minimum)));
+            assert!(difficulty_allows_reward(item, Some(minimum + 1)));
+        }
+        assert!(difficulty_allows_reward(
+            "oteryn:item.currency.gold_coin",
+            None
+        ));
+    }
 
     fn contribution(damage: u64, tanking: u64, healing: u64) -> RewardParticipation {
         RewardParticipation {

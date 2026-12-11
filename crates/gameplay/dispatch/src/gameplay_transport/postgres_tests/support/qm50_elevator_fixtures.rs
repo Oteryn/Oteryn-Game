@@ -98,6 +98,7 @@ async fn use_winch(
 pub(super) async fn exercise(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
+    busy: bool,
 ) -> TestResult {
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let origin = owner
@@ -175,10 +176,13 @@ pub(super) async fn exercise(
             ])
             .map_err(debug)?
     };
-    assert_eq!(
-        use_winch(owner, admitted, 1, true).await?,
-        UseDisposition::Committed
-    );
+    let call = use_winch(owner, admitted, 1, true);
+    let disposition = if busy {
+        super::vertical_move_fixtures::queue_movement_policy(owner, call).await?
+    } else {
+        call.await?
+    };
+    assert_eq!(disposition, UseDisposition::Committed);
     let map = owner.bundle_map().ok_or("map")?;
     let upper = crate::map::overlay::TilePos {
         x: 33051,

@@ -1,0 +1,322 @@
+[
+  {
+    "admin_operation_id": "66020304-0506-7008-800a-0b0c0d0e0f66",
+    "agent_build": "gpo-9-fixture",
+    "agent_id": "game-admin-staging",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-28T12:00:06Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_UNKNOWN_OPERATION",
+      "message": "Operation disabled, or envelope is for a different operation, version or execution mode.",
+      "retryable": false
+    },
+    "game_ledger_id": "6a020304-0506-7008-800a-0b0c0d0e0f6a",
+    "progress": null,
+    "request_id": "65020304-0506-7008-800a-0b0c0d0e0f65",
+    "result": null,
+    "signature": "AgaFO-cp4XDikWt_1p055LqXOeTgsaNhOX6u5i7mfjCKE4V4U7cfVc6Gh97Si2qTzuQUKLc5T0126fsBhiCMBQ",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "66020304-0506-7008-800a-0b0c0d0e0f66",
+    "agent_build": "gpo-9-fixture",
+    "agent_id": "game-admin-staging",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-28T12:00:06Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_INVALID_PARAMS",
+      "message": "Closed parameters or signed target are malformed.",
+      "retryable": false
+    },
+    "game_ledger_id": "6b020304-0506-7008-800a-0b0c0d0e0f6b",
+    "progress": null,
+    "request_id": "65020304-0506-7008-800a-0b0c0d0e0f65",
+    "result": null,
+    "signature": "EUGO7HHzPZnOAPudEivjNPipjRBpM4vtlSquhF4AbvHl4JiH9VaQ6Mpam6Ps634VGK2Of6ZlU7WAJom_oc0QCQ",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "66020304-0506-7008-800a-0b0c0d0e0f66",
+    "agent_build": "gpo-9-fixture",
+    "agent_id": "game-admin-staging",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-28T12:00:06Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_LIMIT_EXCEEDED",
+      "message": "Requested quantity or backpack projection exceeds the v1 bound.",
+      "retryable": false
+    },
+    "game_ledger_id": "6c020304-0506-7008-800a-0b0c0d0e0f6c",
+    "progress": null,
+    "request_id": "65020304-0506-7008-800a-0b0c0d0e0f65",
+    "result": null,
+    "signature": "ScjDqtBxr-HUTv7IE4E7cSfhzqJGKrtCjOtEjQfMfVvnwSvDNbzRAuD9ij0MiKMiYofQ46UH2gX9b0XfK57aCw",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "66020304-0506-7008-800a-0b0c0d0e0f66",
+    "agent_build": "gpo-9-fixture",
+    "agent_id": "game-admin-staging",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-28T12:00:06Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_FORBIDDEN",
+      "message": "Requester lacks the operation permission.",
+      "retryable": false
+    },
+    "game_ledger_id": "6d020304-0506-7008-800a-0b0c0d0e0f6d",
+    "progress": null,
+    "request_id": "65020304-0506-7008-800a-0b0c0d0e0f65",
+    "result": null,
+    "signature": "JiUQ0Hwr4UGXcawBtWuLDaZq7_vhFla_Tk_bm9mKgXbuRlHnBfFxxix-s4VhwlW6T3HWqDfv5b_2XbAjVc38BA",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "66020304-0506-7008-800a-0b0c0d0e0f66",
+    "agent_build": "gpo-9-fixture",
+    "agent_id": "game-admin-staging",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-28T12:00:06Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_RISK_CLASS_MISMATCH",
+      "message": "Confiscation requires R4.",
+      "retryable": false
+    },
+    "game_ledger_id": "6e020304-0506-7008-800a-0b0c0d0e0f6e",
+    "progress": null,
+    "request_id": "65020304-0506-7008-800a-0b0c0d0e0f65",
+    "result": null,
+    "signature": "sxrnMUUqWT4cqZqGydooOGruMB3NzLT90FrY3RposlrtBQiAHtR0qnU084pcesfqRVxcfp98Dpfu4Wv3MsY3Bw",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "66020304-0506-7008-800a-0b0c0d0e0f66",
+    "agent_build": "gpo-9-fixture",
+    "agent_id": "game-admin-staging",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-28T12:00:06Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_CONTROL_MISSING",
+      "message": "Case controls or current requester step-up are missing.",
+      "retryable": false
+    },
+    "game_ledger_id": "6f020304-0506-7008-800a-0b0c0d0e0f6f",
+    "progress": null,
+    "request_id": "65020304-0506-7008-800a-0b0c0d0e0f65",
+    "result": null,
+    "signature": "x8iqT5LjD8Lyk8g8q2CkA-GswthcZrZrUtdQcxWtzIfvmMdYpR8jl5W7ZLC1k61v4gh7XF2jYpQJCWb3DL7zDw",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "66020304-0506-7008-800a-0b0c0d0e0f66",
+    "agent_build": "gpo-9-fixture",
+    "agent_id": "game-admin-staging",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-28T12:00:06Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_EXPIRED",
+      "message": "Request is outside its signed window.",
+      "retryable": false
+    },
+    "game_ledger_id": "70020304-0506-7008-800a-0b0c0d0e0f70",
+    "progress": null,
+    "request_id": "65020304-0506-7008-800a-0b0c0d0e0f65",
+    "result": null,
+    "signature": "NcJbY5fsW-W1l3Xc8MxuO5PY3ZZjVXpv8Rqk1Kr83E8GrzM9gc1pe-5-hXes3LK_BfqspSwEqTI7k-Uo9FKgAw",
+    "status": "expired"
+  },
+  {
+    "admin_operation_id": "66020304-0506-7008-800a-0b0c0d0e0f66",
+    "agent_build": "gpo-9-fixture",
+    "agent_id": "game-admin-staging",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-28T12:00:06Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_TARGET_NOT_FOUND",
+      "message": "Character is unavailable to the signed account and world.",
+      "retryable": false
+    },
+    "game_ledger_id": "71020304-0506-7008-800a-0b0c0d0e0f71",
+    "progress": null,
+    "request_id": "65020304-0506-7008-800a-0b0c0d0e0f65",
+    "result": null,
+    "signature": "nkbjaw2lomnIyh3iR1sHmD5C2dqmvXKXFTGsuojLy4wPzZt8aOzow8RgvEgT4EnyIMUNGJYvRhjrj1dGrandAg",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "66020304-0506-7008-800a-0b0c0d0e0f66",
+    "agent_build": "gpo-9-fixture",
+    "agent_id": "game-admin-staging",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-28T12:00:06Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_PRECONDITION_FAILED",
+      "message": "Character session or admission authority disallows offline preview.",
+      "retryable": false
+    },
+    "game_ledger_id": "72020304-0506-7008-800a-0b0c0d0e0f72",
+    "progress": null,
+    "request_id": "65020304-0506-7008-800a-0b0c0d0e0f65",
+    "result": null,
+    "signature": "7oe8cvOMq7vBDVVz-CAvjhP-4Vlse1CB5i4S29soQKsxgkU765oydHSISmMqjX4VjNnYCm4eCYpLWG2ze5usCg",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "66020304-0506-7008-800a-0b0c0d0e0f66",
+    "agent_build": "gpo-9-fixture",
+    "agent_id": "game-admin-staging",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-28T12:00:06Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_PREVIEW_STALE",
+      "message": "Inventory or custody revision changed.",
+      "retryable": false
+    },
+    "game_ledger_id": "73020304-0506-7008-800a-0b0c0d0e0f73",
+    "progress": null,
+    "request_id": "65020304-0506-7008-800a-0b0c0d0e0f65",
+    "result": null,
+    "signature": "QwHl0rT24VPP6bJRYqoOmh7eNg1gqDqge6XzWaPoIwSLrjldO2ITy0sKgmFXlWNhEOoS8-U1YAPrtLmS3qvIAw",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "66020304-0506-7008-800a-0b0c0d0e0f66",
+    "agent_build": "gpo-9-fixture",
+    "agent_id": "game-admin-staging",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-28T12:00:06Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "INVALID_ITEM_DEFINITION",
+      "message": "Requested definition identity differs from Game state.",
+      "retryable": false
+    },
+    "game_ledger_id": "74020304-0506-7008-800a-0b0c0d0e0f74",
+    "progress": null,
+    "request_id": "65020304-0506-7008-800a-0b0c0d0e0f65",
+    "result": null,
+    "signature": "AE8bQ5jThrionvSQJUlcLT2Yu6lmklFZd6aizNIe_v6207rPTDNSaHjOlqTT52O-9wtCjQdp6EP8kCS8butbAA",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "66020304-0506-7008-800a-0b0c0d0e0f66",
+    "agent_build": "gpo-9-fixture",
+    "agent_id": "game-admin-staging",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-28T12:00:06Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "PROVENANCE_UNVERIFIED",
+      "message": "Requested mint transaction differs from Game state.",
+      "retryable": false
+    },
+    "game_ledger_id": "75020304-0506-7008-800a-0b0c0d0e0f75",
+    "progress": null,
+    "request_id": "65020304-0506-7008-800a-0b0c0d0e0f65",
+    "result": null,
+    "signature": "LAv39uOolwAJDmJMSZ6Ssgrk3pVLrl-ZW96U7Jv-VeVq0OU_iPZwFlKlSFdP69MW5wzaNkuHnJyvmXjZp2GsAw",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "66020304-0506-7008-800a-0b0c0d0e0f66",
+    "agent_build": "gpo-9-fixture",
+    "agent_id": "game-admin-staging",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-28T12:00:06Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ITEM_CUSTODY_MISMATCH",
+      "message": "Item is outside admitted custody, has contents, or the quantity is not the whole stack.",
+      "retryable": false
+    },
+    "game_ledger_id": "76020304-0506-7008-800a-0b0c0d0e0f76",
+    "progress": null,
+    "request_id": "65020304-0506-7008-800a-0b0c0d0e0f65",
+    "result": null,
+    "signature": "9DmM0M7Cp44Bas-Mft_UAQyOuhrbvJYodAnYxQj2eddHmOqOVAVs8P-lRyBmxaVI6Wh-SkwY2B37X6BXMWZSAQ",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "66020304-0506-7008-800a-0b0c0d0e0f66",
+    "agent_build": "gpo-9-fixture",
+    "agent_id": "game-admin-staging",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-28T12:00:06Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ITEM_HELD_IN_ESCROW",
+      "message": "The selected item is in Bazaar custody.",
+      "retryable": false
+    },
+    "game_ledger_id": "77020304-0506-7008-800a-0b0c0d0e0f77",
+    "progress": null,
+    "request_id": "65020304-0506-7008-800a-0b0c0d0e0f65",
+    "result": null,
+    "signature": "xdB_JhoB2s5hvByTwAmJgJW20GHQ_iJeTOBNolDcm-YNS04hHr4QgsQWDTN-vTqOJXB9yVUR9Pndeb7a65oMAw",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "66020304-0506-7008-800a-0b0c0d0e0f66",
+    "agent_build": "gpo-9-fixture",
+    "agent_id": "game-admin-staging",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-28T12:00:06Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "CORRECTION_ALREADY_APPLIED",
+      "message": "The correction line is already bound to a Game effect.",
+      "retryable": false
+    },
+    "game_ledger_id": "78020304-0506-7008-800a-0b0c0d0e0f78",
+    "progress": null,
+    "request_id": "65020304-0506-7008-800a-0b0c0d0e0f65",
+    "result": null,
+    "signature": "As3YYP9dtinZ29WOH37bWU1W8wAuX_vLYC2i22WgGpjSpHbFRcg9no0jWm1H5h-Kr3JE6cZYXD8FnDH1BnX4Dw",
+    "status": "rejected"
+  },
+  {
+    "admin_operation_id": "66020304-0506-7008-800a-0b0c0d0e0f66",
+    "agent_build": "gpo-9-fixture",
+    "agent_id": "game-admin-staging",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-28T12:00:06Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_IDEMPOTENCY_CONFLICT",
+      "message": "The operation ID is already bound to a different intent.",
+      "retryable": false
+    },
+    "game_ledger_id": "82020304-0506-7008-800a-0b0c0d0e0f82",
+    "progress": null,
+    "request_id": "81020304-0506-7008-800a-0b0c0d0e0f81",
+    "result": null,
+    "signature": "qCIPu_81fTNBOkIUhTm5Rjq-f8fDRE6GL5wG8Ia1AujQKRu9Drodo6Z1_jCsVrvWa2_SNvQiNQ3CRpzdCMA8DQ",
+    "status": "rejected"
+  }
+]

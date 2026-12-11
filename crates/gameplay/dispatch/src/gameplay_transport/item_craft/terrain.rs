@@ -12,32 +12,120 @@ fn outcome(disposition: UseDisposition) -> UseOutcome {
     }
 }
 
+/// A use route that may jam a Secret Agent tool: `Busy` is a refused holder
+/// checkout, so nothing was committed and the whole route is retried.
+pub(in crate::gameplay_transport) enum JamRouteError {
+    Failed,
+    Busy(crate::gameplay_transport::HolderBusy),
+}
+
+pub(super) fn checkout_failure(error: &DurabilityError) -> JamRouteError {
+    super::super::checkout_outcome(error).map_or(JamRouteError::Failed, JamRouteError::Busy)
+}
+
+fn terrain_write_disposition(
+    result: Result<Option<UseDisposition>, DurabilityError>,
+) -> Result<UseDisposition, JamRouteError> {
+    if let Err(error) = &result
+        && let JamRouteError::Busy(holder) = checkout_failure(error)
+    {
+        return Err(JamRouteError::Busy(holder));
+    }
+    write_disposition(result).map_err(|()| JamRouteError::Failed)
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    /// Parks a Secret Agent jam just before its durable commit checks out the holder.
+    pub(in crate::gameplay_transport) static AGENT_JAM_BARRIER:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+    pub(in crate::gameplay_transport) static TERRAIN_CHECKOUT_BARRIER:
+        (bool, std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>);
+}
+
+#[cfg(test)]
+async fn pause_terrain_checkout(cursor: bool) {
+    if let Ok(Some(barrier)) = TERRAIN_CHECKOUT_BARRIER.try_with(|(at_cursor, barrier)| {
+        (*at_cursor == cursor).then(|| std::sync::Arc::clone(barrier))
+    }) {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Runs one jam route attempt at a time. Each attempt owns its lane permit, so a
+    /// busy holder releases it before queueing FIFO; past the window the original
+    /// command is parked, since nothing was committed.
+    pub(in crate::gameplay_transport) async fn retry_jam_route(
+        &self,
+        mut attempt: impl AsyncFnMut() -> Result<Option<UseOutcome>, JamRouteError>,
+    ) -> Result<Option<UseOutcome>, ()> {
+        let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
+        loop {
+            match attempt().await {
+                Ok(outcome) => return Ok(outcome),
+                Err(JamRouteError::Failed) => return Err(()),
+                Err(JamRouteError::Busy(busy)) => {
+                    if !budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        crate::gameplay_transport::park_command(busy);
+                        return Ok(Some(UseOutcome::rejected()));
+                    }
+                }
+            }
+        }
+    }
+
     /// The consume/transform owner binds the jam to the original command and
-    /// writes the replacement, recovery timer, and achievement together.
+    /// writes the replacement, recovery timer, and achievement together. A holder
+    /// checkout that was refused issued nothing: `Some(HolderBusy)` lets the caller
+    /// drop its lane permit and queue on the holder FIFO; `None` is an unknown outcome.
     pub(in crate::gameplay_transport) async fn commit_agent_jam(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         command: UseCommand,
         tool: [u8; 16],
         intent: Vec<u8>,
-    ) -> Result<UseOutcome, ()> {
-        let fence = command.item_fence.ok_or(())?;
+    ) -> Result<UseOutcome, Option<crate::gameplay_transport::HolderBusy>> {
+        let fence = command.item_fence.ok_or(None)?;
         let native = self
             .active_generation
             .and_then(crate::content::ActiveGeneration::native_gameplay)
-            .ok_or(())?;
+            .ok_or(None)?;
         let request = crate::durability::consume_transform::ConsumeTransformRequest {
             command: CommandRef::new(
                 command.game_session_id,
-                CommandId::new(command.command_id).map_err(|_| ())?,
+                CommandId::new(command.command_id).map_err(|_| None)?,
             ),
             source: tool,
             target: None,
             intent,
         };
-        let content = NativeItemWeights(native).with_wheel(self.premium_coordinator);
-        let receipt = self
+        // Every Secret Agent route converges here. Install the consume/transform
+        // recovery owner before the durable writer can reach COMMIT, so a lost
+        // acknowledgement is replayed from the jam receipt rather than delegated
+        // to the route-specific owner (or left without an owner). No writer has
+        // run yet, so a failed binding is a definitive refusal.
+        if !self.bind_use_receipt_owner(
+            command,
+            Some(
+                crate::gameplay_transport::session_ingress::UseReceipt::ConsumeTransform(
+                    request.intent.clone(),
+                ),
+            ),
+        ) {
+            return Ok(outcome(UseDisposition::Rejected));
+        }
+        let content = NativeItemWeights(native).for_admission(self);
+        #[cfg(test)]
+        if let Ok(barrier) = AGENT_JAM_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+        let receipt = match self
             .root
             .jam_secret_agent_tool(
                 permit,
@@ -49,10 +137,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &content,
             )
             .await
-            .map_err(|_| ())?;
+        {
+            Ok(receipt) => receipt,
+            Err(error) => {
+                if let Some(busy) = crate::gameplay_transport::checkout_outcome(&error) {
+                    self.mark_use_receipt(command, None);
+                    return Err(Some(busy));
+                }
+                if crate::gameplay_transport::command_write::record_use_error(&error) {
+                    return Err(None);
+                }
+                self.complete_consumable(command, UseDisposition::Rejected);
+                return Ok(outcome(UseDisposition::Rejected));
+            }
+        };
         let Some(receipt) = receipt else {
+            self.complete_consumable(command, UseDisposition::Rejected);
             return Ok(outcome(UseDisposition::Rejected));
         };
+        self.complete_consumable(command, receipt.disposition);
         if receipt.fresh && receipt.disposition == UseDisposition::Committed {
             self.states.chat.push_quest_feedback(
                 command.game_session_id,
@@ -80,6 +183,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
         target: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
+        self.retry_jam_route(async || {
+            self.use_terrain_tool_once(actor, command, intent, source, target)
+                .await
+        })
+        .await
+    }
+
+    async fn use_terrain_tool_once(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: &UseIntent,
+        source: Option<ItemKey>,
+        target: Option<ItemKey>,
+    ) -> Result<Option<UseOutcome>, JamRouteError> {
         let Some(scope) = self.terrain_scope() else {
             return Ok(None);
         };
@@ -88,10 +206,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let command_ref = CommandRef::new(
             command.game_session_id,
-            CommandId::new(command.command_id).map_err(|_| ())?,
+            CommandId::new(command.command_id).map_err(|_| JamRouteError::Failed)?,
         );
-        let encoded =
-            oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent).map_err(|_| ())?;
+        let encoded = oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
+            .map_err(|_| JamRouteError::Failed)?;
         if let Some(same) = self.bundle_map().and_then(|map| {
             map.facts.naginata_pick_replay(
                 *command.game_session_id.as_bytes(),
@@ -116,7 +234,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command,
             Some(crate::gameplay_transport::session_ingress::UseReceipt::Terrain),
         );
-        let permit = self.spell_lane_permit().await.ok_or(())?;
+        let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+            crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
+            crate::gameplay_transport::CheckoutOutcome::Busy(holder) => {
+                return Err(JamRouteError::Busy(holder));
+            }
+            crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return Err(JamRouteError::Failed);
+            }
+        };
         let retry = AdmissionRetryBudget::for_command(self.root);
         let receipt = retry
             .retry_command_guard(async || {
@@ -134,7 +261,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
             })
             .await
-            .map_err(|_| ())?;
+            .map_err(|error| checkout_failure(&error))?;
         if let Some(result) = receipt {
             // A replay may acknowledge an already-committed gobbler XP award.
             if result == UseDisposition::Committed {
@@ -142,9 +269,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // A recovered receipt also repairs the Channel's physical projection.
                 // Release the item lane before the existing snapshot owner reacquires it.
                 drop(permit);
-                self.refresh_terrain_tools().await;
-                crate::gameplay_transport::quest_terrain_uses::after_tool(self, actor, command)
-                    .await;
+                crate::gameplay_transport::without_command_parking(async {
+                    self.refresh_terrain_tools().await;
+                    crate::gameplay_transport::quest_terrain_uses::after_tool(self, actor, command)
+                        .await;
+                })
+                .await;
             }
             return Ok(Some(outcome(result)));
         }
@@ -154,13 +284,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(Some(UseOutcome::rejected()));
         };
-        let inventory = retry_item_use_holder(&retry, async || {
-            self.root
-                .read_item_use_inventory(self.character, self.holder, fence)
-                .await
-        })
-        .await;
-        let (Ok(inventory), Some(index)) = (inventory, native.item_index()) else {
+        #[cfg(test)]
+        pause_terrain_checkout(false).await;
+        let inventory = match self
+            .root
+            .checkout_item_use_inventory(self.character, self.holder, fence)
+            .await
+            .checkout_outcome()
+        {
+            super::super::CheckoutOutcome::Acquired(inventory) => inventory,
+            super::super::CheckoutOutcome::Busy(busy) => return Err(JamRouteError::Busy(busy)),
+            super::super::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::operator_event(&format!(
+                    "event=holder_checkout_failed error={error:?}"
+                ));
+                return Ok(Some(UseOutcome::rejected()));
+            }
+        };
+        let Some(index) = native.item_index() else {
             return Ok(Some(UseOutcome::rejected()));
         };
         let tool = match intent.target {
@@ -214,11 +355,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let agent_tool = super::rope::secret_agent_rope(&definition.production_key);
         let ground = if agent_tool && matches!(target, Some(ItemKey::Instance(_))) {
-            let map = self.bundle_map().ok_or(())?;
+            let map = self.bundle_map().ok_or(JamRouteError::Failed)?;
             Some(
-                super::super::loop_move::loop_ground(self, map.overlay.base(), Some(index))
-                    .await
-                    .ok_or(())?,
+                super::super::loop_move::loop_ground_in_lane(
+                    self,
+                    &permit,
+                    map.overlay.base(),
+                    index,
+                )
+                .await
+                .map_err(|error| match error {
+                    super::super::loop_move::LaneGroundError::HolderBusy(busy) => {
+                        JamRouteError::Busy(busy)
+                    }
+                    super::super::loop_move::LaneGroundError::Unavailable => JamRouteError::Failed,
+                })?,
             )
         } else {
             None
@@ -273,7 +424,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return self
                     .commit_agent_jam(&permit, command, entry.item.item_instance_id, encoded)
                     .await
-                    .map(Some);
+                    .map(Some)
+                    .map_err(|busy| busy.map_or(JamRouteError::Failed, JamRouteError::Busy));
             }
             let Some(key) = key else {
                 return Ok(Some(outcome(UseDisposition::NothingToUse)));
@@ -352,7 +504,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     "quest.naginata.pick_damage",
                     0,
                 )
-                .map_err(|_| ())?;
+                .map_err(|_| JamRouteError::Failed)?;
                 let rolled = crate::spell::uniform_draw(draw, 31, 39);
                 let damage = states
                     .get(&runtime, actor, command.game_session_id)
@@ -367,7 +519,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         )
                     })
                     .unwrap_or(rolled);
-                let damage = u32::try_from(damage).map_err(|_| ())?;
+                let damage = u32::try_from(damage).map_err(|_| JamRouteError::Failed)?;
                 let committed = at.map.facts.apply_naginata_pick(
                     key,
                     facts.object_revision(key),
@@ -424,15 +576,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     tool_key: definition.production_key.clone(),
                     tool_revision: definition.revision_ref.clone(),
                     placement,
-                    expected_revision: i64::try_from(facts.object_revision(key)).map_err(|_| ())?,
+                    expected_revision: i64::try_from(facts.object_revision(key))
+                        .map_err(|_| JamRouteError::Failed)?,
                     before: state,
                     after: plan.binding.transformed,
                     decay: plan
                         .binding
                         .decay
                         .iter()
-                        .map(|s| Ok((s.state, i64::try_from(s.after.as_millis()).map_err(|_| ())?)))
-                        .collect::<Result<_, ()>>()?,
+                        .map(|state| {
+                            i64::try_from(state.after.as_millis())
+                                .map(|after| (state.state, after))
+                                .map_err(|_| JamRouteError::Failed)
+                        })
+                        .collect::<Result<_, _>>()?,
                 },
                 plan.binding.yield_item,
             )
@@ -458,7 +615,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             });
         if soil.is_some() || mutation.1.is_some() {
             let tool = mutation.0.tool;
-            let after = u16::try_from(mutation.0.after).map_err(|_| ())?;
+            let after = u16::try_from(mutation.0.after).map_err(|_| JamRouteError::Failed)?;
             let request = ItemCraftRequest {
                 command: command_ref,
                 source: tool,
@@ -471,13 +628,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     mutation: mutation.0,
                     attempt: soil.unwrap_or(oteryn_gameplay_items::fishing::GatheringAttempt {
                         after: Some(after),
-                        yield_item: mutation.1.map(u16::try_from).transpose().map_err(|_| ())?,
+                        yield_item: mutation
+                            .1
+                            .map(u16::try_from)
+                            .transpose()
+                            .map_err(|_| JamRouteError::Failed)?,
                         consumes_bait: false,
                     }),
                 }),
                 enchanting: None,
             };
-            let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+            let weights = NativeItemWeights(native).for_admission(self);
             self.mark_use_receipt(
                 command,
                 Some(crate::gameplay_transport::session_ingress::UseReceipt::Craft),
@@ -501,7 +662,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 slot.observe_endgame_progression();
             }
             drop(quest_slot);
-            let result = write_disposition(result)?;
+            let result = terrain_write_disposition(result)?;
             drop(permit);
             if result == UseDisposition::Committed {
                 self.refresh_terrain_tools().await;
@@ -522,18 +683,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             };
             let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-            let Some(mut xp_fence) = self.current_quest_fence(command.game_session_id).await?
+            let Some(mut xp_fence) = self
+                .current_quest_fence_durable(command.game_session_id)
+                .await
+                .map_err(|error| checkout_failure(&error))?
             else {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             };
-            xp_fence.expected_character_revision = slot
-                .cursor(self.root, self.character)
+            #[cfg(test)]
+            pause_terrain_checkout(true).await;
+            xp_fence.expected_character_revision = match slot
+                .checkout_cursor(self.root, self.character)
                 .await
-                .map_err(|_| ())?;
+                .checkout_outcome()
+            {
+                super::super::CheckoutOutcome::Acquired(revision) => revision,
+                super::super::CheckoutOutcome::Busy(busy) => return Err(JamRouteError::Busy(busy)),
+                super::super::CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::operator_event(&format!(
+                        "event=holder_checkout_failed error={error:?}"
+                    ));
+                    return Err(JamRouteError::Failed);
+                }
+            };
             let experience = Box::new(TerrainExperience {
                 fence: xp_fence,
                 request: ExperienceAwardRequest {
-                    occurrence: voice_experience_occurrence(command_ref).map_err(|_| ())?,
+                    occurrence: voice_experience_occurrence(command_ref)
+                        .map_err(|_| JamRouteError::Failed)?,
                     amount: oteryn_simulation_determinism::ExactI64::new(20),
                     context: binding.context.clone(),
                     policy_revision: binding.policy_revision.clone(),
@@ -558,7 +735,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Reload after success or an unknown outcome: an ambiguous commit may
             // already have advanced CharacterRevision with the terrain receipt.
             slot.observe_endgame_progression();
-            let result = write_disposition(durable)?;
+            let result = terrain_write_disposition(durable)?;
             if result == UseDisposition::Committed {
                 self.states.level_refresh.mark([fence.character_id]);
             }
@@ -582,19 +759,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Some(slot) = quest_slot.as_mut() {
                 slot.observe_endgame_progression();
             }
-            write_disposition(durable)?
+            terrain_write_disposition(durable)?
         };
         drop(quest_slot);
         drop(permit);
         if result == UseDisposition::Committed {
-            self.refresh_terrain_tools().await;
-            if quest_credit {
-                self.refresh_quest_session(command.game_session_id, false)
-                    .await;
-            } else {
-                crate::gameplay_transport::quest_terrain_uses::after_tool(self, actor, command)
-                    .await;
-            }
+            crate::gameplay_transport::without_command_parking(async {
+                self.refresh_terrain_tools().await;
+                if quest_credit {
+                    self.refresh_quest_session(command.game_session_id, false)
+                        .await;
+                } else {
+                    crate::gameplay_transport::quest_terrain_uses::after_tool(self, actor, command)
+                        .await;
+                }
+            })
+            .await;
         }
         Ok(Some(outcome(result)))
     }
@@ -612,7 +792,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(scope) = self.terrain_scope() else {
             return;
         };
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.queued_spell_lane_permit().await else {
             return;
         };
         let fence = {

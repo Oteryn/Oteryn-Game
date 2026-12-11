@@ -45,3 +45,47 @@ fn authored_lai_cell_is_realized_from_the_native_azzilon_map() -> Result<(), Box
     eprintln!("NATIVE_AUTHORED_NPC_REALIZED lai x{east} y{south} floor{floor}");
     Ok(())
 }
+
+#[test]
+fn drift_watch_npc_and_live_rat_are_realized_on_the_same_native_map() -> Result<(), Box<dyn Error>>
+{
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let project = source::project_regions(&root, &[(126, 121)])?;
+    let (registry, palette) = source::registry(&root, &project)?;
+    let input = Input {
+        regions: &project.regions,
+        palette: &palette,
+        identity: Identity::default(),
+        world: source::world_extent(&root)?,
+        build_class: BuildClass::NonProduction,
+        draft_areas: Vec::new(),
+        families: &project.families,
+    };
+    let (spawns, _) = realize_spawns(&input, &registry)?;
+    let (table, report) = realize_npcs(&input, &registry, &spawns)?;
+    let npc = table
+        .npcs
+        .iter()
+        .find(|npc| npc.key == "oteryn:npc.neris_vale")
+        .ok_or_else(|| {
+            format!(
+                "Neris Vale held: {:?}",
+                report
+                    .held
+                    .iter()
+                    .find(|row| row.npc == "oteryn:npc.neris_vale")
+            )
+        })?;
+    let [cell] = npc.placements.as_slice() else {
+        return Err("expected exactly one Neris Vale placement".into());
+    };
+    assert_eq!((cell.x, cell.y, cell.floor), (32403, 31051, -7));
+    assert!(spawns.sources.iter().any(|source| {
+        source.floor == cell.floor
+            && source.points.iter().any(|point| {
+                (point.x, point.y) == (32402, 31054)
+                    && spawns.creatures[point.creature as usize].key == "oteryn:creature.rat"
+            })
+    }));
+    Ok(())
+}

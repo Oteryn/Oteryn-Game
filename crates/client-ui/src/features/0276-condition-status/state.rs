@@ -6,6 +6,8 @@ pub struct ConditionStatusPanel {
     pub selected: bool,
     pub open: bool,
     pub pending: bool,
+    /// Request time shared by the native HUD and detail window.
+    pub last_query: Option<std::time::Instant>,
     pub snapshot: Option<ConditionStatus>,
     pub error: Option<&'static str>,
 }

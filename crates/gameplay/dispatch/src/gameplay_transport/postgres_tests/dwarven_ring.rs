@@ -15,10 +15,15 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 fn dwarven_ring_postgres_equip_suppresses_drunk_pauses_in_backpack_and_expires() -> TestResult {
     std::thread::Builder::new()
         .stack_size(128 << 20)
-        .spawn(|| scenario().map_err(|error| error.to_string()))?
+        .spawn(|| scenario(false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "dwarven ring thread")??;
     Ok(())
+}
+
+#[test]
+fn acknowledged_unequip_repairs_suppression_on_the_next_checkpoint() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("unequip-suppression", || scenario(true))
 }
 
 async fn move_ring(
@@ -116,7 +121,7 @@ async fn budget(h: &Harness) -> TestResult<i64> {
         .bind(id(90).as_slice()).fetch_one(&h.pool).await?)
 }
 
-fn scenario() -> TestResult {
+fn scenario(busy_refresh: bool) -> TestResult {
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "dwarven_ring", true, false).await?;
         eprintln!("POSTGRES_STARTED I05-DWARVEN-RING");
@@ -155,6 +160,18 @@ fn scenario() -> TestResult {
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
         let session = deps.admitted.game_session_id;
+        let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+            h.root.clone(),
+        )
+        .current_session_at(session)
+        .await?
+        .0;
+        owner
+            .runtime
+            .lock()
+            .await
+            .bind_attacker_lease(deps.actor, session, current.current_character_lease())
+            .map_err(debug)?;
         let fence = owner
             .current_quest_fence(session)
             .await
@@ -252,7 +269,40 @@ fn scenario() -> TestResult {
         owner.clock_origin -= std::time::Duration::from_millis(60_001);
         owner.tick_timed_items().await;
         assert!((3_530_000..3_540_000).contains(&budget(&h).await?));
-        move_ring(&owner, admitted, 2, 2, ItemMoveDestination::MainBackpack).await?;
+        if busy_refresh {
+            let command = crate::gameplay_transport::connection::UseCommand {
+                game_session_id: session,
+                command_id: 2,
+                item_fence: admitted.item_fence,
+            };
+            let entered = std::sync::Arc::new(tokio::sync::Notify::new());
+            let proceed = std::sync::Arc::new(tokio::sync::Notify::new());
+            let outcome = crate::gameplay_transport::equipment_move::BEFORE_POST_EQUIP_REFRESH.scope(
+                std::cell::RefCell::new(Some((entered.clone(), proceed.clone()))),
+                crate::gameplay_transport::equipment_move::move_equipment(
+                    &owner, deps.actor, command,
+                    crate::gameplay_transport::item_move::EquipmentMove::Unequip {
+                        item: ItemKey::Instance(id(90)),
+                        from: EquipmentSlot::Ring,
+                    },
+                ),
+            );
+            let contend = async {
+                entered.notified().await;
+                let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass());
+                proceed.notify_one();
+                held
+            };
+            let (outcome, held) = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                super::fixture::join_two(crate::gameplay_transport::detect_parked_command(outcome), contend),
+            ).await?;
+            held?.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            assert_eq!(outcome, Ok(crate::gameplay_transport::item_move::EquipmentMoveResult::Committed));
+            assert!(drunk_refused(&owner, deps.actor, session).await?, "the failed refresh left the old effect installed");
+        } else {
+            move_ring(&owner, admitted, 2, 2, ItemMoveDestination::MainBackpack).await?;
+        }
         let paused = budget(&h).await?;
         owner.clock_origin -= std::time::Duration::from_secs(100);
         owner.tick_timed_items().await;
@@ -279,7 +329,7 @@ fn scenario() -> TestResult {
         );
         let contend = async {
             entered.notified().await;
-            let held = h.root.try_issue_semantic_pass().map_err(debug)?;
+            let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass()).map_err(debug)?;
             proceed.notify_one();
             // The biased join polls the reread with the holder still checked out.
             tokio::task::yield_now().await;
@@ -346,7 +396,7 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         &self,
         actor: ExactActorRef,
         command: UseCommand,
-    ) -> Option<crate::gameplay_transport::item_move::EquipmentMoveReplay> {
+    ) -> crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome> {
         self.0.committed_equipment_move(actor, command).await
     }
     async fn move_equipment(

@@ -127,6 +127,190 @@ fn journal_sort_cycles_through_both_alphabetical_orders() -> Result {
 }
 
 #[test]
+fn tracker_automation_controls_are_hidden_in_mission_mode() -> Result {
+    let (host, _commands, outbox) = host()?;
+    let mut state = quest_state();
+    state.mission_tracking = true;
+    outbox.bevy_journal_quest_state(state);
+    let link = &host.play.as_ref().ok_or("play")?.link;
+    link.open_quest_tracker();
+    link.quest_toggle_tracker_automation(false);
+    link.quest_toggle_tracker_automation(true);
+
+    let count = oteryn_client_ui::quest_log::mission_tracking_summary(&link.quest_panel());
+
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .insert_non_send(host)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    tracker::install(&mut app);
+    app.update();
+
+    let world = app.world_mut();
+    let mut text = world.query::<&Text>();
+    assert!(text.iter(world).any(|text| text.0 == "Quest tracker"));
+    assert!(
+        !text
+            .iter(world)
+            .any(|text| text.0.starts_with("Auto-track") || text.0.starts_with("Auto-untrack"))
+    );
+    assert!(text.iter(world).any(|text| text.0 == count));
+    let owner = world.get_non_send::<HostOwner>().ok_or("host owner")?;
+    let panel = owner.play.as_ref().ok_or("play")?.link.quest_panel();
+    assert!(!panel.tracker.auto_add && !panel.tracker.auto_remove);
+    Ok(())
+}
+
+#[test]
+fn tracker_auto_add_tracks_only_new_quests_after_confirmation() -> Result {
+    tracker_automation(false)
+}
+
+#[test]
+fn tracker_auto_remove_untracks_completed_quests_after_confirmation() -> Result {
+    tracker_automation(true)
+}
+
+fn tracker_automation(remove: bool) -> Result {
+    use oteryn_client_runtime::quest_log::encode_quest_log;
+    use oteryn_session::{AppliedDelta, SessionEvent};
+
+    let (host, mut commands, outbox) = host()?;
+    let mut snapshot = quest_state();
+    let Some(QuestLogView::Line(line)) = snapshot.log.view.take() else {
+        return Err("quest line".into());
+    };
+    let old = QuestListEntry {
+        quest_index: line.quest_index - 1,
+        completed: false,
+    };
+    let entry = QuestListEntry {
+        quest_index: line.quest_index,
+        completed: false,
+    };
+    let mut list = vec![old];
+    if remove {
+        let mut baseline = snapshot.clone();
+        baseline.list.clone_from(&list);
+        baseline.log.view = Some(QuestLogView::List(list.clone()));
+        outbox.bevy_journal_quest_state(baseline);
+        list.push(entry);
+        assert!(outbox.bevy_journal_auto_track_fixture(&list, &line));
+        snapshot.log.tracked.push(line.clone());
+    }
+    snapshot.list.clone_from(&list);
+    snapshot.log.view = Some(QuestLogView::List(list.clone()));
+    let reply = encode_quest_log(&QuestLog {
+        view: snapshot.log.view.clone(),
+        ..default()
+    })
+    .map_err(|_| "baseline quest list")?;
+    outbox.bevy_journal_quest_state(snapshot);
+    host.play.as_ref().ok_or("play")?.link.open_quest_tracker();
+    let mut next_query = || -> std::result::Result<QuestLogQuery, &str> {
+        let Ok(PlayCommand::QuestLog(payload)) = commands.try_recv() else {
+            return Err("missing quest command");
+        };
+        decode_quest_log_query(&payload).map_err(|_| "quest query")
+    };
+    assert_eq!(next_query()?, QuestLogQuery::ListOnly);
+    outbox.bevy_journal_quest_result(&result(reply.clone()));
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .insert_non_send(host)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    tracker::install(&mut app);
+    app.update();
+    let option = if remove {
+        "Auto-untrack completed quests"
+    } else {
+        "Auto-track new quests"
+    };
+    let control = app
+        .world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find(|(text, _)| text.0 == format!("{option}: Off"))
+        .ok_or("missing automation control")?
+        .1
+        .parent();
+    app.world_mut().trigger(Activate { entity: control });
+    app.update();
+    assert!(
+        next_query().is_err(),
+        "background refresh used the foreground rate window"
+    );
+    let clock = std::time::Instant::now();
+    let window = std::time::Duration::from_secs(1);
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualInstant(
+        clock + window,
+    ));
+    app.update();
+    let shows = |app: &mut App, label: &str| {
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == label)
+    };
+    assert!(shows(&mut app, &format!("{option}: On")));
+    assert_eq!(next_query()?, QuestLogQuery::ListOnly);
+    outbox.bevy_journal_quest_result(&result(reply));
+    if remove {
+        list[1].completed = true;
+    } else {
+        list.push(entry);
+    }
+    let mut delta = QuestLog {
+        view: Some(QuestLogView::List(list)),
+        ..default()
+    };
+    if remove {
+        delta.tracked.push(QuestLine {
+            completed: true,
+            ..line.clone()
+        });
+    }
+    let push = |base, value| {
+        outbox.push(vec![SessionEvent::QuestLog(AppliedDelta {
+            server_sequence: base + 1,
+            base_revision: base,
+            new_revision: base + 1,
+            value,
+        })]);
+    };
+    push(1, delta.clone());
+    app.update();
+    assert!(
+        next_query().is_err(),
+        "automatic tracking used the previous request's rate window"
+    );
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualInstant(
+        clock + 2 * window,
+    ));
+    app.update();
+    let quest_indexes = if remove {
+        vec![]
+    } else {
+        vec![line.quest_index]
+    };
+    assert_eq!(next_query()?, QuestLogQuery::Track { quest_indexes });
+    let mission = &line.missions[0].name;
+    assert_eq!(shows(&mut app, mission), remove);
+    outbox.bevy_journal_quest_result(&result(vec![]));
+    app.update();
+    assert_eq!(shows(&mut app, mission), remove);
+    delta.tracked = if remove { vec![] } else { vec![line.clone()] };
+    push(2, delta);
+    app.update();
+    assert_eq!(shows(&mut app, mission), !remove);
+    Ok(())
+}
+
+#[test]
 fn independent_tracker_opens_the_clicked_mission_and_adds_a_window() -> Result {
     let (host, mut commands, outbox) = host()?;
     let mut snapshot = quest_state();
@@ -208,6 +392,66 @@ fn independent_tracker_opens_the_clicked_mission_and_adds_a_window() -> Result {
         model::quests(&panel, 0, false).detail,
         "Find the guide\n\nReturn to the island guide."
     );
+    Ok(())
+}
+
+#[test]
+fn journal_opened_from_tracker_refreshes_list_only_view() -> Result {
+    use oteryn_client_runtime::quest_log::encode_quest_log;
+    use std::time::{Duration, Instant};
+
+    let (host, mut commands, outbox) = host()?;
+    let mut snapshot = quest_state();
+    snapshot.log.view = None;
+    let mut list = std::mem::take(&mut snapshot.list);
+    outbox.bevy_journal_quest_state(snapshot);
+    host.play.as_ref().ok_or("play")?.link.open_quest_tracker();
+    let mut next_query = || -> std::result::Result<QuestLogQuery, &str> {
+        let Ok(PlayCommand::QuestLog(payload)) = commands.try_recv() else {
+            return Err("missing quest command");
+        };
+        decode_quest_log_query(&payload).map_err(|_| "quest query")
+    };
+    let reply = |entries| {
+        encode_quest_log(&QuestLog {
+            view: Some(QuestLogView::List(entries)),
+            ..default()
+        })
+        .map(result)
+        .map_err(|_| "quest list reply")
+    };
+    assert_eq!(next_query()?, QuestLogQuery::ListOnly);
+    outbox.bevy_journal_quest_result(&reply(list.clone())?);
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .insert_non_send(host)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    tracker::install(&mut app);
+    app.update();
+    let journal = app
+        .world_mut()
+        .query::<(Entity, &tracker::ButtonAction)>()
+        .iter(app.world())
+        .find(|(_, action)| action.kind == tracker::Control::Journal)
+        .ok_or("missing tracker journal button")?
+        .0;
+    app.world_mut().trigger(Activate { entity: journal });
+    assert_eq!(next_query()?, QuestLogQuery::ListOnly);
+    outbox.bevy_journal_quest_result(&reply(list.clone())?);
+    let owner = app.world().non_send::<HostOwner>();
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    assert!(link.quest_panel().open);
+    assert!(link.quest_panel().state.log.view.is_none());
+    link.quest_tracker_tick(Instant::now() + Duration::from_secs(6));
+    assert_eq!(next_query(), Ok(QuestLogQuery::ListOnly));
+    list.push(QuestListEntry {
+        quest_index: 74,
+        completed: false,
+    });
+    outbox.bevy_journal_quest_result(&reply(list.clone())?);
+    assert_eq!(link.quest_panel().state.list, list);
     Ok(())
 }
 
@@ -400,5 +644,37 @@ fn mark_buttons_refuse_a_quest_reply_that_has_not_been_drawn() -> Result {
         .link
         .quest_panel();
     assert!(panel.pinned.is_empty() && panel.hidden.is_empty());
+    Ok(())
+}
+
+#[test]
+fn journal_cleanup_button_names_tracked_missions() -> Result {
+    for (mission_tracking, label) in [
+        (true, "Remove completed tracked missions"),
+        (false, "Remove completed tracked quests"),
+    ] {
+        let (host, _commands, outbox) = host()?;
+        let mut quests = quest_state();
+        quests.mission_tracking = mission_tracking;
+        outbox.bevy_journal_quest_state(quests);
+        host.play.as_ref().ok_or("play")?.link.quest_set_open(true);
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .init_resource::<InputFocus>()
+            .add_message::<bevy::input::keyboard::KeyboardInput>()
+            .insert_non_send(host)
+            .add_systems(Startup, crate::bevy_shell::ui::setup);
+        install(&mut app);
+        app.update();
+        let world = app.world_mut();
+        assert!(
+            world
+                .query::<&Text>()
+                .iter(world)
+                .any(|text| text.0 == label)
+        );
+    }
     Ok(())
 }

@@ -1,5 +1,7 @@
 //! Rule plans and one atomic native item/dust/fee composition.
 use super::*;
+use crate::domain::forge::ForgeShapeError;
+use crate::durability::command_replay::encode_receipt_fence;
 use crate::durability::item_fee_burn::{
     FeeBurnCause, FeeBurnError, FeeBurnRequest, FeeChangeFacts,
 };
@@ -7,7 +9,7 @@ use crate::durability::item_mint_audit::Type2Transaction;
 use oteryn_gameplay_items::forge::{EXALTED_CORE_KEY, FORGE_SLIVER_KEY};
 
 pub(super) struct Effects {
-    pub reply: Value,
+    pub reply: ForgeReply,
     pub inputs: Vec<Value>,
     pub outputs: Vec<Value>,
     pub stash: Option<Value>,
@@ -29,6 +31,36 @@ fn operation_name(operation: Operation) -> &'static str {
     }
 }
 
+// The original JSON reason stays stable for older clients and Forge history.
+pub(super) type Rejection = (RefusalReason, &'static str);
+
+pub(super) fn refused(request: Request, (reason, legacy): Rejection) -> ForgeReply {
+    ForgeReply { payload: refusal(request, legacy), refusal: Some(reason) }
+}
+
+fn pair_rejection(error: ForgeRuleError) -> Rejection {
+    let reason = match error {
+        ForgeRuleError::SameInstance
+        | ForgeRuleError::Shape(ForgeShapeError::DifferentDefinition) => RefusalReason::ItemsNotMatching,
+        ForgeRuleError::InvalidClassCap
+        | ForgeRuleError::Shape(ForgeShapeError::InvalidClassification
+            | ForgeShapeError::DifferentClassification) => RefusalReason::WrongClassification,
+        ForgeRuleError::Shape(ForgeShapeError::InvalidTierCap | ForgeShapeError::TierAboveCap
+            | ForgeShapeError::DifferentTier | ForgeShapeError::TargetAlreadyTiered
+            | ForgeShapeError::DonorTierTooLow) => RefusalReason::WrongTier,
+        ForgeRuleError::Shape(ForgeShapeError::DifferentEquipmentSlot
+            | ForgeShapeError::ConvergenceRequiresClassFour) => RefusalReason::ConvergenceRules,
+        ForgeRuleError::Shape(ForgeShapeError::MissingForgeProfile
+            | ForgeShapeError::NotNonStackable | ForgeShapeError::InconsistentDefinitionProfile)
+            => RefusalReason::UnsupportedItem,
+        ForgeRuleError::InvalidRoll => RefusalReason::InvalidRequest,
+        ForgeRuleError::InsufficientGold => RefusalReason::InsufficientGold,
+        ForgeRuleError::InsufficientDust => RefusalReason::InsufficientDust,
+        ForgeRuleError::InsufficientCores => RefusalReason::InsufficientCores,
+    };
+    (reason, "WRONG_ITEMS")
+}
+
 pub(super) fn refusal(request: Request, reason: &str) -> Value {
     json!({"operation":operation_name(request.operation),"succeeded":false,"applied":false,
         "reason":reason,"bonus":0,"result":null})
@@ -43,15 +75,15 @@ pub(super) async fn plan(
     native: &NativeGameplayState,
     inventory: &inventory::Inventory,
     content: &dyn crate::durability::item_loop_move::ItemLoopContent,
-) -> NativeResult<std::result::Result<Effects, &'static str>> {
+) -> NativeResult<std::result::Result<Effects, Rejection>> {
     let before = lock_limit_balance(tx, fence.character_id)
         .await?
         .map_or(ForgeDustBalance::default(), |(balance, _)| balance);
     let Some(core) = inventory::current_definition(native, EXALTED_CORE_KEY) else {
-        return Ok(Err("UNSUPPORTED_ITEM"));
+        return Ok(Err((RefusalReason::UnsupportedItem, "UNSUPPORTED_ITEM")));
     };
     let Some(sliver) = inventory::current_definition(native, FORGE_SLIVER_KEY) else {
-        return Ok(Err("UNSUPPORTED_ITEM"));
+        return Ok(Err((RefusalReason::UnsupportedItem, "UNSUPPORTED_ITEM")));
     };
     let cores = inventory::material_count(tx, fence, inventory, &core).await?;
     let slivers = inventory::material_count(tx, fence, inventory, &sliver).await?;
@@ -75,24 +107,24 @@ pub(super) async fn plan(
         | Operation::Transfer
         | Operation::ConvergenceTransfer => {
             let Some(resolved) = reserved.resolved_items else {
-                return Ok(Err("INVALID_ITEM_HANDLE"));
+                return Ok(Err((RefusalReason::InvalidItemHandle, "INVALID_ITEM_HANDLE")));
             };
             let Some(target) = inventory
                 .items
                 .iter()
                 .find(|item| item.id == resolved.first)
             else {
-                return Ok(Err("WRONG_ITEMS"));
+                return Ok(Err((RefusalReason::InvalidItemHandle, "WRONG_ITEMS")));
             };
             let Some(source) = inventory
                 .items
                 .iter()
                 .find(|item| item.id == resolved.second)
             else {
-                return Ok(Err("WRONG_ITEMS"));
+                return Ok(Err((RefusalReason::InvalidItemHandle, "WRONG_ITEMS")));
             };
             let (Some(a), Some(b)) = (target.forge(native), source.forge(native)) else {
-                return Ok(Err("WRONG_ITEMS"));
+                return Ok(Err((RefusalReason::UnsupportedItem, "WRONG_ITEMS")));
             };
             let operation = match request.operation {
                 Operation::Fusion => ForgeOperation::Fusion {
@@ -109,7 +141,7 @@ pub(super) async fn plan(
                 source: b,
             }) {
                 Ok(quote) => quote,
-                Err(_) => return Ok(Err("WRONG_ITEMS")),
+                Err(error) => return Ok(Err(pair_rejection(error))),
             };
             // PR2785 Q3: native tier changes preserve identity and create no chest,
             // so the donor chest-only free-slot check does not apply to this pair.
@@ -130,9 +162,9 @@ pub(super) async fn plan(
                 bonus_roll: reserved.rolls[2],
             }) {
                 Ok(plan) => plan,
-                Err(ForgeRuleError::InsufficientDust) => return Ok(Err("INSUFFICIENT_DUST")),
-                Err(ForgeRuleError::InsufficientCores) => return Ok(Err("INSUFFICIENT_CORES")),
-                Err(_) => return Ok(Err("WRONG_ITEMS")),
+                Err(ForgeRuleError::InsufficientDust) => return Ok(Err((RefusalReason::InsufficientDust, "INSUFFICIENT_DUST"))),
+                Err(ForgeRuleError::InsufficientCores) => return Ok(Err((RefusalReason::InsufficientCores, "INSUFFICIENT_CORES"))),
+                Err(error) => return Ok(Err(pair_rejection(error))),
             };
             inputs.push(target.line(1, plan.target_tier));
             inputs.push(source.line(
@@ -177,12 +209,12 @@ pub(super) async fn plan(
             let after = match converted {
                 Ok(after) => after,
                 Err(crate::domain::forge::ForgeDustError::InsufficientDust) => {
-                    return Ok(Err("INSUFFICIENT_DUST"));
+                    return Ok(Err((RefusalReason::InsufficientDust, "INSUFFICIENT_DUST")));
                 }
                 Err(crate::domain::forge::ForgeDustError::InsufficientSlivers) => {
-                    return Ok(Err("INSUFFICIENT_SLIVERS"));
+                    return Ok(Err((RefusalReason::InsufficientSlivers, "INSUFFICIENT_SLIVERS")));
                 }
-                Err(_) => return Ok(Err("INVALID_INPUT")),
+                Err(_) => return Ok(Err((RefusalReason::InvalidRequest, "INVALID_INPUT"))),
             };
             let dust = u32::try_from(resources.dust - after.dust)
                 .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -230,7 +262,7 @@ pub(super) async fn plan(
                 None,
             )
         }
-        _ => return Ok(Err("INVALID_INPUT")),
+        _ => return Ok(Err((RefusalReason::InvalidRequest, "INVALID_INPUT"))),
     };
     let dust_after = if dust == 0 {
         before
@@ -246,7 +278,7 @@ pub(super) async fn plan(
             "dust":dust_after.balance(),"dust_limit":dust_after.limit().get(),"gold_spent":gold,"cores_spent":spent_cores,
             "slivers_spent":spent_slivers,"slivers_created":new_slivers,"cores_created":new_cores}});
     Ok(Ok(Effects {
-        reply,
+        reply: reply.into(),
         inputs,
         outputs,
         stash,
@@ -262,20 +294,21 @@ pub(super) async fn record(
     command: CommandRef,
     request: Request,
     reserved: &storage::Reservation,
-    reply: &Value,
+    reply: &ForgeReply,
     effects: Option<&Effects>,
 ) -> NativeResult<()> {
     let audit_proof = effects
         .map(|effects| proof(fence, reserved, request, effects))
         .transpose()?;
-    sqlx::query("INSERT INTO game_forge_operations(character_id,occurrence_id,transaction_id,event_id,game_session_id,command_id,operation,reply,applied,inputs,outputs,stash,dust_spent,gold_spent,dust_before,dust_limit,occurred_at,audit_proof) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,encode($5,'hex')::uuid,$6::text::numeric,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)")
+    sqlx::query("INSERT INTO game_forge_operations(character_id,occurrence_id,transaction_id,event_id,game_session_id,command_id,operation,reply,applied,inputs,outputs,stash,dust_spent,gold_spent,dust_before,dust_limit,occurred_at,audit_proof,replay_fence,refusal_reason) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,encode($5,'hex')::uuid,$6::text::numeric,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)")
         .bind(fence.character_id.as_bytes().as_slice()).bind(request.occurrence.as_slice()).bind(reserved.transaction.as_slice()).bind(reserved.event.as_slice())
-        .bind(fence.game_session_id.as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(request.operation as i16).bind(reply).bind(effects.is_some())
+        .bind(fence.game_session_id.as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(request.operation as i16).bind(&reply.payload).bind(effects.is_some())
         .bind(json!(effects.map_or(&[][..],|e|e.inputs.as_slice()))).bind(json!(effects.map_or(&[][..],|e|e.outputs.as_slice())))
         .bind(effects.and_then(|e|e.stash.as_ref())).bind(i64::from(effects.map_or(0,|e|e.dust)))
         .bind(i64::try_from(effects.map_or(0,|e|e.gold)).map_err(|_|DurabilityError::InvalidStoredState)?)
         .bind(effects.map(|e|i64::from(e.dust_before.balance()))).bind(effects.map(|e|i16::try_from(e.dust_before.limit().get()).unwrap_or(i16::MAX)))
-        .bind(reserved.occurred_at).bind(audit_proof).execute(&mut **tx).await?;
+        .bind(reserved.occurred_at).bind(audit_proof).bind(encode_receipt_fence(fence))
+        .bind(reply.refusal.map(|reason| i16::from(reason as u8))).execute(&mut **tx).await?;
     Ok(())
 }
 
@@ -300,7 +333,7 @@ pub(super) fn proof(
         ruleset: reserved.ruleset.clone(),
         simulation_revision: reserved.simulation_revision,
         rolls: reserved.rolls,
-        reply: effects.reply.clone(),
+        reply: effects.reply.payload.clone(),
         inputs_hash: hash(&json!(effects.inputs))?,
         outputs_hash: hash(&json!(effects.outputs))?,
         stash_hash: hash(&json!(effects.stash))?,
@@ -337,7 +370,7 @@ pub(super) async fn apply(
     native: &NativeGameplayState,
     inventory: &inventory::Inventory,
     effects: &Effects,
-) -> NativeResult<std::result::Result<(), &'static str>> {
+) -> NativeResult<std::result::Result<(), Rejection>> {
     for line in &effects.inputs {
         sqlx::query("UPDATE game_item_instances SET quantity=($1->>'quantity_after')::bigint,lifecycle=CASE WHEN ($1->>'quantity_after')::bigint=0 THEN 2 ELSE 1 END,last_transaction_id=encode($2,'hex')::uuid WHERE item_instance_id=($1->>'item')::uuid")
             .bind(line).bind(reserved.transaction.as_slice()).execute(&mut ***tx).await?;
@@ -422,13 +455,13 @@ pub(super) async fn apply(
     if effects.gold > 0 {
         let Some(platinum) = inventory::current_definition(native, "oteryn:item.tibia.i3035")
         else {
-            return Ok(Err("UNSUPPORTED_ITEM"));
+            return Ok(Err((RefusalReason::UnsupportedItem, "UNSUPPORTED_ITEM")));
         };
         let Some(gold) = inventory::current_definition(native, "oteryn:item.tibia.i3031") else {
-            return Ok(Err("UNSUPPORTED_ITEM"));
+            return Ok(Err((RefusalReason::UnsupportedItem, "UNSUPPORTED_ITEM")));
         };
         let Some(crystal) = inventory::current_definition(native, "oteryn:item.tibia.i3043") else {
-            return Ok(Err("UNSUPPORTED_ITEM"));
+            return Ok(Err((RefusalReason::UnsupportedItem, "UNSUPPORTED_ITEM")));
         };
         let ids: (String, String) =
             sqlx::query_as("SELECT game_character_uuid_v7()::text,game_character_uuid_v7()::text")
@@ -455,12 +488,12 @@ pub(super) async fn apply(
         match super::super::super::item_fee_burn::burn_fee_in_transaction(tx, &gameplay, &fee).await
         {
             Ok(_) => (),
-            Err(FeeBurnError::InsufficientFunds) => return Ok(Err("INSUFFICIENT_GOLD")),
+            Err(FeeBurnError::InsufficientFunds) => return Ok(Err((RefusalReason::InsufficientGold, "INSUFFICIENT_GOLD"))),
             Err(FeeBurnError::ChangeDoesNotFit | FeeBurnError::CapacityExceeded) => {
-                return Ok(Err("NO_ROOM"));
+                return Ok(Err((RefusalReason::NoRoom, "NO_ROOM")));
             }
             Err(FeeBurnError::Unavailable(error)) => return Err(error),
-            Err(_) => return Ok(Err("INVALID_INPUT")),
+            Err(_) => return Ok(Err((RefusalReason::InvalidRequest, "INVALID_INPUT"))),
         }
     } else {
         let envelope = audit::encode(fence, command, reserved, proof, tx.tuple().tuple())?;
@@ -480,7 +513,7 @@ pub(super) async fn apply(
     }
     sqlx::query("UPDATE game_forge_operations SET envelope_sha256=$3 WHERE character_id=encode($1,'hex')::uuid AND occurrence_id=encode($2,'hex')::uuid")
         .bind(fence.character_id.as_bytes().as_slice()).bind(request.occurrence.as_slice()).bind(envelope_hash).execute(&mut ***tx).await?;
-    storage::append_history(tx, reserved, &effects.reply).await?;
+    storage::append_history(tx, reserved, &effects.reply.payload).await?;
     Ok(Ok(()))
 }
 

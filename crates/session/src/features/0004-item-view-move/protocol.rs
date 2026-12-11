@@ -54,6 +54,19 @@ pub(crate) fn selection(selected: &[u32]) -> wire::ItemMoveSelection {
     }
 }
 
+pub(crate) fn check_move_status(
+    command_id: u64,
+    status: CommandStatus,
+    outcome: ItemMoveOutcome,
+) -> Result<(), SessionError> {
+    // Normal dispatch accepts typed refusals. A move can also be refused before dispatch.
+    check_status_pairing(
+        command_id,
+        status,
+        status == CommandStatus::Rejected && outcome != ItemMoveOutcome::Moved,
+    )
+}
+
 impl<S: SessionStream> Session<S> {
     pub async fn move_item_counted(
         &mut self,
@@ -72,12 +85,18 @@ impl<S: SessionStream> Session<S> {
         let result = self
             .send_and_read_result(wire::COMMAND_TYPE_ITEM_MOVE_INTENT, payload)
             .await?;
-        let (payload, detail) = self.item_result_payload(&result.payload)?;
+        let (payload, detail) = if self.is_selected(refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1)
+            && self.is_selected(refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1)
+        {
+            refusal_detail::split_item_move_refusal_detail(&result.payload)
+                .map_err(SessionError::ItemView)?
+        } else {
+            self.item_result_payload(&result.payload)?
+        };
         let outcome =
             wire::decode_item_move_result_for(payload, selection(self.selected_capabilities()))
                 .map_err(SessionError::ItemView)?;
-        // Command 9 accepts every typed outcome, including an equipment refusal.
-        check_status_pairing(result.command_id, result.status, false)?;
+        check_move_status(result.command_id, result.status, outcome)?;
         if outcome == ItemMoveOutcome::Moved && detail.is_some() {
             return Err(SessionError::ItemView(wire::ItemViewWireError::Malformed));
         }
@@ -87,7 +106,7 @@ impl<S: SessionStream> Session<S> {
         &self,
         payload: &'a [u8],
     ) -> Result<(&'a [u8], Option<RefusalDetail>), SessionError> {
-        if self.is_selected(66) {
+        if self.is_selected(refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1) {
             refusal_detail::split_refusal_detail(payload).map_err(SessionError::ItemView)
         } else {
             Ok((payload, None))

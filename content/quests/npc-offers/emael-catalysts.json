@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.emael",
+      "keywords": [
+        "catalyst"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "reply": [
+        "Which catalysts do you want to exchange, {lesser} or {proficiency}?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.emael",
+      "keywords": [
+        "lesser"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [],
+      "reply": [
+        "Trade 20 lesser proficiency catalysts for one greater proficiency catalyst?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.emael",
+      "keywords": [
+        "proficiency"
+      ],
+      "topic": 1,
+      "next_topic": 3,
+      "storage": [],
+      "reply": [
+        "Trade 4 proficiency catalysts for one greater proficiency catalyst?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.emael",
+      "keywords": [
+        "no"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Good hunting!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.emael",
+      "keywords": [
+        "no"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Good hunting!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.emael",
+      "keywords": [
+        "no"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Good hunting!"
+      ]
+    }
+  ]
+}

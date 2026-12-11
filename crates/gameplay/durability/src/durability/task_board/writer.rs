@@ -7,12 +7,51 @@ use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::spell_owner_commit::SpellLanePermit;
 use super::super::{DurabilityError, DurabilityRoot};
 use super::*;
-use oteryn_gameplay_quests::quest::task_board::full::{TaskBoardContext, apply_action};
+use oteryn_gameplay_quests::quest::task_board::full::{
+    TaskBoardContext, TaskBoardEffects, apply_action,
+};
 use sha2::{Digest, Sha256};
+
+#[cfg(test)]
+#[path = "writer_tests.rs"]
+mod tests;
 
 pub(super) type Error = CharacterProgressionError;
 
 impl DurabilityRoot {
+    /// Read the immutable result for an issued command without re-running its action.
+    pub async fn read_task_board_command_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterGameplayFence,
+        request: TaskBoardCommand,
+    ) -> Result<Option<TaskBoardCommit>, Error> {
+        let action_bytes = serde_json::to_vec(&request.action).map_err(|_| Error::InvalidInput)?;
+        let mut digest = Sha256::new();
+        digest.update(b"oteryn:task-board-command:v2");
+        digest.update(fence.character_id.as_bytes());
+        digest.update((request.payload_binding.len() as u64).to_be_bytes());
+        digest.update(&request.payload_binding);
+        digest.update(action_bytes);
+        let binding: [u8; 32] = digest.finalize().into();
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| Error::AuthorityRejected)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_type2_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    lock_command(&mut tx, fence.character_id, request.cause).await?;
+                    let result = state::replay(&mut tx, fence, &request, &binding).await;
+                    tx.commit(deadline).await?;
+                    Ok(result)
+                })
+            })
+            .await?
+    }
+
     /// The generated board, quest tracks, completion XP obligations, and custody
     /// effects commit as one transaction after the existing session-generation fence.
     #[allow(clippy::too_many_arguments)]
@@ -87,10 +126,7 @@ impl DurabilityRoot {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
-            let (_, cause, ordinal) = state::cause_key(request.cause);
-            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:taskboard:'||encode($1,'hex')||':'||encode($2,'hex')||':'||$3,0))")
-                .bind(fence.character_id.as_bytes().as_slice()).bind(cause.as_slice()).bind(ordinal.to_string())
-                .execute(&mut **tx).await?;
+            lock_command(&mut tx, fence.character_id, request.cause).await?;
             match state::replay(&mut tx, fence, &request, &binding).await {
                 Ok(Some(previous)) => { tx.commit(deadline).await?; return Ok(Ok(previous)); }
                 Ok(None) => {}
@@ -112,7 +148,10 @@ impl DurabilityRoot {
                 }
             }
             let credit_kill = matches!(request.action, TaskBoardAction::CreditKill { .. });
-            let mut before = state::load(&mut tx, fence, credit_kill).await?;
+            let mut before = match state::load(&mut tx, fence, credit_kill).await {
+                Ok(view) => view,
+                Err(error) => return Ok(Err(Error::TaskBoardReadFailed(error))),
+            };
             let inactive_kill = credit_kill && state::inactive(&before.data);
             let progression_row = match super::progression::qualify(&mut tx, fence, &root, &catalogue, inactive_kill).await {
                 Ok(row) => row,
@@ -123,31 +162,38 @@ impl DurabilityRoot {
                 Err(error) => return Ok(Err(error)),
             };
             super::entitlements::synchronize(&mut tx, fence, &mut before.data, &catalogue).await?;
-            let daily_reset = if credit_kill { None } else { state::daily_reset(&mut tx, fence).await? };
+            let daily_reset = if credit_kill {
+                None
+            } else {
+                match state::daily_reset(&mut tx, fence).await {
+                    Ok(reset) => reset,
+                    Err(error) => return Ok(Err(Error::TaskBoardReadFailed(error))),
+                }
+            };
             if let Some(reset) = &daily_reset {
+                before.daily_reset_day = Some(reset.day);
                 before.daily_reroll_at = reset.claim_at(&before.data);
             }
             let mut view = before.clone();
             let applied = if inactive_kill {
-                Ok(oteryn_gameplay_quests::quest::task_board::full::TaskBoardEffects::default())
+                Ok(TaskBoardEffects::default())
             } else {
                 let gold = super::fee::available_gold(&mut tx, fence, &catalogue).await?;
                 let has_vocation: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid AND vocation<>$2)")
                     .bind(fence.character_id.as_bytes().as_slice()).bind(super::super::character_build::NO_VOCATION)
                     .fetch_one(&mut **tx).await?;
                 let ctx = TaskBoardContext { level: view.level, now_unix_seconds: view.database_now,
-                    period: view.period, reset_day: daily_reset.as_ref().map(|reset| reset.day), creatures: &catalogue.creatures, available_gold: gold,
+                    period: view.period, reset_day: view.daily_reset_day, creatures: &catalogue.creatures, available_gold: gold,
                     reroll_tokens: view.reroll_tokens, has_vocation };
                 let seed: Vec<u8> = sqlx::query_scalar("SELECT uuid_send(game_character_uuid_v7())")
                     .fetch_one(&mut **tx).await?;
-                let mut draw = Draw { seed, ordinal: 0 };
-                apply_action(&mut view.data, &mut view.balances, &request.action, &ctx, &mut |n| draw.below(n))
+                apply_seeded_action(&mut view, &request.action, &ctx, seed)
             };
             let mut effects = match applied {
                 Ok(effects) => effects,
                 Err(refusal) => {
                     if !credit_kill {
-                        super::availability::refresh(&mut tx, fence, &catalogue, &mut before).await?;
+                        state::refresh_reply(&mut tx, fence, &catalogue, &mut before).await?;
                     }
                     let outcome = TaskBoardCommit { view: before, refusal: Some(TaskBoardRefusal::Rule(refusal)), transition: None, replayed: false };
                     state::record(&mut tx, fence, &request, &binding, &outcome, None).await?;
@@ -155,6 +201,7 @@ impl DurabilityRoot {
                     return Ok(Ok(outcome));
                 }
             };
+            state::bind_new_tasks(&before.data, &mut view.data, &request.action, catalogue.content_generation);
             if let Err(error) = super::progression::plan_experience(&progression_row, &mut view, &catalogue, projected, &mut effects) {
                 return Ok(Err(error));
             }
@@ -167,7 +214,7 @@ impl DurabilityRoot {
                 let changes = state::plan_changes(&before, &mut view)?;
                 if !state::fits_capacity(&mut tx, fence, &before, &changes).await? {
                     if !credit_kill {
-                        super::availability::refresh(&mut tx, fence, &catalogue, &mut before).await?;
+                        state::refresh_reply(&mut tx, fence, &catalogue, &mut before).await?;
                     }
                     let outcome = TaskBoardCommit { view: before, refusal: Some(TaskBoardRefusal::CapacityExceeded), transition: None, replayed: false };
                     state::record(&mut tx, fence, &request, &binding, &outcome, None).await?;
@@ -182,7 +229,7 @@ impl DurabilityRoot {
             if let Some(refusal) = custody::apply(&mut tx, *permit, fence, &request, &catalogue, &effects, mint_candidate.as_ref()).await? {
                 sqlx::query("ROLLBACK TO SAVEPOINT task_board_effects").execute(&mut **tx).await?;
                 if !credit_kill {
-                    super::availability::refresh(&mut tx, fence, &catalogue, &mut before).await?;
+                    state::refresh_reply(&mut tx, fence, &catalogue, &mut before).await?;
                 }
                 let outcome = TaskBoardCommit { view: before, refusal: Some(refusal), transition: None, replayed: false };
                 state::record(&mut tx, fence, &request, &binding, &outcome, None).await?;
@@ -199,7 +246,7 @@ impl DurabilityRoot {
             // Kill settlement consumes no full reply, so its internal receipt can
             // omit these counts without adding inventory reads to party fan-out.
             if !credit_kill {
-                super::availability::refresh(&mut tx, fence, &catalogue, &mut view).await?;
+                state::refresh_reply(&mut tx, fence, &catalogue, &mut view).await?;
             }
             if let Some(reset) = &daily_reset {
                 view.daily_reroll_at = reset.claim_at(&view.data);
@@ -216,6 +263,22 @@ impl DurabilityRoot {
             Ok(Ok(outcome))
         })).await?
     }
+}
+
+fn apply_seeded_action(
+    view: &mut TaskBoardView,
+    action: &TaskBoardAction,
+    context: &TaskBoardContext<'_>,
+    seed: Vec<u8>,
+) -> Result<TaskBoardEffects, RuleRefusal> {
+    let mut draw = Draw { seed, ordinal: 0 };
+    apply_action(
+        &mut view.data,
+        &mut view.balances,
+        action,
+        context,
+        &mut |n| draw.below(n),
+    )
 }
 
 /// Rejection sampling avoids modulo bias; the database provides the seed only
@@ -242,4 +305,19 @@ impl Draw {
             }
         }
     }
+}
+
+async fn lock_command(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: crate::domain::CharacterId,
+    cause: QuestCause,
+) -> Result<(), DurabilityError> {
+    let (_, cause, ordinal) = state::cause_key(cause);
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:taskboard:'||encode($1,'hex')||':'||encode($2,'hex')||':'||$3,0))")
+        .bind(character.as_bytes().as_slice())
+        .bind(cause.as_slice())
+        .bind(ordinal.to_string())
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }

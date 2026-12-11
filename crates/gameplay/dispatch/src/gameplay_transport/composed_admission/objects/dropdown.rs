@@ -84,15 +84,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 sewer(map, generation, self.reset_epoch, object, item)?;
             }
             let disposition = async {
-                let Some(permit) = self.spell_lane_permit().await else {
+                let Some((_permit, optional_pvp)) = self
+                    .command_special_movement_policy(actor, command.game_session_id, true)
+                    .await
+                else {
                     return UseDisposition::Rejected;
                 };
-                if !self.refresh_pvp_locks(actor, command.game_session_id).await {
-                    return UseDisposition::Rejected;
-                }
-                let optional_pvp = self
-                    .special_movement_policy(&permit, actor, command.game_session_id)
-                    .await;
                 let mut runtime = self.runtime.lock().await;
                 let mut states = self.states.spell_states.lock().await;
                 if states.is_dead(actor)
@@ -212,5 +209,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         })
         .await;
         outcome.unwrap_or_else(|_| Some(UseOutcome::rejected()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[tokio::test]
+    async fn dropdown_busy_is_queued_instead_of_rejected() {
+        let result = crate::gameplay_transport::detect_parked_command(async {
+            let policy = crate::gameplay_transport::paced_movement::special_movement::command_movement_policy::<()>(
+                Err(crate::gameplay_transport::HolderBusy::for_test()),
+            );
+            assert!(policy.is_none());
+            oteryn_protocol_oteryn::world_object::UseDisposition::Rejected
+        })
+        .await;
+        assert!(result.is_err());
     }
 }

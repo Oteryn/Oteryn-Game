@@ -10,8 +10,18 @@ pub enum Intent {
     Donate,
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RaidWarnings {
+    pub selected: bool,
+    pub pending: bool,
+    pub refresh_at: Option<std::time::Instant>,
+    pub confirmed: Option<Vec<oteryn_client_runtime::cyclopedia_map::raid_warnings::Warning>>,
+    pub feedback: Option<&'static str>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Panel {
     pub geometry: super::geometry::Atlas,
+    pub raid_warnings: RaidWarnings,
     pub atlas: Option<oteryn_client_runtime::cyclopedia_map::atlas::Atlas>,
     pub atlas_query: oteryn_client_runtime::cyclopedia_map::atlas::Query,
     pub atlas_open: bool,
@@ -30,7 +40,8 @@ pub struct Panel {
     pub open: bool,
     pub pending: bool,
     pub speed_pending: bool,
-    pub speed_bonus: u16,
+    pub speed_bonus: Option<u16>,
+    pub speed_unavailable: bool,
     pub pending_kind: u32,
     pub fields: [String; 1],
     pub feedback: String,
@@ -139,10 +150,15 @@ impl Panel {
 impl Panel {
     pub fn invalidate_atlas(&mut self) {
         self.geometry = Default::default();
+        self.raid_warnings = RaidWarnings {
+            selected: self.raid_warnings.selected,
+            ..Default::default()
+        };
         self.region_atlas = None;
         self.atlas = None;
         self.map = None;
-        self.speed_bonus = 0;
+        self.speed_bonus = None;
+        self.speed_unavailable = false;
         self.speed_pending = false;
         self.summary.clear();
     }

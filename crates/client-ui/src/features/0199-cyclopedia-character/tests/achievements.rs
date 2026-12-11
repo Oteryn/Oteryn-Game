@@ -3,7 +3,7 @@ use crate::account_achievements::{AchievementFilter, AchievementSort, catalog_ro
 use oteryn_client_runtime::account_achievements::{
     AccountAchievementRow, AccountAchievementsResult,
 };
-use oteryn_client_runtime::cyclopedia_character::achievements::AchievementPage;
+use oteryn_client_runtime::cyclopedia_character::achievements::{AchievementPage, Completion};
 fn reply(
     character: [u8; 16],
     page: u32,
@@ -112,6 +112,183 @@ fn foreign_or_mixed_profile_pages_fail_closed_without_publishing_partial_rows()
         assert!(!p.achievements.catalog.ready);
         assert!(p.achievements.catalog.rows.is_empty());
         assert!(super::super::achievement_next_request(&mut p).is_none());
+    }
+    Ok(())
+}
+
+fn filter_panel() -> CyclopediaCharacterPanel {
+    CyclopediaCharacterPanel {
+        selected: true,
+        tab: CharacterTab::Achievements,
+        achievement_character: Some([2; 16]),
+        achievement_completion: Some(Completion::Completed),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn achievement_filter_encodes_wire_mapping_with_and_without_target() -> Result<(), &'static str> {
+    for (mode, byte) in [
+        (Completion::Completed, 0),
+        (Completion::Incomplete, 1),
+        (Completion::All, 2),
+    ] {
+        for target in [None, Some([2; 16]), Some([3; 16])] {
+            let panel = CyclopediaCharacterPanel {
+                target,
+                achievement_completion: Some(mode),
+                ..filter_panel()
+            };
+            let request = PreparedRequest::character(&panel, Intent::Achievements)
+                .ok_or("achievement request")?;
+            let mut expected = vec![byte, 0];
+            if let Some(target) = target.filter(|target| *target != [2; 16]) {
+                expected.extend(target);
+            }
+            assert_eq!(request.command().payload, expected);
+            assert_eq!(
+                (request.command().capability, request.command().kind),
+                (738, 6478)
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn achievement_peer_without_filter_uses_legacy_request() -> Result<(), &'static str> {
+    let panel = CyclopediaCharacterPanel {
+        achievement_completion: None,
+        target: Some([3; 16]),
+        ..filter_panel()
+    };
+    let request = PreparedRequest::character(&panel, Intent::Achievements)
+        .ok_or("legacy achievement request")?;
+    let mut expected = vec![128, 0];
+    expected.extend([3; 16]);
+    assert_eq!(request.command().payload, expected);
+    assert_eq!(
+        (request.command().capability, request.command().kind),
+        (199, 388)
+    );
+    Ok(())
+}
+
+#[test]
+fn achievement_filter_ignores_another_character_and_wrong_page() -> Result<(), &'static str> {
+    for (character, page) in [([3; 16], 0), ([2; 16], 1)] {
+        let mut panel = filter_panel();
+        let request = PreparedRequest::character(&panel, Intent::Achievements)
+            .ok_or("achievement request")?;
+        request.mark_pending(&mut panel);
+        request.apply_reply(
+            &mut panel,
+            None,
+            &reply(character, page, vec![row(0)], false),
+            false,
+        );
+        assert!(panel.achievement_profile.is_none());
+        assert!(panel.achievements.page.is_none());
+        assert!(panel.feedback.is_none());
+    }
+    Ok(())
+}
+
+#[test]
+fn achievement_filter_ignores_stale_completion() -> Result<(), &'static str> {
+    let mut panel = filter_panel();
+    let old = PreparedRequest::character(&panel, Intent::Achievements)
+        .ok_or("old achievement request")?;
+    old.mark_pending(&mut panel);
+    panel.achievement_requested_completion = Some(Completion::All);
+    old.apply_reply(
+        &mut panel,
+        None,
+        &reply([2; 16], 0, vec![row(0)], false),
+        false,
+    );
+    assert!(panel.achievements.page.is_none());
+    assert_eq!(panel.achievement_completion, Some(Completion::Completed));
+    Ok(())
+}
+
+#[test]
+fn achievement_filter_refusal_preserves_rows_filter_and_page() -> Result<(), &'static str> {
+    let mut panel = filter_panel();
+    let request = PreparedRequest::character(&panel, Intent::Achievements)
+        .ok_or("initial achievement request")?;
+    request.mark_pending(&mut panel);
+    request.apply_reply(
+        &mut panel,
+        None,
+        &reply([2; 16], 0, (0..64).map(row).collect(), true),
+        false,
+    );
+    assert_eq!(
+        panel.achievement_profile,
+        Some(([2; 16], "Test Hero".into()))
+    );
+    let shown = panel.achievements.page.clone().ok_or("shown page")?;
+    let request =
+        PreparedRequest::character(&panel, Intent::Achievements).ok_or("achievement refresh")?;
+    request.mark_pending(&mut panel);
+    request.apply_reply(
+        &mut panel,
+        None,
+        &GatedCommandResult {
+            status: CommandStatus::Rejected,
+            payload: Vec::new(),
+            command_id: 2,
+            server_sequence: 2,
+        },
+        false,
+    );
+    assert_eq!(panel.achievements.page, Some(shown));
+    assert_eq!(
+        panel.achievement_profile,
+        Some(([2; 16], "Test Hero".into()))
+    );
+    assert_eq!(panel.achievement_completion, Some(Completion::Completed));
+    assert_eq!(
+        panel.feedback,
+        Some("You cannot view this character's achievements.")
+    );
+    Ok(())
+}
+
+#[test]
+fn achievement_failed_filter_change_keeps_confirmed_indicator_and_next_page()
+-> Result<(), &'static str> {
+    let intent = |completion, page| Intent::AchievementPage { completion, page };
+    for failure in [
+        GatedCommandResult {
+            status: CommandStatus::Rejected,
+            payload: Vec::new(),
+            command_id: 2,
+            server_sequence: 2,
+        },
+        reply([3; 16], 0, vec![row(99)], false),
+    ] {
+        let mut panel = filter_panel();
+        let request = PreparedRequest::character(&panel, intent(Completion::Completed, 1))
+            .ok_or("Completed page 2")?;
+        request.mark_pending(&mut panel);
+        request.apply_reply(
+            &mut panel,
+            None,
+            &reply([2; 16], 1, (0..64).map(row).collect(), true),
+            false,
+        );
+        let shown = panel.achievements.page.clone().ok_or("confirmed page")?;
+        let request = PreparedRequest::character(&panel, intent(Completion::All, 0))
+            .ok_or("All filter request")?;
+        assert_eq!(request.command().payload, [2, 0]);
+        request.mark_pending(&mut panel);
+        request.apply_reply(&mut panel, None, &failure, false);
+        assert_eq!(panel.achievement_completion, Some(Completion::Completed));
+        assert_eq!(panel.achievements.page.as_ref(), Some(&shown));
+        let next = PreparedRequest::character(&panel, Intent::Next).ok_or("Completed page 3")?;
+        assert_eq!(next.command().payload, [0, 2]);
     }
     Ok(())
 }

@@ -1,4 +1,4 @@
-//! Rule-violation presentation over the existing capability-76 report intent.
+//! Native rule-violation and report conversation controls.
 use super::{
     super::{
         owner::{HostOwner, Phase},
@@ -7,6 +7,7 @@ use super::{
     GameModal,
     modal::ModalGuard,
 };
+use crate::play::feature_0076_player_report::input::CONVERSATION_FIELD;
 use bevy::{
     input_focus::{InputFocus, tab_navigation::TabGroup},
     prelude::*,
@@ -15,7 +16,7 @@ use bevy::{
     ui_widgets::{Activate, ScrollArea, TextInput},
 };
 use oteryn_client_runtime::player_report as wire;
-use oteryn_client_ui::player_report::Panel;
+use oteryn_client_ui::player_report::{Intent, Panel};
 use oteryn_client_ui_bevy as source;
 use oteryn_renderer::TileCoord;
 use oteryn_session::EntityRef;
@@ -69,6 +70,14 @@ fn reasons() -> impl ExactSizeIterator<Item = (u8, String)> {
 fn actions() -> [(u8, &'static str); 3] {
     [(0, "Name"), (1, "Statement"), (2, "Bot")]
 }
+fn suggestions() -> [(wire::SanctionSuggestion, &'static str); 3] {
+    use wire::SanctionSuggestion::{AccountBan, Namelock, None};
+    [
+        (None, "No suggestion"),
+        (AccountBan, "Suggest account ban"),
+        (Namelock, "Suggest namelock"),
+    ]
+}
 #[derive(Component)]
 struct Field(usize);
 #[derive(Component)]
@@ -77,6 +86,8 @@ struct Status;
 enum Kind {
     Reason(u8),
     Action(u8),
+    Suggestion(wire::SanctionSuggestion),
+    Conversation(Intent),
     Send,
     Close,
 }
@@ -96,6 +107,7 @@ struct PendingSend {
     control: Entity,
     root: Entity,
     fields: Vec<(Entity, usize)>,
+    intent: Intent,
 }
 
 pub(super) fn install(app: &mut App) {
@@ -262,6 +274,19 @@ fn project(
         "Comment (up to 1,024 UTF-8 bytes)",
     );
     editor(&mut commands, &skins, window, 4, &panel.fields[4]);
+    if panel.named_selected {
+        label(&mut commands, &skins, window, "Suggested sanction");
+        for (suggestion, name) in suggestions() {
+            button(
+                &mut commands,
+                &skins,
+                window,
+                state.generation,
+                Kind::Suggestion(suggestion),
+                name,
+            );
+        }
+    }
     let status = label(&mut commands, &skins, window, "");
     commands.entity(status).insert(Status);
     button(
@@ -272,6 +297,34 @@ fn project(
         Kind::Send,
         "Send",
     );
+    if panel.named_selected {
+        label(
+            &mut commands,
+            &skins,
+            window,
+            "Report conversation message (up to 1,024 UTF-8 bytes)",
+        );
+        editor(
+            &mut commands,
+            &skins,
+            window,
+            CONVERSATION_FIELD,
+            &panel.conversation_message,
+        );
+        for (intent, caption) in [
+            (Intent::ContinueConversation, "Continue report conversation"),
+            (Intent::CloseConversation, "Close report conversation"),
+        ] {
+            button(
+                &mut commands,
+                &skins,
+                window,
+                state.generation,
+                Kind::Conversation(intent),
+                caption,
+            );
+        }
+    }
     button(
         &mut commands,
         &skins,
@@ -301,7 +354,7 @@ fn editor(commands: &mut Commands, skins: &Skins, parent: Entity, index: usize, 
     let mut text = EditableText::new(value);
     text.allow_newlines = index == 4;
     text.visible_lines = Some(if index == 4 { 3. } else { 1. });
-    text.max_characters = Some(if index == 4 {
+    text.max_characters = Some(if index == 4 || index == CONVERSATION_FIELD {
         wire::MAX_COMMENT_BYTES
     } else {
         wire::MAX_TARGET_BYTES
@@ -373,11 +426,16 @@ fn activate(
         Kind::Reason(id) => play.link.player_report_edit(0, id.to_string()),
         Kind::Action(id) => play.link.player_report_edit(1, id.to_string()),
         Kind::Close => play.link.rule_violation_close(),
-        Kind::Send => {
+        Kind::Suggestion(suggestion) => play.link.rule_violation_suggest(suggestion),
+        Kind::Send | Kind::Conversation(_) => {
             if let Some(root) = state.root {
                 state.send = Some(PendingSend {
                     control: event.entity,
                     root,
+                    intent: match control.kind {
+                        Kind::Conversation(intent) => intent,
+                        _ => Intent::Violation,
+                    },
                     fields: fields
                         .iter()
                         .map(|(entity, field)| (entity, field.0))
@@ -414,7 +472,12 @@ fn sync(
             || state.root != Some(pending.root)
             || controls.get(pending.control).is_err()
             || controls.get(pending.control).is_ok_and(|(_, control)| {
-                control.generation != owner.generation() || !matches!(control.kind, Kind::Send)
+                control.generation != owner.generation()
+                    || !match control.kind {
+                        Kind::Send => pending.intent == Intent::Violation,
+                        Kind::Conversation(intent) => pending.intent == intent,
+                        _ => false,
+                    }
             })
             || fields.iter().count() != pending.fields.len()
             || pending.fields.iter().any(|(entity, index)| {
@@ -441,16 +504,20 @@ fn sync(
             commands.entity(entity).remove::<InteractionDisabled>();
         }
     }
-    if state.send.is_some() && !editing {
-        state.send = None;
-        play.link.rule_violation_send();
+    if !editing && let Some(pending) = state.send.take() {
+        if pending.intent == Intent::Violation {
+            play.link.rule_violation_send();
+        } else {
+            play.link.rule_violation_request(pending.intent);
+        }
     }
     let panel = play.link.player_report_panel();
     for (entity, control) in &controls {
         let disabled = match control.kind {
             Kind::Send => editing || !play.link.rule_violation_can_send(),
+            Kind::Conversation(intent) => editing || !play.link.rule_violation_can_request(intent),
             Kind::Close => false,
-            Kind::Reason(_) | Kind::Action(_) => panel.pending,
+            Kind::Reason(_) | Kind::Action(_) | Kind::Suggestion(_) => panel.pending,
         };
         if disabled {
             commands.entity(entity).insert(InteractionDisabled);
@@ -470,6 +537,16 @@ fn sync(
             panel.feedback,
             panel.summary
         );
+        if panel.named_selected {
+            let selected = panel.suggestion.unwrap_or(wire::SanctionSuggestion::None);
+            if let Some((_, name)) = suggestions()
+                .into_iter()
+                .find(|(choice, _)| *choice == selected)
+            {
+                text.0.push('\n');
+                text.0.push_str(name);
+            }
+        }
     }
 }
 

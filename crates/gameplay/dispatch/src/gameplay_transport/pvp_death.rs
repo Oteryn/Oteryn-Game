@@ -16,7 +16,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         premium: Option<&dyn DeathPremiumOwner>,
     ) -> Result<CommittedCharacterDeath, CharacterProgressionError> {
         let permit = self
-            .spell_lane_permit()
+            .optional_spell_lane_permit()
             .await
             .ok_or(CharacterProgressionError::AuthorityRejected)?;
         let root = self

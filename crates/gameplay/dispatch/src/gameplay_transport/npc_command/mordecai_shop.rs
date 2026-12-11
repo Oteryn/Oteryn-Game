@@ -34,6 +34,19 @@ const CATEGORIES: [Category; 4] = [
     },
 ];
 
+pub(super) fn formatted_category_names(npc: &str) -> Option<String> {
+    if npc != NPC {
+        return None;
+    }
+    let (last, preceding) = CATEGORIES.split_last()?;
+    let preceding = preceding
+        .iter()
+        .map(|category| format!("{{{}}}", category.name))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(format!("{preceding} and {{{}}}", last.name))
+}
+
 impl Category {
     pub(super) fn for_message(npc: &str, text: &str) -> Option<&'static Self> {
         (npc == NPC)

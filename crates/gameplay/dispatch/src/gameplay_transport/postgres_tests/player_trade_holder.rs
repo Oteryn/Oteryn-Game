@@ -20,11 +20,11 @@ fn player_trade_postgres_busy_holder_read_recovers_without_changing_refusals() -
 
 async fn exercise(h: &Harness) -> TestResult {
     let started = std::time::Instant::now();
-    let mut held = h.root.try_acquire_ready()?;
+    let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
     let attempts = AtomicUsize::new(0);
     let read = read_retry(&h.root, async || {
         attempts.fetch_add(1, Ordering::SeqCst);
-        h.root.try_acquire_ready().map_err(CheckError::from)
+        crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(CheckError::from)
     });
     let release = async {
         while attempts.load(Ordering::SeqCst) == 0 { tokio::task::yield_now().await; }
@@ -37,7 +37,7 @@ async fn exercise(h: &Harness) -> TestResult {
     assert_eq!(sqlx::query_scalar::<_, i32>("SELECT 1").fetch_one(&mut *ready).await?, 1);
     assert!(attempts.load(Ordering::SeqCst) >= 2);
     let exhausted = read_retry(&h.root, async || {
-        h.root.try_acquire_ready().map(drop).map_err(CheckError::from)
+        crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map(drop).map_err(CheckError::from)
     }).await;
     assert_eq!(exhausted, Err(oteryn_protocol_oteryn::player_trade::ResultCode::Rejected));
     drop(ready);

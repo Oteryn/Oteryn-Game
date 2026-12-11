@@ -70,7 +70,7 @@ fn srvwld_canonical_schedules_resolve_every_callback_at_its_source_index()
     // Regenerate pins: tools/content-migration/refresh_season_creature_inventory.py.
     assert_eq!(
         (creatures, schedules, attacks, defenses),
-        (1897, 7414, 15, 8)
+        (2140, 7634, 15, 8)
     );
     Ok(())
 }

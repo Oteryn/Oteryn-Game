@@ -96,3 +96,36 @@ fn npc_prerequisite_reducer_uses_live_quote_and_clears_closed_window() -> Result
     assert!(buy_request(&panel, 0).is_none());
     Ok(())
 }
+
+#[test]
+fn npc_shop_projects_typed_rejection_from_server_reply() -> Result<(), String> {
+    use oteryn_client_runtime::npc_shop::shop_reply;
+    use oteryn_client_runtime::raw_feature::GatedCommandResult;
+
+    let payload = npc_shop::encode_npc_shop_result(&npc_shop::NpcShopResult {
+        disposition: NpcIntentDisposition::Rejected,
+        look_text: String::new(),
+        sold_units: 0,
+        total_gold_units: 0,
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    let response = shop_reply(GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Rejected,
+        payload,
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    let mut panel = NpcShopPanel {
+        selected: true,
+        pending: true,
+        ..Default::default()
+    };
+    apply_result(&mut panel, &response);
+    assert_eq!(panel_text(&panel), "NPC shop request rejected");
+    assert_eq!(
+        panel.result.map(|result| result.disposition),
+        Some(NpcIntentDisposition::Rejected)
+    );
+    Ok(())
+}

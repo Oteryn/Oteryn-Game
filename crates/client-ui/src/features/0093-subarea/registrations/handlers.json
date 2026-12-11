@@ -1,17 +1,21 @@
 {
   "mechanic": "0093-subarea",
   "kind": "handlers",
-  "id": "0093-subarea-unsupported",
-  "status": "unsupported",
-  "reason": "CLIENT-STRUCT-1 installs guards only; feature migration is pending.",
+  "id": "0093-subarea-current-area",
+  "status": "supported",
   "commands": [
     109
   ],
+  "direction": "client_to_server",
+  "capability": 93,
+  "entry_owner": "native",
+  "entry": "bevy_shell/game_ui/minimap/subarea.rs::request",
+  "test": "bevy_shell/game_ui/minimap/tests.rs::current_subarea_minimap_action_sends_query_and_shows_reply",
   "not_applicable": {
-    "state": "Unsupported until the owning mechanic migration.",
-    "protocol": "Unsupported until the owning mechanic migration.",
-    "view": "Unsupported until the owning mechanic migration.",
-    "input": "Unsupported until the owning mechanic migration.",
-    "settings": "Unsupported until the owning mechanic migration."
+    "settings": "The World selects this optional query during admission.",
+    "state": "The admitted native mailbox holds the pending query and feedback.",
+    "protocol": "The native play session sends the selected command and resolves membership against the World atlas.",
+    "view": "The native minimap renders the current area and query feedback.",
+    "input": "The Current area control in the native minimap requests membership."
   }
 }

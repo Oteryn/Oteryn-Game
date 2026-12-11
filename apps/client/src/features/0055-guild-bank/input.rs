@@ -3,14 +3,15 @@ use crate::play::{
     PlayLink,
     mailbox::{Mailbox, lock},
 };
-use oteryn_client_ui::guild_bank::Intent;
+use oteryn_client_runtime::raw_feature::FeatureCommand;
+use oteryn_client_ui::guild_bank::{Intent, Panel};
 use oteryn_input_actions::NormalizedInputEvent;
 use tokio::sync::mpsc::UnboundedSender;
 
 pub(in crate::play) fn submit(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
-    intent: Intent,
+    command: impl FnOnce(&Panel) -> Result<FeatureCommand, String>,
 ) {
     let panel = &mut mailbox.properties.guild_bank;
     if !panel.selected {
@@ -21,7 +22,7 @@ pub(in crate::play) fn submit(
         panel.feedback = tr!("Waiting for the server").into();
         return;
     }
-    match super::protocol::command(panel, intent) {
+    match command(panel) {
         Ok(command) => {
             if oteryn_client_ui::guild_bank::request(panel, command.kind)
                 && commands.send(PlayCommand::Feature(command)).is_err()
@@ -37,7 +38,9 @@ impl PlayLink {
         edit(&mut lock(&self.mailbox).properties.guild_bank, field, value);
     }
     pub fn guild_bank_request(&self, intent: Intent) {
-        submit(&mut lock(&self.mailbox), &self.commands, intent);
+        submit(&mut lock(&self.mailbox), &self.commands, |panel| {
+            super::protocol::command(panel, intent)
+        });
     }
     pub fn guild_bank_open(&self) {
         {

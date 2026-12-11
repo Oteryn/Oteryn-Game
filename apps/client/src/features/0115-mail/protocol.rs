@@ -23,7 +23,7 @@ pub(in crate::play) struct Panels {
     pub mail: Panel,
     /// The item chosen for the writing window while a request was pending; applied on its reply.
     pub mail_deferred: Option<oteryn_session::ItemHandle>,
-    /// The writing window item's current text as read from the server (capability 511).
+    /// The writing window item's current inscription as read from the server (511 or 596).
     pub mail_inscription: oteryn_client_ui::item_inscription::Inscription,
     pub house_furniture_rotation: oteryn_client_ui::house_furniture_rotation::Panel,
     pub house_furniture_wrap: oteryn_client_ui::house_furniture_wrap::Panel,
@@ -48,12 +48,21 @@ impl Outbox {
         let mut shared = lock(&self.0);
         shared.item_forge.preview.selected = session.feature_selected(152);
         shared.imbue.details_selected = session.feature_selected(447);
+        shared.imbue.affordability_selected = session.feature_selected(
+            oteryn_client_runtime::imbuement_details::CAPABILITY_IMBUEMENT_AFFORDABILITY_V1,
+        );
         shared.imbue.success_selected = session
             .feature_selected(oteryn_session::imbuement::CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1);
-        shared
-            .properties
-            .house
-            .initialize(session.feature_selected(49));
+        let house = &mut shared.properties.house;
+        house.initialize(session.feature_selected(49));
+        house.model.guild_acl_selected = house.model.selected
+            && session.feature_selected(oteryn_client_runtime::house::CAPABILITY_HOUSE_GUILD_ACL_V1);
+        house.model.guild_acl_snapshot_selected = house.model.guild_acl_selected
+            && session.feature_selected(
+                oteryn_client_runtime::house::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1,
+            );
+        house.model.auction_order_selected = house.model.selected
+            && session.feature_selected(oteryn_client_runtime::house::CAPABILITY_HOUSE_AUCTION_ORDER_V1);
         shared.properties.staff = super::super::feature_0051_staff::state::Panel {
             selected: session.feature_selected(51),
             tools: session.feature_selected(330),
@@ -62,6 +71,9 @@ impl Outbox {
         shared.properties.party_skull = oteryn_client_ui::party_skull::Panel {
             selected: session.feature_selected(134),
             situation_identity: session.feature_selected(616),
+            situation_attacker: session.feature_selected(
+                oteryn_client_runtime::party_skull::CAPABILITY_PVP_SITUATION_ATTACKER_V1,
+            ),
             ..Default::default()
         };
         shared.properties.cyclopedia_map = oteryn_client_ui::cyclopedia_map::Panel {
@@ -76,37 +88,48 @@ impl Outbox {
             selected: session.feature_selected(97),
             ..Default::default()
         };
-        shared.properties.raid_schedule = oteryn_client_ui::raid_schedule::Panel {
-            selected: session.feature_selected(149),
-            ..Default::default()
-        };
+        shared.properties.raid_schedule =
+            crate::play::feature_0149_raid_schedule::protocol::initialize(session, shared.properties.raid_schedule.announcements);
         shared.properties.container_sort = oteryn_client_ui::container_sort::Panel {
             selected: session.feature_selected(146),
             ..Default::default()
         };
         shared.properties.guild_war = oteryn_client_ui::guild_war::Panel {
             selected: session.feature_selected(103),
+            escrow_selected: session
+                .feature_selected(oteryn_client_runtime::guild_war::CAPABILITY_GUILD_WAR_ESCROW_V1),
+            stakes_selected: session
+                .feature_selected(oteryn_client_runtime::guild_war::CAPABILITY_GUILD_WAR_STAKES_V1),
             ..Default::default()
         };
-        shared.properties.house_move_out = oteryn_client_ui::house_move_out::Panel {
-            selected: session.feature_selected(59),
-            ..Default::default()
-        };
+        shared.properties.house_move_out =
+            super::super::feature_0059_house_move_out::protocol::initialize(session);
         shared.properties.house_transfer.selected = session.feature_selected(86);
         shared.properties.guildhall = oteryn_client_ui::guildhall::Panel {
             selected: session.feature_selected(99),
             ..Default::default()
         };
         shared.properties.player_report = oteryn_client_ui::player_report::Panel {
-            selected: session.feature_selected(76),
+            selected: session.feature_selected(oteryn_client_runtime::player_report::CAPABILITY_PLAYER_REPORT_V1),
+            named_selected: session.feature_selected(oteryn_client_runtime::player_report::CAPABILITY_RULE_VIOLATION_V1),
             ..Default::default()
         };
         shared.properties.appearance = oteryn_client_ui::appearance::Panel {
             selected: session.feature_selected(25),
+            open: shared.properties.appearance.open,
             ..Default::default()
         };
         shared.properties.charm_progression = oteryn_client_ui::charm_progression::Panel {
             selected: session.feature_selected(67),
+            catalogue: oteryn_client_ui::charm_progression::catalogue::Catalogue {
+                quick_loot_selected: session.feature_selected(
+                    oteryn_client_runtime::charm_progression::catalogue::quick_loot::CAPABILITY,
+                ),
+                animus_xp_selected: session.feature_selected(
+                    oteryn_session::animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1,
+                ),
+                ..Default::default()
+            },
             ..Default::default()
         };
         shared.properties.pvp_expert = oteryn_client_ui::pvp_expert::Panel {
@@ -126,6 +149,9 @@ impl Outbox {
             selected: session.feature_selected(
                 oteryn_client_ui::item_inscription::CAPABILITY_ITEM_INSCRIPTION_READ_V1,
             ),
+            attribution_selected: session.feature_selected(
+                oteryn_client_ui::item_inscription::CAPABILITY_ITEM_INSCRIPTION_ATTRIBUTION_V1,
+            ),
             ..Default::default()
         };
         shared.properties.house_furniture_rotation =
@@ -135,13 +161,24 @@ impl Outbox {
             };
         shared.properties.house_furniture_wrap = oteryn_client_ui::house_furniture_wrap::Panel {
             selected: session.feature_selected(207),
+            handles_selected: session.feature_selected(
+                oteryn_session::property_services::house_wrap::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1,
+            ),
             ..Default::default()
         };
         shared.properties.house_podium.selected = session.feature_selected(150);
         shared.properties.house_podium.flagged = session.feature_selected(
             oteryn_session::property_services::house_podium::CAPABILITY_HOUSE_PODIUM_FLAGS_V1,
         );
+        shared.properties.house_podium.full = session.feature_selected(
+            oteryn_session::property_services::house_podium::CAPABILITY_HOUSE_PODIUM_PROJECTION_V2,
+        );
         shared.properties.training.selected = session.feature_selected(54);
+        shared.properties.training.choice_selected = shared.properties.training.selected
+            && session.feature_selected(
+                oteryn_session::property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
+            );
+        shared.properties.training.skills = None;
         shared.properties.guild_bank.selected = session.feature_selected(55);
     }
     pub(in crate::play) fn properties_result(
@@ -149,6 +186,10 @@ impl Outbox {
         command: &FeatureCommand,
         result: &GatedCommandResult,
     ) {
+        #[cfg(test)]
+        if command.capability == 57 && self.settle_fixture_feature(|pending| pending == command, result) {
+            return;
+        }
         let mut shared = lock(&self.0);
         if command.capability == 152 {
             oteryn_client_ui::item_forge::preview::apply(&mut shared.item_forge, command, result);
@@ -159,7 +200,7 @@ impl Outbox {
             return;
         }
         match command.capability {
-            49 => shared.properties.house.apply(command, result),
+            49 | 515 | 614 => shared.properties.house.apply(command, result),
             51 | 330 => super::super::feature_0051_staff::protocol::apply(
                 &mut shared.properties.staff,
                 command,
@@ -205,21 +246,11 @@ impl Outbox {
                 }
             }
             54 => {
-                #[cfg(bevy_shell)]
-                let was_confirmed = shared.properties.training.offline_confirmed;
-                super::super::feature_0054_training::protocol::apply(
-                    &mut shared.properties.training,
+                super::super::feature_0054_training::protocol::apply_to_mailbox(
+                    &mut shared,
                     command,
                     result,
                 );
-                #[cfg(bevy_shell)]
-                if shared.properties.training.offline_confirmed && !was_confirmed {
-                    let feedback = shared.properties.training.feedback.clone();
-                    shared.window_notice(
-                        crate::play::feature_local_text_messages::view::NoticeKind::OfflineTraining,
-                        feedback,
-                    );
-                }
             }
             55 => super::super::feature_0055_guild_bank::protocol::apply(
                 &mut shared.properties.guild_bank,
@@ -241,7 +272,7 @@ impl Outbox {
                 command,
                 result,
             ),
-            76 => super::super::feature_0076_player_report::protocol::apply(
+            76 | 585 => oteryn_client_ui::player_report::apply_result(
                 &mut shared.properties.player_report,
                 command,
                 result,
@@ -276,14 +307,30 @@ impl Outbox {
                 command,
                 result,
             ),
-            207 => super::super::feature_0207_house_furniture_wrap::protocol::apply(
-                &mut shared.properties.house_furniture_wrap,
-                command,
-                result,
-            ),
-            115 | 511 => {
+            207 => {
+                let panel = &mut shared.properties.house_furniture_wrap;
+                if super::super::feature_0207_house_furniture_wrap::protocol::apply(panel, command, result) {
+                    let feedback = panel.feedback.clone();
+                    shared.connection.notices.confirm(
+                        crate::play::mailbox::logout::ExchangeSlot::HouseFurnitureWrap,
+                        feedback,
+                    );
+                }
+            }
+            115 | 511 | 596 => {
                 let properties = &mut shared.properties;
                 if command.capability == 115 {
+                    if properties.mail.pending
+                        && properties.mail.pending_kind == command.kind
+                        && accepted(result)
+                        && command.payload.first() == Some(&2)
+                        && result.payload == [2]
+                        && let oteryn_client_ui::item_inscription::Known::Read { attribution, .. } =
+                            &mut properties.mail_inscription.known
+                    {
+                        // The writer and date describe the prior server text until another read.
+                        *attribution = None;
+                    }
                     apply(&mut properties.mail, command, result);
                 } else {
                     super::input::inscription_result(properties, command, result);
@@ -295,8 +342,8 @@ impl Outbox {
                     super::input::edit(&mut properties.mail, 0, handle.get().to_string());
                 }
             }
-            134 => super::super::feature_0134_party_skull::protocol::apply(
-                &mut shared.properties.party_skull,
+            134 => super::super::feature_0134_party_skull::protocol::apply_to_mailbox(
+                &mut shared,
                 command,
                 result,
             ),

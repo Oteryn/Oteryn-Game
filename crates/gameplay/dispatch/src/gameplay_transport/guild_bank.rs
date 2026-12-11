@@ -2,6 +2,8 @@
 use super::ComposedFreshAdmission;
 use super::connection::AdmittedSession;
 use super::guild_intent::GuildReply;
+use super::session_ingress::UseReceipt;
+use super::use_receipt_recovery::HouseGuildCommandReceipt;
 use crate::domain::guild::GuildId;
 use crate::durability::guild::{
     GuildCommand, GuildDisbandJobRequest, GuildDisbandRequest, GuildError, GuildOperationIdentity,
@@ -11,6 +13,17 @@ use crate::durability::guild_bank::GuildBankRequest;
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::guild_bank::{self as wire, GuildBankAction, GuildBankReply};
 use sha2::{Digest, Sha256};
+
+pub(super) fn offer_entry_source(
+    offers: &[super::capabilities::OfferedCapability],
+    available: bool,
+) -> Vec<super::capabilities::OfferedCapability> {
+    offers
+        .iter()
+        .copied()
+        .filter(|offer| available || offer.id != wire::CAPABILITY_GUILD_BANK_ENTRY_SOURCE_V1)
+        .collect()
+}
 
 pub(super) fn owns(kind: u32) -> bool {
     matches!(
@@ -58,11 +71,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(query) = wire::decode_guild_bank_query(payload) else {
                 return GuildReply::Rejected;
             };
-            return reply(
-                self.root
-                    .query_guild_bank(self.character, self.holder, fence, query, include_guildhall)
-                    .await,
-            );
+            let result = self
+                .root
+                .query_guild_bank(self.character, self.holder, fence, query, include_guildhall)
+                .await;
+            return reply(result.map(|mut reply| {
+                if !admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(wire::CAPABILITY_GUILD_BANK_ENTRY_SOURCE_V1)
+                {
+                    for entry in &mut reply.entries {
+                        if let wire::GuildBankEntrySource::War(id) = entry.source {
+                            entry.source = wire::GuildBankEntrySource::Actor(id);
+                        }
+                    }
+                }
+                reply
+            }));
         }
         if kind != wire::COMMAND_TYPE_GUILD_BANK_INTENT {
             return GuildReply::Rejected;
@@ -120,6 +146,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(request) = GuildDisbandRequest::new(common, confirmation) else {
                 return GuildReply::Rejected;
             };
+            let _ = self.states.command_ingress.bind_use_receipt(
+                command,
+                payload,
+                UseReceipt::HouseGuildCommand(
+                    fence,
+                    std::sync::Arc::new(HouseGuildCommandReceipt::Disband(request.clone())),
+                ),
+            );
             let result = self
                 .root
                 .commit_guild_disband(self.character, self.holder, fence, request)
@@ -128,7 +162,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(GuildOutcome::Committed(r) | GuildOutcome::Replayed(r)) => r,
                 Err(e) => return failure(e),
             };
-            let code = if receipt.result == GuildResult::Ok {
+            if receipt.result == GuildResult::Ok {
                 // One bounded World step pays out. Existing guild_scheduler resumes cleanup/restart.
                 if let Err(e) = self
                     .root
@@ -144,41 +178,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return failure(e);
                 }
-                1
-            } else if receipt.result == GuildResult::GuildDisbanding {
-                3
-            } else {
-                2
-            };
-            return reply(Ok(GuildBankReply {
-                code,
-                bank_balance: 0,
-                guild_balance: 0,
-                claim: 0,
-                entries: Vec::new(),
-                next: None,
-                claims: Vec::new(),
-                next_claim: None,
-            }));
+            }
+            return reply(Ok(disband_reply(receipt.result)));
         }
+        let request = GuildBankRequest {
+            operation_id: derive(b"oteryn:guild-bank-operation:v1"),
+            command,
+            occurred_at: now,
+            wire_digest: Sha256::digest(payload).into(),
+            intent,
+        };
+        let _ = self.states.command_ingress.bind_use_receipt(
+            command,
+            payload,
+            UseReceipt::HouseGuildCommand(
+                fence,
+                std::sync::Arc::new(HouseGuildCommandReceipt::Bank(request.clone())),
+            ),
+        );
         reply(
             self.root
-                .commit_guild_bank(
-                    self.character,
-                    self.holder,
-                    fence,
-                    GuildBankRequest {
-                        operation_id: derive(b"oteryn:guild-bank-operation:v1"),
-                        command,
-                        occurred_at: now,
-                        wire_digest: Sha256::digest(payload).into(),
-                        intent,
-                    },
-                )
+                .commit_guild_bank(self.character, self.holder, fence, request)
                 .await,
         )
     }
 }
+
+pub(super) fn disband_reply(result: GuildResult) -> GuildBankReply {
+    let code = match result {
+        GuildResult::Ok => 1,
+        GuildResult::GuildDisbanding => 3,
+        _ => 2,
+    };
+    GuildBankReply {
+        code,
+        bank_balance: 0,
+        guild_balance: 0,
+        claim: 0,
+        entries: Vec::new(),
+        next: None,
+        claims: Vec::new(),
+        next_claim: None,
+    }
+}
+
 fn reply(result: Result<GuildBankReply, GuildError>) -> GuildReply {
     match result {
         Ok(r) => {
@@ -190,10 +233,10 @@ fn reply(result: Result<GuildBankReply, GuildError>) -> GuildReply {
 fn failure(error: GuildError) -> GuildReply {
     match error {
         // No semantic pass was issued, so this command cannot have committed.
-        GuildError::Unavailable(crate::durability::DurabilityError::RootUnavailable)
-        | GuildError::InvalidInput
-        | GuildError::NotCurrent
-        | GuildError::ConflictingOccurrence => GuildReply::Rejected,
+        GuildError::Unavailable(error) if error.is_holder_unavailable() => GuildReply::Rejected,
+        GuildError::InvalidInput | GuildError::NotCurrent | GuildError::ConflictingOccurrence => {
+            GuildReply::Rejected
+        }
         GuildError::Unavailable(_) => GuildReply::Unavailable,
     }
 }

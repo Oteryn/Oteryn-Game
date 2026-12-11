@@ -419,15 +419,14 @@ fn a_ground_drop_on_an_ordinary_bundle_keeps_the_native_map_floor() -> Result<()
                 y: 200,
                 floor: -7,
             });
-            link.commands
-                .send(crate::combat_input::PlayCommand::MoveItem(
-                    oteryn_client_runtime::inventory::MoveRequest {
-                        source: std::num::NonZeroU64::MIN,
-                        destination,
-                        count: None,
-                    },
-                ))
-                .map_err(|e| e.to_string())?;
+            assert!(
+                link.item_drag_begin(oteryn_client_ui::inventory::movement::DragItem {
+                    handle: std::num::NonZeroU64::MIN,
+                    count: 1,
+                    equipped: false,
+                })
+            );
+            link.item_drag_drop(Some(destination));
             let request = received
                 .recv_timeout(std::time::Duration::from_secs(3))
                 .map_err(|e| e.to_string())?;
@@ -633,4 +632,25 @@ impl crate::play::Outbox {
             })?;
         Ok(thread.join().map_err(|_| "combat session panicked")??)
     }
+}
+
+#[test]
+fn cgap_0004_item_view_move() -> Result<(), Box<dyn std::error::Error>> {
+    a_ground_drop_on_an_ordinary_bundle_keeps_the_native_map_floor()
+        .map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0004-item-view-move", "supported", &[9])
+}
+
+#[test]
+fn cgap_0011_world_interaction() -> Result<(), Box<dyn std::error::Error>> {
+    a_world_context_command_keeps_its_native_selection_and_carries_the_raw_frame()
+        .map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0011-world-interaction", "supported", &[31])
+}
+
+#[test]
+fn cgap_0028_item_look() -> Result<(), Box<dyn std::error::Error>> {
+    picked_ground_item_look_reaches_dispatch_with_its_native_tile_and_raw_frame()
+        .map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0028-item-look", "supported", &[30])
 }

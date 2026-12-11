@@ -1,0 +1,123 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.revenant_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "base": {
+          "npc": "Flickering Soul",
+          "keyword": "task",
+          "requires_quest_kv_key": "goshnar's-megalomania-killed",
+          "grant_outfit": "Revenant",
+          "set_topic": 2,
+          "source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/npc/flickering_soul.lua",
+            "line": 122
+          }
+        },
+        "quest_acceptance": {
+          "keyword": "yes",
+          "requires_topic": 1,
+          "set_quest_kv": "teleport-access",
+          "value": true,
+          "source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/npc/flickering_soul.lua",
+            "line": 136
+          }
+        },
+        "addon_redemption": {
+          "item_ids_by_addon": {
+            "1": 34076,
+            "2": 34075
+          },
+          "outfit_ids": {
+            "female": 1323,
+            "male": 1322
+          },
+          "require_premium": true,
+          "require_base": true,
+          "require_addon_not_owned": true,
+          "grant_both_sex_variants": true,
+          "consume_on_grant": 1,
+          "achievement_with_both": "Unleash the Beast",
+          "source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data/scripts/actions/items/usable_outfit_items.lua",
+            "line": 57
+          }
+        },
+        "addon_loot": [
+          {
+            "item_id": 34076,
+            "monster": "goshnars_hatred",
+            "donor_loot_chance": 400,
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/monster/quests/soul_war/goshnars_hatred.lua",
+              "line": 97
+            }
+          },
+          {
+            "item_id": 34076,
+            "monster": "goshnars_malice",
+            "donor_loot_chance": 400,
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/monster/quests/soul_war/goshnars_malice.lua",
+              "line": 95
+            }
+          },
+          {
+            "item_id": 34075,
+            "monster": "goshnars_greed",
+            "donor_loot_chance": 400,
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/monster/quests/soul_war/goshnars_greed.lua",
+              "line": 99
+            }
+          },
+          {
+            "item_id": 34075,
+            "monster": "goshnars_malice",
+            "donor_loot_chance": 400,
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/monster/quests/soul_war/goshnars_malice.lua",
+              "line": 97
+            }
+          },
+          {
+            "item_id": 34075,
+            "monster": "goshnars_spite",
+            "donor_loot_chance": 400,
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/monster/quests/soul_war/goshnars_spite.lua",
+              "line": 92
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data/scripts/actions/items/usable_outfit_items.lua",
+        "line": 26
+      }
+    }
+  ],
+  "unresolved": []
+}

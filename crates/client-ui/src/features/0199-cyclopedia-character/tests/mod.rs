@@ -6,6 +6,66 @@ use oteryn_client_runtime::{
 };
 
 #[test]
+fn cyclopedia_declined_requests_preserve_shared_feedback() {
+    let previous = Some("Previous character query result");
+    let active = CyclopediaCharacterPanel {
+        selected: true,
+        feedback: previous,
+        ..Default::default()
+    };
+    let inspecting = CyclopediaCharacterPanel {
+        target: Some([1; 16]),
+        ..active.clone()
+    };
+    let mut blessing_pending = active.clone();
+    assert!(request_blessings(&mut blessing_pending).is_some());
+    blessing_pending.blessings.feedback = previous;
+    assert!(request_blessings(&mut blessing_pending).is_none());
+    assert_eq!(blessing_pending.blessings.feedback, previous);
+    for (mut panel, intent) in [
+        (
+            CyclopediaCharacterPanel {
+                selected: false,
+                ..active.clone()
+            },
+            Intent::Tab,
+        ),
+        (
+            CyclopediaCharacterPanel {
+                pending: true,
+                ..active.clone()
+            },
+            Intent::Tab,
+        ),
+        (blessing_pending, Intent::OwnVocation),
+        (
+            active.clone(),
+            Intent::SetBadgeVisibility {
+                badge: 1,
+                public: true,
+            },
+        ),
+        (
+            CyclopediaCharacterPanel {
+                limit: 0,
+                ..active.clone()
+            },
+            Intent::Tab,
+        ),
+        (inspecting.clone(), Intent::Items),
+        (inspecting.clone(), Intent::Protection),
+        (inspecting, Intent::Appearances),
+        (
+            active,
+            Intent::SpellAugments(AugmentIntent::Sources(u8::MAX)),
+        ),
+    ] {
+        assert!(request(&mut panel, intent).is_none(), "{intent:?}");
+        assert_eq!(panel.feedback, previous, "{intent:?}");
+    }
+}
+
+#[test]
 fn character_reply_renders_stats_deaths_and_pvp_through_panel()
 -> Result<(), Box<dyn std::error::Error>> {
     for (view, expected) in [

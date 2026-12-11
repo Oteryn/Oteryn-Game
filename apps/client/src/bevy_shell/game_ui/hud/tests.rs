@@ -32,7 +32,7 @@ fn row(generation: u64) -> WorldSpatialEntity {
         },
     }
 }
-type AppResult = Result<
+pub(in crate::bevy_shell::game_ui) type AppResult = Result<
     (
         App,
         tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
@@ -56,6 +56,14 @@ fn app_with_vitals(vitals: Option<ActorVitals>) -> AppResult {
     app_with(true, vitals)
 }
 fn app_with(overlay: bool, vitals: Option<ActorVitals>) -> AppResult {
+    let (mut app, commands, outbox) = unstarted_app(overlay, vitals)?;
+    app.update();
+    Ok((app, commands, outbox))
+}
+pub(in crate::bevy_shell::game_ui) fn unstarted_app(
+    overlay: bool,
+    vitals: Option<ActorVitals>,
+) -> AppResult {
     let mut app = App::new();
     app.insert_resource(DevOverlay(overlay));
     app.add_plugins((MinimalPlugins, AssetPlugin::default()))
@@ -103,7 +111,6 @@ fn app_with(overlay: bool, vitals: Option<ActorVitals>) -> AppResult {
     app.insert_resource(super::super::StatusBar(status_bar));
     app.add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
-    app.update();
     Ok((app, commands, outbox))
 }
 #[test]
@@ -333,13 +340,20 @@ fn secondary_battle_click_opens_retained_creature_context() -> TestResult {
 }
 
 #[test]
-fn shift_battle_click_looks_without_attacking() -> TestResult {
+fn follow_from_battle_row_while_look_is_pending() -> TestResult {
     use bevy::picking::{
         backend::HitData,
         events::Pointer,
         pointer::{Location, PointerButton, PointerId},
     };
-    let (mut app, mut commands, outbox) = app()?;
+    use oteryn_session::target_move::{
+        CAPABILITY_TARGET_MOVE_V1, COMMAND_TYPE_TARGET_MOVE_INTENT, TargetMoveIntent,
+        decode_target_move_intent,
+    };
+
+    let (mut app, mut commands, outbox) = unstarted_app(true, None)?;
+    crate::bevy_shell::gameplay_dialogs::install(&mut app);
+    outbox.bevy_target_walk_selected();
     crate::play::PlayLink::bevy_items_fixture(&outbox, None, None, false, false);
     app.world_mut()
         .non_send_mut::<HostOwner>()
@@ -349,6 +363,7 @@ fn shift_battle_click_looks_without_attacking() -> TestResult {
         .view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?
         .with_entities(vec![row(7)])?;
     app.init_resource::<ButtonInput<KeyCode>>();
+    app.update();
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .press(KeyCode::ShiftLeft);
@@ -358,7 +373,7 @@ fn shift_battle_click_looks_without_attacking() -> TestResult {
         .iter(app.world())
         .find_map(|(entity, action)| matches!(action.command, Command::Attack(_)).then_some(entity))
         .ok_or("battle row")?;
-    app.world_mut().trigger(PointerClick {
+    let click = |button| PointerClick {
         entity,
         pointer: Pointer::new(
             PointerId::Mouse,
@@ -370,14 +385,39 @@ fn shift_battle_click_looks_without_attacking() -> TestResult {
                 position: Vec2::ZERO,
             },
         ),
-        button: PointerButton::Primary,
+        button,
         hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
         duration: std::time::Duration::ZERO,
         count: 1,
-    });
+    };
+    app.world_mut().trigger(click(PointerButton::Primary));
     assert!(
         matches!(commands.try_recv()?, PlayCommand::WorldContext(command)
         if command.action == oteryn_client_ui::world_interaction::menu::Action::Look)
+    );
+    assert!(commands.try_recv().is_err());
+
+    // The command has left the client queue, and its Look reply is still pending.
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .release(KeyCode::ShiftLeft);
+    app.world_mut().trigger(click(PointerButton::Secondary));
+    app.update();
+    let follow = app
+        .world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find_map(|(text, parent)| (text.0 == "Follow").then_some(parent.parent()))
+        .ok_or("missing Follow row with Look pending")?;
+    app.world_mut().trigger(Activate { entity: follow });
+    let PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
+        return Err("expected follow command".into());
+    };
+    assert_eq!(command.capability, CAPABILITY_TARGET_MOVE_V1);
+    assert_eq!(command.command_type, COMMAND_TYPE_TARGET_MOVE_INTENT);
+    assert_eq!(
+        decode_target_move_intent(&command.payload).map_err(|error| format!("{error:?}"))?,
+        TargetMoveIntent::Follow(row(7).entity)
     );
     assert!(commands.try_recv().is_err());
     Ok(())
@@ -443,7 +483,7 @@ fn equipped_hand_refreshes_proficiency(
         true,
     );
     app.update();
-    let PlayCommand::Feature(request) = commands.try_recv()? else {
+    let Some(request) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("expected proficiency catalogue request".into());
     };
     assert_eq!(request.capability, 195);
@@ -509,7 +549,341 @@ fn equipped_hand_refreshes_proficiency(
     app.update();
     assert!(label(&mut app)?.is_empty());
     assert!(
-        matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.capability == 195)
+        outbox
+            .fixture_feature_command(commands.try_recv()?)
+            .is_some_and(|command| command.capability == 195)
     );
+    Ok(())
+}
+
+fn primary_battle_click(app: &mut App, entity: Entity) {
+    use bevy::picking::{
+        backend::HitData,
+        events::Pointer,
+        pointer::{Location, PointerButton, PointerId},
+    };
+    app.world_mut().trigger(PointerClick {
+        entity,
+        pointer: Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: 100,
+                    height: 100,
+                },
+                position: Vec2::ZERO,
+            },
+        ),
+        button: PointerButton::Primary,
+        hit: HitData::new(entity, 0., None, None),
+        duration: std::time::Duration::ZERO,
+        count: 1,
+    });
+    app.world_mut().flush();
+}
+
+fn attack_control(app: &mut App, target: EntityRef) -> Option<Entity> {
+    app.world_mut()
+        .query::<(Entity, &HudAction)>()
+        .iter(app.world())
+        .find_map(|(entity, action)| {
+            matches!(action.command, Command::Attack(id) if id == target).then_some(entity)
+        })
+}
+
+#[test]
+fn battle_rune_crosshair_uses_clicked_creature_and_disarms() -> TestResult {
+    battle_rune_crosshair(false, RuneActivation::Ready)
+}
+
+#[test]
+fn battle_rune_crosshair_uses_focused_player_on_enter_and_disarms() -> TestResult {
+    battle_rune_crosshair(true, RuneActivation::Ready)
+}
+
+#[test]
+fn battle_rune_crosshair_consumes_second_click_before_reply() -> TestResult {
+    battle_rune_crosshair(false, RuneActivation::RepeatBeforeReply)
+}
+
+#[test]
+fn battle_rune_crosshair_activates_rows_while_combat_pending() -> TestResult {
+    for keyboard in [false, true] {
+        battle_rune_crosshair(keyboard, RuneActivation::CombatPending)?;
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RuneActivation {
+    Ready,
+    RepeatBeforeReply,
+    CombatPending,
+}
+
+fn battle_rune_crosshair(keyboard: bool, scenario: RuneActivation) -> TestResult {
+    use bevy::input::keyboard::{Key, KeyboardInput};
+    use bevy::input_focus::{FocusCause, FocusedInput, InputFocus};
+    use oteryn_client_runtime::world_interaction::{Action, Command, Target};
+    use oteryn_client_ui::world_interaction::menu::Menu;
+    use oteryn_session::{CharacterInventory, ItemEntry};
+
+    let (mut app, mut commands, outbox) = app()?;
+    let mut target = row(7);
+    if keyboard {
+        target.kind = EntityKind::Player;
+    }
+    outbox.bevy_hud_fixture(&[target], None);
+    let rune = ItemEntry {
+        appearance_id: 3160,
+        handle: 12.try_into()?,
+        item_definition_ref: 3160.try_into()?,
+        count: 1.try_into()?,
+        sub_type: 0,
+    };
+    crate::play::PlayLink::bevy_items_fixture(
+        &outbox,
+        Some(CharacterInventory {
+            entries: vec![rune],
+            ..default()
+        }),
+        None,
+        false,
+        false,
+    );
+    {
+        let mut host = app.world_mut().non_send_mut::<HostOwner>();
+        let play = host.play.as_mut().ok_or("play")?;
+        play.view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?
+            .with_entities(vec![target])?;
+        if scenario == RuneActivation::CombatPending {
+            play.link
+                .battle_request(oteryn_client_ui::battle::Action::Fight(
+                    FightMode::Defensive,
+                ));
+            assert!(matches!(
+                commands.try_recv()?,
+                PlayCommand::Battle(CombatCommand::Modes(_))
+            ));
+            assert!(play.link.battle_panel().pending);
+        }
+        let menu = Menu::new(Target::Item(rune.handle), true, false).with_targeting(true);
+        assert!(
+            play.view
+                .world_context_choose(&play.link, &menu, Action::UseRune)
+        );
+        assert!(play.link.use_with_armed());
+    }
+
+    app.update();
+    let entity = attack_control(&mut app, target.entity).ok_or("battle row")?;
+    if keyboard {
+        let world = app.world_mut();
+        world.init_resource::<InputFocus>();
+        world
+            .resource_mut::<InputFocus>()
+            .set(entity, FocusCause::Navigated);
+        let focused = world.resource::<InputFocus>().get().ok_or("focused row")?;
+        let window = world.spawn_empty().id();
+        world.trigger(FocusedInput::new(
+            focused,
+            KeyboardInput {
+                key_code: KeyCode::Enter,
+                logical_key: Key::Enter,
+                state: bevy::input::ButtonState::Pressed,
+                text: None,
+                repeat: false,
+                window,
+            },
+            window,
+        ));
+        world.flush();
+    } else {
+        primary_battle_click(&mut app, entity);
+    }
+
+    let expected = Command {
+        action: Action::UseOn(rune.handle),
+        target: Target::Creature(target.entity),
+        selection: None,
+    };
+    assert!(
+        matches!(commands.try_recv()?, PlayCommand::WorldContext(command) if command == expected),
+        "armed Battle List activation must emit use-on for the exact row"
+    );
+    assert!(commands.try_recv().is_err(), "no additional attack command");
+    {
+        let host = app.world().non_send::<HostOwner>();
+        assert!(!host.play.as_ref().ok_or("play")?.link.use_with_armed());
+    }
+    if scenario == RuneActivation::RepeatBeforeReply {
+        primary_battle_click(&mut app, entity);
+        assert!(
+            matches!(
+                commands.try_recv(),
+                Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+            ),
+            "a second row click while the rune use awaits its reply must send no command"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn battle_unarmed_primary_click_toggles_attack() -> TestResult {
+    let target = row(7).entity;
+    for attacking in [false, true] {
+        let (mut app, mut commands, outbox) = app()?;
+        if attacking {
+            outbox.bevy_hud_target(target);
+        }
+        let entity = attack_control(&mut app, target).ok_or("battle row")?;
+        primary_battle_click(&mut app, entity);
+        match commands.try_recv()? {
+            PlayCommand::Battle(CombatCommand::Attack(id)) => assert!(!attacking && id == target),
+            PlayCommand::Battle(CombatCommand::Stop) => assert!(attacking),
+            _ => return Err("expected attack toggle".into()),
+        }
+        assert!(commands.try_recv().is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn battle_header_hides_npcs_using_editor_preference() -> TestResult {
+    battle_header_filter("battle-filter-npcs", 0, |list| list.hide_npcs = true)
+}
+
+#[test]
+fn battle_header_hides_non_skulled_players_using_editor_preference() -> TestResult {
+    battle_header_filter("battle-filter-non-skull", 1, |list| {
+        list.hide_non_skull = true
+    })
+}
+
+#[test]
+fn battle_header_hides_party_members_using_editor_preference() -> TestResult {
+    battle_header_filter("battle-filter-party", 2, |list| list.hide_party = true)
+}
+
+#[test]
+fn battle_header_hides_guild_members_using_editor_preference() -> TestResult {
+    use crate::play::feature_0017_attack::view::GuildFilter;
+    battle_header_filter("battle-filter-guild", 3, |list| {
+        list.guild = GuildFilter::OutsideGuild
+    })
+}
+
+#[test]
+fn battle_header_hide_guild_keeps_players_with_unknown_membership() -> TestResult {
+    let player = WorldSpatialEntity {
+        kind: EntityKind::Player,
+        ..row(7)
+    };
+    let (mut app, mut commands, outbox) = app()?;
+    outbox.bevy_hud_fixture(&[player], None);
+    app.update();
+    assert!(attack_control(&mut app, player.entity).is_some());
+
+    let button = app
+        .world_mut()
+        .query::<(Entity, &Name, &HudAction)>()
+        .iter(app.world())
+        .find_map(|(id, name, action)| {
+            (name.as_str() == "battle-filter-guild"
+                && matches!(action.command, Command::BattleFilter(_)))
+            .then_some(id)
+        })
+        .ok_or("guild filter")?;
+    app.world_mut().trigger(Activate { entity: button });
+    {
+        let mut host = app.world_mut().non_send_mut::<HostOwner>();
+        let host = &mut *host;
+        host.settings
+            .sync_battle_lists(&host.play.as_ref().ok_or("play")?.link);
+    }
+    app.update();
+    assert!(
+        attack_control(&mut app, player.entity).is_some(),
+        "the quick filter must keep players whose guild membership is unavailable"
+    );
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
+fn battle_header_hides_summons_using_editor_preference() -> TestResult {
+    battle_header_filter("battle-filter-summons", 4, |list| list.hide_summons = true)
+}
+
+#[test]
+fn battle_header_hides_knights_using_editor_preference() -> TestResult {
+    battle_header_filter("battle-filter-knight", 3, |list| {
+        list.hidden_vocations.insert(4);
+    })
+}
+
+fn battle_header_filter(
+    key: &str,
+    hidden: usize,
+    configure: impl FnOnce(&mut crate::play::feature_0017_attack::view::BattleListPreferences),
+) -> TestResult {
+    use crate::play::feature_0017_attack::view::BattleListPreferences;
+
+    let actor = |id, kind| WorldSpatialEntity {
+        entity: EntityRef {
+            identity: [id; 16],
+            generation: 7,
+        },
+        kind,
+        ..row(7)
+    };
+    let rows = [
+        actor(1, EntityKind::Npc),
+        actor(2, EntityKind::Player),
+        actor(3, EntityKind::Player),
+        actor(4, EntityKind::Player),
+        actor(5, EntityKind::Creature),
+        actor(6, EntityKind::Player),
+    ];
+    let [_, non_skull, party, guild, summon, unknown_guild] = rows.map(|row| row.entity);
+    let baseline = BattleListPreferences::default();
+    let mut expected = baseline.clone();
+    configure(&mut expected);
+
+    let (mut app, _, outbox) = app()?;
+    outbox.bevy_hud_fixture(&rows, None);
+    outbox.bevy_battle_filter_facts(&rows, non_skull, party, guild, summon, unknown_guild);
+    app.update();
+
+    for enabled in [true, false] {
+        let button = app
+            .world_mut()
+            .query::<(Entity, &Name, &HudAction)>()
+            .iter(app.world())
+            .find_map(|(id, name, action)| {
+                (name.as_str() == key && matches!(action.command, Command::BattleFilter(_)))
+                    .then_some(id)
+            })
+            .ok_or_else(|| format!("missing header filter {key}"))?;
+        app.world_mut().trigger(Activate { entity: button });
+        {
+            let mut host = app.world_mut().non_send_mut::<HostOwner>();
+            let host = &mut *host;
+            let link = &host.play.as_ref().ok_or("play")?.link;
+            let wanted = if enabled { &expected } else { &baseline };
+            assert_eq!(&host.settings.preferences.battle_lists[0], wanted, "{key}");
+            host.settings.sync_battle_lists(link);
+            assert_eq!(&link.battle_list_preferences()[0], wanted, "{key}");
+        }
+        app.update();
+        for (index, row) in rows.iter().enumerate() {
+            assert_eq!(
+                attack_control(&mut app, row.entity).is_none(),
+                enabled && index == hidden,
+                "{key} changed visibility of row {index}"
+            );
+        }
+    }
     Ok(())
 }

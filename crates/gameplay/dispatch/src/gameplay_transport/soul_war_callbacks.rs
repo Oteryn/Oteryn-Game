@@ -59,6 +59,15 @@ struct Observed {
     last_think: Option<ThinkOccurrence>,
 }
 
+#[cfg(test)]
+#[derive(Debug)]
+pub(super) struct FloodProgress {
+    pub(super) intervals: u64,
+    pub(super) last: Option<ThinkOccurrence>,
+    pub(super) pending: Option<(ThinkOccurrence, &'static str)>,
+    pub(super) revert_ms: Option<u64>,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct SoulWarCallbacks {
     pub(super) malice: Option<super::soul_war_malice::MaliceCallbacks>,
@@ -67,6 +76,8 @@ pub(super) struct SoulWarCallbacks {
     pub(super) maw: cruelty::maw::MawState,
     pub(super) sanity: megalomania::sanity::SanityState,
     megalomania: Option<megalomania::MegalomaniaCallbacks>,
+    #[cfg(test)]
+    pub(super) interrupt_flood_ack: bool,
     pub(super) white: white::WhiteTileState,
     entry_state: entry_state::EntryState,
     attacks: attacks::SoulWarAttacks,
@@ -122,6 +133,29 @@ impl SoulWarCallbacks {
         }
         Ok(true)
     }
+    pub(super) fn pending_megalomania_flood(
+        &self,
+    ) -> Option<&crate::durability::creature_source_items::MegalomaniaFloodCleanup> {
+        self.megalomania.as_ref()?.pending_flood()
+    }
+
+    pub(super) fn acknowledge_megalomania_flood(&mut self) -> Result<(), ()> {
+        self.megalomania.as_mut().ok_or(())?.acknowledge_flood()
+    }
+
+    #[cfg(test)]
+    pub(super) fn flood_progress_for_test(&self) -> Option<FloodProgress> {
+        self.megalomania
+            .as_ref()
+            .map(megalomania::MegalomaniaCallbacks::flood_progress_for_test)
+    }
+
+    pub(super) fn take_megalomania_flood_wake(&mut self) -> bool {
+        self.megalomania
+            .as_mut()
+            .is_some_and(|owner| owner.take_flood_wake())
+    }
+
     /// Real source scheduler work; copied deaths belong to the canonical FIFO.
     pub(super) fn next_native_due(&self) -> Option<u64> {
         self.next_native_due_except(None)

@@ -26,7 +26,9 @@ pub use lua_schedule::{
 };
 pub use placement::{RAID_PLACEMENT_ATTEMPTS, RaidArea, RaidPosition, RaidRandom, RaidTileFacts};
 pub use runner::{RaidRunAction, RaidRunCursor, RaidRunStep};
-pub use schedule::{Firing, FiringState, RaidAction, RaidSchedule, RaidTransition};
+pub use schedule::{
+    Firing, FiringState, RaidAction, RaidSchedule, RaidTransition, claim_deadline_ms,
+};
 
 pub const CHECK_INTERVAL_MS: i64 = 60_000;
 pub const AREA_WARNING_LEAD_MS: i64 = 60 * 60 * 1_000;

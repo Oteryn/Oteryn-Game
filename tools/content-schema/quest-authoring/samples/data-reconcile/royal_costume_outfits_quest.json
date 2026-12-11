@@ -1,0 +1,61 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.royal_costume_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "start_keywords": [
+          "outfit",
+          "addon",
+          "royal"
+        ],
+        "outfit_ids": [
+          1457,
+          1456
+        ],
+        "storage": "Storage.OutfitQuest.RoyalCostumeOutfit",
+        "offers": [
+          {
+            "part": "base",
+            "keyword": "armor",
+            "stage_below": 1,
+            "consumes": {
+              "22516": 15000,
+              "22721": 12500
+            },
+            "stage_after": 1
+          },
+          {
+            "part": 1,
+            "keyword": "shield",
+            "stage": 1,
+            "consumes": {
+              "22516": 7500,
+              "22721": 6250
+            },
+            "stage_after": 2
+          },
+          {
+            "part": 2,
+            "keyword": "crown",
+            "stage": 2,
+            "consumes": {
+              "22516": 7500,
+              "22721": 6250
+            },
+            "stage_after": 3
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/npc/percybald.lua",
+        "line": 149
+      }
+    }
+  ],
+  "unresolved": []
+}

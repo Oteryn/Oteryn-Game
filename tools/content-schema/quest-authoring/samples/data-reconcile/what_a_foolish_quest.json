@@ -1,0 +1,320 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.what_a_foolish_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction": "canary:interaction/what_a_foolish_quest/action_cat_basket",
+            "operands": [
+              {
+                "target": "canary:interaction/what_a_foolish_quest/action_cat_basket#rule:7:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "create_ground_item",
+                  "item_id": 123,
+                  "count": 1,
+                  "position": "callback.toPosition"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/what_a_foolish_quest/action_cat_basket.lua",
+                  "line": 32
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/what_a_foolish_quest/action_watch",
+            "operands": [
+              {
+                "target": "canary:interaction/what_a_foolish_quest/action_watch#rule:1:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "player_outside_positions",
+                  "positions": [
+                    [
+                      32659,
+                      31853,
+                      13
+                    ],
+                    [
+                      32646,
+                      31903,
+                      3
+                    ]
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/what_a_foolish_quest/action_watch.lua",
+                  "line": 13
+                }
+              },
+              {
+                "target": "canary:interaction/what_a_foolish_quest/action_watch#rule:2:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "destination_floor_equals",
+                  "z": 6,
+                  "reachable_from_config": false
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/what_a_foolish_quest/action_watch.lua",
+                  "line": 18
+                }
+              },
+              {
+                "target": "canary:interaction/what_a_foolish_quest/action_watch#rule:4:effect",
+                "value": {
+                  "kind": "effect",
+                  "operation": "teleport_to_other_position",
+                  "actor": "player",
+                  "positions": [
+                    [
+                      32659,
+                      31853,
+                      13
+                    ],
+                    [
+                      32646,
+                      31903,
+                      3
+                    ]
+                  ]
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/what_a_foolish_quest/action_watch.lua",
+                  "line": 22
+                }
+              }
+            ]
+          },
+          {
+            "interaction": "canary:interaction/what_a_foolish_quest/movements_destroy_pies",
+            "operands": [
+              {
+                "target": "canary:interaction/what_a_foolish_quest/movements_destroy_pies#rule:1:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "storage_gt_server_unix_time",
+                  "progress": "Storage.Quest.U8_1.WhatAFoolishQuest.PieBoxTimer"
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/what_a_foolish_quest/movements_destroy_pies.lua",
+                  "line": 9
+                }
+              },
+              {
+                "target": "canary:interaction/what_a_foolish_quest/movements_destroy_pies#rule:2:condition",
+                "value": {
+                  "kind": "condition",
+                  "predicate": "player_item_lookup_failed",
+                  "item_id": 7484,
+                  "deep_search": true
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/what_a_foolish_quest/movements_destroy_pies.lua",
+                  "line": 14
+                }
+              },
+              {
+                "target": "canary:interaction/what_a_foolish_quest/movements_destroy_pies#unresolved:0",
+                "value": {
+                  "kind": "effect",
+                  "operation": "discard_storage_read",
+                  "progress": "Storage.Quest.U8_1.WhatAFoolishQuest.PieBoxTimer",
+                  "ignored_extra_argument": 1,
+                  "binding_source": {
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "path": "src/lua/functions/creatures/player/player_functions.cpp",
+                    "line": 2714
+                  }
+                },
+                "source": {
+                  "repository": "zimbadev/crystalserver",
+                  "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                  "path": "data-global/scripts/quests/what_a_foolish_quest/movements_destroy_pies.lua",
+                  "line": 10
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/what_a_foolish_quest/action_cat_basket.lua",
+        "line": 32
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "operands": [
+          {
+            "target": "canary:interaction/what_a_foolish_quest/action_cat_basket#rule:7:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "create_ground_item",
+              "item_id": 123,
+              "count": 1,
+              "position": "callback.toPosition"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/what_a_foolish_quest/action_cat_basket.lua",
+              "line": 32
+            }
+          },
+          {
+            "target": "canary:interaction/what_a_foolish_quest/action_watch#rule:1:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "player_outside_positions",
+              "positions": [
+                [
+                  32659,
+                  31853,
+                  13
+                ],
+                [
+                  32646,
+                  31903,
+                  3
+                ]
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/what_a_foolish_quest/action_watch.lua",
+              "line": 13
+            }
+          },
+          {
+            "target": "canary:interaction/what_a_foolish_quest/action_watch#rule:2:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "destination_floor_equals",
+              "z": 6,
+              "reachable_from_config": false
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/what_a_foolish_quest/action_watch.lua",
+              "line": 18
+            }
+          },
+          {
+            "target": "canary:interaction/what_a_foolish_quest/action_watch#rule:4:effect",
+            "value": {
+              "kind": "effect",
+              "operation": "teleport_to_other_position",
+              "actor": "player",
+              "positions": [
+                [
+                  32659,
+                  31853,
+                  13
+                ],
+                [
+                  32646,
+                  31903,
+                  3
+                ]
+              ]
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/what_a_foolish_quest/action_watch.lua",
+              "line": 22
+            }
+          },
+          {
+            "target": "canary:interaction/what_a_foolish_quest/movements_destroy_pies#rule:1:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "storage_gt_server_unix_time",
+              "progress": "Storage.Quest.U8_1.WhatAFoolishQuest.PieBoxTimer"
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/what_a_foolish_quest/movements_destroy_pies.lua",
+              "line": 9
+            }
+          },
+          {
+            "target": "canary:interaction/what_a_foolish_quest/movements_destroy_pies#rule:2:condition",
+            "value": {
+              "kind": "condition",
+              "predicate": "player_item_lookup_failed",
+              "item_id": 7484,
+              "deep_search": true
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/what_a_foolish_quest/movements_destroy_pies.lua",
+              "line": 14
+            }
+          },
+          {
+            "target": "canary:interaction/what_a_foolish_quest/movements_destroy_pies#unresolved:0",
+            "value": {
+              "kind": "effect",
+              "operation": "discard_storage_read",
+              "progress": "Storage.Quest.U8_1.WhatAFoolishQuest.PieBoxTimer",
+              "ignored_extra_argument": 1,
+              "binding_source": {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "src/lua/functions/creatures/player/player_functions.cpp",
+                "line": 2714
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/what_a_foolish_quest/movements_destroy_pies.lua",
+              "line": 10
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/what_a_foolish_quest/action_cat_basket.lua",
+        "line": 32
+      }
+    }
+  ],
+  "unresolved": [
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "The recorded level 40 is scoped to the hat addon. No verified requirement imposes that threshold when starting the quest."
+    }
+  ]
+}

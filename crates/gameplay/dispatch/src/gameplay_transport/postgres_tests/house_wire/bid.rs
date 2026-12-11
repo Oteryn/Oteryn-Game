@@ -11,8 +11,15 @@ fn house_wire_postgres_bid_dispatch_replay_and_conflicting_maximum() -> TestResu
         .map_err(|_| "house bid PG thread panicked")??;
     Ok(())
 }
+#[test]
+fn private_house_bid_recovers_lost_ack_postgres() -> TestResult {
+    super::super::item_look_fixtures::large_stack(|| scenario_with_fault(true))
+}
 fn scenario() -> TestResult {
-    run(async |admin| {
+    scenario_with_fault(false)
+}
+fn scenario_with_fault(lose_ack: bool) -> TestResult {
+    run(async move |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "house_wire_bid", true, false).await?;
         prepare_current_session(&h).await?;
@@ -73,6 +80,19 @@ fn scenario() -> TestResult {
         scalar(&mut amount, 1, 0);
         let request = intent(1, &amount);
         let ok = wire::encode_house_result(wire::HouseDisposition::Ok, 0);
+        if lose_ack {
+            let payload = super::super::guild_wire_fixtures::lost_ack(
+                &owner, admitted, 56, &request, &h.pool, "game_house_operations",
+            ).await?;
+            assert_eq!(payload, ok);
+            let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_operations")
+                .fetch_one(&h.pool).await?;
+            assert_eq!(count, 1);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         assert_eq!(
             send(&owner, &mut admitted, 56, &request).await?,
             (CommandStatus::Accepted, ok.clone())

@@ -121,7 +121,13 @@ fn utc_date(now: std::time::SystemTime, offset: u64) -> (u16, u8, u8) {
 
 impl Default for Browser {
     fn default() -> Self {
-        let (year, month, _) = utc_date(std::time::SystemTime::now(), 0);
+        Self::default_at(std::time::SystemTime::now())
+    }
+}
+
+impl Browser {
+    pub(crate) fn default_at(now: std::time::SystemTime) -> Self {
+        let (year, month, _) = utc_date(now, 0);
         Self { year, month, feed: Bulletin {
             news: vec![Article { title: lfmt!("Oteryn {}", crate::RELEASE_ID), body: tr!("Sign in through your browser. Use the calendar to browse operator-published events. This calendar has no published events.").into() }],
             events: Vec::new(),

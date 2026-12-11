@@ -403,16 +403,35 @@ impl CurrentMonsterMap<'_, '_> {
         at: MovementLocalPosition,
         items: &crate::durability::spell_items_abi::DurableTileItems,
     ) -> Option<()> {
+        if let Some(tile) = self
+            .read_source_ground_tile(runtime, at, items)
+            .await
+            .ok()?
+        {
+            self.view
+                .source_steps
+                .tiles
+                .insert((at.x, at.y, at.floor), tile);
+        }
+        Some(())
+    }
+
+    pub(super) async fn read_source_ground_tile(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        at: MovementLocalPosition,
+        items: &crate::durability::spell_items_abi::DurableTileItems,
+    ) -> Result<Option<Arc<SourceCreatureGroundTile>>, SpellItemError> {
         let Some((_, reset_epoch)) = self.view.source_steps.binding.as_ref() else {
-            return Some(());
+            return Ok(None);
         };
         if !items.items.iter().any(|item| {
             SourceGroundStepKind::from_definition(&item.definition)
                 == Some(SourceGroundStepKind::DeadAspect)
         }) {
-            return Some(());
+            return Ok(None);
         }
-        let selected = SourceCreatureGroundTile::read_in_transaction(
+        let tile = SourceCreatureGroundTile::read_in_transaction(
             self.tx,
             self.authority,
             runtime,
@@ -421,12 +440,8 @@ impl CurrentMonsterMap<'_, '_> {
             *reset_epoch,
             at,
         )
-        .await
-        .ok()??;
-        self.view
-            .source_steps
-            .tiles
-            .insert((at.x, at.y, at.floor), selected);
-        Some(())
+        .await?;
+        tile.map(Some)
+            .ok_or(SpellItemError::Rejected("current source ground tile"))
     }
 }

@@ -8,8 +8,11 @@ use oteryn_session::{ChaseMode, EntityRef, FightMode};
 
 #[path = "hud/battle.rs"]
 mod battle;
+#[cfg(test)]
+pub(super) use battle::live_state_tests as wire_tests;
 #[path = "hud/blessings.rs"]
 mod blessings;
+mod death_report;
 /// The inventory widget state: minimised to the Soul and Cap boxes, and the blessings panel
 /// opened from its Blessings button (closed by default).
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Debug)]
@@ -102,11 +105,14 @@ pub(super) fn install(app: &mut App) {
         Update,
         (
             project,
+            death_report::project,
             battle::project,
+            battle::live_status::project,
             project_expert_group,
             battle::marks::captions,
             battle::marks::hover,
             battle::portrait::project,
+            status_icons::project_live_feedback,
             status_icons::project,
             top_bar::equipped_weapon,
             top_bar::project,
@@ -202,6 +208,23 @@ fn activate(
                 match filter {
                     battle::Filter::Players => list.players = !list.players,
                     battle::Filter::Monsters => list.creatures = !list.creatures,
+                    battle::Filter::Npcs => list.hide_npcs = !list.hide_npcs,
+                    battle::Filter::NonSkull => list.hide_non_skull = !list.hide_non_skull,
+                    battle::Filter::Party => list.hide_party = !list.hide_party,
+                    battle::Filter::Guild => {
+                        use crate::play::feature_0017_attack::view::GuildFilter;
+                        list.guild = if list.guild == GuildFilter::OutsideGuild {
+                            GuildFilter::Any
+                        } else {
+                            GuildFilter::OutsideGuild
+                        };
+                    }
+                    battle::Filter::Summons => list.hide_summons = !list.hide_summons,
+                    battle::Filter::Vocation(family) => {
+                        if !list.hidden_vocations.remove(&family) {
+                            list.hidden_vocations.insert(family);
+                        }
+                    }
                 }
             } else {
                 list.filters_collapsed = !list.filters_collapsed;
@@ -217,18 +240,23 @@ fn activate(
         return;
     }
     match action.command {
-        Command::Attack(target) => play.link.battle_request(
-            if play
-                .link
-                .battle_panel()
-                .combat
-                .is_some_and(|combat| combat.target == Some(target))
-            {
-                Action::Stop
-            } else {
-                Action::Attack(target)
-            },
-        ),
+        Command::Attack(target) => {
+            if play.view.battle_row_use_with(&play.link, target) {
+                return;
+            }
+            play.link.battle_request(
+                if play
+                    .link
+                    .battle_panel()
+                    .combat
+                    .is_some_and(|combat| combat.target == Some(target))
+                {
+                    Action::Stop
+                } else {
+                    Action::Attack(target)
+                },
+            );
+        }
         Command::BattleCycle(previous) => {
             // Target cycling follows the primary list even while editing another list.
             let rows = play.link.filtered_battle_rows(0);
@@ -376,13 +404,14 @@ fn project(
     for (kind, mut text) in &mut info {
         let next = match kind {
             InfoText::Status => {
-                if owner.settings.preferences.compact_status {
-                    oteryn_client_ui::spell_action_bar::vitals_text(vitals.as_ref())
+                let line = if owner.settings.preferences.compact_status {
+                    play.view.compact_hud_status(vitals.as_ref())
                 } else {
-                    let line =
-                        status_line(play, playback.as_ref().and_then(|audio| audio.status()));
-                    format!("{line}\n{}", play.view.combat_status())
-                }
+                    status_line(play, playback.as_ref().and_then(|audio| audio.status()))
+                };
+                let mut text = format!("{line}\n{}", play.view.combat_status());
+                super::super::owner::append_play_advice(&mut text, &play.link.outcome_advice());
+                text
             }
             InfoText::Analyser => play.link.analyser_text().replace("\r\n", "\n"),
         };
@@ -465,8 +494,14 @@ pub(super) fn status_line(
     format!("{} — {status}", play.link.custom_hotkey_status())
 }
 #[cfg(test)]
+pub(super) fn install_blessings_for_test(app: &mut App) {
+    app.init_resource::<EquipmentWidget>();
+    blessings::spawn(app);
+}
+
+#[cfg(test)]
 #[path = "hud/tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 #[derive(Component)]
 struct VipNameLabel {

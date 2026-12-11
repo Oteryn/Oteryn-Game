@@ -1,4 +1,7 @@
 use super::{read, safe_path, schema};
+
+#[path = "native_routes.rs"]
+mod native_routes;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,12 +37,22 @@ pub(super) fn validate(
 ) -> Result<(), String> {
     let kind = entry["kind"].as_str().ok_or("kind")?;
     let status = entry["status"].as_str().ok_or("status")?;
+    let native = entry["entry_owner"] == "native";
+    if native {
+        if kind != "handlers" || !matches!(status, "supported" | "retired") {
+            return Err("native routes must be supported or retired handlers".into());
+        }
+        native_routes::validate(root, entry)?;
+    }
     if status != "supported" {
         if entry["reason"].as_str().is_none_or(|r| r.trim().is_empty()) {
-            return Err("unsupported/not_applicable registration needs a reason".into());
+            return Err("non-supported registration needs a reason".into());
         }
         if kind != "handlers" && status == "unsupported" {
             return Err("unsupported is a handler status".into());
+        }
+        if status == "retired" && !native {
+            return Err("retired handlers need a verified native replacement route".into());
         }
     } else {
         schema::validate(entry, &schema["$defs"][kind])?;
@@ -49,7 +62,7 @@ pub(super) fn validate(
                     return Err("Session entries are client-to-server transport handlers".into());
                 }
                 session_symbol(root, symbol_name)?;
-            } else {
+            } else if !native {
                 symbol(feature, symbol_name)?;
             }
         }
@@ -60,12 +73,21 @@ pub(super) fn validate(
             return Err("server handler cannot be not_applicable".into());
         }
         let commands = entry["commands"].as_array().ok_or("handler commands")?;
+        if native && status == "supported" && entry["capability"] != fact["id"] {
+            return Err("native handler capability mismatch".into());
+        }
+        if status == "retired"
+            && fact["commands"].as_array() != Some(commands)
+            && commands.len() != 1
+        {
+            return Err("partially retired handler must name one owned command".into());
+        }
         if status == "supported" && commands.len() > 1 {
             return Err("one handler fragment per command".into());
         }
-        if status == "supported" && commands.is_empty() {
+        if status == "supported" && commands.is_empty() && !native {
             if entry["direction"] == "client_to_server" {
-                validate_core_extension(root, feature, entry, fact)?;
+                validate_command_extension(root, feature, entry, fact)?;
             } else {
                 if entry["direction"] != "server_to_client" {
                     return Err("invalid commandless handler direction".into());
@@ -98,6 +120,9 @@ pub(super) fn validate(
                     }
                 }
             }
+        }
+        if native && status == "supported" && commands.is_empty() {
+            native_routes::validate_shared_transport(root, entry)?;
         }
         for command in commands {
             let id = command.as_u64().ok_or("command id")?;
@@ -292,9 +317,9 @@ pub(super) fn parents(entries: &[Value]) -> Result<(), String> {
     Ok(())
 }
 
-/// A negotiated grammar extension does not acquire ownership of the core
-/// command. Its contract must explicitly name every extended core command.
-fn validate_core_extension(
+/// A negotiated grammar extension leaves command ownership with the core or
+/// with a prerequisite capability. The extension contract names each command.
+fn validate_command_extension(
     root: &Path,
     feature: &Path,
     entry: &Value,
@@ -321,7 +346,16 @@ fn validate_core_extension(
         }
     }
     let contract = contract.ok_or("core extension contract missing")?;
-    if contract["extends_core_commands"].as_array() != Some(commands)
+    let capability_extension = contract.get("extends_capability_commands");
+    let declared_commands = if let Some(extension) = capability_extension {
+        if contract.get("extends_core_commands").is_some() {
+            return Err("command extension declares both ownership modes".into());
+        }
+        extension
+    } else {
+        &contract["extends_core_commands"]
+    };
+    if declared_commands.as_array() != Some(commands)
         || commands
             .windows(2)
             .any(|p| p[0].as_u64().is_none() || p[0].as_u64() >= p[1].as_u64())
@@ -340,7 +374,19 @@ fn validate_core_extension(
             if path.extension().is_some_and(|e| e == "json") {
                 let descriptor = read(&path)?;
                 if descriptor["id"] == id {
-                    if !descriptor["capability"].is_null() {
+                    let owner = &descriptor["capability"];
+                    if capability_extension.is_some() {
+                        if owner.as_u64().is_none()
+                            || owner == &fact["id"]
+                            || !fact["requires"]
+                                .as_array()
+                                .is_some_and(|required| required.contains(owner))
+                        {
+                            return Err(
+                                "extension target is not owned by a required capability".into()
+                            );
+                        }
+                    } else if !owner.is_null() {
                         return Err("extension target is not a core command".into());
                     }
                     found = true;

@@ -4,12 +4,15 @@ include!(concat!(env!("OUT_DIR"), "/mechanic_routing_modules.rs"));
 
 use super::{
     AccountAchievementsReply, AttackIntentDisposition, ChatIntentResult, ContainerViewOutcome,
-    HighscoresReply, ItemLookResult, ItemLookSelection, ItemMoveOutcome, ItemViewDelta,
-    LogoutResult, NpcIntentDisposition, NpcUpdate, OpenDecision, QuestLogDomain, SpellCastOutcome,
-    StepOutcome, UseOutcome,
+    HighscoresReply, ItemLookSelection, ItemLookTarget, ItemMoveOutcome, ItemViewDelta,
+    LogoutResult, LookReply, NpcIntentDisposition, NpcUpdate, OpenDecision, QuestLogDomain,
+    SpellCastOutcome, StepOutcome, UseOutcome,
 };
 
 pub(super) enum Dispatch {
+    /// Incomplete command execution must pass through the shared sequenced exit.
+    Retry(crate::gameplay_transport::HolderBusy),
+    Interrupted(crate::gameplay_transport::WriteState),
     /// A complete command result with no subsequent mechanic-specific effects.
     Reply(crate::foundation::CommandStatus, Vec<u8>),
     /// A rule callback may acknowledge a committed release or close on uncertainty.
@@ -49,7 +52,7 @@ pub(super) enum Dispatch {
     Stash(oteryn_protocol_oteryn::stash::StashReply),
     /// QUEST-LOG-WIRE-1: an accepted command 22; the domain 16 delta follows the result.
     QuestLog(QuestLogDomain),
-    Look(ItemLookResult, ItemLookSelection),
+    Look(LookReply, ItemLookSelection, Option<ItemLookTarget>),
     /// ATTACK-1b: commands 11 and 12; the domain 10 delta follows the result.
     Attack(AttackIntentDisposition),
     /// CHAT-WIRE-1: command 13; lines reach the hearers' domain 12 on their own ticks.
@@ -72,4 +75,44 @@ pub(super) enum Dispatch {
     NoLogout,
     House(Option<Vec<u8>>),
     Unregistered,
+}
+
+impl Dispatch {
+    pub(super) fn logout(
+        reply: super::LogoutReply,
+        original: crate::gameplay_transport::PendingCommand,
+    ) -> Self {
+        match reply {
+            super::LogoutReply::NoLogout => Self::NoLogout,
+            super::LogoutReply::Result(result) => Self::Logout(result),
+            super::LogoutReply::Unknown => Self::Interrupted(
+                crate::gameplay_transport::WriteState::IssuedUnknown(original),
+            ),
+        }
+    }
+}
+
+impl crate::gameplay_transport::ReceiptOutcome<Dispatch> {
+    pub(super) fn route_if_not_issued(
+        self,
+        write: &mut crate::gameplay_transport::WriteState,
+    ) -> Option<Dispatch> {
+        use crate::gameplay_transport::{ReceiptOutcome, WriteState};
+        match self {
+            ReceiptOutcome::NotIssued => None,
+            ReceiptOutcome::ReceiptReadFailed(error) => {
+                Some(Dispatch::Interrupted(WriteState::ReceiptReadFailed(error)))
+            }
+            ReceiptOutcome::IssuedUnknown(command) => {
+                Some(Dispatch::Interrupted(WriteState::IssuedUnknown(command)))
+            }
+            ReceiptOutcome::Committed(reply) => {
+                // Both serve loops carry a saved write state; Channel also keeps
+                // the current turn in a task-local scope. A receipt settles both.
+                *write = write.observe(WriteState::Committed(()));
+                crate::gameplay_transport::record_committed();
+                Some(reply)
+            }
+        }
+    }
 }

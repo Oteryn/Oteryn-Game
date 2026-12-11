@@ -1,8 +1,8 @@
-//! An annual calendar observation must have both exact waves and a bound firing anchor.
+//! An annual calendar observation without waves cannot enter the World raid scheduler.
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::raid_schedule::{
-    CalendarRaidScheduleCandidate, RaidScheduleCandidate, RaidSchedulerCheck,
+    CalendarRaidCadence, CalendarRaidScheduleCandidate, RaidScheduleCandidate, RaidSchedulerCheck,
 };
 use crate::foundation::ScopeOwnershipGeneration;
 use oteryn_gameplay_encounter_rules::raid::{CatalogueSchedule, RaidCatalogue};
@@ -42,17 +42,8 @@ async fn exercise(h: &Harness) -> TestResult {
     let world = deps.admitted.world_id;
     let channel = deps.admitted.channel_id;
     let bundle = [7; 32];
-    let catalogue = RaidCatalogue::embedded().map_err(debug)?;
     let key = crate::content::ProductionKey::new("oteryn:raid.kazordoon_raids.the_halloween_hare")
         .map_err(debug)?;
-    let hare = catalogue.get(&key).ok_or("Hare calendar entry")?;
-    assert_eq!(hare.variants.len(), 1, "the source wave is retained");
-    assert_eq!(
-        hare.inactive_reasons,
-        ["calendar_firing_anchor_unbound:immediate_post_save"]
-    );
-    assert!(hare.select(bundle, id(81)).is_err());
-
     // Retain the original missing-wave case after the production record gained its wave.
     // Give it a complete recurring calendar rule so that the missing waves stand alone.
     let mut missing_waves = serde_json::json!({
@@ -84,22 +75,20 @@ async fn exercise(h: &Harness) -> TestResult {
         window: Some(window),
         interval_ms,
         repeat,
-    } = hare.schedule
+    } = incomplete.schedule
     else {
         return Err("Hare must retain its annual calendar window".into());
     };
     assert_eq!((window.start_month, window.start_day), (10, 31));
     assert_eq!((window.end_month, window.end_day), (10, 31));
-    assert_eq!(interval_ms, None);
-    assert!(!repeat);
+    assert_eq!(interval_ms, Some(86_400_000));
+    assert!(repeat);
 
     // Apply the production scheduler's active-catalogue filter before proposing
     // a firing. Other raids are outside this case's catalogue selection.
     let firing_id = id(81);
-    let candidates = catalogue
+    let candidates = without_waves
         .active()
-        .chain(without_waves.active())
-        .filter(|raid| raid.key == key.as_str())
         .map(|raid| -> TestResult<_> {
             let selected = raid.select(bundle, firing_id).map_err(debug)?;
             Ok(RaidScheduleCandidate {
@@ -112,8 +101,10 @@ async fn exercise(h: &Harness) -> TestResult {
                 lua: None,
                 calendar_window: Some(CalendarRaidScheduleCandidate {
                     window: window.window(),
-                    interval_ms: interval_ms.ok_or("Hare requires exact timing")?,
-                    repeat,
+                    cadence: CalendarRaidCadence::Interval {
+                        interval_ms: interval_ms.ok_or("Hare requires exact timing")?,
+                        repeat,
+                    },
                 }),
             })
         })

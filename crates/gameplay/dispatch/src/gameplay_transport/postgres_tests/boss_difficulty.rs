@@ -15,6 +15,9 @@ use crate::gameplay_transport::{ComposedFreshAdmission, item_fence_of};
 use oteryn_protocol_oteryn::boss_difficulty::{self as wire, Refusal, Reply, Request};
 use oteryn_protocol_oteryn::CommandStatus;
 
+#[path = "client_e2e/w21.rs"]
+mod client_e2e;
+
 const BOSS: &str = "oteryn:boss.difficulty_fixture";
 
 async fn send(
@@ -56,13 +59,13 @@ fn boss_difficulty_postgres_real_dispatch_context_preview_cancel_and_refusal() -
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario().map_err(|error| error.to_string()))?
+        .spawn(|| scenario(false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "boss difficulty E2E panicked")??;
     Ok(())
 }
 
-fn scenario() -> TestResult {
+fn scenario(client: bool) -> TestResult {
     run(async |admin| {
         reset();
         let h =
@@ -77,6 +80,7 @@ fn scenario() -> TestResult {
                 .await?
                 .0;
         admitted.item_fence = item_fence_of(current);
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -101,6 +105,14 @@ fn scenario() -> TestResult {
             ],
         )
         .ok_or("difficulty bundle capability not offered")?;
+        if client {
+            let result = client_e2e::exercise(&h, &owner, admitted).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return result;
+        }
         let fence = admitted.item_fence.ok_or("difficulty fence missing")?;
         let open = Request::Open {
             boss_key: BOSS.into(),

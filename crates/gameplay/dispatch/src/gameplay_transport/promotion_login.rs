@@ -5,25 +5,38 @@ use super::*;
 mod house_transfer;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn admit_promotion(&self, session: GameSessionId) {
-        let Ok(Some(fence)) = self.current_quest_fence(session).await else {
-            return;
-        };
-        let _slot = self.revision_sequencer.acquire(fence.character_id).await;
-        let item_fence = crate::durability::item_transfer::CurrentCharacterItemFence {
-            character_id: fence.character_id,
-            game_session_id: fence.game_session_id,
-            connection_generation: fence.connection_generation,
-            character_lease_generation: fence.character_lease_generation,
-            runtime_scope: fence.runtime_scope,
-            scope_ownership_generation: fence.scope_ownership_generation,
-        };
-        let Ok(promoted) = self
-            .root
-            .read_promotion_for_session(self.character, self.holder, item_fence)
+    pub(super) async fn admit_promotion(
+        &self,
+        session: GameSessionId,
+    ) -> Result<(), AdmissionRefusal> {
+        use crate::durability::DurabilityError;
+        use crate::durability::character_progression::CharacterProgressionError;
+        let budget = AdmissionRetryBudget::for_root(&session, self.root);
+        let promoted = match budget
+            .retry_command_guard(async || {
+                let fence = self
+                    .current_quest_fence_durable(session)
+                    .await?
+                    .ok_or(DurabilityError::CommitRejected)?;
+                let _slot = self.revision_sequencer.acquire(fence.character_id).await;
+                self.root
+                    .read_promotion_for_session(self.character, self.holder, fence.item_fence())
+                    .await
+                    .map_err(|error| match error {
+                        CharacterProgressionError::Unavailable(error) => error,
+                        _ => DurabilityError::CommitRejected,
+                    })
+            })
             .await
-        else {
-            return;
+        {
+            Ok(promoted) => promoted,
+            Err(error) if checkout_outcome(&error).is_some() => {
+                // Admission already committed. Keep the session when the holder
+                // stays busy through the bounded promotion snapshot read.
+                operator_event("event=promotion_login_snapshot_unavailable reason=busy_holder");
+                return Ok(());
+            }
+            Err(_) => return Err(AdmissionRefusal::Unavailable),
         };
         let account = self
             .states
@@ -37,14 +50,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             _ => false,
         };
-        if let Ok(mut sessions) = self.states.premium_sessions.lock() {
-            sessions.2.insert(session, promoted);
-            sessions.1.insert(
-                session,
-                oteryn_gameplay_progression::promotion::login_projection(promoted, premium),
-            );
-        }
+        let mut sessions = self
+            .states
+            .premium_sessions
+            .lock()
+            .map_err(|_| AdmissionRefusal::Unavailable)?;
+        sessions.2.insert(session, promoted);
+        sessions.1.insert(
+            session,
+            oteryn_gameplay_progression::promotion::login_projection(promoted, premium),
+        );
+        Ok(())
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PromotionSnapshot {
+    Unknown,
+    Known(bool),
 }
 
 /// PREM-1b (D476): the sessions of this node holding each account's Premium registration.
@@ -70,8 +93,11 @@ impl PremiumSessions {
             .find_map(|(account, sessions)| sessions.contains(&session).then_some(*account))
     }
 
-    pub(super) fn promoted(&self, session: GameSessionId) -> bool {
-        self.2.get(&session).copied().unwrap_or(false)
+    pub(super) fn promotion_snapshot(&self, session: GameSessionId) -> PromotionSnapshot {
+        self.2
+            .get(&session)
+            .copied()
+            .map_or(PromotionSnapshot::Unknown, PromotionSnapshot::Known)
     }
 
     pub(super) fn release(&mut self, account_id: [u8; 16], session: GameSessionId) -> bool {

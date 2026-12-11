@@ -1,0 +1,108 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/authored-quarry-survey/entry",
+      "quest": "oteryn:quest.authored.quarry_survey",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32516,
+          "y": 31028,
+          "floor": -9
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32516,
+        "y": 31028,
+        "floor": -10
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quarry-survey/stage",
+          "minimum": 1,
+          "maximum": 3,
+          "set": 1,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "The quarry is closed. Speak to Neris Vale about the quarry survey.",
+      "sources": [
+        "oteryn-authored:content/quests/authored-recipes/quarry-survey.json"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-quarry-survey/inspect",
+      "quest": "oteryn:quest.authored.quarry_survey",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32525,
+          "y": 31025,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quarry-survey/stage",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:content/quests/authored-recipes/quarry-survey.json"
+      ],
+      "success_message": "Fresh spoil covers the quarry floor. Return to Neris Vale.",
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/authored-quarry-survey/exit",
+      "quest": "oteryn:quest.authored.quarry_survey",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32516,
+          "y": 31030,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32516,
+        "y": 31027,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "The quarry exit is blocked.",
+      "sources": [
+        "oteryn-authored:content/quests/authored-recipes/quarry-survey.json"
+      ]
+    }
+  ]
+}

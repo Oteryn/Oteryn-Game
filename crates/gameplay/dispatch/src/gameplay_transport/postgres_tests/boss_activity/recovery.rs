@@ -106,7 +106,7 @@ pub(super) async fn assert_recovery(
     // A quest callback already owns this lane and next needs the same
     // character revision. Recovery must wait without holding that revision.
     {
-        let lane = destination.spell_lane_permit().await.ok_or("held spell lane")?;
+        let lane = destination.optional_spell_lane_permit().await.ok_or("held spell lane")?;
         let barrier = std::sync::Arc::new(RecoveryCommittedTestBarrier::default());
         let credential = token(202)?;
         let recovering = crate::gameplay_transport::activity_recovery_admission::RECOVERY_LOCK_TEST_BARRIER.scope(
@@ -663,7 +663,7 @@ pub(super) async fn assert_security_revocation(
     h: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession, lost: bool, dead: bool,
 ) -> TestResult {
-    use crate::durability::platform_streams::{PageCounts, PageOutcome, SecurityRevocation, StreamPage};
+    use crate::durability::platform_streams::{PageOutcome, SecurityRevocation, SecurityRevocationAck, StreamPage};
     use crate::gameplay_transport::connection::GraceExpiryResult;
     let now: i64=sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint").fetch_one(&h.pool).await?;
     if lost && !dead {
@@ -672,9 +672,9 @@ pub(super) async fn assert_security_revocation(
     let independent: i64=sqlx::query_scalar("SELECT (SELECT count(*) FROM game_staff_disconnects)+(SELECT count(*) FROM game_staff_bans)").fetch_one(&h.pool).await?;
     assert_eq!(independent,0,"revocation itself must prove forced termination");
     let account=admitted.controller.ok_or("controller")?.account_id;
-    assert_eq!(h.root.apply_platform_stream_page(None,StreamPage::SecurityRevocations(vec![SecurityRevocation {
+    assert!(matches!(h.root.apply_platform_stream_page(None,StreamPage::SecurityRevocations(vec![SecurityRevocation {
         revocation_id:fixture::id(245),account_id:account,native_security_generation:if lost {1}else{2},cause:if lost {3}else{1},effective_at_ms:now*1000
-    }]),Some("v1:1".into())).await.map_err(debug)?,PageOutcome::Advanced(PageCounts{applied:1,..Default::default()}));
+    }]),Some("v1:1".into())).await.map_err(debug)?,PageOutcome::SecurityRevocationsCommitted(SecurityRevocationAck { applied:1, replayed:0, .. })));
     assert!(h.root.security_session_revoked(admitted.game_session_id).await.map_err(debug)?);
     assert_eq!(owner.release_staff_session(admitted).await,GraceExpiryResult::Released,"captured security revocation must finish the real activity terminal path");
     assert_eq!(FreshAdmissionStore::from_root(h.root.clone()).current_session(admitted.game_session_id).await?.session_state(),GameSessionState::Terminal);

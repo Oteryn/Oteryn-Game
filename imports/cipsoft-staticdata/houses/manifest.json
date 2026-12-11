@@ -1,6 +1,6 @@
 {
   "authority": "SOURCE_OBSERVATIONS_ONLY; no Oteryn ProductionKeys or gameplay promotion",
-  "client_version": "15.30",
+  "client_version": "Global client 2026-12-01",
   "family": "House",
   "files": [
     {
@@ -27,8 +27,8 @@
   "identity_namespace": "cipsoft/staticdata/house_id",
   "inputs": {
     "staticdata": {
-      "file": "content/assets/files/staticdata-62d3f5f761a4c8cab02c89bd1a351770aca3504a74f1b34f457f0a0451dcd128.dat",
-      "sha256": "62d3f5f761a4c8cab02c89bd1a351770aca3504a74f1b34f457f0a0451dcd128"
+      "file": "content/assets/files/staticdata-174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8.dat",
+      "sha256": "174bb6cf49114cde17fdc1a2e2a3dbdca5521dea086f670f8cbb04954ba1d3d8"
     },
     "staticmapdata": {
       "file": "content/assets/files/staticmapdata-0967af2eacdd8f2a608e738b9042362676167d6c6455e60d08db7ae16cf7ea53.dat",

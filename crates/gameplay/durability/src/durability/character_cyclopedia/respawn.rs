@@ -48,9 +48,15 @@ impl Draw {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct DonationWinner {
+    area: i64,
+    remaining_pool: u64,
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Selection {
-    donation: Option<i64>,
+    donation: Option<DonationWinner>,
     random: Option<i64>,
 }
 
@@ -76,13 +82,18 @@ fn select(
             .copied()
             .filter(|area| pools[area] == highest)
             .collect();
-        donation = draw.pick("cyclopedia-donation-tie", &tied)?;
+        donation = draw
+            .pick("cyclopedia-donation-tie", &tied)?
+            .map(|area| DonationWinner {
+                area,
+                remaining_pool: highest - DONATION_GOAL,
+            });
     }
     let mut random = None;
     if draw.below("cyclopedia-rapid-respawn-chance", 100)? < RANDOM_CHANCE_PERCENT {
         let remaining: Vec<_> = eligible
             .into_iter()
-            .filter(|area| Some(*area) != donation)
+            .filter(|area| donation.as_ref().is_none_or(|winner| winner.area != *area))
             .collect();
         random = draw.pick("cyclopedia-rapid-respawn-area", &remaining)?;
     }
@@ -218,7 +229,10 @@ async fn settle(
         let Entry::Vacant(entry) = current.entry(area) else {
             continue;
         };
-        let winner = selection.donation == Some(area);
+        let winner = selection
+            .donation
+            .as_ref()
+            .is_some_and(|winner| winner.area == area);
         let improved = winner
             || selection.random == Some(area)
             || (area == legacy_area && legacy == Some(true));
@@ -236,10 +250,11 @@ async fn settle(
         .bind(&boosts).bind(&donation_winners).bind(&pools_before).execute(&mut ***tx).await?;
     if let Some(winner) = selection.donation {
         sqlx::query(
-            "UPDATE game_world_cyclopedia SET pool=0 WHERE world_id=encode($1,'hex')::uuid AND area_id=$2",
+            "UPDATE game_world_cyclopedia SET pool=$3 WHERE world_id=encode($1,'hex')::uuid AND area_id=$2",
         )
         .bind(world.as_bytes().as_slice())
-        .bind(winner)
+        .bind(winner.area)
+        .bind(winner.remaining_pool as i64)
         .execute(&mut ***tx)
         .await?;
     }
@@ -281,6 +296,21 @@ mod tests {
     }
 
     #[test]
+    fn donation_winner_carries_pool_above_goal() {
+        for excess in [0, 1, DONATION_GOAL + 1] {
+            let pools = [(1, DONATION_GOAL + excess)].into();
+            let selection = select(&draw(7), &pools, &BTreeMap::new()).unwrap();
+            assert_eq!(
+                selection.donation,
+                Some(DonationWinner {
+                    area: 1,
+                    remaining_pool: excess,
+                })
+            );
+        }
+    }
+
+    #[test]
     fn rapid_respawn_replays_ties_and_picks_a_distinct_area() {
         let pools = [
             (3, DONATION_GOAL),
@@ -293,7 +323,10 @@ mod tests {
             assert_eq!(
                 select(&hit, &pools, &BTreeMap::new()).unwrap(),
                 Selection {
-                    donation: Some(1),
+                    donation: Some(DonationWinner {
+                        area: 1,
+                        remaining_pool: 0,
+                    }),
                     random: Some(2)
                 }
             );

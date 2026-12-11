@@ -81,6 +81,7 @@ fn scenario(case: Case) -> TestResult {
         // Neither a receipt nor a session/current-revision row is fabricated.
         choose_elite_knight(&owner, session, formula).await?;
         let initial_fence = current_fence(&owner, session).await?;
+        deps.bind_lease(initial_fence.item_fence()).await?;
         let CastFactsLoad::Ready { facts, .. } =
             load_character_cast_facts(owner.root, owner.character, initial_fence.character_id)
                 .await
@@ -157,7 +158,7 @@ fn scenario(case: Case) -> TestResult {
 
             // A genuine busy holder makes the first post-commit read fail.
             // The cast must return with the original pending intent and no payment.
-            let held = owner.root.try_issue_semantic_pass()?;
+            let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
             pause.1.notify_one();
             let result = tokio::time::timeout(Duration::from_secs(20), &mut cast).await?;
             assert_eq!(result.disposition, SpellCastDisposition::Rejected);

@@ -86,7 +86,7 @@ pub async fn run_retained_store_reconciliation(
     }
 }
 
-fn worker_tick() -> tokio::time::Interval {
+pub(super) fn worker_tick() -> tokio::time::Interval {
     let mut tick = tokio::time::interval(Duration::from_secs(5));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     tick
@@ -249,6 +249,7 @@ pub(super) async fn remember_claim(root: &DurabilityRoot, intent: &DeliveryInten
         intent.entitlement_id.clone(),
     )
     .await
+    .inspect_err(super::flag_claim_checkout)
     .ok()
 }
 

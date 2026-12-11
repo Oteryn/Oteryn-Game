@@ -1,5 +1,6 @@
 //! EQUIP-0 §3–§4: derive only from the equipment owner and the Channel's pinned content.
 
+use super::super::timed_item_clock::ClockCheckpointError;
 use super::super::timed_item_content;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ReferenceEquipmentSlot, ReferenceItemField};
@@ -14,6 +15,83 @@ use oteryn_gameplay_domain::domain::death::EquipmentSlot;
 use oteryn_gameplay_items::equipment_effects::{
     EquipmentEffectInput, EquipmentEffects, derive_equipment_effects,
 };
+use oteryn_gameplay_items::imbuement::{ImbuementBonus, imbuement_bonus};
+
+use std::sync::{Arc, Mutex};
+
+use super::super::imbuement_clock::{FightSource, ImbuementClock, LiveImbuements};
+use crate::durability::imbuement::EquippedImbuement;
+use crate::spell::cast::{TimedEquipment, TimedEquipmentSource, TimedEquipmentValues};
+
+struct ImbuementProjection {
+    live: Arc<LiveImbuements>,
+    equipment: EquipmentSnapshot,
+    content: Arc<NativeGameplayState>,
+    worn: Vec<EquippedImbuement>,
+    origin: std::time::Instant,
+    #[cfg(test)]
+    test_owner_time: Arc<std::sync::atomic::AtomicU64>,
+    base: Arc<TimedEquipmentValues>,
+    cached: Mutex<(Vec<EquippedImbuement>, Arc<TimedEquipmentValues>)>,
+}
+
+impl std::fmt::Debug for ImbuementProjection {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ImbuementProjection")
+            .finish_non_exhaustive()
+    }
+}
+
+impl ImbuementProjection {
+    fn now(&self) -> u64 {
+        super::super::monk_save::owner_time(
+            self.origin,
+            #[cfg(test)]
+            &self.test_owner_time,
+        )
+        .get()
+    }
+}
+
+impl TimedEquipmentSource for ImbuementProjection {
+    fn values(&self) -> Arc<TimedEquipmentValues> {
+        let mut worn = self.worn.clone();
+        self.live.retain_available(self.now(), &mut worn);
+        let mut cached = self
+            .cached
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if cached.0 != worn {
+            let values = equipment_effects_inner(&self.equipment, &self.content, false, &worn)
+                .zip(equipped_offence_inner(
+                    &self.equipment,
+                    &self.content,
+                    &worn,
+                ))
+                .map(|(effects, offence)| Arc::new(timed_values(effects, offence)));
+            *cached = (worn, values.unwrap_or_else(|| self.base.clone()));
+        }
+        cached.1.clone()
+    }
+
+    fn record_pvp_fight(&self, at_us: u64, until_us: u64) {
+        self.live.transition(at_us, FightSource::Pvp, until_us);
+    }
+
+    fn set_alive(&self, alive: bool) {
+        self.live.set_alive(self.now(), alive);
+    }
+}
+
+fn timed_values(effects: EquipmentEffects, offence: EquippedOffence) -> TimedEquipmentValues {
+    TimedEquipmentValues {
+        skills: effects.imbuement_skills,
+        speed: effects.imbuement_speed,
+        protections: effects.protections,
+        offence,
+    }
+}
 
 /// Durable slot codes are neither wire discriminants nor death draw indexes.
 fn canonical_slot(slot: u8) -> Option<(EquipmentSlot, ReferenceEquipmentSlot)> {
@@ -82,6 +160,8 @@ fn equipment_effects_inner(
     if equipment.content_digest != content.source_digest() {
         return None;
     }
+    let mut imbuement_skills = [0_u32; 8];
+    let mut imbuement_speed = 0_i32;
     let inputs = equipment
         .items
         .iter()
@@ -139,9 +219,34 @@ fn equipment_effects_inner(
                 .filter(|b| b.item == item.item_instance_id && b.remaining_ms > 0)
             {
                 use crate::content::ReferenceResistanceKind as Kind;
-                use oteryn_gameplay_content::content::item_abilities::ItemAbility;
-                // Durable categories are the native catalogue family minus one, not Canary's
-                // XML category ids. Only the six admitted protection families contribute.
+                use oteryn_gameplay_content::content::item_abilities::{AbilitySkill, ItemAbility};
+                if input.contributes_speed()
+                    && let Some(bonus) = imbuement_bonus(installed.category, installed.tier)
+                {
+                    match bonus {
+                        ImbuementBonus::Speed(points) if slot == EquipmentSlot::Feet => {
+                            imbuement_speed = imbuement_speed.checked_add(points)?;
+                        }
+                        ImbuementBonus::Skill { skill, points } if !require_known_speed => {
+                            let index = match skill {
+                                AbilitySkill::Fist => 0,
+                                AbilitySkill::Club => 1,
+                                AbilitySkill::Sword => 2,
+                                AbilitySkill::Axe => 3,
+                                AbilitySkill::Distance => 4,
+                                AbilitySkill::Shield => 5,
+                                AbilitySkill::MagicLevel => 7,
+                            };
+                            imbuement_skills[index] =
+                                imbuement_skills[index].checked_add(points)?;
+                        }
+                        _ => {}
+                    }
+                }
+                if require_known_speed {
+                    continue;
+                }
+                // Durable categories are the native catalogue family minus one.
                 let element = match installed.category {
                     2 => Kind::Death,
                     3 => Kind::Earth,
@@ -172,7 +277,10 @@ fn equipment_effects_inner(
             Some(input)
         })
         .collect::<Option<Vec<_>>>()?;
-    derive_equipment_effects(inputs)
+    let mut effects = derive_equipment_effects(inputs)?;
+    effects.imbuement_skills = imbuement_skills;
+    effects.imbuement_speed = imbuement_speed;
+    Some(effects)
 }
 
 fn in_own_slot(
@@ -527,7 +635,11 @@ fn equipped_offence_inner(
     if equipment.content_digest != content.source_digest() {
         return None;
     }
-    let mut tiers = (0, 0);
+    let mut weapon_tier = 0;
+    let mut helmet_tier = 0;
+    let mut armor_tier = 0;
+    let mut legs_tier = 0;
+    let mut boots_tier = 0;
     let mut conversion = None;
     let mut vibrancy = 0;
     let mut sums = [0_i64; 7];
@@ -556,14 +668,18 @@ fn equipped_offence_inner(
             .ok()?;
         }
 
-        if item.slot == 4 && in_own_slot(semantics, semantic_slot) {
-            tiers.1 = item.tier;
+        match slot {
+            EquipmentSlot::Head if in_own_slot(semantics, semantic_slot) => helmet_tier = item.tier,
+            EquipmentSlot::Armor if in_own_slot(semantics, semantic_slot) => armor_tier = item.tier,
+            EquipmentSlot::Legs if in_own_slot(semantics, semantic_slot) => legs_tier = item.tier,
+            EquipmentSlot::Feet if in_own_slot(semantics, semantic_slot) => boots_tier = item.tier,
+            _ => {}
         }
         if item.slot == 6
             && matches!(&semantics.weapon, ReferenceItemField::Known(weapon)
             if matches!(weapon.weapon_type, ReferenceItemField::Known(kind) if !matches!(kind, crate::content::ReferenceWeaponType::Shield)))
         {
-            tiers.0 = item.tier;
+            weapon_tier = item.tier;
         }
         if item_ability_profile(semantics).ok()?.timed
             || slot == EquipmentSlot::Ammo
@@ -578,6 +694,19 @@ fn equipped_offence_inner(
             let tier = usize::from(installed.tier.checked_sub(1)?);
             use crate::content::ProjectV2RangedElement as E;
             if (20..=24).contains(&installed.category) && matches!(item.slot, 5 | 6) {
+                // A retained row can outlive its item's allowance in the pinned content.
+                let allowed = super::super::imbuement::allowance(&semantics.imbuement).is_some_and(
+                    |allowance| {
+                        installed.slot < allowance.slot_count
+                            && allowance.offers.iter().any(|offer| {
+                                offer.family == installed.category + 1
+                                    && offer.tier == installed.tier
+                            })
+                    },
+                );
+                if !allowed {
+                    continue;
+                }
                 let element = match installed.category {
                     20 => E::Fire,
                     21 => E::Earth,
@@ -626,8 +755,11 @@ fn equipped_offence_inner(
     offence.reflect_percent = u64::try_from(sums[5].max(0)).ok()?;
     offence.reflect_flat = u32::try_from(sums[6].clamp(0, i64::from(u32::MAX))).ok()?;
     offence.perfect_shot = shots;
-    offence.weapon_tier = tiers.0;
-    offence.boots_tier = tiers.1;
+    offence.weapon_tier = weapon_tier;
+    offence.helmet_tier = helmet_tier;
+    offence.armor_tier = armor_tier;
+    offence.legs_tier = legs_tier;
+    offence.boots_tier = boots_tier;
     Some(offence)
 }
 
@@ -641,6 +773,52 @@ pub(in crate::gameplay_transport) fn speed_term(
     i32::try_from(equipment_effects_inner(equipment, content, true, &[])?.speed).ok()
 }
 
+/// Speed from the qualified worn read. Resolve the imbuement cutoff when the
+/// recipient uses the read, including after any intervening awaits.
+pub(in crate::gameplay_transport) struct WornEquipmentSpeed {
+    base: i32,
+    swiftness: Vec<(String, i32)>,
+    availability: super::super::imbuement_clock::ImbuementAvailability,
+}
+
+impl WornEquipmentSpeed {
+    pub(in crate::gameplay_transport) fn current(&self) -> i64 {
+        i64::from(self.base)
+            + self
+                .swiftness
+                .iter()
+                .filter(|(occurrence, _)| !self.availability.is_suspended(occurrence))
+                .map(|(_, points)| i64::from(*points))
+                .sum::<i64>()
+    }
+}
+
+pub(in crate::gameplay_transport) fn speed_term_with_imbuements(
+    equipment: &EquipmentSnapshot,
+    content: &NativeGameplayState,
+    imbuements: &[EquippedImbuement],
+    availability: super::super::imbuement_clock::ImbuementAvailability,
+) -> Option<WornEquipmentSpeed> {
+    let base = speed_term(equipment, content)?;
+    let swiftness = imbuements
+        .iter()
+        .filter(|row| row.category == 9 && row.remaining_ms > 0)
+        .map(|row| {
+            let effects =
+                equipment_effects_inner(equipment, content, true, std::slice::from_ref(row))?;
+            Some((
+                sqlx::types::Uuid::from_bytes(row.occurrence).to_string(),
+                effects.imbuement_speed,
+            ))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(WornEquipmentSpeed {
+        base,
+        swiftness,
+        availability,
+    })
+}
+
 /// Equipment effects and the owner snapshot one admission installs.
 pub(in crate::gameplay_transport) type AdmissionEffects = (
     EquipmentEffects,
@@ -649,6 +827,7 @@ pub(in crate::gameplay_transport) type AdmissionEffects = (
     bool,
     EquippedOffence,
     EquipmentSnapshot,
+    Vec<EquippedImbuement>,
 );
 
 /// EQUIP-0 §4: read under the caller's spell lane, before its runtime lock.
@@ -674,6 +853,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         self.equipment_effects_from_snapshot(session, equipment, fence, native, None)
             .await
             .map(Some)
+            .map_err(|error| self.observe_clock_refusal(error))
     }
 
     pub(in crate::gameplay_transport) async fn read_house_admission_effects(
@@ -684,6 +864,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<Option<AdmissionEffects>, ()> {
         self.read_house_equipment_effects(actor, session, fence, false)
             .await
+            .map_err(|error| self.observe_clock_refusal(error))
     }
 
     pub(in crate::gameplay_transport) async fn read_house_equipment_effects(
@@ -692,25 +873,16 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         session: crate::foundation::GameSessionId,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
         clock: bool,
-    ) -> Result<Option<AdmissionEffects>, ()> {
+    ) -> Result<Option<AdmissionEffects>, ClockCheckpointError> {
         let Some(native) = self.active_generation.and_then(|a| a.native_gameplay()) else {
             return Ok(None);
         };
         let current = self
-            .current_quest_fence(session)
-            .await
-            .map_err(|_| ())?
+            .current_quest_fence_durable(session)
+            .await?
             .filter(|current| current.item_fence() == fence)
-            .ok_or(())?;
-        let equipment = if clock {
-            crate::gameplay_transport::equipment_move::read_house_clock_equipment(
-                self, actor, session, fence,
-            )
-            .await
-        } else {
-            super::read_fenced_house_equipment(self, actor, session, fence).await
-        }
-        .ok_or(())?;
+            .ok_or_else(|| ClockCheckpointError::rejected("house effects fence"))?;
+        let equipment = super::read_house_equipment_for(self, actor, session, fence, clock).await?;
         self.equipment_effects_from_snapshot(
             session,
             equipment,
@@ -735,14 +907,16 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         ) {
             return Err(());
         }
-        self.read_fenced_equipment_effects(expected).await
+        self.read_fenced_equipment_effects(expected)
+            .await
+            .map_err(|error| self.observe_clock_refusal(error))
     }
 
     /// The authoritative clock can refresh effects during reconnect grace.
     pub(in crate::gameplay_transport) async fn read_fenced_equipment_effects(
         &self,
         expected: crate::durability::item_transfer::CurrentCharacterItemFence,
-    ) -> Result<Option<AdmissionEffects>, ()> {
+    ) -> Result<Option<AdmissionEffects>, ClockCheckpointError> {
         let Some(native) = self
             .active_generation
             .and_then(|active| active.native_gameplay())
@@ -754,26 +928,28 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             .retry_durability("equipment_effects_fence", || {
                 self.current_quest_fence_durable(expected.game_session_id)
             })
-            .await
-            .map_err(|_| ())?
-            .ok_or(())?;
+            .await?
+            .ok_or_else(|| ClockCheckpointError::rejected("equipment effects fence"))?;
         if fence.item_fence() != expected {
-            return Err(());
+            return Err(ClockCheckpointError::rejected(
+                "equipment effects fence changed",
+            ));
         }
         {
             let runtime = self.runtime.lock().await;
-            runtime.owner_fence().map_err(|_| ())?;
+            runtime
+                .owner_fence()
+                .map_err(|_| ClockCheckpointError::rejected("equipment effects owner"))?;
             if runtime.binding().runtime_scope() != expected.runtime_scope
                 || runtime.binding().scope_generation() != expected.scope_ownership_generation
                 || runtime.content_pin().server_artifact_digest() != native.source_digest()
             {
-                return Err(());
+                return Err(ClockCheckpointError::rejected("equipment effects scope"));
             }
         }
-        let equipment =
-            super::read_equipment_within(self, &retry, &expected, native.source_digest())
-                .await
-                .ok_or(())?;
+        let equipment = self
+            .read_clock_channel_equipment(expected, native.source_digest())
+            .await?;
         self.equipment_effects_from_snapshot(
             expected.game_session_id,
             equipment,
@@ -792,9 +968,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
         native: &NativeGameplayState,
         house_origin: Option<[u8; 16]>,
-    ) -> Result<AdmissionEffects, ()> {
+    ) -> Result<AdmissionEffects, ClockCheckpointError> {
         self.load_proficiency_equipment(session, &equipment).await?;
-        let mut imbuements = match house_origin {
+        let imbuements = match house_origin {
             Some(origin) => {
                 self.root
                     .read_house_worn_imbuements(self.character, self.holder, fence, origin)
@@ -805,25 +981,88 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     .read_worn_imbuements(self.character, self.holder, fence)
                     .await
             }
+        }?;
+        self.project_equipment_effects(session, equipment, native, imbuements)
+            .map_err(|()| ClockCheckpointError::rejected("equipment effects projection"))
+    }
+
+    fn observe_clock_refusal(&self, error: ClockCheckpointError) {
+        use crate::durability::CheckoutOutcome;
+        match ClockCheckpointError::classify::<()>(Err(error)) {
+            CheckoutOutcome::Busy(busy) => super::super::flag_busy(busy),
+            CheckoutOutcome::Failed(error) => error.report(),
+            CheckoutOutcome::Acquired(()) => {}
         }
-        .map_err(|_| ())?;
-        if self
-            .states
-            .timed_items
-            .imbuements
-            .lock()
-            .await
-            .get(&session)
-            .is_some_and(|clock| clock.pending.is_some())
-        {
-            imbuements.clear();
+    }
+
+    pub(in crate::gameplay_transport) fn project_equipment_effects(
+        &self,
+        session: crate::foundation::GameSessionId,
+        equipment: EquipmentSnapshot,
+        native: &NativeGameplayState,
+        imbuements: Vec<EquippedImbuement>,
+    ) -> Result<AdmissionEffects, ()> {
+        let mut available = imbuements.clone();
+        if let Some(clock) = self.states.timed_items.imbuement_clocks().get(&session) {
+            clock.retain_available_imbuements(self.owner_now().get(), &mut available);
         }
-        let effects = equipment_effects_inner(&equipment, native, false, &imbuements).ok_or(())?;
+        let effects = equipment_effects_inner(&equipment, native, false, &available).ok_or(())?;
         let armor = equipped_armor(&equipment, native).ok_or(())?;
         let defence = equipped_defence(&equipment, native).ok_or(())?;
         let mana_shield = equipped_mana_shield(&equipment, native).ok_or(())?;
-        let offence = equipped_offence_inner(&equipment, native, &imbuements).ok_or(())?;
-        Ok((effects, armor, defence, mana_shield, offence, equipment))
+        let offence = equipped_offence_inner(&equipment, native, &available).ok_or(())?;
+        Ok((
+            effects,
+            armor,
+            defence,
+            mana_shield,
+            offence,
+            equipment,
+            imbuements,
+        ))
+    }
+
+    fn prepare_live_imbuements(
+        &self,
+        session: crate::foundation::GameSessionId,
+        equipment: &EquipmentSnapshot,
+        worn: Vec<EquippedImbuement>,
+    ) -> Option<(TimedEquipment, Arc<LiveImbuements>)> {
+        let now = self.owner_now().get();
+        let timed = &self.states.timed_items;
+        let live = {
+            let mut clocks = timed.imbuement_clocks();
+            if worn.is_empty() && !clocks.contains_key(&session) {
+                return None;
+            }
+            let revision = timed.next_imbuement_revision();
+            let clock = clocks
+                .entry(session)
+                .or_insert_with(|| ImbuementClock::new(now, revision));
+            clock.observe(now, Some(worn.clone()));
+            clock.refresh_equipment = false;
+            clock.revision = revision;
+            clock.live.clone()
+        };
+        if worn.iter().all(|row| row.category == 8) {
+            return None;
+        }
+        let content = self.active_generation?.shared_native_gameplay()?;
+        let effects = equipment_effects(equipment, &content)?;
+        let offence = equipped_offence(equipment, &content)?;
+        let base = Arc::new(timed_values(effects, offence));
+        let projection = ImbuementProjection {
+            live: live.clone(),
+            worn,
+            equipment: equipment.clone(),
+            content,
+            origin: self.clock_origin,
+            #[cfg(test)]
+            test_owner_time: self.states.test_owner_time.clone(),
+            cached: Mutex::new((Vec::new(), base.clone())),
+            base,
+        };
+        Some((TimedEquipment(Arc::new(projection)), live))
     }
 
     /// The caller holds the spell lane and runtime; publish equipment before its effects.
@@ -834,7 +1073,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         session: crate::foundation::GameSessionId,
         effects: Option<AdmissionEffects>,
     ) -> Option<()> {
-        if let Some((effects, armor, defence, mana_shield, offence, equipment)) = effects {
+        if let Some((effects, armor, defence, mana_shield, offence, equipment, imbuements)) =
+            effects
+        {
             self.install_proficiency_equipment(runtime, actor, session, &equipment)
                 .await?;
             let native = self.active_generation?.native_gameplay()?;
@@ -843,7 +1084,21 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let (proficiency_weapon, proficiency_defense, proficiency_shield_modifier) =
                 self.equipped_proficiency_defense(session, &equipment)?;
             let mut states = self.states.spell_states.lock().await;
+            let until = super::super::pvp_live::logout_deadline(&states, actor, session);
             let state = states.get_mut(runtime, actor, session)?;
+            let timed = self.prepare_live_imbuements(session, &equipment, imbuements);
+            if let Some((_, live)) = &timed {
+                let now = self.owner_now();
+                live.set_alive(now.get(), state.vitals().health > 0);
+                self.states
+                    .attack
+                    .lock()
+                    .await
+                    .bind_imbuement_fight(runtime, actor, session, now, live);
+                if let Some(until) = until {
+                    live.transition(now.get(), FightSource::Pvp, until.get());
+                }
+            }
             install_worn_conditions(state, &equipment, native)?;
             state.install_wheel_equipment(wheel_hands);
             state.install_wheel_proficiency(
@@ -851,6 +1106,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 proficiency_defense,
                 proficiency_shield_modifier,
             );
+            state.install_timed_equipment(timed.map(|(projection, _)| projection));
             install_prepared_effects(state, effects, armor, defence, mana_shield, offence, mantra);
         }
         Some(())
@@ -865,7 +1121,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
         effects: Option<AdmissionEffects>,
     ) -> Option<()> {
-        if let Some((effects, armor, defence, mana_shield, offence, equipment)) = effects {
+        if let Some((effects, armor, defence, mana_shield, offence, equipment, imbuements)) =
+            effects
+        {
             self.install_house_proficiency_equipment(runtime, actor, session, fence, &equipment)
                 .await?;
             let native = self.active_generation?.native_gameplay()?;
@@ -875,6 +1133,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 self.equipped_proficiency_defense(session, &equipment)?;
             let mut states = self.states.spell_states.lock().await;
             let state = states.house_equipment_state_mut(runtime, actor, session, fence)?;
+            let timed = self.prepare_live_imbuements(session, &equipment, imbuements);
             install_worn_conditions(state, &equipment, native)?;
             state.install_wheel_equipment(wheel_hands);
             state.install_wheel_proficiency(
@@ -882,6 +1141,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 proficiency_defense,
                 proficiency_shield_modifier,
             );
+            state.install_timed_equipment(timed.map(|(projection, _)| projection));
             install_prepared_effects(state, effects, armor, defence, mana_shield, offence, mantra);
         }
         Some(())
@@ -912,6 +1172,7 @@ fn install_prepared_effects(
     mantra: u32,
 ) {
     state.install_equipped_mantra(mantra);
+    state.install_equipped_imbuement_bonuses(effects.imbuement_skills, effects.imbuement_speed);
     state.install_equipped_physical_protection(physical_protection(&effects));
     use crate::content::ReferenceResistanceKind as Kind;
     for kind in [
@@ -963,7 +1224,7 @@ pub(in crate::gameplay_transport) fn install_suppressions(
 
 #[cfg(test)]
 #[path = "equipment_effects_owner_tests.rs"]
-mod tests;
+pub(in crate::gameplay_transport) mod tests;
 
 #[path = "equipment_combat_charges.rs"]
 pub(in crate::gameplay_transport) mod combat_charges;

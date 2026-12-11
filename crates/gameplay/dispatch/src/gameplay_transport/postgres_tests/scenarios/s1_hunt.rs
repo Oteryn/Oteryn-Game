@@ -26,6 +26,7 @@ fn scenario() -> TestResult {
         use crate::durability::character_build::{
             BuildCause, BuildChangeRequest, BuildOccurrence, convert_vocation,
         };
+        publish_pvp_field_policy(&h, fence.runtime_scope).await?;
         let formula = native.training_formula().ok_or("training formula")?;
         let before = h
             .root
@@ -166,13 +167,11 @@ fn scenario() -> TestResult {
             .execute(&h.pool)
             .await?;
         {
-            let permit = owner.spell_lane_permit().await.ok_or("boost lane")?;
             let choice = h
                 .root
                 .prepare_daily_boost(
                     &authority,
                     &h.node,
-                    &permit,
                     crate::durability::daily_boost::DailyBoostBinding {
                         scope: fence.runtime_scope,
                         generation: 1,
@@ -335,6 +334,24 @@ fn scenario() -> TestResult {
             .map_err(debug)?
             .ok_or("loot")?;
         let loot = contents.first().ok_or("rat loot")?;
+        // A corpse can move after the wire observation but before the transfer's
+        // authoritative reach check. Keep the native handle and custody intact.
+        let original = corpse.position;
+        owner.runtime.lock().await
+            .relocate_corpse_item(corpse.item.item_instance_id,
+                crate::foundation::MovementLocalPosition { x: original.x + 10, ..original })
+            .map_err(debug)?;
+        assert!(matches!(owner.take_corpse_entry(
+            actor,
+            command(admitted, 950),
+            ItemKey::Entity(corpse.identity),
+            ItemKey::Instance(loot.item.item_instance_id),
+        ).await, Err(crate::gameplay_transport::CorpsePickupError::TooFar)));
+        assert_eq!(snapshot(&h).await?, after);
+        owner.runtime.lock().await
+            .relocate_corpse_item(corpse.item.item_instance_id, original)
+            .map_err(debug)?;
+        check_pending_featherweight(&h, &owner, admitted, &corpse, loot).await?;
         owner
             .take_corpse_entry(
                 actor,
@@ -376,4 +393,108 @@ fn scenario() -> TestResult {
         drop(request);
         h.cleanup().await
     })
+}
+
+async fn check_pending_featherweight(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    corpse: &oteryn_gameplay_entities::VisibleRuntimeCorpse,
+    loot: &crate::durability::item_transfer::BackpackEntry,
+) -> TestResult {
+    use crate::durability::imbuement::{ImbuementCheckpoint, ImbuementElapsed};
+    use crate::durability::item_mint::TypedDefinitionRef;
+    use crate::durability::item_transfer::{ItemTransferError, ItemTransferRefusal, ItemWeightLookup};
+    use crate::gameplay_transport::CorpsePickupError;
+    use crate::gameplay_transport::item_ref_admission::{CORPSE_PICKUP_LANE_BARRIER, NativeItemWeights};
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let actor = admitted.runtime_actor.ok_or("player")?;
+    let session = admitted.game_session_id;
+    let fence = owner.current_quest_fence(session).await.map_err(debug)?.ok_or("fence")?;
+    let backpack = h.root.read_character_backpack(owner.character, fence.character_id)
+        .await.map_err(debug)?.ok_or("backpack")?.backpack.item_instance_id;
+    use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(), &[4, 6, CAPABILITY_INVENTORY_CAPACITY_V1],
+    ).ok_or("capacity selection")?;
+    let base = owner.observe_inventory_capacity(admitted).await.ok_or("base capacity")?;
+    let native = owner.active_generation.and_then(|generation| generation.native_gameplay())
+        .ok_or("native weights")?;
+    let weights = NativeItemWeights(native);
+    let loot_weight = weights.weight_of(&loot.item.definition).map_err(debug)? * loot.item.quantity;
+    // Use a different stack class so the filler never becomes the transfer destination.
+    let filler = ["oteryn:item.tibia.i3031", "oteryn:item.tibia.i3035"].into_iter()
+        .find(|key| *key != loot.item.definition.production_key).ok_or("filler definition")?;
+    let unit = weights.weight_of(&TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: filler.into(),
+        revision_ref: "definition-r1".into(),
+    }).map_err(debug)?;
+    let quantity = base.free / unit;
+    assert!(quantity > 0 && loot_weight > base.free % unit);
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    let filler_item: Vec<u8> = sqlx::query_scalar("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
+        VALUES(game_character_uuid_v7(),encode($1,'hex')::uuid,'Item',$2,'definition-r1',$3,1,game_character_uuid_v7()) RETURNING uuid_send(item_instance_id)")
+        .bind(admitted.world_id.as_bytes().as_slice()).bind(filler).bind(i64::from(quantity))
+        .fetch_one(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_item_container_entries(character_id,world_id,parent_item_instance_id,item_instance_id,placement_ordinal,placed_transaction_id)
+        SELECT encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,
+            COALESCE(max(placement_ordinal),0)+1,game_character_uuid_v7() FROM game_item_container_entries WHERE parent_item_instance_id=encode($3,'hex')::uuid")
+        .bind(fence.character_id.as_bytes().as_slice()).bind(admitted.world_id.as_bytes().as_slice())
+        .bind(backpack.as_slice()).bind(&filler_item).execute(&mut *tx).await?;
+    let (item, occurrence): (String, String) = sqlx::query_as("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id)
+        VALUES(encode($1,'hex')::uuid,0,8,'oteryn:imbuement.featherweight','r1',3,1000,game_character_uuid_v7(),game_character_uuid_v7())
+        RETURNING item_instance_id::text, applying_occurrence_id::text")
+        .bind(backpack.as_slice()).fetch_one(&mut *tx).await?;
+    tx.commit().await?;
+
+    let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
+    assert!(owner.checkpoint_imbuement_equipment(actor, session, fence).await);
+    let active = owner.observe_inventory_capacity(admitted).await.ok_or("boosted capacity")?;
+    assert!(active.free >= loot_weight);
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    let mut pickup = std::pin::pin!(CORPSE_PICKUP_LANE_BARRIER.scope(
+        barrier.clone(),
+        owner.take_corpse_entry(
+            actor, command(admitted, 949), ItemKey::Entity(corpse.identity),
+            ItemKey::Instance(loot.item.item_instance_id),
+        ),
+    ));
+    tokio::select! {
+        result = pickup.as_mut() => return Err(format!("pickup passed its pre-lane barrier: {result:?}").into()),
+        () = barrier.0.notified() => {}
+    }
+    // Retain a failed expiry's exact occurrence while pickup is still outside the lane.
+    // Since #3674 only a failed write suspends a retained request; a request still
+    // in flight leaves its occurrences available.
+    let now = owner.owner_now().get();
+    owner.states.timed_items.imbuement_clocks().get_mut(&session).ok_or("imbuement clock")?
+        .retain_failed_request(now, ImbuementCheckpoint {
+            transaction_id: id(149),
+            changes: vec![ImbuementElapsed { item, occurrence, before_ms: 1000, after_ms: 0 }],
+        });
+    drop(permit);
+    barrier.1.notify_one();
+    let picked = pickup.await;
+    assert!(
+        matches!(picked, Err(CorpsePickupError::Transfer(
+            ItemTransferError::Refused(ItemTransferRefusal::Overweight)
+        ))),
+        "expired featherweight must make the pickup overweight: {picked:?}"
+    );
+
+    owner.states.timed_items.imbuement_clocks().remove(&session);
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM game_item_imbuements WHERE item_instance_id=encode($1,'hex')::uuid")
+        .bind(backpack.as_slice()).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid")
+        .bind(&filler_item).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
+        .bind(&filler_item).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
 }

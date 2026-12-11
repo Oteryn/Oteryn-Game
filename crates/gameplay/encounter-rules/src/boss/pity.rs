@@ -3,8 +3,10 @@
 //! TibiaWiki Updates/15.30.a30dad: "To reward persistence, your chance of obtaining new
 //! Moonsilver equipment increases until you receive one." Winter Update 2026: the tracker
 //! "applies only your first drop, after that only the base drop chance applies."
-//! No official figures are published; the step and cap below are the owner decision of
-//! 2026-11-11 (`docs/contracts/protocol-oteryn/v1/boss-difficulty-v1.md`, *Pity tracker*).
+//! Crystal's `IOBosstiary::calculateLootBonus` is a separate boss-points bonus and has no
+//! per-miss tracker to copy. No official pity figures are published; the step and cap below
+//! therefore remain the owner decision of 2026-11-11
+//! (`docs/contracts/protocol-oteryn/v1/boss-difficulty-v1.md`, *Pity tracker*, lines 58-78).
 
 use oteryn_protocol_oteryn::boss_difficulty::{MAX_PITY_BONUS_PERMILLE, boss_maximum};
 

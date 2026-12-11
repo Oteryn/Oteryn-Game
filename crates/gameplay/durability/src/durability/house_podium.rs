@@ -6,6 +6,8 @@
 //! transaction and, for an outfit or mount, the Character's ownership of it.
 use crate::durability::db::commit_semantic_read;
 use super::character_appearance::cosmetic_owned_for_sex;
+use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::command_replay::{ReceiptKey, encode_receipt_fence};
 use super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::house_scope_handoff::HouseId;
 use super::item_transfer::CurrentCharacterItemFence;
@@ -87,6 +89,11 @@ const SET: &str = concat!(
     "SELECT game_house_podium_set_fenced(",
     fence_args!(),
     ",encode($10,'hex')::uuid,$11::smallint,$12,$13::jsonb,$14::text::numeric)::text"
+);
+const SET_RECEIPTED: &str = concat!(
+    "SELECT game_house_podium_set_receipted(",
+    fence_args!(),
+    ",encode($10,'hex')::uuid,$11::smallint,$12,$13::jsonb,$14::text::numeric,+     $15::text::numeric,$16,$17)"
 );
 const KIND: &str = concat!(
     "SELECT game_house_podium_kind_fenced(",
@@ -251,13 +258,32 @@ impl DurabilityRoot {
     where
         C: AppearanceContent<String> + PodiumContent + Send + Sync + 'static,
     {
+        self.set_house_podium_command(node, fence, house, (request, options), content, None)
+            .await
+    }
+
+    pub async fn set_house_podium_command<C>(
+        &self,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        house: HouseId,
+        (request, options): (HousePodiumSet, HousePodiumDisplayOptions),
+        content: C,
+        receipt: Option<ReceiptKey<'_>>,
+    ) -> Result<Result<u64, HousePodiumRefusal>, DurabilityError>
+    where
+        C: AppearanceContent<String> + PodiumContent + Send + Sync + 'static,
+    {
         if fence.runtime_scope != house.runtime_scope()? || request.direction > 3
+            || receipt.is_some_and(|key| key.command.game_session_id() != fence.game_session_id
+                || key.command_type != oteryn_protocol_oteryn::house_podium::COMMAND_SET)
             || options.renown.as_ref().is_some_and(|appearance| {
                 options.flags.is_none() || !appearance.valid_for(request.display_kind)
             })
         {
             return Ok(Err(HousePodiumRefusal::InvalidInput));
         }
+        let receipt = receipt.map(|key| (key.command.command_id(), key.payload.to_vec()));
         let node = node.clone();
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
@@ -414,14 +440,21 @@ impl DurabilityRoot {
                             "mount_key": appearance.mount_key,
                         });
                     }
-                    let result = fenced(SET, &node, &fence, &house)
+                    let sql = if receipt.is_some() { SET_RECEIPTED } else { SET };
+                    let query = fenced(sql, &node, &fence, &house)
                         .bind(request.item_instance_id.to_vec())
                         .bind(i16::from(request.display_kind))
                         .bind(request.display_key.clone())
                         .bind(display_variant)
-                        .bind(request.expected_revision.to_string())
-                        .fetch_one(&mut *tx)
-                        .await;
+                        .bind(request.expected_revision.to_string());
+                    let query = match receipt {
+                        Some((command, wire)) => query
+                            .bind(command.get().to_string())
+                            .bind(encode_receipt_fence(fence))
+                            .bind(wire),
+                        None => query,
+                    };
+                    let result = query.fetch_one(&mut *tx).await;
                     let revision: String = match result {
                         Ok(row) => row.try_get(0)?,
                         Err(error) => {
@@ -439,6 +472,43 @@ impl DurabilityRoot {
                 })
             })
             .await
+    }
+
+    pub async fn read_house_podium_set_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        key: ReceiptKey<'_>,
+        fence: CurrentCharacterItemFence,
+    ) -> Result<Option<u64>, DurabilityError> {
+        if key.command.game_session_id() != fence.game_session_id
+            || key.command_type != oteryn_protocol_oteryn::house_podium::COMMAND_SET
+        {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let command = key.command.command_id();
+        let wire = key.payload.to_vec();
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| {
+            Box::pin(async move {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                let revision: Option<String> = sqlx::query_scalar(
+                    "SELECT game_house_podium_set_receipt(encode($1,'hex')::uuid,$2::text::numeric,
+                     encode($3,'hex')::uuid,$4,$5)",
+                )
+                .bind(fence.game_session_id.as_bytes().as_slice())
+                .bind(command.get().to_string())
+                .bind(fence.character_id.as_bytes().as_slice())
+                .bind(encode_receipt_fence(fence))
+                .bind(wire)
+                .fetch_one(&mut *tx)
+                .await?;
+                commit_semantic_read(tx, deadline).await?;
+                revision
+                    .map(|revision| revision.parse().map_err(|_| DurabilityError::InvalidStoredState))
+                    .transpose()
+            })
+        }).await
     }
 
     pub async fn house_podium_target(

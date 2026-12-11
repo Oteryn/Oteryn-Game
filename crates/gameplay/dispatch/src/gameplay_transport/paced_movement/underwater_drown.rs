@@ -160,6 +160,6 @@ impl ChannelSpellStates {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "underwater_drown_tests.rs"]
 mod tests;

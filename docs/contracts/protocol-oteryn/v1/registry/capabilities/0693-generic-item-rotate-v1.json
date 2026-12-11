@@ -1,0 +1,16 @@
+{
+  "id": 693,
+  "name": "GENERIC_ITEM_ROTATE_V1",
+  "owner_decision": "Coordinator GO 2026-12-01 for generic item rotation",
+  "owner": "Game carried item loop and Channel map",
+  "requires": [
+    11,
+    14
+  ],
+  "command_types": [
+    6466
+  ],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES only"
+}

@@ -64,7 +64,7 @@ pub(super) async fn apply(
     let Some(expected) = command.item_fence else {
         return rejected();
     };
-    let Some(_permit) = admission.spell_lane_permit().await else {
+    let Some(_permit) = admission.optional_spell_lane_permit().await else {
         return rejected();
     };
     let Ok(Some(fence)) = admission.current_quest_fence(command.game_session_id).await else {
@@ -157,8 +157,8 @@ pub(super) async fn apply(
         quest_transition: None,
         key_number: None,
     };
-    let weights = super::super::item_ref_admission::NativeItemWeights(native)
-        .with_wheel(admission.premium_coordinator);
+    let weights =
+        super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
     match admission
         .root
         .claim_cake_reward(

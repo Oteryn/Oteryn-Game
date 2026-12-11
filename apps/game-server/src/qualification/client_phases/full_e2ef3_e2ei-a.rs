@@ -573,7 +573,7 @@ async fn imbuement_journey(
     if !before.attributes.contains(&weight) || !applied.attributes.contains(&weight)
         || !before.attributes.iter().any(|(name, value)| name == "Imbuement Slot 1" && value == "empty")
         || !applied.attributes.iter().any(|(name, value)| name == "Imbuement Slot 1"
-            && value == "Basic Strike (Raises crit hit damage by 15% and crit hit chance by 10%.), lasts 20:00h while fighting.")
+            && value == "Basic Strike (+5% critical extra damage, +5% critical hit chance), lasts 20:00h while fighting.")
     {
         return Err(format!("expected Basic Strike and original item weight; before={before:?}; observed={applied:?}").into());
     }

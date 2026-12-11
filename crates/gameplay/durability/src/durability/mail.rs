@@ -5,8 +5,13 @@ use super::character_progression::uuid_text;
 use crate::domain::character_name::{CharacterName, NAMING_POLICY_REVISION};
 use crate::domain::{CharacterId, WorldId};
 use crate::durability::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use crate::durability::db::{begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations};
-use crate::durability::item_transfer::{CurrentCharacterItemFence, character_item_fence_is_current, character_item_fence_without_root};
+use crate::durability::db::{
+    begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
+    lock_admission_relations,
+};
+use crate::durability::item_transfer::{
+    CurrentCharacterItemFence, character_item_fence_is_current, character_item_fence_without_root,
+};
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::foundation::{CommandId, CommandRef, RuntimeScopeRefV1};
 use sha2::{Digest, Sha256};
@@ -32,6 +37,13 @@ pub enum MailPostOutcome {
     Refused(MailPostRefusal),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MailPostReplay {
+    Posted,
+    Absent,
+    Conflicting,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub enum MailPostTarget {
     Reachable(u64),
@@ -39,6 +51,59 @@ pub enum MailPostTarget {
 }
 
 impl crate::durability::DurabilityRoot {
+    /// Read the original post receipt, or prove its absence, under current sender authority.
+    /// `None` means the fence could not authorize a decision about the receipt.
+    pub async fn read_admitted_mail_post_receipt(
+        &self,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        item: [u8; 16],
+        mailbox: u64,
+    ) -> Result<Option<MailPostReplay>, DurabilityError> {
+        if !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. }) {
+            return Ok(None);
+        }
+        if command.game_session_id() != fence.game_session_id || mailbox == 0 {
+            return Ok(None);
+        }
+        let record = recovery
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &record).await?;
+                    // The posting owner takes the same relation locks before any reads or writes.
+                    lock_admission_relations(&mut tx).await?;
+                    if crate::durability::character_progression::observe_item_only_fence(
+                        &mut tx, &fence, &node,
+                    )
+                    .await?
+                    .is_err()
+                    {
+                        return Ok(None);
+                    }
+                    let replay =
+                        match read_post_intent(&mut tx, command, fence.character_id).await? {
+                            Some((root, placement))
+                                if replay_intent_matches(&root, &placement, &item, mailbox) =>
+                            {
+                                MailPostReplay::Posted
+                            }
+                            Some(_) => MailPostReplay::Conflicting,
+                            None => MailPostReplay::Absent,
+                        };
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Some(replay))
+                })
+            })
+            .await
+    }
+
     /// Production MAIL owner. It qualifies the current session, derives the address and
     /// stamp from durable item state, resolves the same-World recipient, and commits the
     /// existing MAIL transaction. No client-supplied identity or Content key is trusted.
@@ -94,9 +159,8 @@ impl crate::durability::DurabilityRoot {
             }
             // A posted root is stamped and in the recipient's Inbox, so its address and stamp
             // cannot be derived again: the immutable receipt answers the replay first.
-            if let Some((root, mailbox)) = sqlx::query_as::<_, (Vec<u8>, Vec<u8>)>("SELECT uuid_send(root_item_instance_id), mailbox_placement_key FROM game_mail_operations WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric AND sender_character_id=encode($3,'hex')::uuid")
-                .bind(fence.game_session_id.as_bytes().as_slice()).bind(command_id.to_string()).bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await? {
-                if !character_item_fence_is_current(&mut tx, &node, &fence, command, fence.character_id, *world_id.as_bytes(), *channel_id.as_bytes()).await? {
+            if let Some((root, mailbox)) = read_post_intent(&mut tx, command, fence.character_id).await? {
+                if crate::durability::character_progression::observe_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
                     return Ok(MailPostOutcome::Refused(invalid_fence));
                 }
                 return Ok(if replay_intent_matches(&root, &mailbox, &item, mailbox_placement_key) { MailPostOutcome::AlreadyPosted } else { MailPostOutcome::Refused(MailPostRefusal::ReplayConflict) });
@@ -365,7 +429,29 @@ pub async fn lock_mail_recipient_root(
 )]
 pub mod tests;
 
-fn replay_intent_matches(root: &[u8], mailbox: &[u8], item: &[u8; 16], requested_mailbox: u64) -> bool {
+async fn read_post_intent(
+    tx: &mut Transaction<'_, Postgres>,
+    command: CommandRef,
+    sender: CharacterId,
+) -> Result<Option<(Vec<u8>, Vec<u8>)>, DurabilityError> {
+    Ok(sqlx::query_as(
+        "SELECT uuid_send(root_item_instance_id), mailbox_placement_key FROM game_mail_operations \
+         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric \
+           AND sender_character_id=encode($3,'hex')::uuid",
+    )
+    .bind(command.game_session_id().as_bytes().as_slice())
+    .bind(command.command_id().get().to_string())
+    .bind(sender.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
+fn replay_intent_matches(
+    root: &[u8],
+    mailbox: &[u8],
+    item: &[u8; 16],
+    requested_mailbox: u64,
+) -> bool {
     root == item && mailbox == requested_mailbox.to_be_bytes()
 }
 

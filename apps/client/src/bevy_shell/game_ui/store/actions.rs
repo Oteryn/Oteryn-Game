@@ -42,7 +42,7 @@ pub(super) fn perform(
     owner: &HostOwner,
     state: &mut State,
     action: Action,
-    values: [String; 4],
+    values: [String; 5],
 ) -> bool {
     if owner.modal_active()
         || state.key != Some(action.key)
@@ -53,6 +53,13 @@ pub(super) fn perform(
     let Some(play) = &owner.play else {
         return false;
     };
+    if let Kind::Page(step) = action.kind {
+        return state.confirmation.is_none()
+            && state
+                .seen
+                .as_ref()
+                .is_some_and(|displayed| play.link.store_browse_page(&displayed.store, step));
+    }
     let current = Snapshot::read(&play.link);
     if !current.store.open || state.seen.as_ref() != Some(&current) {
         return false;
@@ -78,14 +85,14 @@ pub(super) fn perform(
     let success = match action.kind {
         Kind::CoinCheckout => link.open_coin_checkout(),
         Kind::Buy => {
-            if !buy_enabled(panel) {
+            if !buy_enabled(panel, &state.fields[4]) {
                 return false;
             }
             let Some(quote) = store::confirmation_quote(panel) else {
                 return false;
             };
             if !owner.settings.preferences.confirm_store_purchase {
-                let [name, sex, identity, _] = &state.fields;
+                let [name, sex, identity, _, _] = &state.fields;
                 return link.store_confirm_purchase(&quote, name, sex, identity);
             }
             state.confirmation = Some(Confirmation {
@@ -98,10 +105,12 @@ pub(super) fn perform(
             let Some(confirmation) = state.confirmation.take() else {
                 return false;
             };
-            if !buy_enabled(panel) || panel.catalogue.as_ref() != Some(&confirmation.quote) {
+            if !buy_enabled(panel, &confirmation.fields[4])
+                || panel.catalogue.as_ref() != Some(&confirmation.quote)
+            {
                 return false;
             }
-            let [name, sex, identity, _] = &confirmation.fields;
+            let [name, sex, identity, _, _] = &confirmation.fields;
             link.store_confirm_purchase(&confirmation.quote, name, sex, identity)
         }
         Kind::Category(index) => {
@@ -114,20 +123,38 @@ pub(super) fn perform(
                 return false;
             };
             state.fields[3] = panel.browser.search.clone();
-            link.store_browse(&category.key, &panel.browser.search, panel.browser.sort, 0);
+            if panel.home_supported && category.key == "featured" {
+                state.fields[3].clear();
+                link.store_home()
+            } else {
+                link.store_browse(&category.key, &panel.browser.search, panel.browser.sort, 0);
+                true
+            }
+        }
+        Kind::Product(index) => {
+            if index != panel.browser.selected {
+                state.fields[4].clear();
+            }
+            link.store_select_product(index)
+        }
+        Kind::Home => {
+            state.page = Page::Products;
+            state.fields = Default::default();
+            link.store_home()
+        }
+        Kind::NameChange => {
+            state.page = Page::NameChange;
             true
         }
-        Kind::Product(index) => link.store_select_product(index),
+        Kind::ValidateName => {
+            (state.page == Page::NameChange || store::is_name_change(panel))
+                && link.store_validate_name(&state.fields[4])
+        }
         Kind::Products => {
             state.page = Page::Products;
             state.fields = Default::default();
             state.fields[3] = panel.browser.search.clone();
-            link.store_browse(
-                &panel.browser.category,
-                &panel.browser.search,
-                panel.browser.sort,
-                0,
-            );
+            link.store_refresh_products();
             true
         }
         Kind::RetryPurchase => link.store_retry_purchase_bound(panel),
@@ -139,18 +166,14 @@ pub(super) fn perform(
                 Kind::Sort(sort) => sort,
                 _ => panel.browser.sort,
             };
-            link.store_browse(&panel.browser.category, &state.fields[3], sort, 0);
+            if panel.browser.recent {
+                link.store_browse_recent(&state.fields[3], sort, 0);
+            } else {
+                link.store_browse(&panel.browser.category, &state.fields[3], sort, 0);
+            }
             true
         }
-        Kind::Page(step) => {
-            link.store_browse(
-                &panel.browser.category,
-                &panel.browser.search,
-                panel.browser.sort,
-                step,
-            );
-            true
-        }
+        Kind::Page(_) => return false,
         Kind::Gift | Kind::Transfer => {
             state.page = if action.kind == Kind::Gift {
                 Page::Gift
@@ -162,6 +185,7 @@ pub(super) fn perform(
                 panel.gift_fields[1].clone(),
                 String::new(),
                 panel.browser.search.clone(),
+                String::new(),
             ];
             link.store_gift_open();
             true
@@ -171,18 +195,23 @@ pub(super) fn perform(
         }
         Kind::History(next) => {
             state.page = Page::History;
-            link.purchase_history(next)
+            if next {
+                link.purchase_history(true)
+            } else {
+                link.store_select_history()
+            }
         }
         Kind::Ledger(next) => {
             state.page = Page::Ledger;
             link.coin_history(next)
         }
         Kind::TokenPayment => link.store_payment(
-            !panel
-                .catalogue
-                .as_ref()
-                .and_then(|p| p.offers.first())
-                .is_some_and(|o| o.currency == "COSMETIC_TOKEN"),
+            panel.cosmetic_tokens.is_none()
+                || !panel
+                    .catalogue
+                    .as_ref()
+                    .and_then(|p| p.offers.first())
+                    .is_some_and(|o| o.currency == "COSMETIC_TOKEN"),
         ),
         Kind::Close | Kind::Cancel => return false,
     };

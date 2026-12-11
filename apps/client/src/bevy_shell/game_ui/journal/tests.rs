@@ -16,6 +16,7 @@ type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 pub(super) fn quest_state() -> QuestState {
     QuestState {
         selected: true,
+        mission_tracking: false,
         revision: Some(1),
         log: QuestLog {
             view: Some(QuestLogView::Line(QuestLine {
@@ -170,7 +171,7 @@ fn spell_list_filters() -> Result {
     let (mut host, mut commands, outbox) = host()?;
     outbox.bevy_journal_spellbook_select();
     open_spells(&mut host);
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("spellbook query missing".into());
     };
     assert_eq!(command.capability, 449);
@@ -195,6 +196,8 @@ fn spell_list_filters() -> Result {
                 available: true,
                 cooldown_groups: vec![2],
                 rune_item: None,
+                needs_direction: None,
+                target_or_direction: None,
             },
             vocations: 1 << 9,
             premium: true,
@@ -224,7 +227,7 @@ fn spell_list_filters() -> Result {
         },
         &values
     ));
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("filtered query missing".into());
     };
     let query = SpellQuery::decode(&command.payload).ok_or("query")?;
@@ -265,7 +268,7 @@ fn spell_list_filters() -> Result {
             Action { key, kind },
             &values
         ));
-        let PlayCommand::Feature(command) = commands.try_recv()? else {
+        let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
             return Err("filter query missing".into());
         };
         let query = SpellQuery::decode(&command.payload).ok_or("filter query")?;
@@ -349,6 +352,7 @@ fn journal_paging_bounds_large_confirmed_quest_lists_without_sending_commands() 
     let mut state = State {
         key: Some(key),
         quest_page: 31,
+        displayed_quest_page: Some((31, 32)),
         ..default()
     };
     assert!(actions::perform(
@@ -391,6 +395,8 @@ fn journal_fallback_selection_rechecks_the_core_filtered_catalogue() -> Result {
         available: true,
         cooldown_groups: vec![2],
         rune_item: None,
+        needs_direction: None,
+        target_or_direction: None,
     };
     let second = oteryn_session::spell_catalog::SpellCatalogEntry {
         cast_index: 20,
@@ -763,7 +769,7 @@ fn spell_list_cast_sends_intent() -> Result {
     let (mut host, mut commands, outbox) = host()?;
     outbox.bevy_journal_spellbook_select();
     open_spells(&mut host);
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("spellbook query missing".into());
     };
     assert_eq!(command.capability, 449);
@@ -788,6 +794,8 @@ fn spell_list_cast_sends_intent() -> Result {
                 available: true,
                 cooldown_groups: vec![2],
                 rune_item: None,
+                needs_direction: None,
+                target_or_direction: None,
             },
             vocations: 1 << 9,
             premium: true,
@@ -817,7 +825,7 @@ fn spell_list_cast_sends_intent() -> Result {
         },
         &values
     ));
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("filtered query missing".into());
     };
     let query = SpellQuery::decode(&command.payload).ok_or("query")?;
@@ -879,7 +887,7 @@ fn spell_detail_fields() -> Result {
     let (mut host, mut commands, outbox) = host()?;
     outbox.bevy_journal_spellbook_select();
     open_spells(&mut host);
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("spellbook query missing".into());
     };
     assert_eq!(command.capability, 449);
@@ -904,6 +912,8 @@ fn spell_detail_fields() -> Result {
                 available: true,
                 cooldown_groups: vec![2],
                 rune_item: None,
+                needs_direction: None,
+                target_or_direction: None,
             },
             vocations: 1 << 9,
             premium: true,
@@ -933,7 +943,7 @@ fn spell_detail_fields() -> Result {
         },
         &values
     ));
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else {
         return Err("filtered query missing".into());
     };
     let query = SpellQuery::decode(&command.payload).ok_or("query")?;
@@ -978,3 +988,4 @@ fn spell_detail_fields() -> Result {
 }
 
 mod parity;
+mod spell_aim;

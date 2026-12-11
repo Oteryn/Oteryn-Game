@@ -116,7 +116,7 @@ pub(super) async fn skin(
             let fresh =
                 *sqlx::types::Uuid::parse_str(outputs[0]["item"].as_str().ok_or("yield UUID")?)?
                     .as_bytes();
-            let permit = owner.spell_lane_permit().await.ok_or("M41 merge lane")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("M41 merge lane")?;
             let merged = owner
                 .root
                 .commit_item_loop_move(

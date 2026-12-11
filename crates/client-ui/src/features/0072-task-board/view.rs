@@ -40,6 +40,23 @@ pub fn rarity_name(grade: u8) -> &'static str {
     }
 }
 
+/// The selected task or displayed offers determine the visible Elite state.
+/// Mixed offers return `None`; an empty board shows the next-roll preference.
+#[must_use]
+pub fn displayed_bounty_elite(bounty: &task_board::full::Bounty) -> Option<bool> {
+    if let Some(active) = &bounty.active {
+        return Some(active.elite);
+    }
+    let Some(first) = bounty.offers.first() else {
+        return Some(bounty.elite);
+    };
+    bounty
+        .offers
+        .iter()
+        .all(|offer| offer.elite == first.elite)
+        .then_some(first.elite)
+}
+
 fn bounty_header_text(bounty: &task_board::full::Bounty) -> String {
     let mut text = format!(
         "Bounty: state {}, Task Difficulty: {}\n",
@@ -63,14 +80,16 @@ fn bounty_header_text(bounty: &task_board::full::Bounty) -> String {
         }
     );
     text.push_str(
-        "Tasks can be re-rolled using Reroll Tokens. One token can be claimed for free each day from the Daily Reward Wall. You can store up to 10 Reroll Tokens at a time.\n",
+        "Tasks can be re-rolled using Reroll Tokens. One token can be claimed for free each day from the Bounty Task Board. You can store up to 10 Reroll Tokens at a time.\n",
     );
     text.push_str(
-        "Elite: monsters deal 100% more damage to you and take 50% less damage from you. Completing an Elite task gives 100% more XP and additional dust based on difficulty. Dust is only awarded to Premium accounts. Difficulty and Elite changes only apply to your next task.\n",
+        "Elite: monsters deal 75% more damage to you and take 25% less damage from you. Completing an Elite task gives 100% more XP and additional dust based on difficulty. Dust is only awarded to Premium accounts. Difficulty changes apply to your next roll. You can toggle Elite on the displayed offers before selecting a task.\n",
     );
-    if bounty.elite || bounty.active.as_ref().is_some_and(|task| task.elite) {
-        text.push_str("Elite tasks are active.\n");
-    }
+    text.push_str(match displayed_bounty_elite(bounty) {
+        Some(true) => "Elite: On\n",
+        Some(false) => "Elite: Off\n",
+        None => "Elite: Mixed offers\n",
+    });
     text.push_str(
         "Each time a creature is offered and not selected, its chance to appear as a Silver (up to 75%), Gold (up to 20%) or Platinum (up to 5%) task grows. A creature must be rerolled at least once before it can appear as Platinum.\n",
     );
@@ -278,6 +297,7 @@ mod tests {
                 current: 0,
                 rerolls,
                 daily_reroll_at: 0,
+                daily_bounty_claimed_for_committed_reset: false,
                 offers: vec![task_board::full::BountyOffer {
                     elite,
                     dust: 560,
@@ -310,12 +330,11 @@ mod tests {
     fn elite_text_rarity_and_reroll_token_cap_are_shown_without_daily_claim() {
         let text = panel_text(&reply(0, 10, true, 3), None);
         assert!(
-            text.contains(
-                "monsters deal 100% more damage to you and take 50% less damage from you"
-            )
+            text.contains("monsters deal 75% more damage to you and take 25% less damage from you")
         );
         assert!(text.contains("100% more XP and additional dust"));
         assert!(text.contains("Dust is only awarded to Premium accounts"));
+        assert!(text.contains("toggle Elite on the displayed offers before selecting a task"));
         assert!(text.contains("Silver (up to 75%), Gold (up to 20%) or Platinum (up to 5%)"));
         assert!(text.contains("grade Platinum"));
         assert!(text.contains("Bounty Reroll Token: 10 / 10 (maximum)"));
@@ -324,6 +343,28 @@ mod tests {
         assert!(!text.contains("each reroll costs"));
         assert!(panel_text(&reply(0, 3, false, 1), None).contains("Bounty Reroll Token: 3 / 10\n"));
         assert!(panel_text(&reply(0, 3, false, 1), None).contains("grade Silver"));
+    }
+    #[test]
+    fn elite_status_uses_saved_offers_and_prefers_the_selected_bounty() {
+        let mut saved = reply(0, 3, false, 1);
+        saved.bounty.offers[0].elite = true;
+        assert!(panel_text(&saved, None).contains("Elite: On"));
+
+        saved.bounty.elite = true;
+        saved.bounty.offers[0].elite = false;
+        assert!(panel_text(&saved, None).contains("Elite: Off"));
+
+        let mut elite_offer = saved.bounty.offers[0].clone();
+        elite_offer.elite = true;
+        saved.bounty.offers.push(elite_offer);
+        assert!(panel_text(&saved, None).contains("Elite: Mixed offers"));
+
+        saved.bounty.active = Some(saved.bounty.offers[0].clone());
+        assert!(panel_text(&saved, None).contains("Elite: Off"));
+
+        saved.bounty.active = None;
+        saved.bounty.offers.clear();
+        assert!(panel_text(&saved, None).contains("Elite: On"));
     }
     #[test]
     fn shop_cards_name_rewards_and_show_affordability_and_ownership() {

@@ -1,0 +1,83 @@
+{
+  "schema": 1,
+  "quests": [
+    {
+      "quest": "oteryn:quest.swamp_fever_world_change",
+      "recipe_sha256": "540e3ff0b3629aa6d8c08d2ba89d30fce395db0a81076ba60e6b998878823607",
+      "sources": [
+        "content/quests/definitions/quests-00200-00299.json#/records/12/definition/oteryn_recipe/payload/recipe",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ottokar.lua:61-78:sha256:fe8c4a6740a75448c3af035f27c3b2783b9fe91ecad7ba4d255544003370a951"
+      ],
+      "occurrence": {
+        "kind": "server_save",
+        "world_change": "server_save",
+        "restart": {
+          "key": "oteryn:quest-transition/save-event-restart/swamp_fever_world_change",
+          "quest": "oteryn:quest.swamp_fever_world_change",
+          "npc": "oteryn:npc.ottokar",
+          "keywords": [
+            "swamp fever"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/swamp-fever/medicine-pouches",
+              "minimum": 0,
+              "maximum": 1,
+              "set": 0
+            }
+          ],
+          "take": [],
+          "give": null,
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Bring me five medicine pouches."
+          ],
+          "sources": [
+            "content/quests/definitions/quests-00200-00299.json#/records/12/definition/oteryn_recipe/payload/recipe",
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ottokar.lua:61-78:sha256:fe8c4a6740a75448c3af035f27c3b2783b9fe91ecad7ba4d255544003370a951"
+          ]
+        }
+      },
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/swamp-fever/medicine-pouches",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        }
+      ],
+      "stages": [
+        {
+          "key": "s2",
+          "completes": false,
+          "trigger": {
+            "kind": "collect",
+            "collection": {
+              "key": "oteryn:quest-collection/swamp-fever/medicine-pouches",
+              "items": [
+                {
+                  "item": "oteryn:item.tibia.i12517",
+                  "count": 5
+                }
+              ],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/swamp-fever/medicine-pouches",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "sources": [
+                "content/quests/definitions/quests-00200-00299.json#/records/12/definition/oteryn_recipe/payload/recipe"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -29,7 +29,10 @@ use super::character_authority::{
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
-use super::fresh_admission::{CurrentCapabilityCheck, FreshAdmissionStore, OwnerRevalidation};
+use super::fresh_admission::{
+    CurrentCapabilityCheck, FreshAdmissionCheck, FreshAdmissionDecision, FreshAdmissionStore,
+    FreshReconciliation, OwnerRevalidation,
+};
 use super::native_admission_source::fence_custody;
 use super::runtime_scope_assignment::{
     AssignmentState, NodeIncarnationProof, channel_scope, load_assignment,
@@ -310,6 +313,60 @@ impl AdmissionAuthorityOwningPublisherV1 for Resolved {
     }
 }
 
+/// Rebind an offline Character after the service locks its portfolio and root.
+pub(super) async fn rebind_offline_world(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    account: &str,
+    character: &str,
+    worlds: (&str, &str),
+    now: i64,
+) -> Result<()> {
+    use super::character_authority::uuid_text;
+    let character = CharacterId::decode(&uuid_text(character)?)
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let (from, to) = worlds;
+    let from = WorldId::decode(&uuid_text(from)?).map_err(|_| DurabilityError::InvalidStoredState)?;
+    let to = WorldId::decode(&uuid_text(to)?).map_err(|_| DurabilityError::InvalidStoredState)?;
+    let key = AdmissionAuthorityGuardKeyV1::Character(character);
+    let store = AdmissionGuardStore::from_root(root.clone());
+    let Some(old) = store.load_locked(tx, &key).await? else {
+        // An uninitialized guard will bootstrap from the new root at admission.
+        return Ok(());
+    };
+    let AdmissionAuthorityGuardStateV1::Character {
+        account_id, world_id, eligible, lease_generation, holder: None,
+    } = &old.state else {
+        return Err(DurabilityError::Unavailable);
+    };
+    if account_id != account || *world_id != from {
+        return Err(DurabilityError::Unavailable);
+    }
+    let (precondition, publication_revision) = successor_precondition(Some(&old))?;
+    let change = AdmissionAuthorityPublicationChangeV1 {
+        key,
+        precondition,
+        publication_revision,
+        source: composition_source(old.source.purpose, Some(&old), "world-transfer", now)?,
+        state: AdmissionAuthorityGuardStateV1::Character {
+            account_id: account.to_owned(),
+            world_id: to,
+            eligible: *eligible,
+            lease_generation: next_revision(*lease_generation)?,
+            holder: None,
+        },
+    };
+    let prepared = AdmissionAuthorityPublicationV1::prepare(
+        &Resolved(vec![change]), now.max(old.source.source_observed_at),
+    ).map_err(|_| DurabilityError::Unavailable)?;
+    let current = [Some(old)];
+    if !store.successor_history_available(tx, prepared.changes(), &current).await? {
+        return Err(DurabilityError::Unavailable);
+    }
+    let encoded = encode_guard(&prepared.changes()[0], MAX_ADMISSION_GUARD_BYTES)?;
+    store.persist_locked(tx, prepared.changes(), &current, &[encoded]).await
+}
+
 /// HOUSE-TRANSFER-1: move the existing composition-owned claims after the
 /// transfer's source/destination fences have been proven in this transaction.
 /// This preserves the publisher, CAS, encoded mirrors and immutable history.
@@ -582,7 +639,7 @@ impl DurabilityRoot {
                             });
                             current.push(None);
                         }
-                        // Character ownership/world are immutable in this slice.
+                        // Ownership services must reconcile the guard before admission.
                         Some(AdmissionAuthorityGuardStateV1::Character {
                             account_id,
                             world_id,
@@ -712,6 +769,53 @@ impl DurabilityRoot {
         request: &FreshAdmissionCommitRequestV1,
         capabilities: CurrentCapabilityCheck,
     ) -> Result<FreshAdmissionDurableOutcomeV1> {
+        self.commit_composed_fresh_admission_checked(
+            character, holder, composition, request, capabilities.into(),
+        )
+        .await
+    }
+
+    /// Commit with a locked admission predicate that can return a specific refusal.
+    pub async fn commit_composed_fresh_admission_checked(
+        &self,
+        character: &ReconciledCharacterAuthority<'_, '_>,
+        holder: &NodeIncarnationProof,
+        composition: &FreshAdmissionComposition,
+        request: &FreshAdmissionCommitRequestV1,
+        check: FreshAdmissionCheck,
+    ) -> Result<FreshAdmissionDurableOutcomeV1> {
+        let revalidate =
+            self.fresh_admission_revalidation(character, holder, composition, request, check)?;
+        FreshAdmissionStore::from_root(self.clone())
+            .commit_revalidated(request, Some(revalidate))
+            .await
+    }
+
+    /// Resolve an ambiguous fresh admission using the same owner checks as the commit.
+    /// An exact receipt remains historical evidence even when the current owners changed.
+    pub async fn reconcile_composed_fresh_admission(
+        &self,
+        character: &ReconciledCharacterAuthority<'_, '_>,
+        holder: &NodeIncarnationProof,
+        composition: &FreshAdmissionComposition,
+        request: &FreshAdmissionCommitRequestV1,
+        check: FreshAdmissionCheck,
+    ) -> Result<FreshReconciliation> {
+        let revalidate =
+            self.fresh_admission_revalidation(character, holder, composition, request, check)?;
+        FreshAdmissionStore::from_root(self.clone())
+            .reconcile_revalidated(request.operation(), Some(revalidate))
+            .await
+    }
+
+    fn fresh_admission_revalidation(
+        &self,
+        character: &ReconciledCharacterAuthority<'_, '_>,
+        holder: &NodeIncarnationProof,
+        composition: &FreshAdmissionComposition,
+        request: &FreshAdmissionCommitRequestV1,
+        check: FreshAdmissionCheck,
+    ) -> Result<OwnerRevalidation<FreshAdmissionDecision>> {
         let recovery = character
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -722,10 +826,10 @@ impl DurabilityRoot {
         let bound = expected.binds(request);
         let store = AdmissionGuardStore::from_root(self.clone());
         let capability_store = FreshAdmissionStore::from_root(self.clone());
-        let revalidate: OwnerRevalidation = Box::new(move |tx| {
+        Ok(Box::new(move |tx| {
             Box::pin(async move {
                 if !bound {
-                    return Ok(false);
+                    return Ok(FreshAdmissionDecision::StaleAuthority);
                 }
                 match resolve_current(tx, &store, &recovery, &holder, expected.subject.clone())
                     .await
@@ -735,25 +839,20 @@ impl DurabilityRoot {
                         // assignment and runtime owners, never copied from `expected`.
                         let facts = &current.current.facts;
                         if current != expected {
-                            return Ok(false);
+                            return Ok(FreshAdmissionDecision::StaleAuthority);
                         }
-                        capability_store
-                            .check_current_runtime_capabilities(
-                                tx,
-                                RuntimeScopeRefV1::channel(facts.world_id, facts.channel_id),
-                                facts.scope_ownership_generation,
-                                &capabilities,
-                            )
-                            .await
+                        let scope = RuntimeScopeRefV1::channel(facts.world_id, facts.channel_id);
+                        let generation = facts.scope_ownership_generation;
+                        let Some(policy) = capability_store.current_runtime_policy(tx, scope, generation).await? else {
+                            return Ok(FreshAdmissionDecision::StaleAuthority);
+                        };
+                        Ok(check.decide(scope, generation, &policy))
                     }
-                    Err(DurabilityError::Unavailable) => Ok(false),
+                    Err(DurabilityError::Unavailable) => Ok(FreshAdmissionDecision::StaleAuthority),
                     Err(error) => Err(error),
                 }
             })
-        });
-        FreshAdmissionStore::from_root(self.clone())
-            .commit_revalidated(request, Some(revalidate))
-            .await
+        }))
     }
 }
 

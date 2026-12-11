@@ -91,7 +91,7 @@ async fn probe_atomic_refusals(
         .ok_or("native")?;
     let source: Vec<u8> = sqlx::query_scalar("SELECT uuid_send(i.item_instance_id) FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.definition_production_key='oteryn:item.tibia.i3228' LIMIT 1")
         .bind(fence.character_id.as_bytes().as_slice()).bind(owner.world_id.as_bytes().as_slice()).fetch_one(&harness.pool).await?;
-    let permit = owner.spell_lane_permit().await.ok_or("assembly permit")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("assembly permit")?;
     let frame = {
         owner
             .runtime
@@ -695,7 +695,7 @@ async fn expiry_exercise(
         pickup_cell: None,
         destination: LoopDestination::Ground(ground.clone()),
     };
-    let permit = owner.spell_lane_permit().await.ok_or("expiry lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("expiry lane")?;
     let mut first = None;
     for cycle in 0..if future { 1 } else { 2 } {
         let base = 1 + cycle * 10;

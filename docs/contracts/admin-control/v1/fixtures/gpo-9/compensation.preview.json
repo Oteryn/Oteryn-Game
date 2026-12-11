@@ -1,0 +1,27 @@
+{
+  "definition_key": "oteryn:item.tibia.i3031",
+  "definition_revision": "tibia-i3031-r1",
+  "inventory_revision": "267ebe407acc84979cecddc9036c2f82593e2635efe30f5d14f331233d11c5a6",
+  "loss_id": "35020304-0506-7008-800a-0b0c0d0e0f35",
+  "loss_revision": "1",
+  "preview": {
+    "digest": "hEhQ9BSgnwLYTvIT2pOAiy5gEzIVZWXtLhV_mtJWruI",
+    "effects": [
+      {
+        "after_revision": null,
+        "aggregate": "character_inbox",
+        "before_revision": "267ebe407acc84979cecddc9036c2f82593e2635efe30f5d14f331233d11c5a6",
+        "id": "29020304-0506-7008-800a-0b0c0d0e0f29"
+      },
+      {
+        "after_revision": "2",
+        "aggregate": "item_loss_allowance",
+        "before_revision": "1",
+        "id": "35020304-0506-7008-800a-0b0c0d0e0f35"
+      }
+    ]
+  },
+  "provenance_ref": "33020304-0506-7008-800a-0b0c0d0e0f33",
+  "quantity": 20,
+  "remaining_quantity": 55
+}

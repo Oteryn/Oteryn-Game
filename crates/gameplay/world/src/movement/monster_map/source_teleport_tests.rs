@@ -75,6 +75,8 @@ pub(super) fn fixture() -> Result<
         Some(Tile {
             ground_clear: false,
             admits: false,
+            admits_after_item_push: false,
+            block_path: false,
             solid: true,
             source_spawn_admits: false,
             projectile: true,

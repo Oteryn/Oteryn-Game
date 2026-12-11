@@ -54,6 +54,13 @@ impl DurabilityRoot {
             let mut tx=begin_type2_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             lock_admission_relations(&mut tx).await?;
+            if let Some(reply) = arena::replay(&mut tx, gameplay, request.command, &payload).await? {
+                if super::super::character_progression::observe_gameplay_fence(&mut tx, &gameplay, &node).await?.is_err() {
+                    return Ok(Err(RewardClaimMintError::AuthorityRejected));
+                }
+                super::super::db::commit_semantic_read(tx.into_inner(), deadline).await?;
+                return Ok(Ok(reply));
+            }
             lock_cause(&mut tx,request.command).await?;
             if super::super::character_progression::assert_gameplay_fence(&mut tx,&gameplay,&node).await?.is_err() {return Ok(Err(RewardClaimMintError::AuthorityRejected));}
             if let Some(reply)=arena::replay(&mut tx,gameplay,request.command,&payload).await? {tx.commit(deadline).await?;return Ok(Ok(reply));}

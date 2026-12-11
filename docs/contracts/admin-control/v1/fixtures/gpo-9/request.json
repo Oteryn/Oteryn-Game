@@ -1,0 +1,49 @@
+{
+  "actor": {
+    "admin_id": "gm-894",
+    "ip_hash": "case-network-hash",
+    "mfa_at": "2026-11-28T11:58:00Z",
+    "permission": "game.player.item.confiscate",
+    "roles": [
+      "senior_gm"
+    ],
+    "session_ref": "staff-session-214",
+    "step_up_at": "2026-11-28T11:59:00Z"
+  },
+  "admin_operation_id": "1b020304-0506-7008-800a-0b0c0d0e0f1b",
+  "approvals": [],
+  "contract": "oteryn.admin-control.v1",
+  "dry_run": true,
+  "expires_at": "2026-11-28T12:01:00Z",
+  "issued_at": "2026-11-28T12:00:00Z",
+  "kind": "command",
+  "nonce": "AAECAwQFBgcICQoLDA0ODw",
+  "operation": "character.item.confiscate",
+  "operation_version": 1,
+  "params": {
+    "custody_location": "character_backpack",
+    "definition_revision": "tibia-i3031-r1",
+    "expected_custody_revision": "2",
+    "expected_inventory_revision": "5smTtJ1PQEkVN0LK7ZmjAaPKwSZL1QYo8-Jg1zr7ghM",
+    "item_definition_key": "oteryn:item.tibia.i3031",
+    "item_instance_id": "14020304-0506-7008-800a-0b0c0d0e0f14",
+    "line_id": "19020304-0506-7008-800a-0b0c0d0e0f19",
+    "provenance_ref": "17020304-0506-7008-800a-0b0c0d0e0f17",
+    "quantity": 100
+  },
+  "reason": {
+    "code": "CUSTODY_CORRECTION",
+    "text": "Recover the excess stack documented in the case.",
+    "ticket_ref": "GM-4827"
+  },
+  "request_id": "1a020304-0506-7008-800a-0b0c0d0e0f1a",
+  "risk_class": "R4",
+  "signature": "jjHkY9o54P29q-NtKI1D8dVOoi0XFJrn7m4lAqSU8zI5VS4YQSgapbsFRwM43gC7ro_tu95AQmtD9GRgobhBCg",
+  "signer_key_id": "gpo-9-fixture",
+  "target": {
+    "account_ref": "28020304-0506-7008-800a-0b0c0d0e0f28",
+    "character_id": "29020304-0506-7008-800a-0b0c0d0e0f29",
+    "node_id": null,
+    "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+  }
+}

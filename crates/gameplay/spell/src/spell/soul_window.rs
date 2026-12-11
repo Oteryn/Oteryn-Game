@@ -45,26 +45,44 @@ impl PlayerSpellState {
     /// maximum soul neither opens nor replaces one: a running window keeps its end and cadence,
     /// as Canary's `onGainExperience` adds `CONDITION_SOUL` only below `getMaxSoul()`.
     pub fn change_soul_window(&mut self, change: SoulWindowChange, now_us: u64) {
-        self.soul_window = match change {
-            SoulWindowChange::Close => None,
-            SoulWindowChange::Open { .. } if self.health == 0 => None,
-            SoulWindowChange::Open { .. } if self.soul >= self.facts.max_soul => self.soul_window,
+        match change {
+            SoulWindowChange::Close => self.soul_window = None,
             SoulWindowChange::Open { seconds, promoted } => {
-                let ends_at_us = now_us.saturating_add(u64::from(seconds) * MICROS_PER_SECOND);
-                let (next_gain_us, held) = match self.soul_window {
-                    Some(window) if window.ends_at_us >= now_us => {
-                        (window.next_gain_us, window.held)
-                    }
-                    _ => (now_us.saturating_add(self.soul_gain_us(promoted)), false),
-                };
-                Some(SoulWindow {
-                    ends_at_us,
-                    next_gain_us,
-                    promoted,
-                    held,
-                })
+                self.resolve_soul_window_open(seconds, Some(promoted), now_us);
             }
+        }
+    }
+
+    /// Applies an open hook when it can be settled. False leaves it pending
+    /// until the caller can observe promotion.
+    pub fn resolve_soul_window_open(
+        &mut self,
+        seconds: u32,
+        promoted: Option<bool>,
+        now_us: u64,
+    ) -> bool {
+        if self.health == 0 {
+            self.soul_window = None;
+            return true;
+        }
+        if self.soul >= self.facts.max_soul {
+            return true;
+        }
+        let Some(promoted) = promoted else {
+            return false;
         };
+        let ends_at_us = now_us.saturating_add(u64::from(seconds) * MICROS_PER_SECOND);
+        let (next_gain_us, held) = match self.soul_window {
+            Some(window) if window.ends_at_us >= now_us => (window.next_gain_us, window.held),
+            _ => (now_us.saturating_add(self.soul_gain_us(promoted)), false),
+        };
+        self.soul_window = Some(SoulWindow {
+            ends_at_us,
+            next_gain_us,
+            promoted,
+            held,
+        });
+        true
     }
 
     fn gain_soul(&mut self) {
@@ -201,6 +219,20 @@ mod tests {
     }
 
     #[test]
+    fn idempotent_soul_open_replay_returns_the_recorded_window() {
+        let mut state = actor(10);
+        assert!(state.resolve_soul_window_open(240, Some(false), 5 * S));
+        let recorded = state.soul_window();
+        assert!(state.resolve_soul_window_open(240, Some(false), 5 * S));
+        assert_eq!(state.soul_window(), recorded);
+        assert_eq!(
+            cycle(&mut state, 125),
+            11,
+            "replay must not restart the cadence"
+        );
+    }
+
+    #[test]
     fn soul_stops_at_the_maximum_and_a_dead_actor_opens_nothing() {
         let mut full = actor(100);
         full.change_soul_window(open(false), 0);
@@ -210,6 +242,100 @@ mod tests {
         dead.health = 0;
         dead.change_soul_window(open(false), 0);
         assert_eq!(dead.soul_window(), None);
+    }
+
+    #[test]
+    fn a_full_soul_kill_with_busy_promotion_grants_nothing_after_conjure() {
+        use super::super::cast::prepare_conjure_owner_cast_with_caster;
+        use super::super::{CasterPremium, CasterState, OperationalCastFacts};
+        use crate::content::native_gameplay::NativeGameplayInput;
+
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../content/spells.manifest.json");
+        let input = NativeGameplayInput::from_manifest(&manifest).expect("spell manifest");
+        let catalog =
+            super::super::executable_catalog::compile(&input.catalog.bytes, &input.catalog.sha256)
+                .expect("spell catalog");
+        let spell = catalog
+            .entries
+            .iter()
+            .find(|entry| entry.header.name == "Arrow Call")
+            .expect("Arrow Call")
+            .definition
+            .as_ref()
+            .expect("conjure definition");
+        let mut state = actor(100);
+        state.facts.vocation = Vocation::Paladin;
+        let pending = !state.resolve_soul_window_open(240, None, 0);
+        let caster = CasterState {
+            vocation: state.facts.vocation,
+            level: state.facts.level,
+            magic_level: state.facts.magic_level,
+            mana: state.mana,
+            max_mana: state.facts.max_mana,
+            soul: state.soul,
+            premium: CasterPremium::NotCurrent,
+            learned: Default::default(),
+            attack_skill: 10,
+            attack_value: 7,
+            attack_factor: 1.0,
+            shielding_skill: 10,
+            melee_weapon: false,
+            shield_defense: None,
+            harmony_multiplier: super::super::harmony::HarmonyMultiplier::ONE,
+        };
+        let operational = OperationalCastFacts {
+            caster_position: super::super::chain::TilePosition {
+                x: 0,
+                y: 0,
+                floor: 0,
+            },
+            target_position: None,
+            target: None,
+            line_of_sight_clear: None,
+            direction_available: false,
+            wheel_unlocked: None,
+            in_protection_zone: false,
+            target_tile_solid: None,
+            target_tile_creature: None,
+        };
+        let paid = prepare_conjure_owner_cast_with_caster(
+            &state,
+            spell,
+            &operational,
+            SemanticTimeMicros::from_micros(S),
+            &caster,
+        )
+        .expect("conjure payment");
+        state = paid.next;
+        assert_eq!(state.soul, 99);
+        if pending {
+            assert!(state.resolve_soul_window_open(240, Some(false), 2 * S));
+        }
+        assert_eq!(
+            cycle(&mut state, 242),
+            99,
+            "the old kill cannot refill spent soul"
+        );
+    }
+
+    #[test]
+    fn a_dead_actors_kill_with_busy_promotion_grants_nothing_after_respawn() {
+        let mut state = actor(5);
+        state.change_soul_window(open(false), 0);
+        state.health = 0;
+        let pending = !state.resolve_soul_window_open(240, None, S);
+        state = state
+            .respawned(SemanticTimeMicros::from_micros(2 * S))
+            .expect("respawn");
+        if pending {
+            assert!(state.resolve_soul_window_open(240, Some(false), 2 * S));
+        }
+        assert_eq!(
+            cycle(&mut state, 242),
+            5,
+            "the old kill cannot grant soul after respawn"
+        );
     }
 
     /// SOUL-FULL-1: a kill at the maximum soul opens nothing and leaves a running window as

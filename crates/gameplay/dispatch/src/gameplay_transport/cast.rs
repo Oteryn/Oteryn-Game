@@ -126,60 +126,73 @@ macro_rules! composed_methods {
     };
 }
 pub(super) use composed_methods;
+
+enum CastFactsRefusal {
+    HolderUnavailable,
+    Gone,
+}
 impl ComposedFreshAdmission<'_, '_, '_> {
     async fn cast_facts(
         &self,
         admitted: connection::AdmittedSession,
-    ) -> Option<oteryn_gameplay_social::spectate::TargetFacts> {
-        // Canary livestream.cpp:486 keeps a live cast while refreshing its picture.
-        // NODEBOOT-1: a busy shared holder is not evidence that the caster is gone.
-        // All read/install callers use the same bounded gate before deciding Gone.
-        AdmissionRetryBudget::for_command(self.root)
-            .retry_unavailable(async || {
-                self.cast_facts_once(admitted)
-                    .await
-                    .ok_or(connection::AdmissionRefusal::Unavailable)
-            })
-            .await
-            .ok()
+    ) -> Result<oteryn_gameplay_social::spectate::TargetFacts, CastFactsRefusal> {
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        loop {
+            match self.cast_facts_once(admitted).await {
+                Err(CastFactsRefusal::HolderUnavailable)
+                    if budget.retries_unavailable(connection::AdmissionRefusal::Unavailable).await => {}
+                result => return result,
+            }
+        }
     }
+
     async fn cast_facts_once(
         &self,
         admitted: connection::AdmittedSession,
-    ) -> Option<oteryn_gameplay_social::spectate::TargetFacts> {
-        let actor = admitted.runtime_actor?;
+    ) -> Result<oteryn_gameplay_social::spectate::TargetFacts, CastFactsRefusal> {
+        use CastFactsRefusal::{Gone, HolderUnavailable};
+
+        let actor = admitted.runtime_actor.ok_or(Gone)?;
         let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
             .current_session_at(admitted.game_session_id)
             .await
-            .ok()?;
-        let fence = admitted.item_fence?;
+            .map_err(|error| {
+                if error.is_holder_unavailable() {
+                    HolderUnavailable
+                } else {
+                    Gone
+                }
+            })?;
+        let fence = admitted.item_fence.ok_or(Gone)?;
         if item_fence_of(current) != Some(fence)
-            || current.current_transport() != Some(admitted.controller?.transport)
+            || current.current_transport() != Some(admitted.controller.ok_or(Gone)?.transport)
             || current.session_state() != GameSessionState::Active
         {
-            return None;
+            return Err(Gone);
         }
         let (_, vitals) = self
             .observe_actor_vitals(actor, admitted.game_session_id)
-            .await?;
+            .await
+            .ok_or(Gone)?;
         let runtime = self.runtime.lock().await;
-        let control = match runtime.house_observer(actor).ok()? {
+        let control = match runtime.house_observer(actor).map_err(|_| Gone)? {
             Some((session, _)) if session == admitted.game_session_id => {
                 runtime.house_player_control_facts(actor, session)
             }
-            Some(_) => return None,
+            Some(_) => return Err(Gone),
             None => runtime.player_control_facts(actor, admitted.game_session_id),
         };
-        if !control.is_ok_and(|f| f.control_loss.is_none()) {
-            return None;
+        if !control.is_ok_and(|facts| facts.control_loss.is_none()) {
+            return Err(Gone);
         }
-        Some(oteryn_gameplay_social::spectate::TargetFacts {
+        Ok(oteryn_gameplay_social::spectate::TargetFacts {
             authority: current,
             alive: vitals.health > 0,
             observable: true,
             house: None,
         })
     }
+
     pub(in crate::gameplay_transport) async fn cast_wire(
         &self,
         admitted: connection::AdmittedSession,
@@ -191,7 +204,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // additionally bounds retries of these read/install gates while the privacy
         // worker owns the shared holder. The cast operation itself is never retried.
         let budget = AdmissionRetryBudget::for_command(self.root);
-        let facts = self.cast_facts(admitted).await?;
+        let facts = self.cast_facts(admitted).await.ok()?;
         if kind == 503 {
             let change = match request {
                 Message::ConsentSet { revision, allowed } => {
@@ -218,9 +231,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .character_cast_consent(self.character, self.holder, fence, change)
                         .await
                         .map_err(|error| match error {
-                            crate::durability::character_progression::CharacterProgressionError::Unavailable(
-                                crate::durability::DurabilityError::RootUnavailable,
-                            ) => connection::AdmissionRefusal::Unavailable,
+                            crate::durability::character_progression::CharacterProgressionError::Unavailable(error) if error.is_holder_unavailable() => connection::AdmissionRefusal::Unavailable,
                             _ => connection::AdmissionRefusal::Rejected,
                         })
                 })
@@ -378,11 +389,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Vec::new();
         }
 
-        if self.cast_facts(admitted).await.is_none() {
-            let _ = node
-                .service
-                .apply(Operation::Gone(admitted.game_session_id))
-                .await;
+        if self.cast_refresh_facts(node, admitted).await.is_none() {
             return Vec::new();
         }
         let Ok(Reply::Chat(mut lines)) = node
@@ -446,11 +453,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         }
 
-        let Some(facts) = self.cast_facts(admitted).await else {
-            let _ = node
-                .service
-                .apply(Operation::Gone(admitted.game_session_id))
-                .await;
+        let Some(facts) = self.cast_refresh_facts(node, admitted).await else {
             return;
         };
         let Ok(Reply::Capture(permit)) = node.service.apply(Operation::Capture(facts)).await else {
@@ -465,11 +468,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // Current native transport, lease and scope are checked again after every
         // async preference/visibility read; a stale snapshot cannot revive a cast.
-        let Some(current) = self.cast_facts(admitted).await else {
-            let _ = node
-                .service
-                .apply(Operation::Gone(admitted.game_session_id))
-                .await;
+        let Some(current) = self.cast_refresh_facts(node, admitted).await else {
             return;
         };
         if current.authority != facts.authority {
@@ -489,6 +488,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             let _ = node.service.apply(Operation::Slate(current)).await;
         }
+    }
+
+    async fn cast_refresh_facts(
+        &self,
+        node: &CastNode,
+        admitted: connection::AdmittedSession,
+    ) -> Option<oteryn_gameplay_social::spectate::TargetFacts> {
+        let operation = match self.cast_facts(admitted).await {
+            Ok(facts) => return Some(facts),
+            // A background turn may exhaust its holder grant between capture and
+            // revalidation. Clear the picture without extending cast freshness.
+            Err(CastFactsRefusal::HolderUnavailable) => {
+                Operation::Withhold(admitted.game_session_id, admitted.controller?.transport)
+            }
+            Err(CastFactsRefusal::Gone) => Operation::Gone(admitted.game_session_id),
+        };
+        let _ = node.service.apply(operation).await;
+        None
     }
 
     async fn cast_projection_value(

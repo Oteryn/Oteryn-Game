@@ -1,0 +1,52 @@
+{
+  "abilities": [
+    {
+      "identity": {
+        "key": "oteryn:ability.creature.soul_spark.healing",
+        "revision": "definition-r1"
+      },
+      "kind": "spell",
+      "range_tiles": 0,
+      "needs_target": false,
+      "needs_direction": false,
+      "effects": [
+        {
+          "family": "Effect",
+          "key": "oteryn:effect.creature.soul_spark.healing",
+          "revision": "definition-r1"
+        }
+      ]
+    }
+  ],
+  "effects": [
+    {
+      "operation": "heal",
+      "damage_type": "healing",
+      "formula": {
+        "family": "Formula",
+        "key": "oteryn:formula.creature.soul_spark.healing",
+        "revision": "definition-r1"
+      },
+      "identity": {
+        "key": "oteryn:effect.creature.soul_spark.healing",
+        "revision": "definition-r1"
+      }
+    }
+  ],
+  "formulas": [
+    {
+      "identity": {
+        "key": "oteryn:formula.creature.soul_spark.healing",
+        "revision": "definition-r1"
+      },
+      "kind": "range",
+      "magnitude": {
+        "minimum": 15,
+        "maximum": 25
+      }
+    }
+  ],
+  "documents": [],
+  "items": [],
+  "loot_tables": []
+}

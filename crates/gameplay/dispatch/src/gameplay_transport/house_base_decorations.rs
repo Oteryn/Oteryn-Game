@@ -1,11 +1,14 @@
 //! W18: ordinary USE and map presentation of immutable House decorations.
 use super::connection::{UseCommand, UseOutcome};
+use super::session_ingress::{ItemMutationReceipt, RotationReply};
 use super::world_map::{DecoratedFacts, HouseBaseMapEntry, MapViewSource, resolve_map_target};
 use super::{ComposedFreshAdmission, ExactActorRef};
+use crate::durability::DurabilityError;
 use crate::durability::consume_transform::HouseActionContext;
 use crate::durability::house_base_decorations::{
     HouseBaseDecorationSet, HouseBaseDecorationSource,
 };
+use crate::foundation::{CommandId, CommandRef};
 use crate::map::overlay::TilePos;
 use crate::map::view::{self, MapFacts};
 use oteryn_protocol_oteryn::world_map::MapDefinition;
@@ -62,43 +65,56 @@ fn source_rule(id: u32, rotate: bool) -> Option<(&'static Pair, bool)> {
 fn timed_keys(
     native: &crate::content::native_gameplay::NativeGameplayState,
 ) -> Option<BTreeSet<String>> {
-    use crate::content::{ReferenceItemField as F, ReferenceMilliseconds, ReferenceTemporalMode};
-    let mut pending: Vec<_> = catalogue()?
+    let mut timed = BTreeSet::new();
+    for id in catalogue()?
         .native_transforms
         .iter()
         .flat_map(|pair| [pair.item_id, pair.target])
-        .map(|id| format!("oteryn:item.tibia.i{id}"))
-        .collect();
-    let mut seen = BTreeSet::new();
-    let mut timed = BTreeSet::new();
-    while let Some(key) = pending.pop() {
-        if !seen.insert(key.clone()) {
-            continue;
+    {
+        // Publish phases only after their complete decay path qualifies.
+        if let Some(chain) =
+            qualified_timed_chain(native, format!("oteryn:item.tibia.i{id}"), &timed)
+        {
+            timed.extend(chain);
         }
-        if seen.len() > 8192 {
-            return None;
+    }
+    Some(timed)
+}
+
+fn qualified_timed_chain(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    source: String,
+    qualified: &BTreeSet<String>,
+) -> Option<BTreeSet<String>> {
+    use crate::content::{ReferenceItemField as F, ReferenceMilliseconds, ReferenceTemporalMode};
+    let mut chain = BTreeSet::new();
+    let mut next = Some(source);
+    while let Some(key) = next.take() {
+        if qualified.contains(&key) || chain.contains(&key) {
+            break;
         }
         let Some(policy) = native.item_policy(&key, "definition-r1") else {
-            continue;
+            break;
         };
         let F::Known(temporal) = &policy.record().semantics.temporal else {
-            continue;
+            break;
         };
-        if temporal.consumption_mode != F::Known(ReferenceTemporalMode::DurableAbsoluteDeadline)
+        if chain.len() >= 8192
+            || temporal.consumption_mode != F::Known(ReferenceTemporalMode::DurableAbsoluteDeadline)
             || temporal.stop_duration != F::Known(false)
-            || !matches!(temporal.duration,F::Known(ReferenceMilliseconds(duration)) if duration>0)
+            || !matches!(temporal.duration, F::Known(ReferenceMilliseconds(duration)) if duration > 0)
         {
             return None;
         }
-        timed.insert(key);
         if let F::Known(target) = &temporal.decay_target {
             if target.revision != "definition-r1" {
                 return None;
             }
-            pending.push(target.key.clone());
+            next = Some(target.key.clone());
         }
+        chain.insert(key);
     }
-    Some(timed)
+    Some(chain)
 }
 fn item_id(key: &str) -> Option<u32> {
     key.strip_prefix("oteryn:item.tibia.i")?.parse().ok()
@@ -191,26 +207,48 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         context: &HouseActionContext,
         bundle: [u8; 32],
     ) -> Option<Vec<HouseBaseMapEntry>> {
-        let native = self.active_generation?.native_gameplay()?;
-        let index = native.item_index()?;
-        let mut stored = self
+        self.house_base_decoration_facts_checked(context, bundle)
+            .await
+            .ok()
+            .flatten()
+    }
+
+    pub(in crate::gameplay_transport) async fn house_base_decoration_facts_checked(
+        &self,
+        context: &HouseActionContext,
+        bundle: [u8; 32],
+    ) -> Result<Option<Vec<HouseBaseMapEntry>>, DurabilityError> {
+        let native = self
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        let index = native
+            .item_index()
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        let Some(mut stored) = self
             .root
             .read_house_base_decorations(self.holder, context, bundle)
-            .await
-            .ok()?;
+            .await?
+        else {
+            return Ok(None);
+        };
         if !stored.materialized {
-            let map = self.bundle_map()?;
+            let map = self
+                .bundle_map()
+                .ok_or(DurabilityError::InvalidStoredState)?;
             if map.overlay.base().digest() != bundle {
-                return None;
+                return Err(DurabilityError::InvalidStoredState);
             }
-            let house = super::house_query::source_house_id(context.house().house_key())?;
-            let timed = timed_keys(native)?;
+            let house = super::house_query::source_house_id(context.house().house_key())
+                .ok_or(DurabilityError::InvalidStoredState)?;
+            let timed = timed_keys(native).ok_or(DurabilityError::InvalidStoredState)?;
             let base = map.facts.base_only();
             let mut initial = Vec::new();
             if !timed.is_empty() {
                 for pos in map.facts.house_tiles(house) {
                     let mut entries = Vec::new();
-                    view::compose_into(map.overlay.base(), None, &base, pos, &mut entries).ok()?;
+                    view::compose_into(map.overlay.base(), None, &base, pos, &mut entries)
+                        .map_err(|_| DurabilityError::InvalidStoredState)?;
                     for entry in entries {
                         let view::MapEntryKey::Base(placement_key) = entry.source.key() else {
                             continue;
@@ -221,8 +259,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if entry.facts.bound {
                             continue;
                         }
-                        let definition = super::item_look::typed_definition(index, reference)?;
-                        if timed.contains(&definition.production_key) {
+                        let definition = super::item_look::typed_definition(index, reference)
+                            .ok_or(DurabilityError::InvalidStoredState)?;
+                        if definition.revision_ref == "definition-r1"
+                            && timed.contains(&definition.production_key)
+                        {
                             initial.push(HouseBaseDecorationSource {
                                 placement_key,
                                 before_key: definition.production_key,
@@ -236,35 +277,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 }
             }
-            if !self
-                .root
+            self.root
                 .materialize_house_base_decorations(self.holder, context, bundle, initial)
-                .await
-                .ok()?
-            {
-                return None;
-            }
-            stored = self
+                .await?;
+            let Some(reloaded) = self
                 .root
                 .read_house_base_decorations(self.holder, context, bundle)
-                .await
-                .ok()?;
+                .await?
+            else {
+                return Ok(None);
+            };
+            if !reloaded.materialized {
+                return Err(DurabilityError::InvalidStoredState);
+            }
+            stored = reloaded;
         }
         let mut result = Vec::with_capacity(stored.entries.len());
         for state in stored.entries {
-            let reference = index.definition_ref("Item", &state.definition_key, "definition-r1")?;
+            let reference = index
+                .definition_ref("Item", &state.definition_key, "definition-r1")
+                .ok_or(DurabilityError::InvalidStoredState)?;
             let policy = native
-                .item_policy(&state.definition_key, "definition-r1")?
+                .item_policy(&state.definition_key, "definition-r1")
+                .ok_or(DurabilityError::InvalidStoredState)?
                 .record();
             result.push(HouseBaseMapEntry {
                 placement_key: state.placement_key,
                 definition: MapDefinition::Item(reference),
                 appearance_id: view::appearance_id(&state.definition_key, None),
-                blocks_projectile: policy.attributes.blocks_projectile?,
+                blocks_projectile: policy
+                    .attributes
+                    .blocks_projectile
+                    .ok_or(DurabilityError::InvalidStoredState)?,
                 revision: state.revision,
             });
         }
-        Some(result)
+        Ok(Some(result))
     }
 
     /// Source membership, current actor, and immutable command receipt are independent checks.
@@ -274,7 +322,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         target: &WorldObjectTarget,
     ) -> Option<UseOutcome> {
-        self.house_base_decoration_action(actor, command, target, false)
+        self.house_base_decoration_action(actor, command, target, RotationReply::WorldUse, None)
             .await
     }
 
@@ -283,8 +331,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         target: &WorldObjectTarget,
+        reply: RotationReply,
+        generic_wire: Option<&[u8]>,
     ) -> Option<UseOutcome> {
-        self.house_base_decoration_action(actor, command, target, true)
+        self.house_base_decoration_action(actor, command, target, reply, generic_wire)
             .await
     }
 
@@ -293,11 +343,65 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         target: &WorldObjectTarget,
-        rotate: bool,
+        reply: RotationReply,
+        generic_wire: Option<&[u8]>,
     ) -> Option<UseOutcome> {
-        let map = self.bundle_map()?;
+        let rotate = !matches!(reply, RotationReply::WorldUse);
         let fence = command.item_fence?;
-        let _lane = self.spell_lane_permit().await?;
+        if !matches!(
+            fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        ) {
+            return None;
+        }
+        let command_ref = CommandRef::new(
+            command.game_session_id,
+            CommandId::new(command.command_id).ok()?,
+        );
+        use oteryn_protocol_oteryn::{house_rotation as house, item_rotate, world_object};
+        let (command_type, wire) = match reply {
+            RotationReply::Generic => (
+                item_rotate::COMMAND_TYPE_ITEM_ROTATE,
+                generic_wire?.to_vec(),
+            ),
+            RotationReply::House => (
+                house::COMMAND,
+                house::Request::Rotate(house::Target::Base(target.clone())).encode()?,
+            ),
+            RotationReply::WorldUse => (
+                world_object::COMMAND_TYPE_USE_INTENT,
+                match super::connection::original_wire(
+                    command_ref,
+                    world_object::COMMAND_TYPE_USE_INTENT,
+                ) {
+                    Some(wire) => wire,
+                    None => world_object::encode_use_intent(target).ok()?,
+                },
+            ),
+        };
+        // Generic and explicit rotation already passed the shared probe.
+        if !rotate {
+            match self
+                .probe_owner_receipt(command_ref, command_type, &wire, fence)
+                .await
+            {
+                Ok(Some(crate::durability::command_replay::CommandReceipt::Stale)) => {
+                    return outcome(UseDisposition::StaleState);
+                }
+                Ok(Some(_)) => return outcome(UseDisposition::Committed),
+                Ok(None) => {}
+                Err(_) => return outcome(UseDisposition::Rejected),
+            }
+        }
+        let intent = if rotate {
+            [command_type.to_be_bytes().as_slice(), &wire].concat()
+        } else {
+            wire
+        };
+        let map = self.bundle_map()?;
+        let Ok(_lane) = self.spell_lane_permit().await else {
+            return outcome(UseDisposition::Exhausted);
+        };
         let (context, generation) = {
             let runtime = self.runtime.lock().await;
             runtime
@@ -323,36 +427,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             (context, runtime.content_pin().client_artifact_digest())
         };
-        let intent = if rotate {
-            let mut encoded = oteryn_protocol_oteryn::house_rotation::COMMAND
-                .to_be_bytes()
-                .to_vec();
-            encoded.extend(
-                oteryn_protocol_oteryn::house_rotation::Request::Rotate(
-                    oteryn_protocol_oteryn::house_rotation::Target::Base(target.clone()),
-                )
-                .encode()?,
-            );
-            encoded
-        } else {
-            oteryn_protocol_oteryn::world_object::encode_use_intent(target).ok()?
-        };
         let bundle = map.overlay.base().digest();
-        match self
-            .root
-            .replay_house_base_decoration(
-                self.holder,
-                &context,
-                bundle,
-                command.command_id,
-                &intent,
-            )
-            .await
-        {
-            Ok(Some(disposition)) => return outcome(disposition),
-            Ok(None) => {}
-            Err(_) => return outcome(UseDisposition::NotPossible),
-        }
         let Some(changes) = self.house_base_decoration_facts(&context, bundle).await else {
             return outcome(UseDisposition::NotPossible);
         };
@@ -492,11 +567,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 -i32::from(house_cell.floor),
             ],
         };
-        outcome(
-            self.root
-                .set_house_base_decoration(self.holder, &context, request)
-                .await
-                .unwrap_or(UseDisposition::NotPossible),
-        )
+        self.mark_item_mutation(
+            command_ref,
+            ItemMutationReceipt::HouseBaseDecoration {
+                house: context.house().clone(),
+                bundle,
+                intent: request.intent.clone(),
+                reply,
+            },
+        );
+        match self
+            .root
+            .set_house_base_decoration(self.holder, &context, request)
+            .await
+        {
+            Ok(disposition) => outcome(disposition),
+            Err(DurabilityError::CommitOutcomeUnknown) => {
+                self.states
+                    .command_ingress
+                    .wait_for_use_receipt(command_ref);
+                // In ordinary USE this owns the target. Stop fallback handlers;
+                // the connection sees the pending receipt before encoding.
+                outcome(UseDisposition::Rejected)
+            }
+            Err(_) => {
+                self.complete_consumable(command, UseDisposition::NotPossible);
+                outcome(UseDisposition::NotPossible)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::source_rule;
+
+    #[test]
+    fn house_rotation_resolves_new_decoration_and_bed_forms() {
+        // Crystal items.xml:4975 (standing mirror) and 60735
+        // (blue headboard) assign each selected form its own rotateTo target.
+        for (source, target) in [(2453, 2454), (32473, 32491)] {
+            assert_eq!(
+                source_rule(source, true).map(|(rule, _)| (rule.target, rule.noop)),
+                Some((target, false))
+            );
+        }
     }
 }

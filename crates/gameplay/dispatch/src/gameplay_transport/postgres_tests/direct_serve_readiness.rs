@@ -9,7 +9,7 @@ fn direct_postgres_retired_holder_is_replaced() -> TestResult {
         .spawn(|| {
             run(async |admin| {
                 let h = Harness::create(admin, "direct_serve_readiness", false).await?;
-                let holder = h.root.try_acquire_ready().map_err(debug)?;
+                let holder = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready()).map_err(debug)?;
                 holder.close().await?;
                 h.root.request_ready();
                 assert!(!h.root.is_ready());

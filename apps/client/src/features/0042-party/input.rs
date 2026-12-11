@@ -1,6 +1,6 @@
-use crate::combat_input::PlayCommand;
-use crate::play::{PlayLink, mailbox::lock};
-use oteryn_client_ui::party::{Intent, request};
+use super::protocol::{refresh_notice, submit};
+use crate::play::{PlayLink, mailbox::lock, activity_scope::PanelRead};
+use oteryn_client_ui::party::Intent;
 
 impl PlayLink {
     pub fn party_own_character(&self, name: &str) {
@@ -8,64 +8,75 @@ impl PlayLink {
     }
 
     pub fn party_request(&self, intent: Intent) {
-        let mut mailbox = lock(&self.mailbox);
-        if let Some(command) = request(&mut mailbox.party, intent)
-            && self.commands.send(PlayCommand::Party(command)).is_err()
-        {
-            mailbox.party.pending = None;
-            mailbox.party.feedback = Some(tr!("The session has ended"));
-        }
+        submit(&mut lock(&self.mailbox), &self.commands, intent);
     }
 
     pub(in crate::play) fn party_notice_refresh(&self, now: std::time::Instant) {
-        use oteryn_client_ui::party::PartyCommand;
-        use oteryn_client_ui::party_membership_notices::take_refresh;
-
         let mut mailbox = lock(&self.mailbox);
-        let mailbox = &mut *mailbox;
-        if !mailbox.party_initialized || mailbox.scope_pending || mailbox.activity_reset_commands {
-            return;
-        }
-        if take_refresh(&mailbox.party, &mut mailbox.party_notice_refresh, now) {
-            let command = PartyCommand::query();
-            if self.commands.send(PlayCommand::Party(command.clone())).is_ok() {
-                mailbox.party.pending = Some(command);
-            } else {
-                mailbox.party_notice_refresh.cancel_query();
-            }
+        if mailbox.party_initialized {
+            refresh_notice(&mut mailbox, &self.commands, now);
         }
     }
 
     pub fn open_party(&self) {
-        self.party_request(Intent::Refresh);
-        self.open_shared_party();
+        let start = {
+            let mut mailbox = lock(&self.mailbox);
+            let start = !mailbox.party.open;
+            mailbox.party.open = true;
+            mailbox.request_panel_read(PanelRead::Party, &self.commands, |mailbox, commands| {
+                submit(mailbox, commands, Intent::Refresh);
+            });
+            start
+        };
+        if start {
+            self.start_party_refresh();
+        }
     }
 
+    #[cfg(test)]
     pub(in crate::play) fn open_shared_party(&self) {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.party.open { return; }
+        if mailbox.party.open {
+            return;
+        }
         mailbox.party.open = true;
         drop(mailbox);
+        self.start_party_refresh();
+    }
+
+    pub(super) fn start_party_refresh(&self) {
         let mailbox = std::sync::Arc::downgrade(&self.mailbox);
         let commands = self.commands.downgrade();
-        if std::thread::Builder::new().name("party-refresh".into()).spawn(move || {
-            loop {
-                std::thread::sleep(std::time::Duration::from_secs(1));
-                let (Some(mailbox), Some(commands)) = (mailbox.upgrade(), commands.upgrade()) else { break; };
-                let mut mailbox = lock(&mailbox);
-                if !mailbox.party.open || !mailbox.party.selected || commands.is_closed() { break; }
-                if mailbox.party.pending.is_some() || mailbox.party.received_at.is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(1)) { continue; }
-                if let Some(command) = request(&mut mailbox.party, Intent::Refresh)
-                    && commands.send(PlayCommand::Party(command)).is_err() {
-                    mailbox.party.pending = None;
-                    mailbox.party.feedback = Some(tr!("The session has ended"));
-                    break;
+        if std::thread::Builder::new()
+            .name("party-refresh".into())
+            .spawn(move || {
+                loop {
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                    let (Some(mailbox), Some(commands)) = (mailbox.upgrade(), commands.upgrade())
+                    else {
+                        break;
+                    };
+                    let mut mailbox = lock(&mailbox);
+                    if !mailbox.party.open || !mailbox.party.selected || commands.is_closed() {
+                        break;
+                    }
+                    if mailbox.party.pending.is_some()
+                        || mailbox
+                            .party
+                            .received_at
+                            .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(1))
+                    {
+                        continue;
+                    }
+                    submit(&mut mailbox, &commands, Intent::Refresh);
                 }
-            }
-        }).is_err() {
+            })
+            .is_err()
+        {
             let mut mailbox = lock(&self.mailbox);
             mailbox.party.open = false;
-            mailbox.party.feedback = Some(tr!("The current party view is unavailable; refresh again"));
+            mailbox.party.feedback =
+                Some(tr!("The current party view is unavailable; refresh again"));
         }
     }
 }
@@ -106,9 +117,9 @@ impl PlayLink {
                     consumed = true;
                 }
                 oteryn_client_ui::party::Action::Context(x, y) => {
-                    let target =
-                        view.click_tile(f64::from(x), f64::from(y))
-                            .and_then(|tile| view.party_target(tile));
+                    let target = view
+                        .click_tile(f64::from(x), f64::from(y))
+                        .and_then(|tile| view.party_target(tile));
                     let Some(target) = target else {
                         continue;
                     };

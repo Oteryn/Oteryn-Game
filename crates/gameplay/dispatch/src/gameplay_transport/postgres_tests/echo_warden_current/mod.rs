@@ -2,7 +2,7 @@ mod clxc_projection;
 
 use super::*;
 use oteryn_gameplay_domain::domain::echo_warden::{
-    CHILD_TTL_MS, EchoOutcome, EchoRaidPlan, SPAWN_STEP_MS, WARDEN_ADDS_MAX,
+    CHILD_TTL_MS, EchoOutcome, EchoRaidPlan, SPAWN_STEP_MS, WARDEN_ADDS,
 };
 
 pub(super) fn world(
@@ -66,6 +66,7 @@ pub(super) async fn verify(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     player: (ExactActorRef, GameSessionId),
     h: &Harness,
+    client: bool,
 ) -> TestResult {
     let started = std::time::Instant::now();
     let native = owner
@@ -97,14 +98,14 @@ pub(super) async fn verify(
         // Earlier reward/expiry cases intentionally leave trickle callbacks pending. Finish
         // those source slots and their individual lifetimes before counting a new family.
         let mut runtime = owner.runtime.lock().await;
-        for step in 0..=u64::from(WARDEN_ADDS_MAX) {
+        for step in 0..=u64::from(WARDEN_ADDS) {
             runtime
                 .drive_echo_wardens(2_000_000 + step * SPAWN_STEP_MS, |_| true)
                 .map_err(debug)?;
         }
         runtime
             .drive_echo_wardens(
-                2_000_000 + u64::from(WARDEN_ADDS_MAX) * SPAWN_STEP_MS + CHILD_TTL_MS,
+                2_000_000 + u64::from(WARDEN_ADDS) * SPAWN_STEP_MS + CHILD_TTL_MS,
                 |_| true,
             )
             .map_err(debug)?;
@@ -181,14 +182,6 @@ pub(super) async fn verify(
                     1,
                 )
                 .ok_or("family draw")?;
-                let adds = crate::gameplay_transport::echo_warden::draw(
-                    &runtime,
-                    occurrence,
-                    "ECHO_WARDEN_ADDS",
-                    7,
-                    12,
-                )
-                .ok_or("adds draw")?;
                 doubled_chance_seen |= completed && (11..=20).contains(&roll);
                 (
                     occurrence,
@@ -196,7 +189,7 @@ pub(super) async fn verify(
                         u8::try_from(roll)?,
                         completed,
                         family == 1,
-                        u8::try_from(adds)?,
+                        WARDEN_ADDS,
                     )
                     .map_err(debug)?,
                 )
@@ -208,19 +201,23 @@ pub(super) async fn verify(
             if attempt == 0 {
                 clxc_projection::portal_snapshot(&walker, player.0, true).await?;
             }
-            let (entry, _) = walker
-                .ordinary_paced_step(
-                    player.0,
-                    player.1,
-                    crate::gameplay_transport::StepDirection::West,
-                    None,
-                    None,
-                )
-                .await;
-            assert_eq!(
-                entry.moved_to.ok_or("step onto portal")?.actor_position.x,
-                POSITION.x
-            );
+            if client && !completed && attempt == 0 {
+                super::client_e2e::exercise(&walker, player, h).await?;
+            } else {
+                let (entry, _) = walker
+                    .ordinary_paced_step(
+                        player.0,
+                        player.1,
+                        crate::gameplay_transport::StepDirection::West,
+                        None,
+                        None,
+                    )
+                    .await;
+                assert_eq!(
+                    entry.moved_to.ok_or("step onto portal")?.actor_position.x,
+                    POSITION.x
+                );
+            }
             if attempt == 0 {
                 clxc_projection::portal_snapshot(&walker, player.0, false).await?;
             }

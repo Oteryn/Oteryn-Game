@@ -489,7 +489,7 @@ use crate::durability::item_loop_move::ItemLoopContent;
 use crate::foundation::CommandRef;
 use oteryn_protocol_oteryn::npc_service::NpcTalkIntent;
 
-async fn player_fenced(
+pub(super) async fn player_fenced(
     tx: &mut Transaction<'_, Postgres>,
     node: &NodeIncarnationProof,
     fence: &CurrentCharacterItemFence,
@@ -548,35 +548,6 @@ impl DurabilityRoot {
             }
             announced(&mut tx, scope.world_id(), epoch).await
         })).await
-    }
-
-    /// Observe just the Board's robbery announcement under a live player fence.
-    pub async fn bank_robbery_board_announcement(
-        &self,
-        authority: &ReconciledCharacterAuthority<'_, '_>,
-        node: &NodeIncarnationProof,
-        fence: CurrentCharacterItemFence,
-        epoch: u64,
-    ) -> Result<bool, ProgressionError> {
-        let recovery = authority.record_for(self).map_err(|_| ProgressionError::AuthorityRejected)?;
-        let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            let world = fence.runtime_scope.world_id();
-            let current: Option<String> = sqlx::query_scalar(
-                "SELECT reset_epoch::text FROM game_world_reset_read_locked(encode($1,'hex')::uuid)"
-            ).bind(world.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
-            if current.as_deref().unwrap_or("0") != epoch.to_string()
-                || !player_fenced(&mut tx, &node, &fence).await?
-            {
-                return Ok(Err(ProgressionError::AuthorityRejected));
-            }
-            let announced = announced(&mut tx, world, epoch).await?;
-            commit_semantic_transaction(tx, deadline).await?;
-            Ok(Ok(announced))
-        })).await?
     }
 
     pub async fn bank_robbery_dialogue(

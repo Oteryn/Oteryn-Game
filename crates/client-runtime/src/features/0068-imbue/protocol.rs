@@ -31,13 +31,26 @@ pub async fn send<S: SessionStream>(
             &payload,
         )
         .await?;
+    decode_reply(
+        &command.0,
+        &result,
+        session.is_selected(imbuement::CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1),
+    )
+}
+
+/// Validate the result against the action that occupied the wire command ID.
+pub fn decode_reply(
+    request: &imbuement::ImbuementRequest,
+    result: &oteryn_session::GatedCommandResult,
+    success_selected: bool,
+) -> Result<ImbueResponse, SessionError> {
     let accepted = matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     );
     let (reply, success) = if !accepted {
         (None, Vec::new())
-    } else if session.is_selected(imbuement::CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1) {
+    } else if success_selected {
         let (reply, success) = imbuement::decode_imbuement_reply_with_success(&result.payload)
             .map_err(|_| SessionError::SessionUnusable)?;
         (Some(reply), success)
@@ -46,6 +59,15 @@ pub async fn send<S: SessionStream>(
             .map_err(|_| SessionError::SessionUnusable)?;
         (Some(reply), Vec::new())
     };
+    if let Some(reply) = &reply
+        && reply.window.is_some()
+            != (request.action == imbuement::ImbuementAction::Query
+                && reply.result == imbuement::ImbuementResult::Ok)
+    {
+        return Err(SessionError::Protocol(
+            oteryn_session::FoundationProtocolError::MalformedFrame,
+        ));
+    }
     Ok(ImbueResponse {
         status: result.status,
         reply,

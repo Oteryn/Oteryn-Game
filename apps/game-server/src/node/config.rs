@@ -8,7 +8,9 @@
 
 use serde::Deserialize;
 use std::net::{IpAddr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+pub use super::metrics_exporter::MetricsConfig;
 
 /// Registered maxima (`NTRANS-CONNECTIONS`, `NTRANS-HANDSHAKE`).
 pub const MAX_CONNECTIONS: u32 = 256;
@@ -127,6 +129,14 @@ pub struct PlatformConfig {
     /// `oteryn-game-native-runtime-status-v1` §3. Absent: reporting is off
     /// (§15 rollback).
     pub runtime_status: Option<RuntimeStatusConfig>,
+    #[serde(
+        default,
+        rename = "recovery_locator",
+        deserialize_with = "optional_recovery_locator"
+    )]
+    recovery_locator_input: Option<RecoveryLocatorInput>,
+    #[serde(skip)]
+    pub recovery_locator: Option<RecoveryLocatorConfig>,
     /// Optional purpose-separated credentials for the existing Character intent read.
     pub bootstrap_intents: Option<BootstrapIntentsConfig>,
     /// Optional dedicated client identity shared by Store purchase and delivery.
@@ -143,6 +153,12 @@ pub struct PlatformConfig {
     #[serde(default)]
     pub services_v2_enabled: bool,
     pub character_services: Option<AccountCharactersConfig>,
+    /// Reconcile historical World transfer receipts through the v2 command consumer.
+    #[serde(default)]
+    pub world_transfer_receipts_enabled: bool,
+    /// Publish successor recovery evidence and fence expired lost World moves.
+    #[serde(default)]
+    pub world_transfer_recovery_enabled: bool,
     /// Dedicated Bazaar transport credentials. An omitted table is an
     /// unconfigured deployment dependency, not a feature-off decision.
     /// A configured producer defaults enabled; explicit false pauses new work.
@@ -193,6 +209,60 @@ pub struct RuntimeStatusConfig {
     pub client_key_file: PathBuf,
     /// Declared ownership-authority epoch until its Game storage exists (U-RS5).
     pub assignment_epoch: u64,
+    /// GPO-11 event-instance observations are independently opt-in.
+    #[serde(default)]
+    pub event_instances_enabled: bool,
+}
+
+/// Dedicated credentials for the recovery locator publisher.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecoveryLocatorConfig {
+    pub client_certificate_file: PathBuf,
+    pub client_key_file: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RecoveryLocatorInput {
+    certificate: Option<PathBuf>,
+    key: Option<PathBuf>,
+    delivery: Option<RecoveryLocatorConfig>,
+}
+
+fn optional_recovery_locator<'de, D>(
+    deserializer: D,
+) -> Result<Option<RecoveryLocatorInput>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = toml::Value::deserialize(deserializer)?;
+    let path = |field| value.get(field)?.as_str().map(PathBuf::from);
+    Ok(Some(RecoveryLocatorInput {
+        certificate: path("client_certificate_file"),
+        key: path("client_key_file"),
+        delivery: value.try_into().ok(),
+    }))
+}
+
+impl PlatformConfig {
+    /// Independently checkable references, even if delivery configuration failed.
+    pub fn recovery_locator_credential_files(&self) -> (Option<&Path>, Option<&Path>) {
+        self.recovery_locator_input
+            .as_ref()
+            .map_or((None, None), |input| {
+                (
+                    input.certificate.as_deref().filter(|path| absolute(path)),
+                    input.key.as_deref().filter(|path| absolute(path)),
+                )
+            })
+    }
+}
+
+fn log_locator_config_error(key: &'static str) {
+    use crate::native_admission_source::recovery_locator::OPERATION;
+    super::serve::event(&format!(
+        "event={OPERATION} result=invalid_config field={key}"
+    ));
 }
 
 /// The existing intent issuer channel, using its own deployment credential.
@@ -381,6 +451,14 @@ pub struct JournalConfig {
     pub client_key_file: PathBuf,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdminConfig {
+    pub socket_path: PathBuf,
+    pub agent_uid: u32,
+    pub(crate) value_changes: Option<super::admin_socket::adm_g10::Config>,
+}
+
 /// `oteryn-game-server serve --config <path>`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -396,6 +474,9 @@ pub struct NodeConfig {
     /// Optional message shown once after login in this configured World (NOLOGOUT-RL-01).
     #[serde(default)]
     pub server_motd: String,
+    /// Opt in to periodic reconciliation of retained Store delivery evidence.
+    #[serde(default)]
+    pub store_delivery_status_reconciliation: bool,
     /// Set before booting a stack restored from backup; reconciliation remains enabled.
     #[serde(default)]
     pub store_purchases: crate::gameplay_transport::StorePurchaseMode,
@@ -409,6 +490,11 @@ pub struct NodeConfig {
     pub database: DatabaseConfig,
     pub character: CharacterFenceConfig,
     pub control: ControlConfig,
+    pub admin: Option<AdminConfig>,
+    /// Off unless a loopback scrape address is configured.
+    pub metrics: Option<MetricsConfig>,
+    /// Optional absolute path for the local ADM diagnostic file (1 MiB plus one backup).
+    pub diagnostic_log_file: Option<std::path::PathBuf>,
     pub readiness: ReadinessConfig,
     pub platform: PlatformConfig,
     pub launch: LaunchConfig,
@@ -433,6 +519,13 @@ pub struct OpsConfig {
     pub operator: OperatorConfig,
     pub database: DatabaseConfig,
     pub character: CharacterFenceConfig,
+    /// Required for offline commands. Must match the database deployment.
+    pub offline_deployment: Option<String>,
+    /// Local activation socket used by offline commands.
+    pub offline_socket: Option<PathBuf>,
+    /// Trusted node configuration files available to the offline worker.
+    #[serde(default)]
+    pub offline_node_configs: Vec<PathBuf>,
     /// `projection resync`: absent, the command refuses.
     pub projection: Option<ProjectionOpsConfig>,
     /// `public-projection resync`: absent, the command refuses.
@@ -577,7 +670,24 @@ impl NodeConfig {
         {
             return reject("platform.character_services");
         }
+        if config.platform.world_transfer_receipts_enabled && !config.platform.services_v2_enabled {
+            return reject("platform.world_transfer_receipts_enabled");
+        }
+        if config.platform.world_transfer_recovery_enabled
+            && !config.platform.world_transfer_receipts_enabled
+        {
+            return reject("platform.world_transfer_recovery_enabled");
+        }
         config.validate()?;
+        if let Some(input) = &config.platform.recovery_locator_input {
+            match &input.delivery {
+                Some(locator) => match config.check_recovery_locator(locator) {
+                    Ok(()) => config.platform.recovery_locator = Some(locator.clone()),
+                    Err(error) => log_locator_config_error(error.key),
+                },
+                None => log_locator_config_error("platform.recovery_locator"),
+            }
+        }
         Ok(config)
     }
 
@@ -593,6 +703,13 @@ impl NodeConfig {
     }
 
     fn validate(&self) -> Result<(), ConfigError> {
+        if self
+            .diagnostic_log_file
+            .as_ref()
+            .is_some_and(|path| !absolute(path) || path.file_name().is_none())
+        {
+            return reject("diagnostic_log_file");
+        }
         if self.game_journal_items_export_enabled {
             let Some(journal) = &self.journal else {
                 return reject("journal");
@@ -694,6 +811,20 @@ impl NodeConfig {
         check_character(&self.character)?;
         if !absolute(&self.control.socket_path) {
             return reject("control.socket_path");
+        }
+        if let Some(admin) = &self.admin
+            && (!absolute(&admin.socket_path)
+                || admin.socket_path == self.control.socket_path
+                || admin.agent_uid == 0)
+        {
+            return reject("admin");
+        }
+        if self
+            .metrics
+            .as_ref()
+            .is_some_and(|metrics| !metrics.address.ip().is_loopback())
+        {
+            return reject("metrics.address");
         }
         let readiness = &self.readiness;
         crate::gameplay_transport::world_required_capabilities::validate_declared(
@@ -1099,6 +1230,82 @@ fn check_world_bundle(bundle: &WorldBundleConfig) -> Result<(), ConfigError> {
     Ok(())
 }
 
+impl NodeConfig {
+    fn check_recovery_locator(&self, locator: &RecoveryLocatorConfig) -> Result<(), ConfigError> {
+        let platform = &self.platform;
+        let max_epoch = crate::native_admission_source::recovery_locator::MAX_COUNTER as u64;
+        if !platform
+            .runtime_status
+            .as_ref()
+            .is_some_and(|status| (1..=max_epoch).contains(&status.assignment_epoch))
+        {
+            return reject("platform.runtime_status.assignment_epoch");
+        }
+        let mut taken = vec![
+            &platform.client_certificate_file,
+            &platform.client_key_file,
+            &self.listener.certificate_chain_file,
+            &self.listener.private_key_file,
+        ];
+        if let Some(v) = &platform.bootstrap_intents {
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+        }
+        if let Some(v) = &platform.runtime_status {
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+        }
+        if let Some(v) = &platform.store {
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+        }
+        if let Some(v) = &platform.account_characters {
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+        }
+        if let Some(v) = platform
+            .character_services
+            .as_ref()
+            .filter(|_| platform.services_v2_enabled)
+        {
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+        }
+        if let Some(v) = &platform.character_commands {
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+        }
+        if let Some(v) = &platform.bazaar {
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+        }
+        if let Some(v) = platform.public_projections.as_ref().filter(|v| v.enabled) {
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+        }
+        if let Some(v) = platform.world_event_outcomes.as_ref().filter(|v| v.enabled) {
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+        }
+        if let Some(v) = self
+            .journal
+            .as_ref()
+            .filter(|_| self.game_journal_items_export_enabled)
+        {
+            taken.extend([&v.client_certificate_file, &v.client_key_file]);
+        }
+        for (key, path) in [
+            (
+                "platform.recovery_locator.client_certificate_file",
+                &locator.client_certificate_file,
+            ),
+            (
+                "platform.recovery_locator.client_key_file",
+                &locator.client_key_file,
+            ),
+        ] {
+            if !absolute(path)
+                || taken.contains(&path)
+                || locator.client_certificate_file == locator.client_key_file
+            {
+                return reject(key);
+            }
+        }
+        Ok(())
+    }
+}
+
 /// `[platform.public_projections]`: its own key pair, distinct from every
 /// other Platform identity on the host; an authority that is never a
 /// compiled purpose namespace or the evidence, readiness or intent one; and
@@ -1180,6 +1387,20 @@ impl OpsConfig {
         }
         check_database(&config.database)?;
         check_character(&config.character)?;
+        if config
+            .offline_socket
+            .as_deref()
+            .is_some_and(|path| !absolute(path))
+        {
+            return reject("offline_socket");
+        }
+        if config
+            .offline_node_configs
+            .iter()
+            .any(|path| !absolute(path))
+        {
+            return reject("offline_node_configs");
+        }
         if let Some(projection) = &config.projection {
             if !outside(&projection.epoch_fence_file, &config.character) {
                 return reject("projection.epoch_fence_file");
@@ -1608,6 +1829,125 @@ client_key_file = "/etc/oteryn/node/runtime-status.key"
 assignment_epoch = 1
 
 [launch]"#;
+
+    macro_rules! optional_locator_case {
+        ($name:ident, $change:expr) => {
+            #[test]
+            fn $name() -> Result<(), ConfigError> {
+                let locator = r#"[platform.recovery_locator]
+client_certificate_file = "/etc/oteryn/node/recovery-locator.crt"
+client_key_file = "/etc/oteryn/node/recovery-locator.key"
+
+[launch]"#;
+                let document = NODE
+                    .replace("\n[launch]", STATUS)
+                    .replace("[launch]", locator);
+                let config = NodeConfig::parse(($change)(document, locator).as_bytes())?;
+                assert!(config.platform.recovery_locator.is_none());
+                Ok(())
+            }
+        };
+    }
+
+    optional_locator_case!(
+        recovery_locator_missing_status_keeps_serving,
+        |_, locator| NODE.replace("[launch]", locator)
+    );
+    optional_locator_case!(
+        recovery_locator_large_epoch_keeps_serving,
+        |doc: String, _| doc.replace(
+            "assignment_epoch = 1",
+            "assignment_epoch = 9007199254740992"
+        )
+    );
+    optional_locator_case!(
+        recovery_locator_relative_cert_keeps_serving,
+        |doc: String, _| doc.replace(
+            "/etc/oteryn/node/recovery-locator.crt",
+            "recovery-locator.crt"
+        )
+    );
+    optional_locator_case!(
+        recovery_locator_relative_key_keeps_serving,
+        |doc: String, _| doc.replace(
+            "/etc/oteryn/node/recovery-locator.key",
+            "recovery-locator.key"
+        )
+    );
+    optional_locator_case!(
+        recovery_locator_status_key_collision_keeps_serving,
+        |doc: String, _| doc.replace("recovery-locator.key", "runtime-status.key")
+    );
+    optional_locator_case!(
+        recovery_locator_cert_status_key_collision_keeps_serving,
+        |doc: String, _| doc.replace("recovery-locator.crt", "runtime-status.key")
+    );
+    optional_locator_case!(
+        recovery_locator_evidence_collision_keeps_serving,
+        |doc: String, _| doc.replace("recovery-locator.key", "platform-client.crt")
+    );
+    optional_locator_case!(
+        recovery_locator_identical_paths_keep_serving,
+        |doc: String, _| doc.replace("recovery-locator.key", "recovery-locator.crt")
+    );
+    optional_locator_case!(
+        recovery_locator_invalid_table_keeps_serving,
+        |doc: String, _| doc.replace(
+            "client_key_file = \"/etc/oteryn/node/recovery-locator.key\"",
+            "client_key_file = 7"
+        )
+    );
+
+    #[test]
+    fn recovery_locator_valid_config_is_opt_in() -> Result<(), ConfigError> {
+        let locator = r#"
+[platform.recovery_locator]
+client_certificate_file = "/etc/oteryn/node/recovery-locator.crt"
+client_key_file = "/etc/oteryn/node/recovery-locator.key"
+
+[launch]"#;
+        assert!(
+            NodeConfig::parse(NODE.as_bytes())?
+                .platform
+                .recovery_locator
+                .is_none()
+        );
+        let configured = NODE
+            .replace("\n[launch]", STATUS)
+            .replace("[launch]", locator);
+        assert!(
+            NodeConfig::parse(configured.as_bytes())?
+                .platform
+                .recovery_locator
+                .is_some()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn gpo11_event_instances_require_explicit_opt_in() -> Result<(), ConfigError> {
+        let status = NODE.replace("\n[launch]", STATUS);
+        let default = NodeConfig::parse(status.as_bytes())?;
+        assert_eq!(
+            default
+                .platform
+                .runtime_status
+                .map(|v| v.event_instances_enabled),
+            Some(false)
+        );
+        let enabled = status.replace(
+            "assignment_epoch = 1",
+            "assignment_epoch = 1\nevent_instances_enabled = true",
+        );
+        assert_eq!(
+            NodeConfig::parse(enabled.as_bytes())?
+                .platform
+                .runtime_status
+                .map(|v| v.event_instances_enabled),
+            Some(true)
+        );
+        Ok(())
+    }
 
     #[test]
     fn runtime_status_identity_is_separate_and_epoch_positive() {
@@ -2074,6 +2414,44 @@ source_authority = "oteryn:game:primary"
         assert!(NodeConfig::parse_with_services_flag(all.as_bytes(), Some("TRUE")).is_err());
         assert!(NodeConfig::parse_with_services_flag(NODE.as_bytes(), Some("true")).is_err());
     }
+
+    #[test]
+    fn world_transfer_receipt_publication_requires_explicit_v2_configuration() {
+        let with_services = NODE
+            .replace("\n[launch]", COMMANDS)
+            .replace("\n[launch]", PROJECTION)
+            .replace("\n[launch]", SERVICES);
+        let default = NodeConfig::parse_with_services_flag(with_services.as_bytes(), Some("true"))
+            .expect("services enabled");
+        assert!(!default.platform.world_transfer_receipts_enabled);
+        let enabled = with_services.replace(
+            "[platform]",
+            "[platform]\nworld_transfer_receipts_enabled = true",
+        );
+        let config = NodeConfig::parse_with_services_flag(enabled.as_bytes(), Some("true"))
+            .expect("receipt publication explicitly enabled");
+        assert!(config.platform.world_transfer_receipts_enabled);
+        assert!(!config.platform.world_transfer_recovery_enabled);
+        assert!(NodeConfig::parse_with_services_flag(enabled.as_bytes(), Some("false")).is_err());
+        let recovery_only = with_services.replace(
+            "[platform]",
+            "[platform]\nworld_transfer_recovery_enabled = true",
+        );
+        assert!(
+            NodeConfig::parse_with_services_flag(recovery_only.as_bytes(), Some("true")).is_err()
+        );
+        let recovery = enabled.replace(
+            "[platform]",
+            "[platform]\nworld_transfer_recovery_enabled = true",
+        );
+        assert!(
+            NodeConfig::parse_with_services_flag(recovery.as_bytes(), Some("true"))
+                .expect("receipt recovery explicitly enabled")
+                .platform
+                .world_transfer_recovery_enabled
+        );
+    }
+
     #[test]
     fn character_services_v2_projection_requires_shared_fence_and_distinct_credentials() {
         let all = NODE

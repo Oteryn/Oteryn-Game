@@ -300,7 +300,7 @@ async fn serve(
         client.read_to_end(&mut output).await.expect("read");
         output
     };
-    let (end, output) = join(served, client).await;
+    let (end, output) = join(Box::pin(served), client).await;
     let mut results = Vec::new();
     let (mut snapshot, mut deltas, mut cursor) = (Vec::new(), Vec::new(), 0);
     while cursor < output.len() {
@@ -338,7 +338,14 @@ async fn serve(
     }
 }
 
-fn run(test: impl std::future::Future<Output = TestResult>) -> TestResult {
+fn run<F>(test: impl FnOnce() -> F + Send + 'static) -> TestResult
+where
+    F: std::future::Future<Output = TestResult>,
+{
+    crate::gameplay_transport::connection::serve::run_connection_test(test)
+}
+
+fn run_current(test: impl std::future::Future<Output = TestResult>) -> TestResult {
     tokio::runtime::Builder::new_current_thread()
         .enable_time()
         .build()?
@@ -387,7 +394,7 @@ fn served_bundle_snapshot_reports_map_tiles_and_origin() -> TestResult {
             let mut result = Ok(());
             let lines = oteryn_error_codes::capture(|| {
                 result =
-                    run(async {
+                    run_current(async {
                         let channel = BundleChannel::new();
                         let sent = serve(&channel, bundle_session(), &[], NO_HOLD).await;
                         let map = map_snapshot(&sent)?;
@@ -428,7 +435,7 @@ fn served_bundle_snapshot_reports_map_tiles_and_origin() -> TestResult {
 
 #[test]
 fn a_session_with_18_joins_steps_and_resumes_with_domain_17_and_never_domain_2() -> TestResult {
-    run(async {
+    run(|| async {
         let channel = BundleChannel::new();
         let joined = serve(&channel, bundle_session(), &[step(1, 1)], NO_HOLD).await;
         assert!(
@@ -508,7 +515,7 @@ fn a_session_with_18_joins_steps_and_resumes_with_domain_17_and_never_domain_2()
 #[test]
 fn a_committed_bundle_door_use_is_a_domain_17_change_and_no_domain_2_delta_for_a_session_with_18()
 -> TestResult {
-    run(async {
+    run(|| async {
         // A bundle World's door commit carries no domain 2 entry (MAP-DOOR-1); the toggle moves
         // the door's object revision on.
         let mut channel = BundleChannel::new();
@@ -564,7 +571,7 @@ fn door_overlay(revision: u64) -> WorldObjectOverlayEntry {
 #[test]
 fn domain_2_state_offered_to_a_session_with_18_fails_closed_instead_of_being_sent_or_dropped()
 -> TestResult {
-    run(async {
+    run(|| async {
         // A join whose Channel reports a domain 2 overlay sends no snapshot at all.
         let mut channel = BundleChannel::new();
         channel.overlay = Some(door_overlay(1));
@@ -602,7 +609,7 @@ fn domain_2_state_offered_to_a_session_with_18_fails_closed_instead_of_being_sen
 #[test]
 fn a_fixture_world_session_keeps_domain_2_on_join_resume_and_delta_and_never_gets_17() -> TestResult
 {
-    run(async {
+    run(|| async {
         // A fixture World does not offer 18, so a client supporting it selects 4 and 6 only.
         let fixture_world =
             |continuity| session(ITEM_VIEW_OFFERED_CAPABILITIES, &MAP_VIEW, continuity);
@@ -727,7 +734,7 @@ fn key_door_channel(appearance: u32, attrs: Attrs, house: u32) -> BundleChannel 
 #[test]
 fn level_door_predicate_through_use_dispatch() -> TestResult {
     use oteryn_protocol_oteryn::world_object::decode_use_result;
-    run(async {
+    run(|| async {
         for (level, expected) in [
             (24, UseDisposition::Locked),
             (25, UseDisposition::Committed),
@@ -772,7 +779,7 @@ fn level_door_predicate_through_use_dispatch() -> TestResult {
 #[test]
 fn key_door_predicates_through_use_dispatch() -> TestResult {
     use oteryn_protocol_oteryn::world_object::decode_use_result;
-    run(async {
+    run(|| async {
         for (appearance, action, expected) in [
             (1629, None, UseDisposition::Committed),
             (1629, Some(4321), UseDisposition::Committed),
@@ -854,7 +861,7 @@ fn key_door_predicates_through_use_dispatch() -> TestResult {
 #[test]
 fn key_door_predicates_preserve_bindings_reach_and_capabilities() -> TestResult {
     use oteryn_protocol_oteryn::world_object::decode_use_result;
-    run(async {
+    run(|| async {
         for (appearance, attrs, house, position, caps, expected) in [
             (
                 1629,
@@ -968,7 +975,7 @@ fn floor_change_replaces_map_and_keeps_serving_without_old_floor_tiles() -> Test
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| -> Result<(), String> {
-            run(async {
+            run_current(async {
                 use oteryn_protocol_oteryn::{decode_snapshot_begin, decode_snapshot_id};
 
                 async fn read(client: &mut tokio::io::DuplexStream) -> Vec<u8> {

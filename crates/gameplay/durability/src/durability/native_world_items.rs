@@ -1,6 +1,26 @@
 //! Native runtime/Content adapter for the actual shared durable Item owner.
 use crate::durability::item_mint::{GroundPlacement, TypedDefinitionRef};
 pub use crate::durability::spell_items_abi::*;
+/// Address qualifiers captured from the active pin for detached, read-only SQL.
+#[derive(Clone, Copy)]
+pub(super) struct TileReadPin {
+    world: oteryn_protocol_oteryn::WorldId,
+    pub(super) server: [u8; 32],
+    frame: [u8; 32],
+    map: [u8; 32],
+}
+
+impl From<&crate::content::channel_content_pin::ChannelContentPin> for TileReadPin {
+    fn from(pin: &crate::content::channel_content_pin::ChannelContentPin) -> Self {
+        Self {
+            world: pin.world_id(),
+            server: pin.server_artifact_digest(),
+            frame: pin.frame_binding_digest(),
+            map: pin.map_revision_digest(),
+        }
+    }
+}
+
 impl SpellGroundTarget {
     /// Read-only address for an independently qualified captured cell, including
     /// known source air. This does not prove a placed Ground or mint eligibility.
@@ -9,11 +29,27 @@ impl SpellGroundTarget {
         runtime: &crate::foundation::ChannelRuntimeV1,
         position: crate::foundation::MovementLocalPosition,
     ) -> Result<Self, &'static str> {
-        let pin = runtime.content_pin();
-        if room.movement_cells().scope().world_id != pin.world_id()
-            || room.frame_binding().digest() != pin.frame_binding_digest()
-            || room.map_revision_digest() != pin.map_revision_digest()
-            || room.compiled().server_digest() != pin.server_artifact_digest()
+        Self::for_pinned_tile_read(room, runtime.content_pin(), position)
+    }
+
+    /// A captured content pin supplies address data, never current ownership.
+    pub fn for_pinned_tile_read(
+        room: &crate::content::QualifiedNativeEntryRoom,
+        pin: &crate::content::channel_content_pin::ChannelContentPin,
+        position: crate::foundation::MovementLocalPosition,
+    ) -> Result<Self, &'static str> {
+        Self::for_captured_tile_read(room, pin.into(), position)
+    }
+
+    pub(super) fn for_captured_tile_read(
+        room: &crate::content::QualifiedNativeEntryRoom,
+        pin: TileReadPin,
+        position: crate::foundation::MovementLocalPosition,
+    ) -> Result<Self, &'static str> {
+        if room.movement_cells().scope().world_id != pin.world
+            || room.frame_binding().digest() != pin.frame
+            || room.map_revision_digest() != pin.map
+            || room.compiled().server_digest() != pin.server
         {
             return Err("native tile read generation mismatch");
         }
@@ -56,7 +92,7 @@ impl SpellGroundTarget {
         Ok(Self {
             spatial_position,
             map_revision: format!("sha256:{}", hex(room.map_revision_digest())),
-            content_revision: format!("sha256:{}", hex(pin.server_artifact_digest())),
+            content_revision: format!("sha256:{}", hex(pin.server)),
             placement_context: room.frame_binding().digest().to_vec(),
             item_profile_source: room.item_profile_source(),
         })

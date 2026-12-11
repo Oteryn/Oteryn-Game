@@ -1,5 +1,4 @@
 use super::{play_channel, run_session};
-use crate::combat_input::PlayCommand;
 use crate::play::mailbox::lock;
 use oteryn_foundation::CancellationToken;
 use oteryn_session::test_support::wire::{self, DomainSnapshot};
@@ -9,6 +8,10 @@ use tokio::io::DuplexStream;
 
 #[path = "wire_handoff/house_scope.rs"]
 mod house_scope;
+#[path = "wire_handoff/reply_order.rs"]
+mod reply_order;
+#[path = "wire_handoff/server_details.rs"]
+mod server_details;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const DEADLINE: Duration = Duration::from_secs(3);
@@ -66,11 +69,46 @@ async fn join(peer: &mut DuplexStream, caps: &[u32]) -> Result<(), Error> {
         })?,
     )
     .await?;
-    let spatial = spatial(100);
+    use wire::world_spatial_entities as entities;
+    let (snapshot_type, spatial) = if caps.contains(&entities::CAPABILITY_WORLD_SPATIAL_ENTITIES) {
+        let position = wire::world_spatial::ActorPosition {
+            x: 100,
+            y: 0,
+            floor: 0,
+        };
+        let own_identity = id(4);
+        let snapshot = entities::WorldSpatialEntitiesSnapshot {
+            content_generation: [17; 32],
+            actor_position: position,
+            own_identity,
+            entities: vec![entities::WorldSpatialEntity {
+                entity: entities::EntityRef {
+                    identity: own_identity,
+                    generation: 1,
+                },
+                kind: entities::EntityKind::Player,
+                display_name: None,
+                position,
+                motion: None,
+                detail: entities::EntityDetail::Actor {
+                    direction: wire::world_spatial::StepDirection::South,
+                    appearance_ref: 1,
+                    health_percent: 100,
+                },
+            }],
+        };
+        (
+            entities::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+            entities::encode_world_spatial_entities_snapshot(&snapshot)
+                .map_err(|error| format!("{error:?}"))?,
+        )
+    } else {
+        (1, spatial(100))
+    };
     let mut domains = vec![DomainSnapshot {
         domain_id: 1,
         revision: 1,
-        snapshot_type: 1,
+        snapshot_type,
         payload: &spatial,
     }];
     if caps.contains(&wire::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1) {
@@ -80,6 +118,28 @@ async fn join(peer: &mut DuplexStream, caps: &[u32]) -> Result<(), Error> {
             snapshot_type: 1,
             payload: wire::zones_nologout::SERVER_MESSAGES_EMPTY_SNAPSHOT,
         });
+    }
+    if caps.contains(&wire::presentation::CAPABILITY_AMBIENT_SOUND_V1) {
+        domains.push(DomainSnapshot {
+            domain_id: wire::presentation::STATE_DOMAIN_AMBIENT_SOUND,
+            revision: 0,
+            snapshot_type: 1,
+            payload: &[],
+        });
+    }
+    let quest = reply_order::quest_line()?;
+    if caps.contains(&oteryn_client_runtime::quest_log::CAPABILITY_QUEST_LOG_V1) {
+        domains.push(DomainSnapshot {
+            domain_id: oteryn_client_runtime::quest_log::STATE_DOMAIN_QUEST_LOG,
+            revision: 1,
+            snapshot_type: 1,
+            payload: &quest,
+        });
+    }
+    if caps.contains(&oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1) {
+        domains.push(house_scope::quick_loot_domain(&[
+            8, 1, 18, 1, 17, 26, 1, 23,
+        ]));
     }
     snapshot(peer, 0, &domains).await
 }
@@ -116,6 +176,99 @@ fn scenario(
 }
 
 #[test]
+fn legacy_step_invalidates_cyclopedia_speed_bonus() -> Result<(), Error> {
+    step_invalidates_cyclopedia_speed_bonus(&[])
+}
+
+#[test]
+fn entity_step_invalidates_cyclopedia_speed_bonus() -> Result<(), Error> {
+    step_invalidates_cyclopedia_speed_bonus(&[
+        wire::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+    ])
+}
+
+fn step_invalidates_cyclopedia_speed_bonus(caps: &'static [u32]) -> Result<(), Error> {
+    use wire::{world_spatial as spatial_wire, world_spatial_entities as entities};
+
+    scenario(async {
+        let (client, mut peer) = tokio::io::duplex(256 * 1024);
+        let (session, joined) = tokio::join!(admit(client, caps), join(&mut peer, caps));
+        joined?;
+        let mut session = session?;
+        let (link, _, outbox) = play_channel();
+        outbox.map_initialize(None, Some(session.world_spatial().actor_position));
+        lock(&link.mailbox).properties.cyclopedia_map.speed_bonus = Some(147);
+        let position = spatial_wire::ActorPosition {
+            x: 101,
+            y: 0,
+            floor: 0,
+        };
+        let (delta_type, payload) = if let Some(actors) = session.world_entities() {
+            let own = *actors.iter().next().ok_or("missing own actor")?;
+            let delta = entities::WorldSpatialEntitiesDelta {
+                content_generation: [17; 32],
+                actor_position: position,
+                enter: vec![],
+                update: vec![entities::WorldSpatialEntity { position, ..own }],
+                leave: vec![],
+            };
+            (
+                entities::DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+                entities::encode_world_spatial_entities_delta(&delta)
+                    .map_err(|error| format!("{error:?}"))?,
+            )
+        } else {
+            (1, spatial(position.x))
+        };
+        let reply = async {
+            let frame = read_frame(&mut peer).await?;
+            let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+            assert_eq!(
+                command.command_type,
+                spatial_wire::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+            );
+            write_frame(
+                &mut peer,
+                &wire::encode_command_result(
+                    1,
+                    1,
+                    command.command_id,
+                    wire::CommandStatus::Accepted,
+                    &spatial_wire::encode_step_result(spatial_wire::StepDisposition::Moved),
+                )?,
+            )
+            .await?;
+            write_frame(
+                &mut peer,
+                &wire::encode_state_delta(
+                    1,
+                    2,
+                    spatial_wire::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                    1,
+                    2,
+                    delta_type,
+                    &payload,
+                )?,
+            )
+            .await?;
+            Ok::<(), Error>(())
+        };
+        let (outcome, replied) =
+            tokio::join!(session.step(spatial_wire::StepDirection::East), reply);
+        replied?;
+        let outcome = outcome?;
+        if caps.is_empty() {
+            outbox.stepped(outcome);
+        } else {
+            // Exercise the entity event on its own, as with a server-driven move.
+            outbox.push(session.take_events());
+        }
+        assert_eq!(link.cyclopedia_map_panel().speed_bonus, None);
+        Ok(())
+    })
+}
+
+#[test]
 fn house_transfer_discards_queued_source_step_and_cancels_probe() -> Result<(), Error> {
     use oteryn_session::property_services::house_transfer as house;
     scenario(async {
@@ -136,8 +289,7 @@ fn house_transfer_discards_queued_source_step_and_cancels_probe() -> Result<(), 
         let received = read_frame(&mut peer).await?;
         let command = wire::decode_wire_envelope(&received)?.client_command(1)?;
         assert_eq!(command.command_type, house::COMMAND_TYPE_HOUSE_TRANSFER);
-        link.commands
-            .send(PlayCommand::Step(crate::input::StepDir::North))?;
+        link.request(crate::input::StepDir::North);
         let ack = house::encode_house_transfer_ack(&house::HouseTransferAck {
             transfer: id(9),
             session: id(5),
@@ -190,6 +342,97 @@ fn house_transfer_discards_queued_source_step_and_cancels_probe() -> Result<(), 
             }
             () = probe.cancelled() => {}
         }
+        drop(link);
+        task.await?;
+        Ok(())
+    })
+}
+
+#[test]
+fn activity_handoff_restores_destination_quick_loot_filters() -> Result<(), Error> {
+    use oteryn_session::activity_scope::{
+        ActivityScope, ActivityScopeSnapshot, encode_activity_scope,
+    };
+    use oteryn_session::quick_loot::{
+        CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1, CAPABILITY_QUICK_LOOT_V1, QuickLootFilterMode,
+        QuickLootFilterSnapshot, encode_quick_loot_filter_snapshot,
+    };
+    scenario(async {
+        let caps = &[
+            CAPABILITY_QUICK_LOOT_V1,
+            117,
+            CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1,
+        ];
+        let (client, mut peer) = tokio::io::duplex(256 * 1024);
+        let (session, joined) = tokio::join!(admit(client, caps), join(&mut peer, caps));
+        joined?;
+        let (link, commands, outbox) = play_channel();
+        let task = tokio::spawn(run_session(session?, commands, outbox));
+        while !link.quick_loot_panel().selected && !task.is_finished() {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(
+            link.quick_loot_panel().active_filter_mode,
+            Some(QuickLootFilterMode::Skip)
+        );
+
+        let scope = encode_activity_scope(&ActivityScopeSnapshot {
+            handoff: id(9),
+            source_session: id(1),
+            session: id(5),
+            scope: ActivityScope::Instance {
+                world: id(2),
+                instance: id(6),
+            },
+            scope_generation: 2,
+            connection_generation: 1,
+            lease_generation: 2,
+            selection: caps.to_vec(),
+            requires_ack: false,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        let scope = DomainSnapshot {
+            domain_id: 99,
+            revision: 1,
+            snapshot_type: 1,
+            payload: &scope,
+        };
+        let expected = QuickLootFilterSnapshot {
+            active_mode: QuickLootFilterMode::Accept,
+            skipped_definition_refs: [43].into(),
+            accepted_definition_refs: [53].into(),
+        };
+        let payload =
+            encode_quick_loot_filter_snapshot(&expected).map_err(|error| format!("{error:?}"))?;
+        snapshot(&mut peer, 1, std::slice::from_ref(&scope)).await?;
+        snapshot(
+            &mut peer,
+            0,
+            &[
+                DomainSnapshot {
+                    domain_id: 1,
+                    revision: 1,
+                    snapshot_type: 1,
+                    payload: &spatial(200),
+                },
+                scope,
+                house_scope::quick_loot_domain(&payload),
+            ],
+        )
+        .await?;
+        while lock(&link.mailbox).pushed.scope_session != Some(id(5)) && !task.is_finished() {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(lock(&link.mailbox).pushed.scope_session, Some(id(5)));
+        let mut view = super::view()?;
+        view.tick(&link).map_err(|error| format!("{error:?}"))?;
+        while !link.quick_loot_panel().selected && !task.is_finished() {
+            tokio::task::yield_now().await;
+        }
+        let panel = link.quick_loot_panel();
+        assert_eq!(panel.active_filter_mode, Some(expected.active_mode));
+        assert_eq!(panel.skipped, expected.skipped_definition_refs);
+        assert_eq!(panel.accepted, expected.accepted_definition_refs);
         drop(link);
         task.await?;
         Ok(())
@@ -305,8 +548,10 @@ fn idle_handoff_discards_queued_source_modal_answer() -> Result<(), Error> {
         );
         let mut view = super::view()?;
         view.tick(&link).map_err(|error| format!("{error:?}"))?;
-        link.commands
-            .send(PlayCommand::Step(crate::input::StepDir::East))?;
+        while lock(&link.mailbox).scope_initialize {
+            tokio::task::yield_now().await;
+        }
+        link.request(crate::input::StepDir::East);
         let received = read_frame(&mut peer).await?;
         let command = wire::decode_wire_envelope(&received)?.client_command(1)?;
         assert_eq!(
@@ -397,8 +642,7 @@ fn party_membership_notice_from_wire_retries_after_activity_scope_discards_queue
         }
 
         // Hold the loop in a source exchange while the third query is queued.
-        link.commands
-            .send(PlayCommand::Step(crate::input::StepDir::North))?;
+        link.request(crate::input::StepDir::North);
         let frame = read_frame(&mut peer).await?;
         assert_eq!(
             wire::decode_wire_envelope(&frame)?

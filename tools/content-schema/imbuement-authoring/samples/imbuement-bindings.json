@@ -25,7 +25,7 @@
     "Battle Stone": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "aeeaf473a86641e072a650f3a0cb61b5273b205229a01d89c0d7032b9446f126",
+          "definition_sha256": "f8295aeb666192122fc6f54a09c7f9aa74718f33819d23c5216e2edb9661a6e2",
           "name": "battle stone",
           "path": "content/items/definitions/items-01000-01499.json"
         },
@@ -57,7 +57,7 @@
     "Blazing Bone": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "3f0483e699c9fbc9b5e31c412caa3e82b60135d5deae63dea5e14b98c8ac2aa4",
+          "definition_sha256": "1126670993b808297d8b9363c44999e46725a51c629cdc75537e9d8826d8bb79",
           "name": "blazing bone",
           "path": "content/items/definitions/items-05500-05999.json"
         },
@@ -89,7 +89,7 @@
     "Bloody Pincers": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "0405bcfa919ea6bd99afeddb815c3293bb2b25805ce3c10584ed004d331e1ef5",
+          "definition_sha256": "f9eaf616587d58d67c38cb8ddfa953681e3195f2f661c9c276b00d5270f1b4b1",
           "name": "bloody pincers",
           "path": "content/items/definitions/items-33500-33999.json"
         },
@@ -121,7 +121,7 @@
     "Brimstone Fangs": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "ab6e95f2f2b8443d31b9eec58dac1de3aa966c0ae7be392431fe02ca906db053",
+          "definition_sha256": "b69a9b7596a1fe72e1fa718a2d88fc0cce319ef628d6a2ddd450ab1a19368429",
           "name": "brimstone fangs",
           "path": "content/items/definitions/items-01500-01999.json"
         },
@@ -153,7 +153,7 @@
     "Brimstone Shell": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "29802852893a5cf6036d8308a9aa3468033c50d8ab5ed54e74070cff1c2aacb9",
+          "definition_sha256": "e3bfbf864f7875e3e0f4e0273a59c83178d2593aee46f305f2b000fdf6528c48",
           "name": "brimstone shell",
           "path": "content/items/definitions/items-01500-01999.json"
         },
@@ -217,7 +217,7 @@
     "Compass": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "72125d50954d01d281109d2fea46fe403da179811112e0dc8ef908e269c2ffe7",
+          "definition_sha256": "9656ba49b5e6f7658d038f215fc9a996e51d83e2b71f97f90c7a5eb43c3e128c",
           "name": "compass",
           "path": "content/items/definitions/items-00000-00499.json"
         },
@@ -249,7 +249,7 @@
     "Crawler Head Plating": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "54127511e6afca312d58867d3e56a9ccc3bec6df95d92233167e8c900099563b",
+          "definition_sha256": "2c436a37676f453c94edfb88a7cbe49f5d342bc38aece0ec68526347372bd5cb",
           "name": "crawler head plating",
           "path": "content/items/definitions/items-04000-04499.json"
         },
@@ -281,7 +281,7 @@
     "Crystallized Anger": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "129db27a8c39f9d8c203cac60a66782dd564e88b4e8433cbee7000a38f4d40ac",
+          "definition_sha256": "73ecaad013169c8856c0195a17d3fae3141442f509324fbd1eddf1f69a1e955c",
           "name": "crystallized anger",
           "path": "content/items/definitions/items-12000-12499.json"
         },
@@ -313,7 +313,7 @@
     "Cultish Mask": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "d746b79be4297ce09c2f9856c67f60cb509618fbc2e5cb9a21a9714520c7b83e",
+          "definition_sha256": "9a362ef5e732c83682e215ef8835ecc831f4316eb6581df535734aa8c37765a3",
           "name": "cultish mask",
           "path": "content/items/definitions/items-33500-33999.json"
         },
@@ -345,7 +345,7 @@
     "Cultish Robe": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "66b3f767a6a36f62d37622f5de75aec3dc6d1fbecfcc78dd20306eb0b65094d4",
+          "definition_sha256": "4b9eb966d8b70a793d02e98a57b18e12dafc06170778b94206ae6d36b2e312d1",
           "name": "cultish robe",
           "path": "content/items/definitions/items-33500-33999.json"
         },
@@ -377,7 +377,7 @@
     "Cyclops Toe": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "46b9de8d8a0a13a010da97d41017a11a34f4248ab757de8a96aae59b27cff57d",
+          "definition_sha256": "c2d33e43660749325509518914b27dd837c0310a089f9cf1547f2da4e2ef11f3",
           "name": "cyclops toe",
           "path": "content/items/definitions/items-33500-33999.json"
         },
@@ -409,7 +409,7 @@
     "Damselfly Wing": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "f2c280a0f8557506a34b167748a748e63f689788ce569cf9f0770e02d6f8656e",
+          "definition_sha256": "d649d689f9455f43585de501ac17c2f22fa15be92d10abbb2a3f44224fea6754",
           "name": "damselfly wing",
           "path": "content/items/definitions/items-06500-06999.json"
         },
@@ -441,7 +441,7 @@
     "Deepling Warts": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "8d87ec30a4ef88fa6acbb4c9b8e6cb7262bb6e3bb017866992035830155ff74c",
+          "definition_sha256": "a84fce1de4e1c032ab293bcb2d6d0383df083db2475a0b9103cdfed947b0bba5",
           "name": "deepling warts",
           "path": "content/items/definitions/items-04000-04499.json"
         },
@@ -537,7 +537,7 @@
     "Draken Sulphur": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "58218ad6e0cdce135966b8f053872739e07a876d9dea5cd9fc61f18279f401fb",
+          "definition_sha256": "71f4c9f2329a1c2d39945df51d49119192fafdc2c107cdc8bafdfa189ec38ac8",
           "name": "draken sulphur",
           "path": "content/items/definitions/items-01500-01999.json"
         },
@@ -569,7 +569,7 @@
     "Elven Hoof": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "b4f7f16c4da4ccfda49e703c676935bd66563105377048eb0ef66418fc114b72",
+          "definition_sha256": "3ccac7d8bc5f7b8ae85f3fedd8065b575e1a084d33391340d7d5f2ad811f0ac4",
           "name": "elven hoof",
           "path": "content/items/definitions/items-08000-08499.json"
         },
@@ -601,7 +601,7 @@
     "Elven Scouting Glass": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "c1bbcdfc17e197277bbdfce27f0cb1ed6a50272074ee3ed4e049cc7cb3285d38",
+          "definition_sha256": "4dfc1914dee418e7a4081bc3ff6af27605c153811b589f9165f32b06c858ac58",
           "name": "elven scouting glass",
           "path": "content/items/definitions/items-01000-01499.json"
         },
@@ -665,7 +665,7 @@
     "Energy Vein": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "500ce9ffda154c5bd1283df33c6e04ff4512834590fd3cac98475ed5ec2ffc93",
+          "definition_sha256": "a496dd9e026931678db4301873cefeac9d024b920727d02e59edbb7c9d190598",
           "name": "energy vein",
           "path": "content/items/definitions/items-12000-12499.json"
         },
@@ -697,7 +697,7 @@
     "Fairy Wings": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "f0ad2292652c47e42c753cc20b5fd782eb0d74726647a9b96f097b3f69818498",
+          "definition_sha256": "c8f27452247f6210d8418260d1610adc95d125ee96d0f1a681d2979fa3cd0c9c",
           "name": "fairy wings",
           "path": "content/items/definitions/items-14000-14499.json"
         },
@@ -729,7 +729,7 @@
     "Fiery Heart": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "ebf3b8c1044d744a7ff90941607e68da6d488b3e24cc6eff3eb13624f4f09329",
+          "definition_sha256": "5d71c33e77ca33d90d7032616611a9b9c5047f919824c50a16beeade91267a4e",
           "name": "fiery heart",
           "path": "content/items/definitions/items-33500-33999.json"
         },
@@ -761,7 +761,7 @@
     "Flask of Embalming Fluid": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "d59f72181502575060f0b40517352e1fef2d1184ec7caee33070f2bb1d785620",
+          "definition_sha256": "91e3981694b34059d7d6fd3c8998e031382671b135a4663d8063eaed4e05ff77",
           "name": "flask of embalming fluid",
           "path": "content/items/definitions/items-01000-01499.json"
         },
@@ -793,7 +793,7 @@
     "Frazzle Skin": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "ad60119fdf16280419bf2709390aa30119dfdec4eda6efa8ce3bd71625ebd4e9",
+          "definition_sha256": "c3207ccb054f67ff4460a24e6e2248f46900869e915cba7f4af2369363e9cc96",
           "name": "frazzle skin",
           "path": "content/items/definitions/items-09000-09499.json"
         },
@@ -825,7 +825,7 @@
     "Frosty Heart": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "90bc831252d4223f6539e0ab67a7b2567b7b4bd848b2bb892a636c04cc9302df",
+          "definition_sha256": "7664e5a1a46961072e873871eb3397370b8db5caa3a158870907470d3a8e0393",
           "name": "frosty heart",
           "path": "content/items/definitions/items-33500-33999.json"
         },
@@ -857,7 +857,7 @@
     "Gloom Wolf Fur": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "3e15a1e2a4e6c240451badc91abef33a34aa1f7100b093f6a297ffff2fc8b21e",
+          "definition_sha256": "195d738e5165d6d436754a798d0bda5ca516f5d80ce8ee096f34108bee1451cc",
           "name": "gloom wolf fur",
           "path": "content/items/definitions/items-11000-11499.json"
         },
@@ -889,7 +889,7 @@
     "Gold-Brocaded Cloth": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "ba4522be5140362552b81df7a109720d0285aef6ebade11d33315e08843965cf",
+          "definition_sha256": "277037fddaf824a88ec47683cd87b364d58c5ed3f540cd4ab0fb44a5d8039a93",
           "name": null,
           "path": "content/items/definitions/items-24500-24999.json"
         },
@@ -921,7 +921,7 @@
     "Goosebump Leather": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "df5122fb8b1ea0fbe9835c3b05ecc8212ef6d56471074b2dac83b6281e967662",
+          "definition_sha256": "29eb95c9f757b3ab34280d21e9b034cd622bae4c068f630e501301a8fe82d40e",
           "name": "goosebump leather",
           "path": "content/items/definitions/items-09000-09499.json"
         },
@@ -1017,7 +1017,7 @@
     "Hellspawn Tail": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "7677d60fd5e5202368d17fea1b85b72105c1e394eef3d6ed1c885a82a6e227c0",
+          "definition_sha256": "c9e8ec24286383e1ce0784796ce9e36e35489a3f505f403d9120da2194ad000e",
           "name": "hellspawn tail",
           "path": "content/items/definitions/items-00000-00499.json"
         },
@@ -1049,7 +1049,7 @@
     "Lion's Mane": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "4459cae92c4a84b2e53ce0095a537c0c93cd1f50e19c8cee1f1667a9be2d4f7e",
+          "definition_sha256": "5562b05fa6099b593effb29a5c15b9aafe8164305ae0f40f93f96caf5598e9b4",
           "name": "lion's mane",
           "path": "content/items/definitions/items-33500-33999.json"
         },
@@ -1081,7 +1081,7 @@
     "Little Bowl of Myrrh": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "8e645f71820ebad5b45e19da8dbcac399f0a17f148a42aaa4decac9d78d11443",
+          "definition_sha256": "fbb6d09488bbea8aedb540f4cc6c54ed590140a99c8ca8c85af8847e3129ed80",
           "name": "little bowl of myrrh",
           "path": "content/items/definitions/items-14000-14499.json"
         },
@@ -1113,7 +1113,7 @@
     "Mantassin Tail": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "ddf364b7700cfd336d74c796eb12452bfb43bc1409d64a18eb4a41d1763b03d1",
+          "definition_sha256": "42e4c62293451d2aaec6c098b00e80e76cb8a2eb9f5139d29777ac76a74f493a",
           "name": "mantassin tail",
           "path": "content/items/definitions/items-01000-01499.json"
         },
@@ -1145,7 +1145,7 @@
     "Metal Spike": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "36d81aa6318babda88e75c938faedaebeee72e5bd9c55efa0de91a3ea51f35f2",
+          "definition_sha256": "6ad1d7832dfb9377c5489d9b4fb5f6896e118f64fef0022a4749c1db6fcd4931",
           "name": "metal spike",
           "path": "content/items/definitions/items-00000-00499.json"
         },
@@ -1177,7 +1177,7 @@
     "Mooh'tah Shell": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "75b394f350c763e229fbe625cb518c7b2b710b2519439d980558b9824607a580",
+          "definition_sha256": "856dd362e47b0d84324a4843f9e6a3b753f7cc85ad7c041ef15e733f3385232c",
           "name": "mooh'tah shell",
           "path": "content/items/definitions/items-10000-10499.json"
         },
@@ -1209,7 +1209,7 @@
     "Moohtant Horn": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "1411160430ae6ea0f6eeee551682f8fc6a303e8663b88ed5e84a72062d16b139",
+          "definition_sha256": "50c140225750797f9a0c287fcb65f0dc3ed0276a4a9b81148594e7ec3dca4894",
           "name": "moohtant horn",
           "path": "content/items/definitions/items-10000-10499.json"
         },
@@ -1241,7 +1241,7 @@
     "Mystical Hourglass": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "9b03aa47c7fc01acd3ad53bf00662ecae4d3af2af843d7429fc5a56f56b50068",
+          "definition_sha256": "ec52119331cca5e214c57138d15aaf13d8d8c54ba906eeb2ced002a105d3f5ef",
           "name": "mystical hourglass",
           "path": "content/items/definitions/items-33500-33999.json"
         },
@@ -1273,7 +1273,7 @@
     "Ogre Nose Ring": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "3e1cadb2bc0a3ccad3a58ea538822df8317be69f3bf35bee2ded4fff0e757b34",
+          "definition_sha256": "b40e32dbad31a9b5f01f5c5e24cfdbcc2225c8369ef29626abc42fa071b6415b",
           "name": "ogre nose ring",
           "path": "content/items/definitions/items-11000-11499.json"
         },
@@ -1337,7 +1337,7 @@
     "Peacock Feather Fan": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "b577a62b151945cbb24f66601081be96c1107cfae46d82d83bc371ba8383749b",
+          "definition_sha256": "0c6c746eb219be155ec3600f0c599e71b7cf078e9d144628e94f1d0b1c681867",
           "name": "peacock feather fan",
           "path": "content/items/definitions/items-11000-11499.json"
         },
@@ -1401,7 +1401,7 @@
     "Piece of Dead Brain": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "16d711dcb94b85da49120bbfce8947f5523fbdcc5c64d239649a163f042893cf",
+          "definition_sha256": "5f2cebbb9ce82217ee2c6adf5a8decc3ae8fe8aafbd92548966fba17db5e9ec4",
           "name": "piece of dead brain",
           "path": "content/items/definitions/items-33500-33999.json"
         },
@@ -1433,7 +1433,7 @@
     "Piece of Scarab Shell": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "c7d95b5b3cb1e94125975abdd13b99fd0c924ea185bb4bb79fd6c4981104ec2f",
+          "definition_sha256": "1675929fa4f2ec338b2e15f6e960e7b87bee576bc7c849db40a2bcdcb9877211",
           "name": "piece of scarab shell",
           "path": "content/items/definitions/items-33500-33999.json"
         },
@@ -1465,7 +1465,7 @@
     "Piece of Swampling Wood": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "3981423e36c707752ef0e0b839461edf48e10abfa3ef2fef03a3b03e380a8c49",
+          "definition_sha256": "1fe2a7a836fb0559fe0d076bb0f02fb88b59af0f3e7f803ccf0291f4f4c882f5",
           "name": "piece of swampling wood",
           "path": "content/items/definitions/items-07000-07499.json"
         },
@@ -1497,7 +1497,7 @@
     "Pile of Grave Earth": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "5bec29ba86b7f8a882135e77e5b8facac41f53f5838b13d01ff817f0badc0e03",
+          "definition_sha256": "d1b117e4fd498840968c156ca5c1ee460a590cea8c699155238bdd233aa47bcb",
           "name": "pile of grave earth",
           "path": "content/items/definitions/items-01000-01499.json"
         },
@@ -1529,7 +1529,7 @@
     "Poisonous Slime": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "b709ee57086c5cc82875195dadccf4ecce92c34d4cd4310c69db5147c1adaaa6",
+          "definition_sha256": "1a58be0d637955d8734f4332cc7205a17d4d101c51f8e3b70e4e4b245395a2f6",
           "name": "poisonous slime",
           "path": "content/items/definitions/items-33500-33999.json"
         },
@@ -1561,7 +1561,7 @@
     "Polar Bear Paw": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "24ced1b2960e85afe3e5cef18843bd4fb4a7b2fc51963ba2a99b6ee5069bc562",
+          "definition_sha256": "e1a0b4b547fa045a29a5b620056fb13f838579a60de1c51cf5bf09c77e386afd",
           "name": "polar bear paw",
           "path": "content/items/definitions/items-33500-33999.json"
         },
@@ -1593,7 +1593,7 @@
     "Protective Charm": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "ce8a6c41f0be694a5d29a36ca15adebf316b55f4444fcefa255b2c73e92ae016",
+          "definition_sha256": "27f4f01d395d83dcd0b699dec2224f1eba053872e1d50f7e819d8b5ad009d849",
           "name": "protective charm",
           "path": "content/items/definitions/items-01000-01499.json"
         },
@@ -1625,7 +1625,7 @@
     "Quill": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "30fab22b02cf5838dec76def7c40825e411bc75a06aa381d75b6be9f3b10a300",
+          "definition_sha256": "8ccbf04caff37c0de5aaac0b8a794f81c661701b21a156dc0d6940efbd9d764e",
           "name": "quill",
           "path": "content/items/definitions/items-16500-16999.json"
         },
@@ -1657,7 +1657,7 @@
     "Rope Belt": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "6243a9adfcec2915be34cd06bfc2fb2eb8f59c1ad6da17d3e65eae433801e36a",
+          "definition_sha256": "6aee6365967546f2421903fdecdfd7669b48b4b25ff87635b493e1bb2c277ba6",
           "name": "rope belt",
           "path": "content/items/definitions/items-01000-01499.json"
         },
@@ -1689,7 +1689,7 @@
     "Rorc Feather": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "cc5130d2c23502a0f59bf40a16f8a0b6bcadfec46752a7e2a5f8891f22bd99ef",
+          "definition_sha256": "12a61fa1d601e1483cf1940f9a2fd2cfe6cee7638bcd624a26b652fe24328ce1",
           "name": "rorc feather",
           "path": "content/items/definitions/items-08000-08499.json"
         },
@@ -1721,7 +1721,7 @@
     "Sabretooth (Item)": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "4ad294d3219ec15678557dc1deb45fee6a1b30e9588e0d75a986dd412e0a24b7",
+          "definition_sha256": "fe993129799e0b4f2bc6e773b7fb16158010f0d746e9bcbc6d8df127fc628b2b",
           "name": "sabretooth",
           "path": "content/items/definitions/items-00000-00499.json"
         },
@@ -1753,7 +1753,7 @@
     "Seacrest Hair": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "4c58a47226ad2212e536fe1ce6290ae75555d8a9cc3f181f758000c56373ab5b",
+          "definition_sha256": "15d7b48b6dafa3c32dcc56d85a2bac4f04070f05388ac142d720bd136c614264",
           "name": "seacrest hair",
           "path": "content/items/definitions/items-10500-10999.json"
         },
@@ -1785,7 +1785,7 @@
     "Silencer Claws": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "51ad512087f9b6c6262ef383243f7289d40ac15234009a01aac8fa1f3004b666",
+          "definition_sha256": "74778d04c42bdd46bcde805779b1e31bfc5a55981013e674f73265e17d542040",
           "name": "silencer claws",
           "path": "content/items/definitions/items-09000-09499.json"
         },
@@ -1817,7 +1817,7 @@
     "Slime Heart": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "eb1b4d91fae530e9a1e12f8a980574207c2ae15f47435f0d9df5c3488d810f41",
+          "definition_sha256": "1fd7096b2024cad056c3dd423fd7117310f9692ed0118e0c7af80e22015d9279",
           "name": "slime heart",
           "path": "content/items/definitions/items-10000-10499.json"
         },
@@ -1849,7 +1849,7 @@
     "Snake Skin": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "2f156f9453b8a09dfcde70ee5e76d6100f738cf906f15a1adf165b26aef22f71",
+          "definition_sha256": "cdcc6bae58433bede4f7307a2f04199ff51f327a5d249649b2c2833fd8c4b5ea",
           "name": "snake skin",
           "path": "content/items/definitions/items-33500-33999.json"
         },
@@ -1881,7 +1881,7 @@
     "Some Grimeleech Wings": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "255593ebd7c2fed8f3580296b97f604ad35594bf728b801569dba3c8c9eb3cda",
+          "definition_sha256": "6f52c987d4e55b7bf3d7075133c3320a25f2e35fc89ab05651d11889f257de81",
           "name": "some grimeleech wings",
           "path": "content/items/definitions/items-11500-11999.json"
         },
@@ -1913,7 +1913,7 @@
     "Strand of Medusa Hair": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "28f4a5a3fa70907a14106bc5b1d00588a60cec4fd1c849be0a05755d4909f8f8",
+          "definition_sha256": "a935c457ba307bc6ede557413a26749b4ede680cb515bf48f9059d27e2ff17a1",
           "name": "strand of medusa hair",
           "path": "content/items/definitions/items-00000-00499.json"
         },
@@ -1945,7 +1945,7 @@
     "Swamp Grass": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "e2e0b9a36ffcad9fa28303b1c09a8a546f162a1a5d08c7fdc4d302751f3dacbe",
+          "definition_sha256": "9a22ecac4e4ccb732245e762446f70e17d1a2ef6204793de1c4146b7e3e65b22",
           "name": "swamp grass",
           "path": "content/items/definitions/items-33500-33999.json"
         },
@@ -1977,7 +1977,7 @@
     "Tarantula Egg": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "1b81f3433381e1cb7b857fad03ce362193b11264623ae1406b47fa96b9d99599",
+          "definition_sha256": "19a9a07c001e6c3a77f85324de23d7e3997e25103ffa2051f66063842f013549",
           "name": "tarantula egg",
           "path": "content/items/definitions/items-00000-00499.json"
         },
@@ -2009,7 +2009,7 @@
     "Thick Fur": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "ec7b642ba60857dc9866acfbf5b66ba89dac6b631fc2bfa189e2bc215701a084",
+          "definition_sha256": "e2b08f18c03271a1a874ae0ad3f974d4b8ede093c58ff3961e4859b099e08138",
           "name": "thick fur",
           "path": "content/items/definitions/items-00000-00499.json"
         },
@@ -2073,7 +2073,7 @@
     "Vexclaw Talon": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "b2e54a8ee88a256c77ed93849e9ae5fd6b9ee49ab0b4d048489d5e5f7f643405",
+          "definition_sha256": "0efa9700be7816046c25a12e9695f6e2b12e017dca288458a135e707a4609b93",
           "name": "vexclaw talon",
           "path": "content/items/definitions/items-11500-11999.json"
         },
@@ -2105,7 +2105,7 @@
     "War Crystal": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "c1114b0038336e0a7f2c8d4a198c8ece5096c83fe57f3b8b11b714b361152c6e",
+          "definition_sha256": "b994e8837aa2fc95587dd7182f846fb361bcd6283f3a5891a9113e20f619cfe1",
           "name": "war crystal",
           "path": "content/items/definitions/items-33500-33999.json"
         },
@@ -2137,7 +2137,7 @@
     "Warmaster's Wristguards": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "6c950b672ee9aa723bdc5680e9155df0c20228d0a0d4d0ca5bd233ca3588fbb4",
+          "definition_sha256": "b9b3fe3a400dcc9dcda837d5681528d946a704511c82516d8d499ae2c1b1011f",
           "name": "warmaster's wristguards",
           "path": "content/items/definitions/items-00000-00499.json"
         },
@@ -2169,7 +2169,7 @@
     "Waspoid Wing": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "8e955deeda6b1b6507fe8915c974251df7b3e6b3cd215351c7cb8f4c5d09c8db",
+          "definition_sha256": "10add8c66c98ec23c8391e6ebf8889dbaee55fde1ef070a32951c8b65f7a05bb",
           "name": "waspoid wing",
           "path": "content/items/definitions/items-04000-04499.json"
         },
@@ -2201,7 +2201,7 @@
     "Wereboar Hooves": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "baf215f191f6d9a4191cb10366c1d7f64c4572990f3355b67f6aa2221d1f6fa2",
+          "definition_sha256": "95e52d3a79187fc443109b4e664280e717856f003182abe64c66034f2f4e2ba3",
           "name": "wereboar hooves",
           "path": "content/items/definitions/items-11000-11499.json"
         },
@@ -2233,7 +2233,7 @@
     "Winter Wolf Fur": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "c7b848a0cfe47a23f931cc184c2705afb71606496ca18a9812c1aa5cc5b79f11",
+          "definition_sha256": "ae8190db082230e92e1f3e423c4ce778f2d799dd6586e7fe041beacf50c04661",
           "name": "winter wolf fur",
           "path": "content/items/definitions/items-00000-00499.json"
         },
@@ -2265,7 +2265,7 @@
     "Wyrm Scale": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "5970544bbb67930fd68d64aef2da348e2cd03c05d4dcb7ea59af0c1a232ab4a9",
+          "definition_sha256": "77f08a8f58679bf364d1df61fecc294b1dbe2c58b180ea8958a4a974f0e95178",
           "name": "wyrm scale",
           "path": "content/items/definitions/items-33500-33999.json"
         },
@@ -2297,7 +2297,7 @@
     "Wyvern Talisman": {
       "evidence": {
         "canonical": {
-          "definition_sha256": "aec4e07bb7cc1dd74e34b7329c1acf1211d213987ada73a48c376ae9c334caf2",
+          "definition_sha256": "f59d0410efc580fb5112cef4f4e83b699ef5f0cb75d674a64324e616377b2ea1",
           "name": "wyvern talisman",
           "path": "content/items/definitions/items-33500-33999.json"
         },
@@ -2340,7 +2340,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "e32fc20d19fdc92886a9b42a4a7abbda8f0ba85a62ec49ee08512e145ece0ca4",
+            "definition_sha256": "3cb43222f7cfb896533153c815c2ca95fcbdd5edb9522d8547c5db5b675c8a30",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -2372,7 +2372,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "05423f631232c096666fafdf341221c076a1908417baa9ddf3b4ccc99a779d3f",
+            "definition_sha256": "f0b913bedf9fe1b91bde2c9639c0df154ea00f3f4450f8f5d0d96c6890a5d1c5",
             "name": "intricate bash scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2404,7 +2404,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "6f1b2640d362ef1a560d9bbed6e1b28f8f784bcd5d19af1877ebb232c001bdc8",
+            "definition_sha256": "d3fbc714d3f511dd28f09fb09415684a9fe4207716f06373ec394b654749d371",
             "name": "powerful bash scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2438,7 +2438,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "7aa8fde8d7d1caebdfb39887c31671cc5dc890f81a3c65e35f5e364805aa583b",
+            "definition_sha256": "78ad3328e0fcc4df220a9fa44c1e24522f536ee1114f0df9d717759774908d56",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -2470,7 +2470,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "e65112cd8007a59713ade326922ad3f8b3ecca977470b2b471253e63084b1e24",
+            "definition_sha256": "7f09457157208b8fb3c02abd87061cef795f2e41118c522312cbbffc197df10b",
             "name": "intricate blockade scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2502,7 +2502,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "f8d377a837d060fcfd8f7096b017e8e61247bd50c9b044f6ff5891f69da785e1",
+            "definition_sha256": "c1eeb5e11472a6ff2240074ba6aac576a32df4ecac34b460f4fb0d1126d1333c",
             "name": "powerful blockade scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2536,7 +2536,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "4633364e7fbb37b243071335222fafbbbd28ecbd75be55cfeff3ad8e1c6e9156",
+            "definition_sha256": "dc99254b2a9788a064f223cbdd7756d5cc1a2b21ac01afb7e989966e685c0588",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -2568,7 +2568,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "4f2a54235ec720df4da7f5520e72196b7120e1e45c3175204478cc1570e5c96f",
+            "definition_sha256": "4d640358dbc6013104f83b5ac4fe78c7ea2c5d145a9eb6b972e496ef4733918a",
             "name": "intricate chop scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2600,7 +2600,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "69d7a7df562d1e060c9c8df1e012a09134e6871ee2ef5726275dfa7c11bafad0",
+            "definition_sha256": "a73878b6527229c50803393034b4ea53162ebabe8c23b9dc290ea38c0a8f23e6",
             "name": "powerful chop scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2634,7 +2634,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "de1d2f230770ebd4e06a31bb726ec9832b4ad40d9ff180ad2d44526b06f7172b",
+            "definition_sha256": "2266f1e4d2acd278e60aa3aba70124cbbd6033a37f44ca20d7ca6180910b6656",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -2666,7 +2666,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "8b43c45bc07509a3d79810b0600a6cdc77b757de8a1bf85a43e077de563bb639",
+            "definition_sha256": "371806cc38631930864b68fe05ecf756d46fe4031f07cb901332ed89fb10c502",
             "name": "intricate cloud fabric scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2698,7 +2698,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "51ba81e05b9a0d6b3956364d28c78d7eccd08739cdf8944377fa5543c2adc019",
+            "definition_sha256": "477298114e3f7e02ef0e9edc9066b2e4ba565f7c637934021fbcae3d5eee9929",
             "name": "powerful cloud fabric scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2732,7 +2732,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "71373336b86c718a19cb434aed5876dec75b9dfbff82ad96ea8a6af93f00d99b",
+            "definition_sha256": "6592ec89cac1b4c6759fa5abce879affbcd9194975f73efcb4e586444bf70671",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -2764,7 +2764,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "efbac4139ca1d6fb6a290cc488a9669019de865389a01ede6e7035b91099a9c5",
+            "definition_sha256": "f019b4282ea511bb16fd35a94c747ea84ee78af2f836b63ca52051e18e356cc3",
             "name": "intricate demon presence scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2796,7 +2796,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "054d1b32b8cf5f35108a3390531b229c90974b76e24794638d168dae48942264",
+            "definition_sha256": "ac7280bbc9fa7491b1a3ac36a31f451aa853e06756ad5a6e9039a36222223f77",
             "name": "powerful demon presence scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2830,7 +2830,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "8744441906d028794d6480c239fa47e03c3c9583a102782445c4c1960b5a484a",
+            "definition_sha256": "47a6d28aa2a54835129c10a814d89459cbc00997de349c64a952c8683ce6167b",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -2862,7 +2862,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "9e716e5bc74fb0313adb7705bd186035976610881bbc566fd930b423cb7caded",
+            "definition_sha256": "51413183ad21a824b056bdd21434a2c8b9fe52e09a54d0af101dc0c0d5e0346c",
             "name": "intricate dragon hide scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2894,7 +2894,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "1f42c02b3898e9dd62f4033a1164a788f3d861aa07ca2f21ddfce6b1c0192095",
+            "definition_sha256": "52be82bf9889368ffdbac3c01d6e2db140edeaed4d25de566b33a6999a301532",
             "name": "powerful dragon hide scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2928,7 +2928,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "dfe348433a699d046eca1e8846b94c8965b0b7e7affe5ca5f468669410384c88",
+            "definition_sha256": "e3de2511e97ac315fc41cc04b71beb5936207b7e8ed8342def0bbe644de5299b",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -2960,7 +2960,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "c37f171500ff80d8db914e4badabcc23175ca200876b504e366a8e2888bdde6b",
+            "definition_sha256": "22ba265374c810475ce2acdee4d18796932ef9ba4365b01f15ba9b225163d1b6",
             "name": "intricate electrify scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -2992,7 +2992,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "078c9cf29e91cefce8d37bc730a435751ed20c716f23caef82ecd09a8a8eebc4",
+            "definition_sha256": "f03f7c6c8bb8e65b092522f5ef3d1ab61700d282002c5b86aec4f0cda4cb4463",
             "name": "powerful electrify scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3026,7 +3026,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "d8062f0bed1f6ecadce303041bf197fb3f78c2a6fbf99cef5570a83622105598",
+            "definition_sha256": "d8a24186081c39b95e7c3f78e81a435e721970e2f2b053a7a8a1d37b349129f9",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -3058,7 +3058,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "4a6e54611fc8994cdb5784a59629c91c0da2423c5307f7baa50940fa6d6341e7",
+            "definition_sha256": "c548645d2e5d7ed19cb2e4e75fdbf2c5d89ed96b236825192019ca8d20400426",
             "name": "intricate epiphany scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3090,7 +3090,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "3b7e7cd16187a254d85a8cd0f3069a8d29b9aaae1d1bdde6122b65b61a517eaa",
+            "definition_sha256": "15fc2506f0b4e61f92ed628190022e54bb8ed55c601b9694331b51320a854ca6",
             "name": "powerful epiphany scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3124,7 +3124,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "adf2ba313b739ea0e63d27bcbec06a9e3357e89515dd0cbe2191eb2e1f28fbed",
+            "definition_sha256": "e5eb307df78cecf52e4b2de9478fb3c5467d9a66172c48f16c06baa6eb55f657",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -3156,7 +3156,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "a06f1a4ac2cebe88a83a9d9c7fd35a74c12034de39e35c9dc7487ddd787a7510",
+            "definition_sha256": "5a5350396013b0f5792ab3f5e4bc5f01859ed8f85c7886d26c5a87a774c3572b",
             "name": "intricate featherweight scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3188,7 +3188,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "03a85f5db99bb9d41dba5e7d0568c97e460653c21b501b63448178c21e148f34",
+            "definition_sha256": "31f3d10193ebe6aff4c30f94b36f5b5163abd47a7ed039c15e3105cb2e2fcb64",
             "name": "powerful featherweight scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3222,7 +3222,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "91c196099932e288f9a8819c04c937ac0078db34008dd1e5d021843f46a9bb82",
+            "definition_sha256": "f3363cd1bd6d3d7deadd6b04ce4fb6a0bccb0b19a29f7c421e364af35a870910",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -3254,7 +3254,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "d340547622ffef90227bac0fde88397cdcb05c179f4ee3237749535818950a87",
+            "definition_sha256": "5079c63125fcec95454702b5c012d1419d542f0a2270d0eaeac1300093561ca8",
             "name": "intricate frost scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3286,7 +3286,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "89a79fff29ffd9c8beada06731a80381101394a5202e7b37cac5c32f380d33ab",
+            "definition_sha256": "1f703d22f88c1a344b27435c241644298261ba4c1cee523bf8477fa0e03237ee",
             "name": "powerful frost scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3320,7 +3320,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "b575370bb3ad7d194088c66931066dd92dfbc56905ce00a878075e2d4249c530",
+            "definition_sha256": "e56da0bfe215933e533da154d78a1b5d78b85287b6802695a9b6838104e0604a",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -3352,7 +3352,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "b7343290598db05f4f6dd11a64524ece776712ace07c9e841cc4d1c82a08cc86",
+            "definition_sha256": "3e19ef9995b2fa08fc2d21856bc01d75a24ab9418a8f1e1e7ac55ba45cf344dc",
             "name": "intricate lich shroud scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3384,7 +3384,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "b3cebeb77be602b1dafb6388f169834e502c58e91147ca84e3eee3e25909df91",
+            "definition_sha256": "308feeda1f48650d306f1c1d6b6f774c6a7b0476eae04b4e8c22c5c806f60c70",
             "name": "powerful lich shroud scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3418,7 +3418,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "79f789809b8efbfc7897ce22a7585bb32415c9e59bc4dca4083a642524056c21",
+            "definition_sha256": "58a4efcb751c678ed36e80c4a4b0ed747fa828cad2b1a015fb0b5bb4ad05e837",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -3450,7 +3450,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "4a2eaf8ba423512e337ce7eea427701fd4a4ca9bd017791d07ab7b147b98a569",
+            "definition_sha256": "1e6a97a5891fba97c867a4b2345574b0b66651304618f85c573d7cfd74fd7a26",
             "name": "intricate precision scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3482,7 +3482,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "cc26e28725b410a781b0e9a59ce5b4cd4a32a26eab7aefea53c02251d274c078",
+            "definition_sha256": "1d11f0ca50a7c6770fe1ec10ff972671528e93f418665ad6e4805817d8c281ef",
             "name": "powerful precision scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3516,7 +3516,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "276c5f3223634fe8eb7aa5d9cceee67d5c62624549399f31dccafa322ea3f6de",
+            "definition_sha256": "248fb1a67de7f7f2ab58f4d77e6bf6c4f55c412d446ba58485eef087baf6e27c",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -3548,7 +3548,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "47c911cd08151149b5fc2d3703bc4e9ad7d19b66072cbc88a74cc7e2062a5b41",
+            "definition_sha256": "ac081b88f0c126e9895ba29dd5c8f6b3a604ad366383d726fa654eaf112a7570",
             "name": "intricate punch scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3580,7 +3580,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "6bed585d8ae700d82688ee94eb9168350d3ffb5c195408fae48111e6721d14fd",
+            "definition_sha256": "640ec893025bec27ef8182dc3b992f270a0afc63aace4b6d8149a1059b63c9f6",
             "name": "powerful punch scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3614,7 +3614,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "4ada4d55d18af3d6c667ab1c1f281b5ea4264c8aa783931f17ab74d49aab7f55",
+            "definition_sha256": "cc0a78abba6dc543b15d7a39d57e2d8e2ad7a7d5d0a60513e0d8a46e49bfa8f1",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -3646,7 +3646,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "1834eba8e3b5d395e282e6169b0fd3a696a2b2f86806d1cf891702fa9fcd3daa",
+            "definition_sha256": "f99c1c58ecb575d5681b138a9ddbebe7156063e60eebc01c6915383f1601b43d",
             "name": "intricate quara scale scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3678,7 +3678,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "10908e7d9b000a73a8b5b2c61d22a9104d9cc45838f3052be92a925ccfb12149",
+            "definition_sha256": "dcbb44f0e16abdd98cf0f7a1d2fcab427adc8e1b8c06fb08a99d1f654adcb9a8",
             "name": "powerful quara scale scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3712,7 +3712,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "62d307485ebc4adf4d65274d62375b55202162998082847be903b84f72dc586e",
+            "definition_sha256": "bf32d06162df98aa5ebd53a348cab51f9ccb95fe3a69ea70a15fc089c42004d1",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -3744,7 +3744,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "c84ee814d6afd35708225e6dd275ad8907a0008d60c055913b82e6f7c0bb9ad6",
+            "definition_sha256": "1d85665ecdac0899700d5bd3fff76280c0137cae4292e6477d54934400e3ab26",
             "name": "intricate reap scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3776,7 +3776,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "696e99ee72c98b8aea3703bb3a5caabdb9c983f3b50d832858f9aff378c23d99",
+            "definition_sha256": "e823ac6011ba4634a5c7c0734b276e8227cf1abea22f049a3dfb4901b0755dda",
             "name": "powerful reap scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3810,7 +3810,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "c46c5aee474eba58f44660b88df13925119263f5249de54f149b064a0407f4d6",
+            "definition_sha256": "f0ac71cadb5a5350cbbe745b9a622a53e9ef610786239b3d72e29ce5f7173d23",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -3842,7 +3842,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "49f373a3ff7fbe5abbc10e3e1cde2b7d66bf073eff5615650a2105eaeb8cadf4",
+            "definition_sha256": "d508951d63086a15399eff342c9e78b7801e3975f08c9d2a19505cfed780e0a3",
             "name": "intricate scorch scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3874,7 +3874,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "35017872f2e432ba4b79c4da0ed55ba4a24df22ec1062d97c38b3f110cd13a26",
+            "definition_sha256": "828326a3c702b953479bc8d66c474825bde0e7b7d29ee6eae9fa878ec44bef52",
             "name": "powerful scorch scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3908,7 +3908,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "ca4c6e30f9399447b1bc188b17541956ead9db1d1d4ba87a81fac3ed75e097af",
+            "definition_sha256": "35d77b55691e96fe3bd8f075bdda88eca23c74d81ca0a650cb7388b9338c7ebd",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -3940,7 +3940,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "d4e9abb284d056cb9513f20dec1cf95137f3ef1ed8e4bca6c083c4580e52758e",
+            "definition_sha256": "711b82fb86c872fd723827615869843d996325cff1527ce6230301ccd703ee76",
             "name": "intricate slash scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -3972,7 +3972,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "6f01a9c07c6e59cbc8409fc625994a75fa926d84e903095254149d8e6981f010",
+            "definition_sha256": "fce6abc0d634b5d13e20b9ec685ed43173337db7b6fcf30765ccd8feebd01c99",
             "name": "powerful slash scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4006,7 +4006,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "8018a0a8f7e661c97a439d44febb2d9481e83b21be296f3f9e1bea0c12704a4a",
+            "definition_sha256": "ebbe2d2f5dfb9c75b67ad12e74b31a17c760bbd5091ddc7b84ce33c6125cdd37",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -4038,7 +4038,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "076e4b134b8b013e51440232b84aef50235ea5be87e2d0f1b44cff0eaba53ab5",
+            "definition_sha256": "534e2d02c71b189364561a91c5750fe8e830e51562038716cba0e58be196c5ee",
             "name": "intricate snake skin scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4070,7 +4070,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "eb36b2cf6a82e1ddc5ca9c06bdb515b35d306bd3db22253e6dbd2c88b0e728dd",
+            "definition_sha256": "a20a63469155e54574e6bf169148dd91858a0c4bde11e7066277b1cdc57112ad",
             "name": "powerful snake skin scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4104,7 +4104,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "b44839f712d9444fa0d2055a8ab48dfef789e949f0a7677210ec24ae0cd2227c",
+            "definition_sha256": "07684cb12a5859273e5a14c9d0010b623170dcef11dc89e415fdea084639302e",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -4136,7 +4136,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "10171f6ffee4e5e4672b64ed3c346bd6c310f366c85c56e323bffcfef75563ef",
+            "definition_sha256": "330e5d9af6199d63dbe118a67e56147e818db83480ac74bc22f2c3bfdace5ebe",
             "name": "intricate strike scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4168,7 +4168,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "6db17cd0d5a9ba919fc59ad61fb2c44073aea395ecec874f800042ad20ab1e4f",
+            "definition_sha256": "9aaef381e475fc5a2bbc22fe505f63f2dc61293ce6627ac27f6d91f6ab1a5949",
             "name": "powerful strike scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4202,7 +4202,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "e30ce5c62a09abb06ea45e2517ba7d7fcb9ba15bf67a29438298a8aab550caa1",
+            "definition_sha256": "bab7f773c58f39b84de896fbd141ff131dfc81cfb9614c3e6c5cbb09e92755c5",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -4234,7 +4234,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "91125fa6fedf6eafa192cc56402a03fcf816695a236708b940185fa1df13bd19",
+            "definition_sha256": "38f061754165d13ca731759328a005faa734c31dc64d9714385db029eafd4197",
             "name": "intricate swiftness scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4266,7 +4266,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "99c2e54507941c7848dd582a197c9d8953a445bfeed7d03175ae2cb415f61085",
+            "definition_sha256": "4856f9fb6f38953faec166d321c5c8f9ce61f212157ad3f88be1e2a96a1a4ab2",
             "name": "powerful swiftness scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4300,7 +4300,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "fcc77170c39727e2df5a01709a37ecfa03226c5cbad4e78aa075eb506ac6722a",
+            "definition_sha256": "48ccb91343d25c1f2d08d9ede119e1dda7806c6d4d5437bb787459ffed4167ae",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -4332,7 +4332,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "d9c3ecab4697396f47ff42400acd451375a889908dffcf9d275d66a9820b2557",
+            "definition_sha256": "482c8d237cea82ff7f1dfbb9eff155af3bd5003f512051a45b7007bf68b8565f",
             "name": "intricate vampirism scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4364,7 +4364,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "18ed1b1ae32bb29c80ea65d2d4e7d66c4fb9be77a0abbf7580dac94d99cbbfd5",
+            "definition_sha256": "e0a8bade8d04a130763ec3d9f6cb05ac4a0d6772361a71b57ee0ba13bcc5356d",
             "name": "powerful vampirism scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4398,7 +4398,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "b4c05f1ad25b4f1e2e072ad95413c4914ce70bfd7181f16f9e74846a1c6410bc",
+            "definition_sha256": "e5ff0127de9e8f93809a165351ea4916dd62658a3810395aa23a9a616b3d8438",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -4430,7 +4430,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "50404f56f094a78d89268e902e0c4d55edfdae0ce0c88a60738bb5d00899a276",
+            "definition_sha256": "f451b3ac7a0f7cccd0d856adedb5ae6ac5b96e2e0ea10e30b6082eeb21fd370c",
             "name": "intricate venom scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4462,7 +4462,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "2304a5caf4408ac3fc2447de67ef7a0dd287f7a65f0490393bb6e79f3163f514",
+            "definition_sha256": "d36fe95c69f6582e11870bd1f59046a90744813830ea2d7116cd5b0e32e26f62",
             "name": "powerful venom scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4496,7 +4496,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "81b4cf52bfc659d443e30b064453bb115d870ac5dd05f4319f1009645f97b95d",
+            "definition_sha256": "df61aa626d7f0cc4e785af574a8e2ce9bf8810635c615f11727d4d7b361801ef",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -4528,7 +4528,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "8400a547c768a057d14585c6792907e2abc91bbaafdd138604a26c10f4d1fc90",
+            "definition_sha256": "d208efa01b84af5d5a257b32d779489315a863cecd082d7979d27b5efee4ce7d",
             "name": "intricate vibrancy scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4560,7 +4560,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "ce86b6ef9f8a1caaa301f8c19a1c77bde25537da56eba87dfa6948f16adb78c1",
+            "definition_sha256": "785b489a2b3728155f14b5029c24b1946c83be9e2a233e6828e26db6f8961893",
             "name": "powerful vibrancy scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4594,7 +4594,7 @@
       "basic": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "4809bfb4733ddf7b44c1da31ec0653e7a12f90b937610a24029c7abd95af8ab2",
+            "definition_sha256": "009b69e5e20749f708a5bd670324efbc9b4431dd10b1ab2a1ecaa950e5d48915",
             "name": null,
             "path": "content/items/definitions/items-28500-28999.json"
           },
@@ -4626,7 +4626,7 @@
       "intricate": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "1dd8ce09a6d9cc5e8cc6c71cc7505438e40120977895d32e960456cf632f68d6",
+            "definition_sha256": "41bc2002c2db062686f9785211529779759b36c6e0004e10b345e8911e37e786",
             "name": "intricate void scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },
@@ -4658,7 +4658,7 @@
       "powerful": {
         "evidence": {
           "canonical": {
-            "definition_sha256": "8db864631f25393640a04458970f7053027655e6b192c75de238273127c33abe",
+            "definition_sha256": "380ae7b74a9a92a8721ca85aac053b0992abeedf49de2d058cc286a53e1493df",
             "name": "powerful void scroll",
             "path": "content/items/definitions/items-28000-28499.json"
           },

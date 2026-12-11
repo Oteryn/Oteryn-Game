@@ -65,6 +65,7 @@ fn boss_tracker_controls_use_existing_protocol_owners_and_feed_observed_history(
     let bytes = wire::encode_browse_reply(&reply).map_err(|_| "encode reward")?;
     let decoded = wire::decode_browse_reply(&bytes).map_err(|_| "decode reward")?;
     outbox.boss_rewards_result(&BossRewardsResponse {
+        item_names: Default::default(),
         status: oteryn_session::CommandStatus::Accepted,
         reply: Some(BossRewardsReply::Browse(decoded)),
     });

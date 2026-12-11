@@ -1,0 +1,22 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.wrath_of_the_emperor_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The boss teleport depends on an uncertain BossStatus binding and on selecting a destination from the boss route. The donor data does not establish the complete quest-track and teleport mapping."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The boss teleport depends on an uncertain BossStatus binding and on selecting a destination from the boss route. The donor data does not establish the complete quest-track and teleport mapping."
+    },
+    {
+      "hold": "requirement_unknown",
+      "target": "min_level",
+      "reason": "The recorded level 80 applies to an expertise door in mission 8. It does not establish the minimum for starting the questline."
+    }
+  ]
+}

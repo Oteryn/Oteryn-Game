@@ -73,6 +73,14 @@ use {
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+type ClientExercise<H = Harness> = for<'a, 'f, 's, 'r> fn(
+    &'a H,
+    &'a crate::gameplay_transport::ComposedFreshAdmission<'f, 's, 'r>,
+    crate::gameplay_transport::connection::AdmittedSession,
+) -> std::pin::Pin<
+    Box<dyn std::future::Future<Output = TestResult> + 'a>,
+>;
+
 async fn maintain_ready(root: &crate::durability::DurabilityRoot) -> TestResult {
     // Direct test owners have no node maintenance loop to replace a retired holder.
     if root.has_ready_demand() {
@@ -120,6 +128,7 @@ struct Dependencies {
     runtime: Mutex<ChannelRuntimeV1>,
     clock_origin: std::time::Instant,
     room: crate::content::QualifiedNativeEntryRoom,
+    qualified_room: Option<crate::content::QualifiedNativeEntryRoom>,
     combat_room: Option<crate::content::QualifiedNativeEntryRoom>,
     door: Mutex<crate::world_runtime::LocalObjectRuntime>,
     evidence: FreshEvidenceSource,
@@ -129,6 +138,25 @@ struct Dependencies {
     admitted: AdmittedSession,
     actor: ExactActorRef,
 }
+async fn bind_admitted_lease(
+    runtime: &Mutex<ChannelRuntimeV1>,
+    actor: ExactActorRef,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> TestResult {
+    use crate::foundation::{CharacterId, CharacterLease};
+    let lease = CharacterLease::new(
+        CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+        fence.character_lease_generation,
+    )
+    .map_err(debug)?;
+    runtime
+        .lock()
+        .await
+        .bind_attacker_lease(actor, fence.game_session_id, lease)
+        .map_err(debug)?;
+    Ok(())
+}
+
 impl Dependencies {
     fn new() -> TestResult<Self> {
         let world = fence(1)?.runtime_scope.world_id();
@@ -207,6 +235,7 @@ impl Dependencies {
             runtime: Mutex::new(runtime),
             clock_origin: std::time::Instant::now(),
             room,
+            qualified_room: None,
             combat_room: None,
             door: Mutex::new(door),
             evidence: FreshEvidenceSource::new(descriptor),
@@ -273,9 +302,27 @@ impl Dependencies {
         // Rebuilt session projections share the retained runtime's monotonic clock.
         owner.clock_origin = self.clock_origin;
         // Combat suites (creature move, kill reward) install their bundle combat view here.
-        owner.rooms = crate::gameplay_transport::SeamRooms::new(None, self.combat_room.as_ref());
+        owner.rooms = crate::gameplay_transport::SeamRooms::new(
+            self.qualified_room.as_ref(),
+            self.combat_room.as_ref(),
+        );
         owner
     }
+    /// Direct installs need the same admitted Character lease as normal first entry.
+    async fn bind_current_lease(&self, owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult {
+        let fence =
+            death_ml_loss_composed_fixtures::current_fence(owner, self.admitted.game_session_id)
+                .await?;
+        self.bind_lease(fence.item_fence()).await
+    }
+
+    async fn bind_lease(
+        &self,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    ) -> TestResult {
+        bind_admitted_lease(&self.runtime, self.actor, fence).await
+    }
+
     async fn initialize(&self, owner: &ComposedFreshAdmission<'_, '_, '_>) {
         self.initialize_player(owner, self.actor, self.admitted.game_session_id)
             .await;
@@ -305,28 +352,81 @@ impl Dependencies {
         );
     }
     async fn loss(&self, harness: &Harness, horizon: i64) -> TestResult<i64> {
-        let now: i64 =
-            sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
-                .fetch_one(&harness.pool)
-                .await?;
-        let deadline = now + horizon;
-        sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=1, current_transport_ref=NULL, control_loss_epoch=1, predecessor_generation=current_generation, original_grace_deadline=$1 WHERE game_session_id=encode($2,'hex')::uuid")
-            .bind(deadline).bind(id(50).as_slice()).execute(&harness.pool).await?;
-        self.runtime
-            .lock()
-            .await
-            .record_control_loss(
-                self.actor,
-                self.admitted.game_session_id,
-                crate::foundation::ControlLossMark {
-                    epoch: 1,
-                    grace_deadline: deadline,
-                },
-            )
-            .map_err(debug)?;
-        Ok(now)
+        seed_control_loss(
+            &harness.pool,
+            &self.runtime,
+            self.actor,
+            self.admitted.game_session_id,
+            horizon,
+        )
+        .await
     }
 }
+
+async fn seed_control_loss(
+    pool: &sqlx::PgPool,
+    runtime: &Mutex<ChannelRuntimeV1>,
+    actor: ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    horizon: i64,
+) -> TestResult<i64> {
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(pool)
+            .await?;
+    let deadline = now + horizon;
+    sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=1, current_transport_ref=NULL, control_loss_epoch=1, predecessor_generation=current_generation, original_grace_deadline=$1 WHERE game_session_id=encode($2,'hex')::uuid")
+        .bind(deadline).bind(session.as_bytes().as_slice()).execute(pool).await?;
+    runtime
+        .lock()
+        .await
+        .record_control_loss(
+            actor,
+            session,
+            crate::foundation::ControlLossMark {
+                epoch: 1,
+                grace_deadline: deadline,
+            },
+        )
+        .map_err(debug)?;
+    Ok(now)
+}
+async fn lock_character_root(
+    pool: &sqlx::PgPool,
+) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE",
+    )
+    .bind(id(41).as_slice())
+    .fetch_one(&mut *tx)
+    .await?;
+    Ok(tx)
+}
+
+// Model a replacement controller independently of the original command's fence.
+async fn set_receipt_replay_generation(
+    pool: &sqlx::PgPool,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    generation: u64,
+) -> TestResult {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let update = sqlx::query(
+        "UPDATE game_durability_reconnect_sessions
+        SET current_generation=$2::text::numeric WHERE game_session_id=encode($1,'hex')::uuid",
+    )
+    .bind(fence.game_session_id.as_bytes().as_slice())
+    .bind(generation.to_string())
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(update.rows_affected(), 1);
+    tx.commit().await?;
+    Ok(())
+}
+
 async fn revision(h: &Harness) -> TestResult<u64> {
     let value: String = sqlx::query_scalar("SELECT character_revision::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
         .bind(id(41).as_slice()).fetch_one(&h.pool).await?;
@@ -616,6 +716,26 @@ fn track(owner: &ComposedFreshAdmission<'_, '_, '_>, dependencies: &Dependencies
         &AdmissionPosition::FirstLogin,
         fence(1)?,
     ));
+    Ok(())
+}
+
+async fn initialize_positioned_actor_with_lease(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    dependencies: &Dependencies,
+) -> TestResult {
+    let actor = dependencies.actor;
+    let session = dependencies.admitted.game_session_id;
+    let current = FreshAdmissionStore::from_root(owner.root.clone())
+        .current_session(session)
+        .await?;
+    dependencies.initialize(owner).await;
+    let mut runtime = owner.runtime.lock().await;
+    runtime
+        .initialize_first_entry_position(actor)
+        .map_err(debug)?;
+    runtime
+        .bind_attacker_lease(actor, session, current.current_character_lease())
+        .map_err(debug)?;
     Ok(())
 }
 

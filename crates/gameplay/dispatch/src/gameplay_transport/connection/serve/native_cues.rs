@@ -492,7 +492,7 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod observation_tests {
     use super::*;
     use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};

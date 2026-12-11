@@ -132,7 +132,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     #[test]
     fn canonical_endgame_aliases_retain_their_entry_policy() -> Result<(), String> {

@@ -16,7 +16,7 @@ pub(super) async fn dust_stage_changed(
     sqlx::query("ALTER TABLE game_forge_operations DROP CONSTRAINT forge_test_stop_stage_effects")
         .execute(&h.pool)
         .await?;
-    assert!(stopped.is_err(), "the effects transaction was interrupted");
+    assert_eq!(stopped?, (CommandStatus::Rejected, Value::Null));
     let pending: (i16, i64, i64) = sqlx::query_as("SELECT expected_dust_upgrade_count,(SELECT count(*) FROM game_forge_dust_limit_reservations),(SELECT count(*) FROM game_forge_operations) FROM game_forge_reservations WHERE occurrence_id=encode($1,'hex')::uuid")
         .bind(original.occurrence.as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(
@@ -26,8 +26,7 @@ pub(super) async fn dust_stage_changed(
     );
     assert_eq!(balances(h).await?, (100, 100, 0, 0));
 
-    // The failed wire command remains uncertain on its old session. Recover by
-    // genuine terminal logout and fresh login, retaining the same native quote.
+    // A genuine terminal logout and fresh login retains the pending native quote.
     super::recovery::fresh_login(h, owner, deps, admitted).await?;
     cooldown_elapsed(h).await?;
     let (status, paid) = exchange(owner, admitted, request(Operation::DustLimit, 192)).await?;
@@ -71,10 +70,7 @@ pub(super) async fn revision_changed(
     )
     .execute(&h.pool)
     .await?;
-    assert!(
-        stopped.is_err(),
-        "unavailable commit state disconnects without a terminal reply"
-    );
+    assert_eq!(stopped?, (CommandStatus::Rejected, Value::Null));
     let pending: (i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM game_forge_reservations),(SELECT count(*) FROM game_forge_operations)").fetch_one(&h.pool).await?;
     assert_eq!(
         pending,
@@ -90,7 +86,7 @@ pub(super) async fn revision_changed(
     let old_lease = super::recovery::retire_session(h, owner, admitted).await?;
     let previous: (Vec<u8>, Vec<u8>, Vec<u8>) = sqlx::query_as("SELECT server_artifact_digest,client_artifact_digest,frame_binding_digest FROM game_content_activations WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid ORDER BY activation_sequence DESC LIMIT 1")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).fetch_one(&h.pool).await?;
-    let (controller, next_deps) = activated_dependencies(h, 2, true).await?;
+    let (controller, next_deps, next_cells) = activated_dependencies(h, 2, true).await?;
     let next = controller.active().ok_or("next generation")?;
     assert_ne!(
         previous.0.as_slice(),
@@ -98,6 +94,7 @@ pub(super) async fn revision_changed(
     );
     let mut next_owner = next_deps.owner(h, owner.character);
     next_owner.active_generation = Some(next);
+    next_owner.movement_cells = (&next_cells).into();
     super::recovery::admit_successor(h, &next_owner, &next_deps, admitted, old_lease, 110).await?;
     let (status, refused) = exchange(&next_owner, admitted, action).await?;
     assert_eq!(status, CommandStatus::Accepted);
@@ -113,7 +110,8 @@ pub(super) async fn revision_changed(
     // Even restoring the admitted source cannot turn that terminal refusal into
     // a new roll, resource charge or successful action.
     let next_lease = super::recovery::retire_session(h, &next_owner, admitted).await?;
-    let (restored_controller, restored_deps) = activated_dependencies(h, 3, false).await?;
+    let (restored_controller, restored_deps, restored_cells) =
+        activated_dependencies(h, 3, false).await?;
     let restored = restored_controller.active().ok_or("restored generation")?;
     assert_eq!(
         previous.0.as_slice(),
@@ -135,6 +133,7 @@ pub(super) async fn revision_changed(
     );
     let mut restored_owner = restored_deps.owner(h, owner.character);
     restored_owner.active_generation = Some(restored);
+    restored_owner.movement_cells = (&restored_cells).into();
     super::recovery::admit_successor(
         h,
         &restored_owner,
@@ -146,8 +145,11 @@ pub(super) async fn revision_changed(
     .await?;
     assert_eq!(
         exchange(&restored_owner, admitted, action).await?,
-        (CommandStatus::Accepted, refused)
+        (CommandStatus::Rejected, Value::Null)
     );
+    let stored: Value = sqlx::query_scalar("SELECT reply FROM game_forge_operations WHERE occurrence_id=encode($1,'hex')::uuid")
+        .bind(action.occurrence.as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(stored, refused);
     let evidence: (i64, i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM game_forge_history),(SELECT count(*) FROM game_item_audit_outbox a JOIN game_forge_reservations r USING(transaction_id)),(SELECT count(*) FROM game_character_forge_dust_entries WHERE cause_occurrence_id=encode($1,'hex')::uuid)")
         .bind(action.occurrence.as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(
@@ -171,6 +173,7 @@ async fn activated_dependencies(
 ) -> TestResult<(
     crate::content::ContentActivationController,
     super::super::Dependencies,
+    crate::content::NativeEntryMovementCells,
 )> {
     use crate::content::{
         ContentActivationController, NativeEntryActivationIssuance, NodeBootQuiescence,
@@ -225,7 +228,11 @@ async fn activated_dependencies(
     )
     .map_err(debug)?;
     let room = pin.qualified_room().clone();
-    let channel_pin = pin.into_channel_pin();
+    let native = controller
+        .active()
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("native gameplay")?;
+    let (channel_pin, cells) = super::support::forge_world(&pin, native)?;
     let mut deps = super::super::Dependencies::with_content(
         channel_pin.clone(),
         room,
@@ -247,7 +254,7 @@ async fn activated_dependencies(
         )
         .map_err(debug)?,
     );
-    Ok((controller, deps))
+    Ok((controller, deps, cells))
 }
 
 pub(super) async fn sql_guards(

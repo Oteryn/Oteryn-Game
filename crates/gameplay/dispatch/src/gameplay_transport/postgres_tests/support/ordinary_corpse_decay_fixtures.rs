@@ -77,14 +77,6 @@ pub(super) async fn exercise_drag(
     admitted: &AdmittedSession,
     h: &Harness,
 ) -> TestResult {
-    use crate::durability::item_decay_retire::{CorpseDecayFence, DecayRetireStep};
-    use crate::gameplay_transport::connection::UseCommand;
-    use crate::gameplay_transport::item_move::{
-        LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget,
-    };
-    use crate::gameplay_transport::item_view::ItemKey;
-    use oteryn_protocol_oteryn::item_view::WorldTilePosition;
-
     owner
         .active_generation
         .and_then(|generation| generation.native_gameplay())
@@ -98,6 +90,30 @@ pub(super) async fn exercise_drag(
         60000,
     )
     .await?;
+    pin_corpse_assertions(|| assert_corpse_drag(owner, admitted, h, death)).await
+}
+
+#[inline(never)]
+fn pin_corpse_assertions<F: std::future::Future>(make: impl FnOnce() -> F) -> std::pin::Pin<Box<F>> {
+    Box::pin(make())
+}
+
+// Run the native move and expiry futures only after death and its durable
+// publication have settled, outside their caller's polling frame.
+async fn assert_corpse_drag(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    death: crate::foundation::ExactActorRef,
+) -> TestResult {
+    use crate::durability::item_decay_retire::{CorpseDecayFence, DecayRetireStep};
+    use crate::gameplay_transport::connection::UseCommand;
+    use crate::gameplay_transport::item_move::{
+        LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget,
+    };
+    use crate::gameplay_transport::item_view::ItemKey;
+    use oteryn_protocol_oteryn::item_view::WorldTilePosition;
+
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let (at, before, native_map_digest) = {
         let runtime = owner.runtime.lock().await;
@@ -125,29 +141,28 @@ pub(super) async fn exercise_drag(
         .map_err(debug)?
         .ok_or("item fence")?
         .item_fence();
-    assert_eq!(
-        crate::gameplay_transport::loop_move::move_loop_item(
-            owner,
-            actor,
-            UseCommand {
-                game_session_id: admitted.game_session_id,
-                command_id: 60001,
-                item_fence: Some(fence),
-            },
-            LoopMove {
-                slot: None,
-                item: ItemKey::Instance(before.item.item_instance_id),
-                count: None,
-                target: LoopTarget::Ground(WorldTilePosition {
-                    x: at.x,
-                    y: at.y,
-                    floor: at.floor.checked_neg().ok_or("map floor")?,
-                }),
-            },
-        )
-        .await,
-        LoopMoveResult::Committed,
-    );
+    Box::pin(drag_with_busy_corpse_publication(
+        owner,
+        h,
+        actor,
+        UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: 60001,
+            item_fence: Some(fence),
+        },
+        LoopMove {
+            slot: None,
+            item: ItemKey::Instance(before.item.item_instance_id),
+            count: None,
+            target: LoopTarget::Ground(WorldTilePosition {
+                x: at.x,
+                y: at.y,
+                floor: at.floor.checked_neg().ok_or("map floor")?,
+            }),
+        },
+        false,
+    ))
+    .await?;
     let after = owner
         .runtime
         .lock()
@@ -193,7 +208,7 @@ pub(super) async fn exercise_drag(
             content_revision,
             placement_context,
         };
-        let permit = owner.spell_lane_permit().await.ok_or("item lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
         let mut tx = h.pool.begin().await?;
         let authority = item_tx::assert_spell_item_authority_in_transaction(
             &mut tx,
@@ -249,7 +264,7 @@ pub(super) async fn exercise_drag(
             6000,
         )
         .await?;
-        let permit = owner.spell_lane_permit().await.ok_or("item lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
         let mut tx = h.pool.begin().await?;
         let authority = item_tx::assert_spell_item_scope_in_transaction(
             &mut tx,
@@ -311,7 +326,7 @@ pub(super) async fn exercise_drag(
     .await?;
     assert_eq!(remaining, 0, "corpse must be empty before pickup");
     assert_eq!(
-        crate::gameplay_transport::loop_move::move_loop_item(
+        Box::pin(crate::gameplay_transport::loop_move::move_loop_item(
             owner,
             actor,
             UseCommand {
@@ -325,7 +340,7 @@ pub(super) async fn exercise_drag(
                 count: None,
                 target: LoopTarget::MainBackpack,
             },
-        )
+        ))
         .await,
         LoopMoveResult::Committed,
     );
@@ -346,16 +361,16 @@ pub(super) async fn exercise_drag(
         .set_corpse_item_ground_position(before.item.item_instance_id, Some(at))
         .map_err(debug)?;
     assert_eq!(
-        crate::gameplay_transport::loop_move::committed_loop_move(
+        Box::pin(crate::gameplay_transport::loop_move::committed_loop_move(
             owner,
             UseCommand {
                 game_session_id: admitted.game_session_id,
                 command_id: 60003,
                 item_fence: Some(fence),
             },
-        )
+        ))
         .await,
-        Some(crate::gameplay_transport::item_move::LoopMoveReplay::Moved),
+        crate::gameplay_transport::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved),
     );
     assert!(
         owner
@@ -401,7 +416,7 @@ pub(super) async fn exercise_drag(
     tx.commit().await?;
     owner.drain_source_item_deadlines().await;
     let drag = |command_id, target| {
-        crate::gameplay_transport::loop_move::move_loop_item(
+        Box::pin(crate::gameplay_transport::loop_move::move_loop_item(
             owner,
             actor,
             UseCommand {
@@ -415,7 +430,7 @@ pub(super) async fn exercise_drag(
                 count: None,
                 target,
             },
-        )
+        ))
     };
     let destination = |position: crate::foundation::MovementLocalPosition| {
         Ok::<_, &'static str>(LoopTarget::Ground(WorldTilePosition {
@@ -424,11 +439,26 @@ pub(super) async fn exercise_drag(
             floor: position.floor.checked_neg().ok_or("map floor")?,
         }))
     };
-    // Due by itself still allows movement. Freeze must read that committed Ground.
-    assert_eq!(
-        drag(60007, destination(at)?).await,
-        LoopMoveResult::Committed
-    );
+    // Due by itself still allows movement. A busy post-commit projection must
+    // park after exhausting its budget; receipt replay must then expose the move.
+    Box::pin(drag_with_busy_corpse_publication(
+        owner,
+        h,
+        actor,
+        UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: 60007,
+            item_fence: Some(fence),
+        },
+        LoopMove {
+            slot: None,
+            item: ItemKey::Instance(item),
+            count: None,
+            target: destination(at)?,
+        },
+        true,
+    ))
+    .await?;
 
     let decay_fence = CorpseDecayFence {
         runtime_scope: fence.runtime_scope,
@@ -448,7 +478,7 @@ pub(super) async fn exercise_drag(
         drag(60008, destination(corpse.position)?).await,
         LoopMoveResult::Refused(LoopMoveRefusal::Blocked),
     );
-    let permit = owner.spell_lane_permit().await.ok_or("item lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
     let retired = h
         .root
         .commit_decay_retire(
@@ -463,5 +493,91 @@ pub(super) async fn exercise_drag(
         .into_committed();
     assert_eq!(retired.item_instance_id, item);
     assert_eq!(&retired.transaction_id, reserved.transaction_id());
+    Ok(())
+}
+
+async fn drag_with_busy_corpse_publication(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    actor: crate::foundation::ExactActorRef,
+    command: crate::gameplay_transport::connection::UseCommand,
+    request: crate::gameplay_transport::item_move::LoopMove,
+    exhaust_budget: bool,
+) -> TestResult {
+    use crate::durability::DurabilityRoot;
+    use crate::gameplay_transport::{
+        COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED, detect_parked_command,
+        item_move::LoopMoveResult,
+        loop_move::{BEFORE_FRESH_CORPSE_PUBLICATION, committed_loop_move, move_loop_item},
+    };
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    let barrier = Arc::new((Notify::new(), Notify::new()));
+    let registered = Arc::new(Notify::new());
+    // Keep the command state out of the nested task-local and select frames.
+    let moving = Box::pin(move_loop_item(owner, actor, command, request));
+    let moving = Box::pin(crate::gameplay_transport::with_command_write(
+        crate::gameplay_transport::WriteState::not_issued(),
+        detect_parked_command(moving),
+    ));
+    let mut moving = Box::pin(DurabilityRoot::with_holder_owner(
+        HOLDER_TICKET_REGISTERED.scope(
+            Arc::clone(&registered),
+            BEFORE_FRESH_CORPSE_PUBLICATION.scope(Arc::clone(&barrier), moving),
+        ),
+    ));
+    tokio::select! {
+        biased;
+        result = &mut moving => return Err(format!("corpse move ended before publication: {result:?}").into()),
+        () = barrier.0.notified() => {}
+    }
+    let holder = tokio::time::timeout(
+        COMMAND_HOLDER_WINDOW,
+        owner.root.issue_ready_semantic_pass(),
+    )
+    .await??;
+    let receipts = || {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM game_item_loop_move_receipts\n             WHERE game_session_id=$1 AND command_id=$2::text::numeric",
+        )
+        .bind(sqlx::types::Uuid::from_bytes(*command.game_session_id.as_bytes()))
+        .bind(command.command_id.to_string())
+        .fetch_one(&h.pool)
+    };
+    assert_eq!(
+        receipts().await?,
+        1,
+        "the move committed before publication"
+    );
+    barrier.1.notify_one();
+    tokio::select! {
+        biased;
+        result = &mut moving => return Err(format!("busy corpse publication ended the move: {result:?}").into()),
+        () = registered.notified() => {}
+    }
+    drop(
+        owner
+            .spell_lane
+            .try_acquire()
+            .ok_or("corpse publication queued while holding the Channel lane")?,
+    );
+    if exhaust_budget {
+        let (result, write) = tokio::time::timeout(COMMAND_HOLDER_WINDOW * 2, moving).await?;
+        assert!(result.is_err());
+        assert_eq!(write, crate::gameplay_transport::WriteState::Committed(()));
+        holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        assert_eq!(
+            Box::pin(committed_loop_move(owner, command)).await,
+            crate::gameplay_transport::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved)
+        );
+    } else {
+        holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        assert_eq!(
+            tokio::time::timeout(COMMAND_HOLDER_WINDOW, moving).await?.0,
+            Ok(LoopMoveResult::Committed),
+        );
+    }
+    assert_eq!(receipts().await?, 1, "only the projection was retried");
     Ok(())
 }

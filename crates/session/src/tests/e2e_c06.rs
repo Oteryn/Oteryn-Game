@@ -26,6 +26,7 @@ fn c06_real_payloads_replay_into_client_inventory_and_vitals() -> Result<(), Tes
                 soul: 7,
                 harmony: 0,
                 serene: false,
+                death_occurrence_id: None,
             };
             (
                 item_view::encode_character_inventory(&inventory)

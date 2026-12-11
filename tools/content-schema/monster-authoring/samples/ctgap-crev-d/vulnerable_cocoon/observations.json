@@ -1,0 +1,94 @@
+{
+  "boss": true,
+  "infobox": {
+    "behaviour": "Does not move.",
+    "maxdmg": "500+",
+    "isarenaboss": "no",
+    "implemented": "8.61",
+    "creatureclass": "Special",
+    "primarytype": "Event Creatures",
+    "secondarytype": "Demons",
+    "spawntype": "Event, Unique",
+    "status": "event"
+  },
+  "archived_place": "Vengoth, Devovorga's lair.",
+  "voices": [
+    "GO AWAY!",
+    "GET OUT ME!",
+    "I ONLY WANT THE BEST FOR YOU, DON'T YOU SEE?",
+    "STOP THAT, YOU FOOLS!"
+  ],
+  "abilities": [
+    {
+      "name": "Melee",
+      "kind": "melee",
+      "wiki_ability": "{{Melee}}",
+      "authored": false,
+      "reason": "No attributable complete effect or matching template under D44. The archived ability remains evidence."
+    },
+    {
+      "name": "Stone Shower on itself",
+      "kind": "spell",
+      "wiki_ability": "{{Ability|Stone Shower on itself|200-350|element=?}}",
+      "magnitude": {
+        "minimum": 200,
+        "maximum": 350
+      },
+      "center": "caster",
+      "authored": false,
+      "reason": "No attributable complete effect or matching template under D44. The archived ability remains evidence."
+    },
+    {
+      "name": "Healing",
+      "kind": "spell",
+      "wiki_ability": "{{Healing|range=4500-5500}}",
+      "magnitude": {
+        "minimum": 4500,
+        "maximum": 5500
+      },
+      "center": "caster",
+      "authored": true
+    }
+  ],
+  "loot": [],
+  "fallbacks": [
+    "creature/stats/experience",
+    "creature/stats/speed",
+    "creature/stats/armor",
+    "creature/stats/defense",
+    "creature/stats/critical_chance_percent",
+    "creature/resistances",
+    "creature/damage_reflection",
+    "creature/healing_from_damage",
+    "creature/immunities/damage_types",
+    "creature/immunities/conditions",
+    "creature/flags/attackable",
+    "creature/flags/health_hidden",
+    "creature/summoning/is_familiar",
+    "behavior/movement/pass_through",
+    "behavior/movement/push_creatures",
+    "behavior/movement/field_permissions/energy",
+    "behavior/movement/field_permissions/fire",
+    "behavior/movement/field_permissions/poison",
+    "behavior/targeting/hostile",
+    "behavior/targeting/can_target",
+    "behavior/targeting/sense_invisible",
+    "behavior/targeting/target_distance_tiles",
+    "behavior/targeting/static_attack_chance_percent",
+    "behavior/targeting/flee_health",
+    "behavior/attacks",
+    "behavior/event_bindings",
+    "presentation/appearance/selection",
+    "presentation/appearance/palette_bindings",
+    "presentation/appearance/attachment_bindings",
+    "presentation/appearance/visual_effect_bindings",
+    "presentation/light",
+    "presentation/audio"
+  ],
+  "client_identity": "absent_from_creature_and_boss_tables",
+  "tibiadata": {
+    "race_slug": "vulnerablecocoon",
+    "detail_http_status": 502,
+    "listed": false
+  }
+}

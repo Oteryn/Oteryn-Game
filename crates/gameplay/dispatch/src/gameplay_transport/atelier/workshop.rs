@@ -40,7 +40,7 @@ pub(super) fn grades_for_query(state: &AtelierState) -> Option<Vec<GradeView>> {
         .collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

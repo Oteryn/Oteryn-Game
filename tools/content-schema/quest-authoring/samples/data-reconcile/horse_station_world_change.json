@@ -1,0 +1,267 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.horse_station_world_change",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "rental": {
+          "npc_offer_keywords": [
+            "rent",
+            "horses"
+          ],
+          "confirmation_topic": 2,
+          "gold": 500,
+          "mount_ids": [
+            22,
+            25,
+            26
+          ],
+          "selection": "Uniform",
+          "expiry_seconds": 86400,
+          "timer_storage": "Storage.Quest.U9_1.HorseStationWorldChange.Timer",
+          "refuse_if_timer_at_or_after_now": true,
+          "achievement": "Natural Born Cowboy",
+          "palomino_source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/npc/palomino.lua",
+            "line": 206
+          },
+          "appaloosa_source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/npc/appaloosa.lua",
+            "line": 206
+          }
+        },
+        "expiry": {
+          "interval_ms": 15000,
+          "condition": "Timer > 0 and timer < current epoch seconds",
+          "action": "Clear lookMount if it is in the configured rental list, remove all three rental mounts, reset timer to -1, and notify the player.",
+          "source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/scripts/globalevents/others/check_mount.lua",
+            "line": 13
+          }
+        },
+        "coaches": {
+          "require_raid_inactive_at_offer": true,
+          "require_no_pz_lock": true,
+          "gold": 125,
+          "palomino_destination": [
+            32850,
+            32124,
+            7
+          ],
+          "appaloosa_destination": [
+            32449,
+            32226,
+            7
+          ],
+          "palomino_source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/npc/palomino.lua",
+            "line": 202
+          },
+          "appaloosa_source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/npc/appaloosa.lua",
+            "line": 202
+          }
+        },
+        "raid": {
+          "game_storage": 120226,
+          "start_after_rental_roll": {
+            "min": 1,
+            "max": 10,
+            "op": "<=",
+            "value": 3
+          },
+          "requires_previous_raid_inactive": true,
+          "duration_seconds": 86400,
+          "clear_stables": {
+            "palomino": [
+              [
+                32437,
+                32230,
+                7
+              ],
+              [
+                32448,
+                32239,
+                7
+              ]
+            ],
+            "appaloosa": [
+              [
+                32846,
+                32114,
+                7
+              ],
+              [
+                32850,
+                32120,
+                7
+              ]
+            ],
+            "monster_names": [
+              "Horse",
+              "Grey Horse",
+              "Brown Horse"
+            ]
+          },
+          "wave_areas": [
+            [
+              [
+                32456,
+                32193,
+                7
+              ],
+              [
+                32491,
+                32261,
+                7
+              ]
+            ],
+            [
+              [
+                32431,
+                32240,
+                7
+              ],
+              [
+                32464,
+                32280,
+                7
+              ]
+            ]
+          ],
+          "count_per_type_per_area": 3,
+          "monster_names": [
+            "Wild Horse",
+            "Horse",
+            "Grey Horse",
+            "Brown Horse"
+          ],
+          "wave_interval_seconds": 10800,
+          "wave_scheduling": "Each NPC has its own event handle. A new schedule cancels an old handle in that NPC. A pending callback stops spawning when the shared raid timestamp has expired or has been cleared.",
+          "start_source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/npc/palomino.lua",
+            "line": 148
+          },
+          "palomino_wave_source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/npc/palomino.lua",
+            "line": 104
+          },
+          "appaloosa_wave_source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/npc/appaloosa.lua",
+            "line": 104
+          }
+        },
+        "stable_recovery": {
+          "step_item_id": 31159,
+          "requires_monster_name": "Horse",
+          "remove_creature": true,
+          "active_raid_end_roll": {
+            "min": 1,
+            "max": 30,
+            "op": "==",
+            "value": 1
+          },
+          "reset_raid_storage": 0,
+          "event_scope": "The stable callback owns a separate handle from the NPCs. Clearing the shared timestamp lets each NPC wave guard stop its own spawning.",
+          "source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/scripts/globalevents/others/horse_station.lua",
+            "line": 46
+          }
+        },
+        "stable_spawn": {
+          "on_startup_requires_raid_inactive": true,
+          "palomino": {
+            "area": [
+              [
+                32438,
+                32231,
+                7
+              ],
+              [
+                32442,
+                32238,
+                7
+              ]
+            ],
+            "count": {
+              "Horse": 3,
+              "Grey Horse": 1,
+              "Brown Horse": 2
+            }
+          },
+          "appaloosa": {
+            "area": [
+              [
+                32846,
+                32114,
+                7
+              ],
+              [
+                32850,
+                32120,
+                7
+              ]
+            ],
+            "count": {
+              "Horse": 1,
+              "Grey Horse": 1,
+              "Brown Horse": 1
+            }
+          },
+          "source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/scripts/globalevents/spawn/horse_station_world_change.lua",
+            "line": 13
+          }
+        },
+        "wild_horse_taming": {
+          "item_id": 12802,
+          "mount_id": 17,
+          "roll_min": 1,
+          "roll_max": 100,
+          "success_at_or_below": 3,
+          "failure_runaway_roll_at_or_below": 3,
+          "consume_item": 1,
+          "achievements": [
+            "Lucky Horseshoe",
+            "Natural Born Cowboy"
+          ],
+          "source": {
+            "repository": "zimbadev/crystalserver",
+            "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+            "path": "data-global/scripts/actions/mounts/mounts.lua",
+            "line": 148
+          }
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/npc/palomino.lua",
+        "line": 183
+      }
+    }
+  ],
+  "unresolved": []
+}

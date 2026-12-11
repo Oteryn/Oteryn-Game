@@ -76,6 +76,10 @@ pub enum ItemKey {
     },
     /// An overlay-added volatile item of the map view, by its overlay entry id.
     MapAdded(u64),
+    /// The current Character's read-only depot locker Inbox view.
+    Inbox,
+    /// A handle disclosed by an Inbox container view.
+    InboxEntry([u8; 16]),
     /// An ephemeral tile browse view. It never names a durable item instance.
     BrowseField { x: i32, y: i32, floor: i16 },
 }
@@ -364,6 +368,12 @@ impl ItemHandleTable {
         (slot.views & (1 << View::Map as usize) != 0).then_some(slot.key)
     }
 
+    pub(super) fn resolve_for_rotate(&self, handle: ItemHandle) -> Option<ItemKey> {
+        let slot = &self.slots[*self.by_handle.get(&handle)? as usize];
+        let views = (1 << View::Map as usize) | (1 << View::Tree as usize);
+        (slot.views & views != 0).then_some(slot.key)
+    }
+
     /// The keys of `view` in key order.
     fn keys_of(&self, view: View) -> Vec<ItemKey> {
         let mut keys: Vec<ItemKey> = self.views[view as usize]
@@ -566,6 +576,7 @@ pub struct SessionItemView {
     inventory: InventoryItems,
     /// A post-commit display read is retried on the existing visibility cadence.
     pub(super) inventory_refresh_pending: bool,
+    pub(super) corpse_refresh_pending: bool,
     pending_npc_purchase_command_ids: Vec<u64>,
     pub(super) item_deadline_epoch: u64,
     open: Option<OpenCorpse>,
@@ -601,6 +612,7 @@ impl SessionItemView {
             view_commands: continuity.view_commands,
             inventory: InventoryItems::default(),
             inventory_refresh_pending: false,
+            corpse_refresh_pending: false,
             pending_npc_purchase_command_ids: Vec::new(),
             item_deadline_epoch: 0,
             open: None,
@@ -798,6 +810,18 @@ impl SessionItemView {
         self.table.resolve(handle)
     }
 
+    /// Item definition in the published inventory or open corpse.
+    pub(super) fn projected_definition(&self, key: ItemKey) -> Option<NonZeroU32> {
+        self.inventory
+            .main_backpack
+            .iter()
+            .chain(&self.inventory.entries)
+            .chain(self.inventory.equipment.iter().map(|(_, item)| item))
+            .chain(&self.open_entries)
+            .find(|item| item.key == key)
+            .map(|item| item.item_definition_ref)
+    }
+
     /// The domain 1 objects of a spatial snapshot or delta: each gets its handle (§4.1).
     pub fn attach_spatial_handles(
         &mut self,
@@ -866,6 +890,11 @@ impl SessionItemView {
         ])
     }
 
+    pub(super) fn defer_move_projection(&mut self) {
+        self.inventory_refresh_pending = true;
+        self.corpse_refresh_pending = self.open.is_some();
+    }
+
     pub(super) fn npc_purchase_attribution_full(&self) -> bool {
         self.pending_npc_purchase_command_ids.len()
             >= oteryn_protocol_oteryn::MAX_NPC_PURCHASE_COMMAND_IDS
@@ -895,6 +924,12 @@ impl SessionItemView {
             delta_type: DELTA_TYPE_CHARACTER_INVENTORY_V1,
             payload,
         }))
+    }
+
+    /// The open corpse's key while its handle is also present in the world-map view.
+    pub(super) fn open_map_corpse(&self) -> Option<ItemKey> {
+        let key = self.open?.key;
+        self.table.resolve_on_map(self.table.handle(&key)?)
     }
 
     /// The open corpse when `key` is one of its entries; `None` for any other item.
@@ -1083,6 +1118,6 @@ fn advance(revision: &mut u64) -> Result<u64, ItemViewError> {
     Ok(*revision)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "item_view_tests.rs"]
 mod tests;

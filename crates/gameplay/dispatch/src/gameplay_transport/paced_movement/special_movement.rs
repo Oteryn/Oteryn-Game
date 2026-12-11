@@ -6,6 +6,9 @@
 use crate::content::ReferenceResistanceKind;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition};
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
+use crate::gameplay_transport::{
+    AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome, CheckoutResult, HolderBusy,
+};
 use crate::map::boot::BundleMap;
 use crate::map::overlay::TilePos;
 use crate::map::view::{EntryFacts, MapFacts, placement_key};
@@ -18,6 +21,12 @@ use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
 use sha2::{Digest, Sha256};
+use std::num::NonZeroU64;
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static SPECIAL_MOVEMENT_POLICY_CHECKOUT: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
 
 pub(in crate::gameplay_transport) const SWIMMING_LOOK_TYPE: u32 = 267;
 pub(in crate::gameplay_transport) const SWIMMING_GROUND_IDS: [u16; 12] = [
@@ -237,42 +246,213 @@ pub(super) fn transform(map: &BundleMap, key: u64, appearance: u16) -> bool {
     )
 }
 
+// Crystal items.xml:4473-4491 and 77102-77110 give both states the same duration.
+pub(super) fn transform_trap(
+    map: &BundleMap,
+    key: u64,
+    before: EntryFacts,
+    appearance: u16,
+    now: u64,
+    wake: &tokio::sync::Notify,
+) -> bool {
+    let period = match before.appearance_id {
+        2145 | 2146 | 44529 | 44530 => NonZeroU64::new(10_000_000),
+        2147 | 2148 => NonZeroU64::new(4_000_000),
+        _ => None,
+    };
+    let Some(period) = period.filter(|_| key >> 62 != 2) else {
+        return transform(map, key, appearance);
+    };
+    let Some(after) = map.facts.quest_callback_replacement(key, appearance) else {
+        return false;
+    };
+    let expected = map.facts.object_revision(key);
+    let changed = map
+        .facts
+        .cycle_base_movement_item(key, expected, after, before, now, period);
+    if changed {
+        wake.notify_one();
+    }
+    changed
+}
+
+fn movement_policy_outcome(policy: CheckoutResult<bool>) -> Result<Option<bool>, HolderBusy> {
+    match policy.checkout_outcome() {
+        CheckoutOutcome::Acquired(value) => Ok(Some(value)),
+        CheckoutOutcome::Busy(busy) => Err(busy),
+        CheckoutOutcome::Failed(error) => {
+            crate::gameplay_transport::report_checkout_failure(&error);
+            Ok(None)
+        }
+    }
+}
+
+pub(in crate::gameplay_transport) fn command_movement_policy<T>(
+    policy: Result<Option<T>, HolderBusy>,
+) -> Option<T> {
+    match policy {
+        Ok(policy) => policy,
+        Err(busy) => {
+            crate::gameplay_transport::park_command(busy);
+            None
+        }
+    }
+}
+
 impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
     /// Sample the fenced World policy before taking the movement runtime/state guards.
+    /// STEP only observes this policy. Its transaction proves the session
+    /// and mode independently of the short-lived physical lane predecessor.
+    pub(in crate::gameplay_transport) async fn observe_special_movement_policy(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Result<Option<bool>, HolderBusy> {
+        if self.bundle_map().is_none() {
+            return Ok(None);
+        }
+        use crate::durability::{DurabilityError, spell_item_transaction as item_tx};
+        // Detached preflight holds no lane: a busy holder queues on the holder FIFO.
+        let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root);
+        let fence = match CheckoutResult::classify(
+            budget
+                .retry_command_guard(async || self.current_quest_fence_durable(session).await)
+                .await,
+        )
+        .checkout_outcome()
+        {
+            CheckoutOutcome::Acquired(Some(fence)) => fence.item_fence(),
+            CheckoutOutcome::Busy(busy) => return Err(busy),
+            CheckoutOutcome::Acquired(None) => return Ok(None),
+            CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return Ok(None);
+            }
+        };
+        {
+            let runtime = self.runtime.lock().await;
+            if runtime.player_control_facts(actor, session).is_err()
+                || runtime.binding().runtime_scope() != fence.runtime_scope
+                || runtime.binding().scope_generation() != fence.scope_ownership_generation
+            {
+                return Ok(None);
+            }
+        }
+        #[cfg(test)]
+        if let Ok(barrier) = SPECIAL_MOVEMENT_POLICY_CHECKOUT.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+        let pass = loop {
+            match self.root.checkout_semantic_pass().checkout_outcome() {
+                CheckoutOutcome::Acquired(pass) => break pass,
+                CheckoutOutcome::Busy(_)
+                    if budget
+                        .retries_unavailable(
+                            crate::gameplay_transport::AdmissionRefusal::Unavailable,
+                        )
+                        .await =>
+                {
+                    continue;
+                }
+                CheckoutOutcome::Busy(busy) => return Err(busy),
+                CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    return Ok(None);
+                }
+            }
+        };
+        let mut context = self;
+        let result = pass
+            .run_with_context(&mut context, move |holder, deadline, owner| {
+                Box::pin(async move {
+                    let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+                    let current = super::FreshAdmissionStore::from_root(owner.root.clone())
+                        .current_session_in_transaction(&mut tx, session)
+                        .await?;
+                    if current.session_state() != super::GameSessionState::Active
+                        || super::super::item_fence_of(current) != Some(fence)
+                    {
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    let policy =
+                    crate::durability::spell_field_policy::read_world_field_policy_in_transaction(
+                        &mut tx,
+                        owner.root,
+                        fence.runtime_scope,
+                        fence.scope_ownership_generation.get(),
+                    )
+                    .await?
+                    .ok_or(DurabilityError::Unavailable)?;
+                    let optional = policy.bind(&tx).mode()
+                        == crate::durability::spell_field_policy::FieldWorldType::NoPvp;
+                    tx.rollback().await?;
+                    Ok(optional)
+                })
+            })
+            .await;
+        movement_policy_outcome(CheckoutResult::classify(result))
+    }
+
     pub(in crate::gameplay_transport) async fn special_movement_policy(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         actor: ExactActorRef,
         session: GameSessionId,
-    ) -> Option<bool> {
-        self.bundle_map()?;
+    ) -> Result<Option<bool>, HolderBusy> {
+        if self.bundle_map().is_none() {
+            return Ok(None);
+        }
         use crate::durability::{DurabilityError, spell_item_transaction as item_tx};
         use crate::foundation::{CommandId, CommandRef};
         let pin = {
             let runtime = self.runtime.lock().await;
-            runtime.player_control_facts(actor, session).ok()?;
+            if runtime.player_control_facts(actor, session).is_err() {
+                return Ok(None);
+            }
             runtime.content_pin().server_artifact_digest()
         };
-        let fence = self.current_quest_fence(session).await.ok()??;
-        let command = CommandRef::new(session, CommandId::new(self.owner_now().get().max(1)).ok()?);
-        let pass = self.root.try_issue_semantic_pass().ok()?;
+        let fence = match CheckoutResult::classify(self.current_quest_fence_durable(session).await)
+            .checkout_outcome()
+        {
+            CheckoutOutcome::Acquired(Some(fence)) => fence,
+            CheckoutOutcome::Busy(busy) => return Err(busy),
+            CheckoutOutcome::Acquired(None) => return Ok(None),
+            CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return Ok(None);
+            }
+        };
+        let Ok(command_id) = CommandId::new(self.owner_now().get().max(1)) else {
+            return Ok(None);
+        };
+        let command = CommandRef::new(session, command_id);
+        let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => return Err(busy),
+            CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return Ok(None);
+            }
+        };
         let mut context = self;
-        pass.run_with_context(&mut context, move |holder, deadline, owner| {
-            Box::pin(async move {
-                let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
-                let authority = item_tx::assert_spell_item_authority_in_transaction(
-                    &mut tx,
-                    permit,
-                    owner.root,
-                    owner.character,
-                    owner.holder,
-                    &fence.item_fence(),
-                    command,
-                    pin,
-                )
-                .await
-                .map_err(|_| DurabilityError::Unavailable)?;
-                let policy =
+        let result = pass
+            .run_with_context(&mut context, move |holder, deadline, owner| {
+                Box::pin(async move {
+                    let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+                    let authority = item_tx::assert_spell_item_authority_in_transaction(
+                        &mut tx,
+                        permit,
+                        owner.root,
+                        owner.character,
+                        owner.holder,
+                        &fence.item_fence(),
+                        command,
+                        pin,
+                    )
+                    .await
+                    .map_err(crate::gameplay_transport::spell_item_durability_error)?;
+                    let policy =
                     crate::durability::spell_field_policy::read_world_field_policy_in_transaction(
                         &mut tx,
                         owner.root,
@@ -281,14 +461,104 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await?
                     .ok_or(DurabilityError::Unavailable)?;
-                let optional = policy.bind(&tx).mode()
-                    == crate::durability::spell_field_policy::FieldWorldType::NoPvp;
-                tx.rollback().await?;
-                Ok(optional)
+                    let optional = policy.bind(&tx).mode()
+                        == crate::durability::spell_field_policy::FieldWorldType::NoPvp;
+                    tx.rollback().await?;
+                    Ok(optional)
+                })
             })
-        })
-        .await
-        .ok()
+            .await;
+        movement_policy_outcome(CheckoutResult::classify(result))
+    }
+
+    pub(in crate::gameplay_transport) async fn queued_special_movement_policy(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        refresh_locks: bool,
+    ) -> Result<
+        Option<(
+            crate::durability::spell_owner_commit::SpellLanePermit,
+            Option<bool>,
+        )>,
+        HolderBusy,
+    > {
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        loop {
+            let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+                CheckoutOutcome::Acquired(permit) => permit,
+                CheckoutOutcome::Busy(_)
+                    if budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await =>
+                {
+                    continue;
+                }
+                CheckoutOutcome::Busy(busy) => return Err(busy),
+                CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    return Ok(None);
+                }
+            };
+            let policy = crate::gameplay_transport::without_holder_wait(async {
+                if refresh_locks {
+                    let refreshed = match CheckoutResult::classify(
+                        self.refresh_pvp_locks_result(actor, session, None).await,
+                    )
+                    .checkout_outcome()
+                    {
+                        CheckoutOutcome::Acquired(()) => true,
+                        CheckoutOutcome::Busy(busy) => return Err(busy),
+                        CheckoutOutcome::Failed(error) => {
+                            crate::gameplay_transport::report_checkout_failure(&error);
+                            false
+                        }
+                    };
+                    if !refreshed {
+                        return Ok(None);
+                    }
+                }
+                #[cfg(test)]
+                if let Ok(barrier) =
+                    SPECIAL_MOVEMENT_POLICY_CHECKOUT.try_with(std::sync::Arc::clone)
+                {
+                    barrier.0.notify_one();
+                    barrier.1.notified().await;
+                }
+                self.special_movement_policy(&permit, actor, session)
+                    .await
+                    .map(Some)
+            })
+            .await;
+            match policy {
+                Ok(Some(policy)) => return Ok(Some((permit, policy))),
+                Ok(None) => return Ok(None),
+                Err(busy) => {
+                    drop(permit);
+                    if !budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        return Err(busy);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(in crate::gameplay_transport) async fn command_special_movement_policy(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        refresh_locks: bool,
+    ) -> Option<(
+        crate::durability::spell_owner_commit::SpellLanePermit,
+        Option<bool>,
+    )> {
+        command_movement_policy(
+            self.queued_special_movement_policy(actor, session, refresh_locks)
+                .await,
+        )
     }
 
     pub(in crate::gameplay_transport) async fn add_snowbunny_progress(
@@ -296,55 +566,76 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         session: GameSessionId,
         event_id: [u8; 16],
-    ) -> bool {
-        use crate::durability::{DurabilityError, spell_item_transaction as item_tx};
+    ) -> Result<bool, HolderBusy> {
+        use crate::durability::spell_item_transaction as item_tx;
         use crate::foundation::{CommandId, CommandRef};
         let pin = {
             let runtime = self.runtime.lock().await;
             runtime.content_pin().server_artifact_digest()
         };
-        let Some(fence) = self.current_quest_fence(session).await.ok().flatten() else {
-            return false;
+        let fence = match CheckoutResult::classify(self.current_quest_fence_durable(session).await)
+            .checkout_outcome()
+        {
+            CheckoutOutcome::Acquired(Some(fence)) => fence,
+            CheckoutOutcome::Busy(busy) => return Err(busy),
+            CheckoutOutcome::Acquired(None) => return Ok(false),
+            CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return Ok(false);
+            }
         };
         let Ok(command_id) = CommandId::new(self.owner_now().get().max(1)) else {
-            return false;
+            return Ok(false);
         };
         let command = CommandRef::new(session, command_id);
         let character_id = fence.character_id;
-        let Ok(pass) = self.root.try_issue_semantic_pass() else {
-            return false;
+        let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => return Err(busy),
+            CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                return Ok(false);
+            }
         };
         let mut context = self;
-        pass.run_with_context(&mut context, move |holder, deadline, owner| {
-            Box::pin(async move {
-                let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
-                item_tx::assert_spell_item_authority_in_transaction(
-                    &mut tx,
-                    permit,
-                    owner.root,
-                    owner.character,
-                    owner.holder,
-                    &fence.item_fence(),
-                    command,
-                    pin,
-                )
-                .await
-                .map_err(|_| DurabilityError::Unavailable)?;
-                // The authority read and Snowbunny +1 share this transaction and its only
-                // commit. Crystal donor: data/scripts/movements/snow.lua:13-20
-                // (commit 201189f871d23597b82caf88fd611454a2ddefb8).
-                crate::durability::account_achievement::commit_snowbunny_progress(
-                    tx,
-                    character_id,
-                    &event_id,
-                    deadline,
-                )
-                .await?;
-                Ok(())
+        let result = pass
+            .run_with_context(&mut context, move |holder, deadline, owner| {
+                Box::pin(async move {
+                    let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+                    item_tx::assert_spell_item_authority_in_transaction(
+                        &mut tx,
+                        permit,
+                        owner.root,
+                        owner.character,
+                        owner.holder,
+                        &fence.item_fence(),
+                        command,
+                        pin,
+                    )
+                    .await
+                    .map_err(super::super::spell_item_durability_error)?;
+                    // The authority read and Snowbunny +1 share this transaction and its only
+                    // commit. Crystal donor: data/scripts/movements/snow.lua:13-20
+                    // (commit 201189f871d23597b82caf88fd611454a2ddefb8).
+                    crate::durability::account_achievement::commit_snowbunny_progress(
+                        tx,
+                        character_id,
+                        &event_id,
+                        deadline,
+                    )
+                    .await?;
+                    Ok(())
+                })
             })
-        })
-        .await
-        .is_ok()
+            .await;
+        match CheckoutResult::classify(result).checkout_outcome() {
+            CheckoutOutcome::Acquired(()) => Ok(true),
+            CheckoutOutcome::Busy(busy) => Err(busy),
+            CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                Ok(false)
+            }
+        }
     }
 }
 
@@ -357,6 +648,28 @@ pub(in crate::gameplay_transport) fn snow_at(
             .iter()
             .any(|(_, entry)| snow_transform(entry.appearance_id, true, false).is_some())
     })
+}
+
+fn has_swimming_ground(entries: &[(u64, EntryFacts)]) -> bool {
+    entries
+        .iter()
+        .any(|(_, entry)| SWIMMING_GROUND_IDS.contains(&entry.appearance_id))
+}
+
+pub(super) fn swimming_at(map: &BundleMap, position: MovementLocalPosition) -> bool {
+    tile_entries(map, position).is_some_and(|tile| has_swimming_ground(&tile.entries))
+}
+
+pub(in crate::gameplay_transport) fn ghost_swimming_blocked(
+    runtime: &ChannelRuntimeV1,
+    map: &BundleMap,
+    actor: ExactActorRef,
+    destination: MovementLocalPosition,
+) -> bool {
+    runtime
+        .actor_staff_visibility(actor)
+        .is_ok_and(|(ghost, _, _)| ghost)
+        && swimming_at(map, destination)
 }
 
 pub(in crate::gameplay_transport) fn swimming_selection() -> AppearanceSelection<String> {
@@ -426,11 +739,9 @@ impl ChannelSpellStates {
             return false;
         }
         let origin_entries = origin.and_then(|at| tile_entries(map, at));
-        let from_swimming = origin_entries.as_ref().is_some_and(|tile| {
-            tile.entries
-                .iter()
-                .any(|(_, entry)| SWIMMING_GROUND_IDS.contains(&entry.appearance_id))
-        });
+        let from_swimming = origin_entries
+            .as_ref()
+            .is_some_and(|tile| has_swimming_ground(&tile.entries));
         let Some(TileEntries {
             protection_zone,
             entries: ids,
@@ -477,9 +788,7 @@ impl ChannelSpellStates {
                 changed |= transform(map, *key, transformed);
             }
         }
-        let to_swimming = ids
-            .iter()
-            .any(|(_, entry)| SWIMMING_GROUND_IDS.contains(&entry.appearance_id));
+        let to_swimming = has_swimming_ground(&ids);
         let mut next = current.clone();
         // Crystal movements_crate.lua's final source cell removes CONDITION_OUTFIT
         // unconditionally, revealing the selected base without changing other families.
@@ -648,7 +957,14 @@ impl ChannelSpellStates {
                 if !origin_protection_zone
                     && matches!(entry.appearance_id, 2146 | 2148 | 3945 | 44530)
                 {
-                    transform(map, key, entry.appearance_id - 1);
+                    changed |= transform_trap(
+                        map,
+                        key,
+                        entry,
+                        entry.appearance_id - 1,
+                        now,
+                        &self.owner_wake,
+                    );
                 }
             }
         }
@@ -667,7 +983,7 @@ impl ChannelSpellStates {
                     continue;
                 }
                 // trap.lua:35 transforms before combat (:44), including a blocked hit.
-                if !transform(map, *key, rule.closed) {
+                if !transform_trap(map, *key, *entry, rule.closed, now, &self.owner_wake) {
                     continue;
                 }
                 changed = true;
@@ -725,31 +1041,141 @@ impl ChannelSpellStates {
     }
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static DIRECT_DOOR_GROUND_BARRIER:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
+/// The most doors one doorway tile carries in a pinned close.
+const DOORWAY_DOORS: usize = 4;
+
+/// M06-CLOSE: the doorway a committed movement departed, as it read at that commit: its
+/// position and the revision of each door on it. A close, immediate or deferred, acts on
+/// this identity only; a door toggled since keeps its later state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::gameplay_transport) struct DepartedDoorway {
+    pub(in crate::gameplay_transport) origin: MovementLocalPosition,
+    doors: [Option<(u64, u64)>; DOORWAY_DOORS],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::gameplay_transport) enum DoorClose {
+    Busy(crate::gameplay_transport::HolderBusy),
+    Done,
+    Parked,
+    RetrySql,
+}
+
+impl DepartedDoorway {
+    pub(super) fn has_door(&self) -> bool {
+        self.doors.iter().any(Option::is_some)
+    }
+
+    fn revision(&self, key: u64) -> Option<u64> {
+        self.doors
+            .iter()
+            .flatten()
+            .find(|(door, _)| *door == key)
+            .map(|(_, revision)| *revision)
+    }
+}
+
 impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
-    /// M06-CLOSE: run while the successful step still owns the Channel lane. The runtime
-    /// census is taken after leaving; durable item moves finish before the door transition.
+    /// Pins the doorway at `origin` at the movement's commit. A tile with more doors than a
+    /// pin holds pins none of them, so its close declines instead of guessing.
+    pub(in crate::gameplay_transport) fn departed_doorway(
+        &self,
+        origin: MovementLocalPosition,
+    ) -> DepartedDoorway {
+        let mut doorway = DepartedDoorway {
+            origin,
+            doors: [None; DOORWAY_DOORS],
+        };
+        let Some((map, entries)) = self
+            .bundle_map()
+            .and_then(|map| Some((map, tile_entries(map, origin)?)))
+        else {
+            return doorway;
+        };
+        let mut doors = entries
+            .entries
+            .iter()
+            .filter(|(key, _)| map.facts.doors().contains(*key))
+            .map(|(key, _)| Some((*key, map.facts.doors().revision(*key))));
+        for slot in &mut doorway.doors {
+            *slot = doors.next().flatten();
+        }
+        if doors.next().is_some() {
+            doorway.doors = [None; DOORWAY_DOORS];
+        }
+        doorway
+    }
+
+    /// M06-CLOSE: finish durable item moves before toggling the vacated door.
+    /// The caller owns the lane. A staged STEP can retry after releasing it,
+    /// and a direct USE can keep the committed movement and decline cleanup.
     pub(in crate::gameplay_transport) async fn close_departed_door(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         actor: ExactActorRef,
         session: GameSessionId,
-        origin: MovementLocalPosition,
+        doorway: DepartedDoorway,
         movement_revision: u64,
-    ) {
+    ) -> Result<DoorClose, crate::gameplay_transport::HolderBusy> {
+        let mut parked = false;
+        let result = crate::gameplay_transport::without_holder_wait(async {
+            let outcome = self
+                .close_departed_door_once(permit, actor, session, doorway, movement_revision)
+                .await;
+            parked = outcome == DoorClose::Parked;
+            match outcome {
+                DoorClose::Busy(busy) => Err(busy),
+                outcome => Ok(outcome),
+            }
+        })
+        .await;
+        if parked {
+            Ok(DoorClose::Parked)
+        } else {
+            result
+        }
+    }
+
+    async fn close_departed_door_once(
+        &self,
+        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        doorway: DepartedDoorway,
+        movement_revision: u64,
+    ) -> DoorClose {
         use crate::gameplay_transport::{connection::UseCommand, item_view::ItemKey, loop_move};
+        match self
+            .runtime
+            .lock()
+            .await
+            .player_control_facts(actor, session)
+        {
+            Ok(facts) if facts.control_loss.is_some() => return DoorClose::Parked,
+            Ok(_) => {}
+            Err(_) => return DoorClose::Done,
+        }
+        let origin = doorway.origin;
         use crate::map::door::{DoorStepOut, DoorTileItem, door_step_out};
         use crate::map::overlay::AddedItem;
         let (Some(map), Some(position)) = (self.bundle_map(), tile_position(origin)) else {
-            return;
+            return DoorClose::Done;
         };
         let Some(entries) = tile_entries(map, origin) else {
-            return;
+            return DoorClose::Done;
         };
         let doors: Vec<_> = entries
             .entries
             .iter()
             .filter(|(key, facts)| {
-                map.facts.doors().contains(*key)
+                // A door toggled since the departure is not this close's to change.
+                doorway.revision(*key) == Some(map.facts.doors().revision(*key))
                     && matches!(
                         door_step_out::<ItemKey>(facts.appearance_id, position, false, true, &[]),
                         DoorStepOut::Close { .. }
@@ -758,45 +1184,26 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             .copied()
             .collect();
         if doors.is_empty() {
-            return;
+            return DoorClose::Done;
         }
         let (index, east_enterable) = {
             let runtime = self.runtime.lock().await;
-            if !runtime
-                .player_control_facts(actor, session)
-                .is_ok_and(|facts| facts.control_loss.is_none())
-            {
-                return;
+            match runtime.player_control_facts(actor, session) {
+                Ok(facts) if facts.control_loss.is_some() => return DoorClose::Parked,
+                Ok(_) => {}
+                Err(_) => return DoorClose::Done,
             }
             let Ok(at) = runtime.read_actor_position(actor) else {
-                return;
+                return DoorClose::Done;
             };
             let Some(at) = tile_position(at.position()) else {
-                return;
+                return DoorClose::Done;
             };
             if crate::gameplay_transport::map_door::doorway_occupied(&runtime, actor, at, position)
             {
-                return;
+                return DoorClose::Done;
             }
-            let east = position.x.checked_add(1).map(|x| TilePos { x, ..position });
-            let east_enterable = east.is_some_and(|east| {
-                self.movement_cells()
-                    .index()
-                    .lookup(
-                        self.movement_cells().scope(),
-                        crate::content::LogicalCell {
-                            x: i32::from(east.x),
-                            y: i32::from(east.y),
-                            z: -i32::from(east.floor),
-                        },
-                    )
-                    .ok()
-                    == Some(crate::content::CollisionClass::Walkable)
-                    && !map.facts.doors().blocks(east)
-                    && !crate::gameplay_transport::map_door::doorway_occupied(
-                        &runtime, actor, at, east,
-                    )
-            });
+            let east_enterable = door_east_enterable(self, &runtime, map, actor, at, position);
             (
                 crate::gameplay_transport::item_ref_admission::pinned_index(
                     &runtime,
@@ -806,13 +1213,13 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             )
         };
         let Some(index) = index else {
-            return;
+            return DoorClose::Done;
         };
         let Some(native) = self
             .active_generation
             .and_then(crate::content::ActiveGeneration::native_gameplay)
         else {
-            return;
+            return DoorClose::Done;
         };
         let movable = |facts: &EntryFacts| {
             use crate::content::ReferenceItemField;
@@ -828,17 +1235,24 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 matches!(&policy.record().semantics.physical, ReferenceItemField::Known(physical) if physical.movable == ReferenceItemField::Known(true))
             })
         };
-        let Some(ground) = loop_move::loop_ground(self, map.overlay.base(), Some(index)).await
-        else {
-            return;
-        };
+        #[cfg(test)]
+        if let Ok(barrier) = DIRECT_DOOR_GROUND_BARRIER.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
+        let ground =
+            match loop_move::loop_ground_in_lane(self, permit, map.overlay.base(), index).await {
+                Ok(ground) => ground,
+                Err(loop_move::LaneGroundError::HolderBusy(busy)) => return DoorClose::Busy(busy),
+                Err(loop_move::LaneGroundError::Unavailable) => return DoorClose::Done,
+            };
         let mut items = Vec::new();
         for (key, facts) in &entries.entries {
             if map.facts.doors().contains(*key) || !movable(facts) {
                 continue;
             }
             let Some((_, ordinal)) = crate::map::view::placement_of(*key) else {
-                return;
+                return DoorClose::Done;
             };
             if ground
                 .overlay()
@@ -865,7 +1279,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 // Corpses have a separate runtime/custody owner and never enter this loop-drop
                 // projection. Temporal fields are immovable and are left on their own lane.
                 let Some(facts) = ground.facts(&map.facts).added_entry(entry.item()) else {
-                    return;
+                    return DoorClose::Done;
                 };
                 items.push(DoorTileItem {
                     item: ItemKey::Instance(item.item_instance_id),
@@ -875,7 +1289,14 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         for (key, facts) in doors {
-            let revision = map.facts.doors().revision(key);
+            // The revision pinned at the commit, never the door as it reads now.
+            let Some(revision) = doorway
+                .revision(key)
+                .filter(|pinned| map.facts.doors().revision(key) == *pinned)
+            else {
+                // Toggled since the departure: that later state is not this close's to change.
+                continue;
+            };
             let DoorStepOut::Close {
                 item_moves,
                 closed_id: _,
@@ -886,10 +1307,18 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             let fence = if item_moves.is_empty() {
                 None
             } else {
-                let Ok(Some(fence)) = self.current_quest_fence(session).await else {
-                    return;
-                };
-                Some(fence.item_fence())
+                match CheckoutResult::classify(self.current_quest_fence_durable(session).await)
+                    .checkout_outcome()
+                {
+                    CheckoutOutcome::Acquired(Some(fence)) => Some(fence.item_fence()),
+                    CheckoutOutcome::Busy(busy) => return DoorClose::Busy(busy),
+                    CheckoutOutcome::Failed(error) if loop_move::retryable_move_error(&error) => {
+                        return DoorClose::RetrySql;
+                    }
+                    CheckoutOutcome::Acquired(None) | CheckoutOutcome::Failed(_) => {
+                        return DoorClose::Done;
+                    }
+                }
             };
             for (item, to) in item_moves {
                 let mut hasher = Sha256::new()
@@ -908,7 +1337,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                         hasher.update(bundle_digest);
                         hasher.update(placement_key.to_be_bytes());
                     }
-                    _ => return,
+                    _ => return DoorClose::Done,
                 }
                 let digest = hasher.finalize();
                 let mut id = [0; 8];
@@ -924,26 +1353,38 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     actor,
                     command,
                     item,
-                    loop_move::SourceItemOrigin::Door(position),
+                    loop_move::SourceItemOrigin::Door {
+                        tile: position,
+                        key,
+                        revision,
+                    },
                     to,
                 )
                 .await;
-                if result != crate::gameplay_transport::item_move::LoopMoveResult::Committed {
-                    return;
+                use crate::gameplay_transport::item_move::LoopMoveResult;
+                match result {
+                    Ok(LoopMoveResult::Committed) => {}
+                    Ok(LoopMoveResult::HolderBusy(busy)) => return DoorClose::Busy(busy),
+                    Err(loop_move::SourceRelocationControlLost) => return DoorClose::Parked,
+                    Ok(LoopMoveResult::Retry | LoopMoveResult::Busy) => return DoorClose::RetrySql,
+                    Ok(
+                        LoopMoveResult::Refused(_)
+                        | LoopMoveResult::TooFar
+                        | LoopMoveResult::Unknown,
+                    ) => return DoorClose::Done,
                 }
             }
             let runtime = self.runtime.lock().await;
-            if !runtime
-                .player_control_facts(actor, session)
-                .is_ok_and(|facts| facts.control_loss.is_none())
-            {
-                return;
+            match runtime.player_control_facts(actor, session) {
+                Ok(facts) if facts.control_loss.is_some() => return DoorClose::Parked,
+                Ok(_) => {}
+                Err(_) => return DoorClose::Done,
             }
             let Ok(at) = runtime.read_actor_position(actor) else {
-                return;
+                return DoorClose::Done;
             };
             let Some(at) = tile_position(at.position()) else {
-                return;
+                return DoorClose::Done;
             };
             let occupied = crate::gameplay_transport::map_door::doorway_occupied(
                 &runtime, actor, at, position,
@@ -956,17 +1397,57 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     .toggle(key, revision, occupied, u32::MAX, true),
                 Some(crate::map::door::DoorUse::Toggled { open: false, .. })
             ) {
-                return;
+                return DoorClose::Done;
             }
             items.clear();
         }
+        DoorClose::Done
     }
+}
+
+pub(in crate::gameplay_transport) fn door_east_enterable(
+    admission: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &crate::foundation::ChannelRuntimeV1,
+    map: &crate::map::boot::BundleMap,
+    actor: ExactActorRef,
+    at: TilePos,
+    position: TilePos,
+) -> bool {
+    let east = position.x.checked_add(1).map(|x| TilePos { x, ..position });
+    east.is_some_and(|east| {
+        admission
+            .movement_cells()
+            .index()
+            .lookup(
+                admission.movement_cells().scope(),
+                crate::content::LogicalCell {
+                    x: i32::from(east.x),
+                    y: i32::from(east.y),
+                    z: -i32::from(east.floor),
+                },
+            )
+            .ok()
+            == Some(crate::content::CollisionClass::Walkable)
+            && !map.facts.doors().blocks(east)
+            && !crate::gameplay_transport::map_door::doorway_occupied(runtime, actor, at, east)
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use oteryn_gameplay_domain::domain::condition::ConditionValues;
+
+    #[tokio::test]
+    async fn jaw_trap_busy_is_queued_instead_of_rejected() {
+        let result = crate::gameplay_transport::detect_parked_command(async {
+            let policy = command_movement_policy::<()>(Err(HolderBusy::for_test()));
+            assert!(policy.is_none());
+            crate::movement::MovementError::Blocked
+        })
+        .await;
+        assert!(result.is_err());
+    }
 
     // Exercise the same bundle projection and actor owner as committed paced movement.
     fn movement_case(

@@ -492,7 +492,7 @@ def test_package_tree_contract():
         family: sum(row["identity"]["family"] == family for row in reference["records"])
         for family in creature_families
     }
-    assert family_counts['Creature'] == 1_893
+    assert family_counts['Creature'] == 2_136
     # One Crystal 201189f8 star-herb handler extends the frozen129 conversion cohort.
     # The alternate tainted-antler key was a duplicate of the same whole-stack transform.
     conversion_keys = {
@@ -512,10 +512,10 @@ def test_package_tree_contract():
         "Encounter.Raid": json.loads(
             (ROOT / "content/encounters/raids/index.json").read_text()
         )["record_count"],
-        "NPC": 1292,
-        "Dialogue": 855,
+        "NPC": 1296,
+        "Dialogue": 859,
         "Service.Trade": 326,
-        "Service.Travel": 57,
+        "Service.Travel": 59,
         "Service.Bank": 2,
         "Service.Promotion": 7,
         "Service.Blessing": 10,
@@ -527,7 +527,7 @@ def test_package_tree_contract():
         "item_conversion": 131,
         **{family: value["records"] for family, value in quest_families.items()},
     }
-    assert lock["source_binding_counts"] == {"Item": 476, "Mount": 252, "Creature": 1_909, "Encounter": 108, "NPC": 2747}
+    assert lock["source_binding_counts"] == {"Item": 476, "Mount": 252, "Creature": 2_153, "Encounter": 108, "NPC": 2747}
     assert lock["editor_entry_counts"] == {"Item": 165, "Mount": 252}
 
     paths = [row["path"] for row in manifest["managed_files"]]
@@ -564,11 +564,11 @@ def test_package_tree_contract():
     assert all(not path.startswith("content/world/") for path in paths)
 
     assert manifest["families"]["NPC"] == {
-        "records": 1292,
+        "records": 1296,
         "index": "content/npcs/definitions/index.json",
     }
     assert manifest["families"]["Dialogue"] == {
-        "records": 855,
+        "records": 859,
         "index": "content/dialogues/definitions/index.json",
     }
     assert manifest["families"]["Service.Trade"] == {
@@ -576,7 +576,7 @@ def test_package_tree_contract():
         "index": "content/services/trade/index.json",
     }
     assert manifest["families"]["Service.Travel"] == {
-        "records": 57,
+        "records": 59,
         "index": "content/services/travel/index.json",
     }
     assert manifest["families"]["Service.Bank"] == {

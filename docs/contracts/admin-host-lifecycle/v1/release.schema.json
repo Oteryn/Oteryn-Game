@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HostRelease",
+  "type": "object",
+  "properties": {
+    "git_sha": {
+      "$ref": "#/$defs/HostGitSha"
+    },
+    "image_digest": {
+      "$ref": "#/$defs/HostHash"
+    },
+    "migration_scope": {
+      "$ref": "#/$defs/HostMigrationScope"
+    },
+    "package_digest": {
+      "$ref": "#/$defs/HostHash"
+    },
+    "rollback_safe": {
+      "type": "boolean"
+    },
+    "rules_abi": {
+      "$ref": "#/$defs/HostId"
+    },
+    "signature": {
+      "$ref": "#/$defs/HostSignature"
+    },
+    "signer_key_id": {
+      "$ref": "#/$defs/HostId"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "image_digest",
+    "git_sha",
+    "package_digest",
+    "rules_abi",
+    "migration_scope",
+    "rollback_safe",
+    "signer_key_id",
+    "signature"
+  ],
+  "$defs": {
+    "HostGitSha": {
+      "type": "string",
+      "maxLength": 40,
+      "minLength": 1,
+      "pattern": "^[0-9a-f]{40}(?![\\s\\S])"
+    },
+    "HostHash": {
+      "type": "string",
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+    },
+    "HostId": {
+      "type": "string",
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])"
+    },
+    "HostMigrationScope": {
+      "type": "string",
+      "enum": [
+        "none",
+        "expand-only",
+        "maintenance"
+      ]
+    },
+    "HostSignature": {
+      "type": "string",
+      "maxLength": 86,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]{86}(?![\\s\\S])"
+    }
+  }
+}

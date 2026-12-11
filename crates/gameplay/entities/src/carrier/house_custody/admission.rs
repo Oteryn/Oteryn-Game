@@ -50,7 +50,7 @@ impl ChannelRuntimeV1 {
         // The same native initialization used by restore_transfer_actor's new
         // slot branch. The owner retains the runtime lock through House custody.
         let context = self.pinned_position_context();
-        self.carrier.initialize_position(
+        self.carrier.initialize_house_origin(
             &self.continuity,
             actor.0,
             context,

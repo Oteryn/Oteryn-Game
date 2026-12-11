@@ -1,0 +1,33 @@
+{
+  "inventory_revision_input": [
+    "character.item.backpack.revision.v1",
+    {
+      "account_ref": "28020304-0506-7008-800a-0b0c0d0e0f28",
+      "character_id": "29020304-0506-7008-800a-0b0c0d0e0f29",
+      "node_id": null,
+      "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+    },
+    "1",
+    "15020304-0506-7008-800a-0b0c0d0e0f15",
+    "18020304-0506-7008-800a-0b0c0d0e0f18",
+    "2",
+    [
+      {
+        "definition_family": "Item",
+        "definition_key": "oteryn:item.tibia.i3031",
+        "definition_revision": "tibia-i3031-r1",
+        "has_children": false,
+        "item": "14020304-0506-7008-800a-0b0c0d0e0f14",
+        "lifecycle": 1,
+        "ordinal": "1",
+        "parent": "15020304-0506-7008-800a-0b0c0d0e0f15",
+        "placement_transaction": "16020304-0506-7008-800a-0b0c0d0e0f16",
+        "provenance": "17020304-0506-7008-800a-0b0c0d0e0f17",
+        "quantity": 100,
+        "revision": "2"
+      }
+    ]
+  ],
+  "lease_generation": "7",
+  "signer_public_key": "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg"
+}

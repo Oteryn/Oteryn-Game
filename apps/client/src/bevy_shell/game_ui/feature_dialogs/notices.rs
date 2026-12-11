@@ -9,6 +9,8 @@ pub(super) struct DeathOverlay;
 #[derive(Component)]
 pub(super) struct DeathText;
 #[derive(Component)]
+pub(super) struct DeathScroll;
+#[derive(Component)]
 pub(super) struct Banner;
 #[derive(Component)]
 pub(super) struct NoticeOverlay;
@@ -32,10 +34,28 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         .spawn((
             source::text("", source::font(skins.font.clone(), false)),
             DeathText,
+            Node {
+                flex_shrink: 0.,
+                ..default()
+            },
         ))
         .insert(TextLayout::default())
         .id();
-    commands.entity(panel).add_child(text);
+    let scroll = commands
+        .spawn((
+            ScrollArea,
+            DeathScroll,
+            Node {
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::scroll_y(),
+                min_height: px(0.),
+                width: percent(100.),
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(scroll).add_child(text);
+    commands.entity(panel).add_child(scroll);
     commands
         .spawn((
             Banner,
@@ -51,7 +71,7 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         ))
         .insert(TextLayout::default());
     let notices = overlay(&mut commands, 170, NoticeOverlay);
-    let panel = notice_panel(&mut commands, &skins, notices, "Compendium");
+    let panel = notice_panel(&mut commands, &skins, notices, tr!("Compendium"));
     let scroll = commands
         .spawn((
             ScrollArea,
@@ -134,7 +154,7 @@ fn close_button(commands: &mut Commands, skins: &Skins, parent: Entity, generati
         .observe(close)
         .id();
     let caption = commands
-        .spawn(source::button_caption("Close", skins.font.clone()))
+        .spawn(source::button_caption(tr!("Close"), skins.font.clone()))
         .id();
     commands.entity(button).add_child(caption);
     commands.entity(parent).add_child(button);
@@ -185,7 +205,7 @@ pub(super) fn keyboard(
                             break;
                         }
                         KeyCode::Escape => {
-                            play.view.logout();
+                            play.view.logout(&play.link);
                             break;
                         }
                         _ => {}
@@ -218,17 +238,28 @@ pub(super) fn project(
     owner: NonSend<HostOwner>,
     mut death: Query<(Entity, &mut Node), (With<DeathOverlay>, Without<NoticeOverlay>)>,
     mut notice: Query<&mut Node, (With<NoticeOverlay>, Without<DeathOverlay>)>,
+    mut death_scroll: Query<&mut ScrollPosition, With<DeathScroll>>,
     mut texts: Query<(&mut Text, Has<DeathText>, Has<Banner>, Has<NoticeText>)>,
     close: Query<(Entity, &CloseNotice, &ChildOf)>,
     mut focus: ResMut<InputFocus>,
-    mut previous: Local<(bool, bool)>,
+    mut previous: Local<(Option<(u64, u64)>, bool)>,
     mut guide: ResMut<super::guide::State>,
 ) {
     guide.session(owner.generation());
-    let dead = owner
+    let (death_id, dead) = owner
         .play
         .as_ref()
-        .and_then(|p| p.view.death_modal_notice());
+        .and_then(|play| {
+            let text = play.view.death_modal_notice()?;
+            Some(((owner.generation(), play.view.death_sequence()), text))
+        })
+        .unzip();
+    let new_death = death_id.is_some() && death_id != previous.0;
+    if new_death {
+        for mut offset in &mut death_scroll {
+            *offset = ScrollPosition::default();
+        }
+    }
     let notices = owner
         .play
         .as_ref()
@@ -239,7 +270,7 @@ pub(super) fn project(
         .as_ref()
         .is_some_and(|p| p.link.server_modal_panel().is_some());
     for (entity, mut node) in &mut death {
-        if dead.is_some() && !previous.0 && !server_modal {
+        if new_death && !server_modal {
             focus.set(entity, FocusCause::Navigated);
         }
         node.display = if dead.is_some() {
@@ -267,10 +298,12 @@ pub(super) fn project(
             focus.set(entity, FocusCause::Navigated);
         }
     }
-    if ((previous.0 && dead.is_none()) || (previous.1 && notices.is_none())) && !server_modal {
+    if ((previous.0.is_some() && dead.is_none()) || (previous.1 && notices.is_none()))
+        && !server_modal
+    {
         focus.clear();
     }
-    *previous = (dead.is_some(), notices.is_some());
+    *previous = (death_id, notices.is_some());
     for (mut text, is_death, is_banner, is_notice) in &mut texts {
         let value = if is_death {
             Some(dead.clone().unwrap_or_default())
@@ -312,3 +345,126 @@ pub(super) fn project(
 #[cfg(test)]
 #[path = "notices_death_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod server_save_tests {
+    use super::*;
+    use crate::{
+        bevy_shell::{game_ui::GameRegions, owner::ActivePlay, text_messages},
+        play::{PlayView, feature_0179_hotkey_equip::view::supported_capabilities, play_channel},
+    };
+    use oteryn_protocol_oteryn::zones_nologout::{
+        CAPABILITY_SERVER_MESSAGE_CATEGORY_V1, ServerMessageCategory, ServerNotification,
+        decode_server_message, encode_server_notification,
+    };
+    use oteryn_session::{AppliedDelta, ServerMessage, ServerSaveCountdown, SessionEvent};
+
+    #[test]
+    fn negotiated_server_save_warning_appears_without_opening_notices()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut owner = HostOwner::new(None)?;
+        let (link, _commands, outbox) = play_channel();
+        let mut view = PlayView::new(oteryn_renderer::TileCoord::new(1, 1), 0, &[])?;
+        view.use_shared_frontend();
+
+        let warning = "Server is saving the game in 5 minute(s). Please logout.";
+        outbox.push(vec![SessionEvent::ServerSaveCountdown(AppliedDelta {
+            server_sequence: 1,
+            base_revision: 0,
+            new_revision: 1,
+            value: ServerSaveCountdown {
+                ending_epoch: 3,
+                minutes_remaining: 5,
+            },
+        })]);
+        if supported_capabilities([1; 16], None).contains(&CAPABILITY_SERVER_MESSAGE_CATEGORY_V1) {
+            let payload = encode_server_notification(&ServerNotification {
+                message: ServerMessage::Warning(warning.into()),
+                category: ServerMessageCategory::System,
+            })
+            .map_err(|_| "encode warning")?;
+            outbox.push(vec![SessionEvent::ServerMessage(AppliedDelta {
+                server_sequence: 2,
+                base_revision: 0,
+                new_revision: 1,
+                value: decode_server_message(&payload).map_err(|_| "decode warning")?,
+            })]);
+        }
+        view.tick(&link).map_err(|_| "tick")?;
+        assert!(!link.notices_panel().open);
+        assert_eq!(link.notices_panel().save_minutes, Some(5));
+        owner.play = Some(ActivePlay { view, link });
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_non_send(owner)
+            .insert_resource(Skins {
+                buttons: source::ButtonImages {
+                    up: default(),
+                    down: default(),
+                },
+                checked: default(),
+                unchecked: default(),
+                frame: default(),
+                inset: default(),
+                font: default(),
+            });
+        let world = app.world_mut().spawn_empty().id();
+        app.insert_resource(GameRegions {
+            vitals: world,
+            minimap: world,
+            equipment: world,
+            containers: world,
+            battle: world,
+            skills: world,
+            vip: world,
+            analyzers: world,
+            chat: world,
+            bars: world,
+            world,
+        });
+        text_messages::install(&mut app);
+        app.update();
+
+        let mut texts = app.world_mut().query::<(&Text, &TextColor)>();
+        assert!(
+            texts.iter(app.world()).any(|(text, color)| {
+                text.0 == warning && color.0 == Color::srgb_u8(245, 94, 94)
+            })
+        );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn lane03_notices_dialog_localizes_heading_and_close() -> Result<(), Box<dyn std::error::Error>> {
+    use bevy::ecs::system::RunSystemOnce;
+
+    let mut app = App::new();
+    app.insert_resource(Skins {
+        buttons: source::ButtonImages {
+            up: default(),
+            down: default(),
+        },
+        checked: default(),
+        unchecked: default(),
+        frame: default(),
+        inset: default(),
+        font: default(),
+    });
+    oteryn_client_ui::localization::with_language(
+        oteryn_client_ui::localization::Language::Pl,
+        || app.world_mut().run_system_once(setup),
+    )
+    .map_err(|error| format!("notices setup: {error:?}"))?;
+    let labels: Vec<_> = app
+        .world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .map(|text| text.0.as_str())
+        .collect();
+    assert!(labels.contains(&"Kompendium"));
+    assert!(labels.contains(&"Zamknij"));
+    Ok(())
+}

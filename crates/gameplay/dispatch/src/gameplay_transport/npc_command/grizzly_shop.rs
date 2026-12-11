@@ -93,7 +93,11 @@ impl NpcConversations {
             state.window_offers.clear();
             return previous.map(|_| NpcTradeWindow::default());
         }
+        if key == super::hive_shared::NPC {
+            state.quest_dialogue.restart_topic();
+        }
         state.window = Some((npc, selection));
+        key.clone_into(&mut state.window_npc_key);
         state.window_offers = sources;
         Some(NpcTradeWindow {
             details: Vec::new(),

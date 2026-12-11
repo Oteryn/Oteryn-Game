@@ -17,8 +17,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    if session.reconcile_original_bank
-        || command.command_type != COMMAND_TYPE_HOTKEY_EQUIP
+    if command.command_type != COMMAND_TYPE_HOTKEY_EQUIP
         || !session
             .selected_capabilities
             .command_selected(command.command_type)
@@ -53,7 +52,7 @@ where
         authority
             .committed_equipment_move(session.actor, use_command(session, command.command_id))
             .await,
-        Some(crate::gameplay_transport::item_move::EquipmentMoveReplay::Absent)
+        crate::gameplay_transport::ReceiptOutcome::NotIssued
     ) {
         return Ok(false);
     }
@@ -63,42 +62,37 @@ where
         authority
             .committed_loop_move(session.actor, use_command(session, command.command_id))
             .await,
-        Some(crate::gameplay_transport::item_move::LoopMoveReplay::Absent)
+        crate::gameplay_transport::ReceiptOutcome::NotIssued
     ) {
         return Ok(false);
     }
     loop {
-        if let Some((frame, _, _)) = session.held.front() {
-            match command_session_matches(frame, session.admitted, session.require_session_binding)
-            {
-                Ok(false) => {
-                    session.held.pop_front();
-                    continue;
-                }
-                Ok(true) => {}
-                Err(error) => return Err(close(stream, session.admitted, error).await),
-            }
-            let replaced = tokio::time::Instant::now() < due
-                && is_replacement(authority, session, command.command_id, frame).await;
-            if !replaced {
+        let (input, previously_held) = if let Some(input) = session.held.pop_front() {
+            (input, true)
+        } else {
+            let Ok(frame) = tokio::time::timeout_at(due, session.frames.next(stream)).await else {
+                return Ok(false);
+            };
+            let Ok(frame) = frame else {
+                // Preserve execution before EOF for the pending equip.
+                #[cfg(test)]
+                crate::gameplay_transport::listener::reconnect_checkpoint(
+                    crate::gameplay_transport::listener::ReconnectCheckpoint::HotkeyEof,
+                )
+                .await;
                 tokio::time::sleep_until(due).await;
-            }
-            return Ok(replaced);
-        }
-        let Ok(frame) = tokio::time::timeout_at(due, session.frames.next(stream)).await else {
-            return Ok(false);
+                return Ok(false);
+            };
+            ((frame, false, tokio::time::Instant::now()), false)
         };
-        let Ok(frame) = frame else {
-            // Preserve the existing execution-before-EOF behavior of a queued command.
-            tokio::time::sleep_until(due).await;
-            return Ok(false);
-        };
-        match command_session_matches(&frame, session.admitted, session.require_session_binding) {
+        let frame = &input.0;
+        match command_session_matches(frame, session.admitted, session.require_session_binding) {
             Ok(false) => continue,
             Ok(true) => {}
             Err(error) => return Err(close(stream, session.admitted, error).await),
         }
-        if let Ok(envelope) = decode_wire_envelope(&frame)
+        if !previously_held
+            && let Ok(envelope) = decode_wire_envelope(frame)
             && envelope.connection_generation() == session.generation
             && envelope.message_type() == MessageType::LivenessAck
         {
@@ -111,12 +105,43 @@ where
             }
             continue;
         }
-        let received_at = tokio::time::Instant::now();
-        let replaced = received_at < due
-            && is_replacement(authority, session, command.command_id, &frame).await;
-        // One lookahead, using the existing bounded held-frame queue. Other commands,
-        // invalid frames and jewelry retain their order and cannot replace this action.
-        session.held.push_back((frame, false, received_at));
+        match Box::pin(super::route::consume_waiting_duplicate(
+            stream, authority, session, frame,
+        ))
+        .await
+        {
+            Ok(true) => {
+                if !previously_held && tokio::time::Instant::now() >= due {
+                    return Ok(false);
+                }
+                continue;
+            }
+            Ok(false) => {}
+            Err(end) => {
+                // Settle the unissued equip for resume after a failed replay.
+                if let Some((status, payload)) = super::discarded_guard_refusal(
+                    session.selected_capabilities,
+                    COMMAND_TYPE_HOTKEY_EQUIP,
+                    None,
+                ) {
+                    let _ = outbound::reject_parked_or_unavailable(
+                        &mut tokio::io::sink(),
+                        &mut session.admitted,
+                        &mut session.commands,
+                        command.command_id,
+                        &payload,
+                        status,
+                    )
+                    .await;
+                    session.sequence = session.admitted.continuity.server_sequence;
+                }
+                return Err(end);
+            }
+        }
+        let replaced = tokio::time::Instant::now() < due
+            && is_replacement(authority, session, command.command_id, frame).await;
+        // Return the first fresh input to ordinary dispatch in wire order.
+        session.held.push_front(input);
         if !replaced {
             tokio::time::sleep_until(due).await;
         }
@@ -152,6 +177,10 @@ async fn is_replacement<A: FreshAdmissionAuthority>(
     };
     if Some(command.command_id) != current.checked_add(1)
         || command.command_type != COMMAND_TYPE_HOTKEY_EQUIP
+        || !matches!(
+            super::command::selected_for_controller(authority, session.admitted, command).await,
+            Ok(true)
+        )
     {
         return false;
     }

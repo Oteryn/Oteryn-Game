@@ -471,7 +471,7 @@ fn analyser_creature_element_absorption_does_not_credit_player_healing() {
 }
 
 #[test]
-fn elite_player_fire_field_tick_halves_damage_and_replays() {
+fn elite_player_fire_field_tick_scales_damage_and_replays() {
     let (mut runtime, mut states, source, target, session) = fixture_with_percent(true, 100);
     states.set_elite_bounty(&runtime, session, Some("creature:source-healing-target"));
     let receipt = states
@@ -488,7 +488,7 @@ fn elite_player_fire_field_tick_halves_damage_and_replays() {
             .iter()
             .map(|impact| impact.damage)
             .sum::<u64>(),
-        5
+        7
     );
     let health = runtime.live_creature_health(target);
     states

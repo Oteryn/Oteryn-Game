@@ -1,6 +1,9 @@
 use crate::play::{PlayView, Pushed};
 use oteryn_renderer::TileCoord;
 use oteryn_session::world_clock::WorldClock;
+use oteryn_session::test_support::wire;
+use oteryn_session::{ActorPosition, AppliedDelta, Session, SessionEvent};
+use std::time::Duration;
 #[test]
 fn clxa_character_light_reaches_native_scene_and_expires_on_update()
 -> Result<(), oteryn_renderer::BatchError> {
@@ -148,4 +151,324 @@ fn local_player_gets_minimum_light_without_reported_personal_light() -> Result<(
         assert_eq!(sources[0].color, oteryn_renderer::lighting::light_color(color));
     }
     Ok(())
+}
+
+#[test]
+fn global_underground_floor_gets_minimum_personal_light_in_daylight()
+-> Result<(), oteryn_renderer::BatchError> {
+    use oteryn_session::{
+        EntityDetail, EntityKind, EntityRef, StepDirection, VisibleAppearance, WorldSpatialEntity,
+    };
+
+    let floor = oteryn_session::world_map::SURFACE_FLOOR + 1;
+    let mut view = PlayView::new(TileCoord::new(0, 0), floor, &[])?;
+    let identity = [1; 16];
+    view.apply_pushed(&Pushed {
+        own_identity: Some(identity),
+        world_clock: Some(WorldClock {
+            tibian_minute: 720,
+            light_level: 200,
+            light_color: 215,
+        }),
+        appearances: Some(vec![VisibleAppearance {
+            entity: WorldSpatialEntity {
+                entity: EntityRef {
+                    identity,
+                    generation: 1,
+                },
+                kind: EntityKind::Player,
+                position: ActorPosition { x: 0, y: 0, floor },
+                detail: EntityDetail::Actor {
+                    direction: StepDirection::South,
+                    appearance_ref: 1,
+                    health_percent: 100,
+                },
+                motion: None,
+                display_name: None,
+            },
+            light: None,
+            look: None,
+            forge_stacks: None,
+        }]),
+        ..Pushed::default()
+    })?;
+    let lights = &view.scene().sprites().lighting.sources;
+    assert_eq!(lights.len(), 1);
+    assert_eq!(
+        lights[0].radius,
+        3.0 * view.scene().view().tile_px() as f32
+    );
+    Ok(())
+}
+
+#[test]
+fn visible_upper_floor_actor_light_uses_projected_tile()
+-> Result<(), oteryn_renderer::BatchError> {
+    use oteryn_session::{
+        EntityDetail, EntityKind, EntityRef, StepDirection, VisibleAppearance, WorldSpatialEntity,
+    };
+
+    let floor = oteryn_session::world_map::SURFACE_FLOOR;
+    let SessionEvent::WorldMapSnapshot(delta) = signed_map_event(floor) else {
+        return Err(oteryn_renderer::BatchError::InvalidView);
+    };
+    let mut map = delta.value;
+    let at = map.header.origin;
+    let upper = ActorPosition {
+        x: at.x + 1,
+        y: at.y + 1,
+        floor: floor - 1,
+    };
+    let mut upper_tile = map.tiles[0].clone();
+    upper_tile.position = upper;
+    map.tiles.push(upper_tile);
+    map.header.first_visible_floor = upper.floor;
+    let mut view = PlayView::new(TileCoord::new(at.x, at.y), floor, &[])?;
+    view.apply_pushed(&Pushed {
+        map: Some(Box::new(map.clone())),
+        appearances: Some(vec![VisibleAppearance {
+            entity: WorldSpatialEntity {
+                entity: EntityRef {
+                    identity: [2; 16],
+                    generation: 1,
+                },
+                kind: EntityKind::Player,
+                position: upper,
+                detail: EntityDetail::Actor {
+                    direction: StepDirection::South,
+                    appearance_ref: 1,
+                    health_percent: 100,
+                },
+                motion: None,
+                display_name: None,
+            },
+            light: Some((8, 215)),
+            look: None,
+            forge_stacks: None,
+        }]),
+        ..Pushed::default()
+    })?;
+
+    let scene = view.scene();
+    let [x, y] = scene.view().tile_to_screen(TileCoord::new(at.x, at.y));
+    let half_tile = scene.view().tile_px() as f32 / 2.0;
+    let lights = &scene.sprites().lighting.sources;
+    assert_eq!(lights.len(), 1);
+    assert_eq!(lights[0].position, [x + half_tile, y + half_tile]);
+
+    map.header.first_visible_floor = floor;
+    view.apply_pushed(&Pushed {
+        map: Some(Box::new(map)),
+        ..Pushed::default()
+    })?;
+    assert!(view.scene().sprites().lighting.sources.is_empty());
+    Ok(())
+}
+
+#[test]
+fn roofless_underground_tile_at_native_floor_minus_8_uses_indoor_ambient() -> TestResult<()> {
+    use wire::world_clock::{
+        CAPABILITY_WORLD_LIGHT_V1, STATE_DOMAIN_WORLD_CLOCK, encode_world_clock,
+    };
+
+    with_projection_runtime(async {
+        let mut view = PlayView::new(TileCoord::new(100, 200), 7, &[])?;
+        let mut preferences = view.preferences().clone();
+        preferences.graphics.indoor = 50;
+        view.set_preferences(preferences)?;
+
+        let (link, _commands, outbox) = crate::play::play_channel();
+        outbox.push(vec![signed_map_event(-8)]);
+        view.tick(&link).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(view.floor(), -8);
+        assert!(!view.scene().has_roof());
+
+        let clock = WorldClock {
+            tibian_minute: 720,
+            light_level: 200,
+            light_color: 215,
+        };
+        let encode = |clock| encode_world_clock(clock).map_err(|error| format!("{error:?}"));
+        outbox.push(
+            session_delta(
+                CAPABILITY_WORLD_LIGHT_V1,
+                STATE_DOMAIN_WORLD_CLOCK,
+                &encode(WorldClock::default())?,
+                &encode(clock)?,
+            )
+            .await?,
+        );
+        view.tick(&link).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(view.world_clock_text().as_deref(), Some("12:00"));
+        assert_eq!(view.scene().sprites().lighting.ambient, [100; 3]);
+        Ok(())
+    })
+}
+
+pub(super) type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+pub(super) fn with_projection_runtime(
+    test: impl std::future::Future<Output = TestResult<()>> + Send + 'static,
+) -> TestResult<()> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), String> {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?;
+            runtime.block_on(test).map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "native projection test thread failed")?
+        .map_err(Into::into)
+}
+
+pub(super) fn signed_map_event(floor: i16) -> SessionEvent {
+    use oteryn_session::world_map::{
+        MapDefinition, MapItem, MapOrigin, MapTile, MapViewHeader, WorldMapViewSnapshot,
+    };
+
+    let position = ActorPosition {
+        x: 100,
+        y: 200,
+        floor,
+    };
+    // Domain 17's codec currently accepts 0..=15. Supply the signed window at
+    // the native projection boundary and exercise the negotiated codec for the visual delta.
+    SessionEvent::WorldMapSnapshot(AppliedDelta {
+        server_sequence: 0,
+        base_revision: 0,
+        new_revision: 1,
+        value: WorldMapViewSnapshot {
+            header: MapViewHeader {
+                origin: position,
+                first_visible_floor: floor,
+                content_generation: [1; 32],
+                bundle_digest: [2; 32],
+                reset_epoch: 1,
+            },
+            tiles: vec![MapTile {
+                position,
+                items: vec![MapItem {
+                    definition: MapDefinition::Item(std::num::NonZeroU32::MIN),
+                    count: 1,
+                    sub_type: 0,
+                    origin: MapOrigin::DisplayOnly,
+                    appearance_id: 0,
+                }],
+                more: false,
+                ground_speed: 0,
+            }],
+        },
+    })
+}
+
+pub(super) async fn session_delta(
+    capability: u32,
+    domain: u32,
+    snapshot: &[u8],
+    delta: &[u8],
+) -> TestResult<Vec<SessionEvent>> {
+    use wire::world_spatial_entities::{
+        EntityDetail, EntityFields, EntityKind, EntityLights, EntityRef,
+        WorldSpatialEntitiesSnapshot, WorldSpatialEntity,
+        encode_world_spatial_entities_snapshot_with_fields,
+    };
+
+    let mut id = [1; 16];
+    id[6] = 0x70;
+    id[8] = 0x80;
+    let caps = [6, capability];
+    let position = ActorPosition {
+        x: 100,
+        y: 200,
+        floor: 7,
+    };
+    let spatial = encode_world_spatial_entities_snapshot_with_fields(
+        &WorldSpatialEntitiesSnapshot {
+            content_generation: [1; 32],
+            actor_position: position,
+            own_identity: id,
+            entities: vec![WorldSpatialEntity {
+                entity: EntityRef {
+                    identity: id,
+                    generation: 1,
+                },
+                kind: EntityKind::Player,
+                position,
+                detail: EntityDetail::Actor {
+                    direction: wire::world_spatial::StepDirection::South,
+                    appearance_ref: 0,
+                    health_percent: 100,
+                },
+                motion: None,
+                display_name: None,
+            }],
+        },
+        EntityFields::selected(&caps),
+        &EntityLights::new(),
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    let objects = wire::world_object::encode_world_object_overlay_snapshot(&[])
+        .map_err(|error| format!("{error:?}"))?;
+    let deadline = Duration::from_secs(2);
+    let (client, mut peer) = tokio::io::duplex(64 * 1024);
+    oteryn_session::write_frame(
+        &mut peer,
+        &wire::encode_server_accepted(&wire::ServerAcceptedValue {
+            game_session_id: wire::GameSessionId::decode(&id)?,
+            world_id: wire::WorldId::decode(&id)?,
+            channel_id: wire::ChannelId::decode(&id)?,
+            connection_generation: 1,
+            current_server_sequence: 0,
+            next_command_id: 1,
+            schema_revision: 1,
+            selected_capabilities: &caps,
+        })?,
+    )
+    .await?;
+    for frame in wire::encode_single_chunk_snapshot(
+        1,
+        1,
+        0,
+        &[
+            wire::DomainSnapshot {
+                domain_id: 1,
+                revision: 1,
+                snapshot_type: 2,
+                payload: &spatial,
+            },
+            wire::DomainSnapshot {
+                domain_id: 2,
+                revision: 1,
+                snapshot_type: 1,
+                payload: &objects,
+            },
+            wire::DomainSnapshot {
+                domain_id: domain,
+                revision: 1,
+                snapshot_type: 1,
+                payload: snapshot,
+            },
+        ],
+    )? {
+        oteryn_session::write_frame(&mut peer, &frame).await?;
+    }
+    let mut session = Session::admit(
+        client,
+        oteryn_session::Admission {
+            appearance_items: None,
+            schema_revision: 1,
+            character_id: wire::CharacterId::decode(&id)?,
+            admission_material: b"projection-test",
+            client_build_id: "oteryn-client/test",
+            supported_capabilities: &caps,
+            deadline,
+        },
+    )
+    .await?;
+    let frame = wire::encode_state_delta(1, 1, domain, 1, 2, 1, delta)?;
+    oteryn_session::write_frame(&mut peer, &frame).await?;
+    Ok(session.wait_for_events(deadline).await?)
 }

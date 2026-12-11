@@ -4,6 +4,7 @@ use super::*;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
 use crate::gameplay_transport::container_view::ContainerObservation;
+use crate::gameplay_transport::item_move::{LoopMove, LoopMoveResult};
 use crate::gameplay_transport::item_view::{InventoryItems, ItemViewSnapshotDomain, ViewItem};
 use crate::gameplay_transport::world_map::{MapUpdate, MapViewError};
 use crate::gameplay_transport::world_spatial::ActorPosition;
@@ -13,12 +14,16 @@ use oteryn_protocol_oteryn::browse_field::{
 use oteryn_protocol_oteryn::container_tree::{
     COMMAND_TYPE_CONTAINER_VIEW_INTENT, ContainerViewIntent, encode_container_view_intent,
 };
-use oteryn_protocol_oteryn::item_view::{EquipmentSlot, WorldTilePosition};
+use oteryn_protocol_oteryn::item_view::{
+    COMMAND_TYPE_ITEM_MOVE_INTENT, EquipmentSlot, ItemMoveDestination, ItemMoveIntent,
+    ItemMoveOutcome, WorldTilePosition, decode_item_move_result, encode_item_move_intent,
+};
 use oteryn_protocol_oteryn::world_map::{
     MapViewHeader, WorldMapViewSnapshot, encode_world_map_snapshot,
 };
 use oteryn_protocol_oteryn::{ClientCommandValue, encode_client_command};
 use std::cell::Cell;
+use std::num::NonZeroU32;
 use tokio::io::DuplexStream;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -28,6 +33,8 @@ const FIELD: WorldTilePosition = WorldTilePosition {
     y: 300,
     floor: 7,
 };
+
+const MOVE_SOURCE: ItemKey = ItemKey::Instance([2; 16]);
 
 fn observation() -> WorldSpatialObservation {
     WorldSpatialObservation {
@@ -54,6 +61,16 @@ struct SlowOwner {
     last_step: Cell<Option<StepDirection>>,
     pending_successor: Cell<Option<AdmittedSession>>,
     switch_checks: Cell<usize>,
+    move_retry: Option<MoveRetry>,
+    move_attempts: Cell<usize>,
+    move_writes: Cell<usize>,
+    move_recovered: Cell<usize>,
+}
+
+#[derive(Clone, Copy)]
+enum MoveRetry {
+    Precommit,
+    Receipt,
 }
 
 impl FreshAdmissionAuthority for SlowOwner {
@@ -219,7 +236,54 @@ impl FreshAdmissionAuthority for SlowOwner {
         _actor: ExactActorRef,
         _game_session_id: GameSessionId,
     ) -> Option<InventoryItems> {
-        Some(InventoryItems::default())
+        if self.move_retry.is_none() {
+            return Some(InventoryItems::default());
+        }
+        let item = |key| ViewItem {
+            key,
+            appearance_id: 0,
+            item_definition_ref: NonZeroU32::MIN,
+            count: NonZeroU32::MIN,
+            sub_type: 0,
+        };
+        Some(InventoryItems {
+            main_backpack: Some(item(ItemKey::Instance([1; 16]))),
+            entries: vec![item(MOVE_SOURCE)],
+            equipment: Vec::new(),
+        })
+    }
+
+    async fn move_loop_item(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        request: LoopMove,
+    ) -> LoopMoveResult {
+        assert_eq!(request.item, MOVE_SOURCE);
+        let attempts = self.move_attempts.get();
+        self.move_attempts.set(attempts + 1);
+        if attempts == 0 {
+            if matches!(self.move_retry, Some(MoveRetry::Receipt)) {
+                // The write committed but its receipt read needs a SQL retry.
+                self.move_writes.set(self.move_writes.get() + 1);
+                crate::gameplay_transport::record_unresolved();
+            }
+            return LoopMoveResult::Retry;
+        }
+        self.move_writes.set(self.move_writes.get() + 1);
+        LoopMoveResult::Committed
+    }
+
+    async fn committed_loop_move(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+    ) -> ReceiptOutcome<ItemMoveOutcome> {
+        if matches!(self.move_retry, Some(MoveRetry::Receipt)) && self.move_writes.get() != 0 {
+            self.move_recovered.set(self.move_recovered.get() + 1);
+            return ReceiptOutcome::Committed(ItemMoveOutcome::Moved);
+        }
+        ReceiptOutcome::not_issued()
     }
 
     async fn observe_character_equipment(
@@ -467,6 +531,97 @@ fn run(browse: bool) -> TestResult {
 }
 
 #[test]
+fn held_item_move_retries_precommit_sql_after_queueing() -> TestResult {
+    super::super::poll::tests::run(|| held_item_move_sql_retry(MoveRetry::Precommit))
+}
+
+#[test]
+fn held_item_move_retries_receipt_sql_after_queueing() -> TestResult {
+    super::super::poll::tests::run(|| held_item_move_sql_retry(MoveRetry::Receipt))
+}
+
+async fn held_item_move_sql_retry(retry: MoveRetry) -> TestResult {
+    let authority = SlowOwner {
+        move_retry: Some(retry),
+        ..SlowOwner::default()
+    };
+    let mut admitted = admitted(false)?;
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[4, 6])
+            .ok_or("item move capabilities")?;
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let mut session = setup::prepare(
+        &mut server,
+        &mut admitted,
+        &authority,
+        IDLE_LIVENESS,
+        actor,
+        observation(),
+        integrity::Integrity::default(),
+    )
+    .await
+    .map_err(|_| "prepare item move")?;
+    let source = session
+        .item_view
+        .as_ref()
+        .and_then(|view| view.table().handle(&MOVE_SOURCE))
+        .ok_or("move handle")?;
+    let payload = encode_item_move_intent(&ItemMoveIntent {
+        source,
+        destination: ItemMoveDestination::MainBackpack,
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    let frame = command_frame(1, COMMAND_TYPE_ITEM_MOVE_INTENT, &payload)?;
+    session
+        .held
+        .push_back((frame, false, tokio::time::Instant::now()));
+    tokio::time::advance(crate::gameplay_transport::COMMAND_HOLDER_WINDOW * 2).await;
+    let next = poll::next(&mut server, &authority, &mut session).await;
+    let input = receive(&mut server, &authority, &mut session, next)
+        .await
+        .map_err(|_| "dequeue item move")?
+        .ok_or("item move input")?;
+    let result = command::execute(&mut server, &authority, &mut session, input).await;
+    assert_eq!(
+        (
+            authority.move_attempts.get(),
+            authority.move_recovered.get()
+        ),
+        match retry {
+            MoveRetry::Precommit => (2, 0),
+            MoveRetry::Receipt => (1, 1),
+        },
+        "the held move must get its SQL retry"
+    );
+    result.map_err(|_| "execute item move")?;
+    assert_eq!(authority.move_writes.get(), 1);
+    assert!(session.buffered.is_none());
+
+    let mut frames = FrameReader::default();
+    let mut results = Vec::new();
+    while let Some(Next::Frame(frame)) =
+        poll::ready_input(&mut client, &mut frames, &mut Default::default(), None).await
+    {
+        let frame = frame?;
+        let envelope = decode_wire_envelope(&frame)?;
+        if envelope.message_type() == MessageType::CommandResult {
+            let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
+            results.push((
+                result.command_id,
+                result.status,
+                decode_item_move_result(result.payload).map_err(|error| format!("{error:?}"))?,
+            ));
+        }
+    }
+    assert_eq!(
+        results,
+        [(1, CommandStatus::Accepted, ItemMoveOutcome::Moved)]
+    );
+    Ok(())
+}
+
+#[test]
 fn periodic_named_visibility_holder_busy_keeps_admitted_peer_live() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -628,6 +783,7 @@ fn slow_refresh_session(delay: std::time::Duration) -> TestResult {
                             admitted(false)?,
                             &authority,
                             IDLE_LIVENESS,
+                            None,
                         )
                         .await;
                         drop(server);
@@ -865,8 +1021,15 @@ fn activity_successor_rejects_already_queued_old_move_before_counter() -> TestRe
                         Input {
                             frame: old_frame,
                             arrived_while_buffered: false,
+                            deadline: tokio::time::Instant::now()
+                                + std::time::Duration::from_secs(30),
+                            holder_waiter: None,
+                            park: None,
+                            write: crate::gameplay_transport::WriteState::not_issued(),
                             buffered_original: false,
+                            admission: None,
                             received_at: tokio::time::Instant::now(),
+                            dispatched_at: tokio::time::Instant::now(),
                         },
                     )
                     .await
@@ -955,6 +1118,7 @@ fn activity_noninitiator_serve_barrier_fences_two_already_queued_frames() -> Tes
                         source,
                         &authority,
                         IDLE_LIVENESS,
+                        None,
                     ));
                     let driving = async move {
                         let mut commits = 0;
@@ -1050,3 +1214,70 @@ fn activity_noninitiator_serve_barrier_fences_two_already_queued_frames() -> Tes
 
 #[path = "inbound/native_idle_cues_tests.rs"]
 mod native_idle_cues_tests;
+
+#[test]
+fn reconnect_acceptance_replay_closes_after_partial_frame_timeout() -> TestResult {
+    use super::super::fast_reconnect_exchange::{Confirmation, retain_acceptance};
+    use super::super::join_recovery::{JOIN_RECOVERY, JoinRecovery};
+    use tokio::io::AsyncReadExt;
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> TestResult {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(JOIN_RECOVERY.scope(JoinRecovery::default(), async {
+                    tokio::time::pause();
+                    let authority = SlowOwner::default();
+                    let mut admitted = admitted(false)?;
+                    let actor = admitted.runtime_actor.ok_or("test actor")?;
+                    let (mut setup_stream, _setup_peer) = tokio::io::duplex(1 << 20);
+                    let mut session = setup::prepare(
+                        &mut setup_stream,
+                        &mut admitted,
+                        &authority,
+                        IDLE_LIVENESS,
+                        actor,
+                        observation(),
+                        integrity::Integrity::default(),
+                    )
+                    .await
+                    .map_err(|_| "test setup")?;
+                    let echo = oteryn_protocol_oteryn::recovery::encode_client_resume(
+                        &oteryn_protocol_oteryn::recovery::ClientResumeValue {
+                            game_session_id: admitted.game_session_id,
+                            reconnect_material: b"test successor",
+                            last_applied_server_sequence: 0,
+                            schema_revision: 1,
+                            client_build_id: "replay-fixture",
+                            supported_capabilities: &[],
+                        },
+                    )?;
+                    retain_acceptance(
+                        Confirmation {
+                            material: Vec::new(),
+                            digest: crate::gameplay_transport::game_reconnect_key::digest(&echo),
+                        },
+                        admitted,
+                        vec![1; 32],
+                    );
+                    let (mut server, mut peer) = tokio::io::duplex(2);
+                    let result = inbound::receive(
+                        &mut server,
+                        &authority,
+                        &mut session,
+                        Next::Frame(Ok(echo)),
+                    )
+                    .await;
+                    assert!(matches!(result, Err(ServeEnd::Disconnected)));
+                    drop(server);
+                    let mut partial = Vec::new();
+                    peer.read_to_end(&mut partial).await?;
+                    assert_eq!(partial, [0, 0], "only the first two length bytes fit");
+                    Ok(())
+                }))
+        })?
+        .join()
+        .map_err(|_| "replay timeout test thread panicked")?
+}

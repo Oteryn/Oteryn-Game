@@ -154,7 +154,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             (None, false)
         };
-        let policy = self.special_movement_policy(permit, actor, session).await;
+        let policy = match self.special_movement_policy(permit, actor, session).await {
+            Ok(policy) => policy,
+            Err(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                return entered;
+            }
+        };
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if runtime.read_actor_position(actor) != Ok(entered)
@@ -236,12 +242,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ),
         );
         if selected == Gate::FuryEntry && destination == origin.position() {
-            self.states.chat.push_quest_feedback(session,"Only Premium promoted players of level 60 or higher are able to enter this portal.");
+            self.states.chat.push_quest_feedback(
+                session,
+                "Only Premium promoted players of level 60 or higher are able to enter this portal.",
+            );
         }
         snapshot
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "daily_world_gates/tests.rs"]
 mod tests;

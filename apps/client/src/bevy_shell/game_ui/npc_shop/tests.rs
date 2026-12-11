@@ -243,29 +243,7 @@ fn test_large_buy_catalogue(
 #[test]
 fn npc_shop_actual_activate_emits_exact_retained_trade_and_pending_blocks_repeats() -> Result {
     let (host, mut commands, _) = fixture()?;
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        bevy::asset::AssetPlugin::default(),
-        source::GlobalUiPlugin,
-    ))
-    .init_asset::<Image>()
-    .init_asset::<Font>()
-    .init_resource::<InputFocus>()
-    .insert_non_send(host)
-    .add_systems(Startup, crate::bevy_shell::ui::setup);
-    super::super::modal::install(&mut app);
-    install(&mut app);
-    app.update();
-    let select = app
-        .world_mut()
-        .query::<(Entity, &Action)>()
-        .iter(app.world())
-        .find(|(_, action)| matches!(action.kind, Kind::Select(_)))
-        .map(|(e, _)| e)
-        .ok_or("offer row")?;
-    app.world_mut().trigger(Activate { entity: select });
-    app.update();
+    let mut app = open_trade(host)?;
     app.world()
         .non_send::<HostOwner>()
         .play
@@ -297,6 +275,66 @@ fn npc_shop_actual_activate_emits_exact_retained_trade_and_pending_blocks_repeat
         commands.try_recv()?,
         PlayCommand::ServerMechanic(_)
     ));
+    submit_trade(&mut app, &mut commands, 1)
+}
+
+#[test]
+fn npc_shop_slider_and_modifier_steps_reach_native_trade_command() -> Result {
+    let (host, mut commands, _) = fixture()?;
+    let mut app = open_trade(host)?;
+    let slider = app
+        .world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(entity, name)| (name.as_str() == "npc-shop.quantity-slider").then_some(entity))
+        .ok_or("quantity slider missing")?;
+    app.world_mut().trigger(bevy::ui_widgets::ValueChange {
+        source: slider,
+        value: 17.0_f32,
+        is_final: true,
+    });
+    app.update();
+    for (key, direction, wanted) in [
+        (None, "increase", "18"),
+        (Some(KeyCode::ShiftLeft), "increase", "28"),
+        (Some(KeyCode::ControlRight), "increase", "100"),
+        (Some(KeyCode::ShiftRight), "decrease", "90"),
+    ] {
+        let name = format!("npc-shop.quantity-{direction}");
+        let entity = app
+            .world_mut()
+            .query::<(Entity, &Name)>()
+            .iter(app.world())
+            .find_map(|(e, n)| (n.as_str() == name).then_some(e))
+            .ok_or("quantity step missing")?;
+        if let Some(key) = key {
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(key);
+        }
+        app.world_mut().trigger(Activate { entity });
+        if let Some(key) = key {
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .release(key);
+        }
+        let (_, editor) = app
+            .world_mut()
+            .query::<(&Field, &EditableText)>()
+            .iter(app.world())
+            .find(|(field, _)| **field == Field::Amount)
+            .ok_or("amount editor missing")?;
+        assert_eq!(editor.value().to_string(), wanted);
+        app.update();
+    }
+    submit_trade(&mut app, &mut commands, 90)
+}
+
+fn submit_trade(
+    app: &mut App,
+    commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+    quantity: u32,
+) -> Result {
     let buy = app
         .world_mut()
         .query::<(Entity, &Action)>()
@@ -305,17 +343,47 @@ fn npc_shop_actual_activate_emits_exact_retained_trade_and_pending_blocks_repeat
         .map(|(e, _)| e)
         .ok_or("trade button")?;
     app.world_mut().trigger(Activate { entity: buy });
-    let PlayCommand::NpcTrade(intent) = commands.try_recv()? else {
-        return Err("actual trade missing".into());
+    let command = commands.try_recv()?;
+    let PlayCommand::NpcTrade(intent) = command else {
+        return Err(format!("expected NPC trade, received {command:?}").into());
     };
     assert_eq!(intent.catalogue_revision, 7);
     assert_eq!(intent.offer_index, 0);
     assert_eq!(intent.expected_unit_price, 12);
-    assert_eq!(intent.quantity, 1);
+    assert_eq!(intent.quantity, quantity);
     app.world_mut().trigger(Activate { entity: buy });
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+fn open_trade(host: HostOwner) -> std::result::Result<App, Box<dyn std::error::Error>> {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        bevy::ui_widgets::SliderPlugin,
+        bevy::asset::AssetPlugin::default(),
+        source::GlobalUiPlugin,
+    ))
+    .init_asset::<Image>()
+    .init_asset::<Font>()
+    .init_resource::<InputFocus>()
+    .init_resource::<ButtonInput<KeyCode>>()
+    .insert_non_send(host)
+    .add_systems(Startup, crate::bevy_shell::ui::setup);
+    super::super::modal::install(&mut app);
+    install(&mut app);
+    app.update();
+    let select = app
+        .world_mut()
+        .query::<(Entity, &Action)>()
+        .iter(app.world())
+        .find(|(_, action)| matches!(action.kind, Kind::Select(_)))
+        .map(|(e, _)| e)
+        .ok_or("offer row")?;
+    app.world_mut().trigger(Activate { entity: select });
+    app.update();
+    Ok(app)
+}
+
 #[test]
 fn refreshed_quote_and_session_generation_reject_old_selection_and_buttons() -> Result {
     let (mut host, mut commands, outbox) = fixture()?;
@@ -437,6 +505,12 @@ fn floating_shop_remains_nonmodal_and_actual_controls_respect_higher_modal() -> 
 }
 #[path = "conversation_tests.rs"]
 mod conversation_tests;
+#[path = "tests/pending.rs"]
+mod pending;
+#[path = "tests/replies.rs"]
+mod replies;
+#[path = "tests/slider.rs"]
+mod slider;
 #[path = "text_tests.rs"]
 mod text_tests;
 
@@ -495,7 +569,7 @@ fn npc_shop_explains_backpack_purchase_contract_limit() -> Result {
         .init_asset::<Font>()
         .add_systems(Startup, crate::bevy_shell::ui::setup)
         .add_systems(Update, |mut commands: Commands, skins: Res<Skins>| {
-            widgets::build(&mut commands, &skins, 1);
+            widgets::build(&mut commands, &skins, 1, false);
         });
     app.update();
     assert!(app.world_mut().query::<&Text>().iter(app.world()).any(|text|
@@ -512,7 +586,7 @@ fn npc_dialog_uses_global_geometry() -> Result {
         .init_resource::<crate::bevy_shell::ui::window_layout::WindowLayouts>()
         .add_systems(Startup, crate::bevy_shell::ui::setup)
         .add_systems(Update, |mut commands: Commands, skins: Res<Skins>| {
-            widgets::build(&mut commands, &skins, 1);
+            widgets::build(&mut commands, &skins, 1, false);
         })
         .add_systems(PostUpdate, crate::bevy_shell::ui::window_layout::project);
     app.update();
@@ -556,6 +630,7 @@ fn npc_shop_decoded_names_and_extended_amounts_reach_rows_and_commands() -> Resu
         .window;
     window.details = vec![npc_service::NpcQuoteDetails {
         name: "meat".into(),
+        packed: None,
         maximum_quantity: 150,
     }];
     let payload = npc_service::encode_npc_trade_window_for(&window, true)
@@ -649,6 +724,7 @@ fn price_button_sorts_rows_without_changing_quote_identity() -> Result {
     window.details = ["apple", "Zebra"]
         .map(|name| npc_service::NpcQuoteDetails {
             name: name.into(),
+            packed: None,
             maximum_quantity: 10,
         })
         .into();
@@ -865,3 +941,9 @@ fn inspected_purchase(pays_with_coins: bool) -> Result {
     assert!(matches!(commands.try_recv()?, PlayCommand::NpcTrade(_)));
     Ok(())
 }
+
+#[path = "tests/options.rs"]
+mod options;
+
+#[path = "trade_refusal_tests.rs"]
+mod refusal_tests;

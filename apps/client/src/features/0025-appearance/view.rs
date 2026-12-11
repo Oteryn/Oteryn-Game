@@ -31,4 +31,12 @@ impl crate::play::Outbox {
         mailbox.properties.character_info.own_titles = Some(oteryn_client_ui::character_info::OwnTitles { earned: vec![title], selected: Some(title) });
         mailbox.cyclopedia_character.gallery.page = Some(page);
     }
+    /// [`Self::outfit_preview_fixture`] with every gallery entry owned from the starter source.
+    pub(crate) fn owned_outfit_preview_fixture(&self, title: oteryn_client_runtime::character_info_panel::CharacterTitle, page: oteryn_client_runtime::cyclopedia_character::gallery::Page) {
+        let entries = page.entries.len();
+        self.outfit_preview_fixture(title, page);
+        let mut mailbox = lock(&self.0);
+        mailbox.cyclopedia_character.gallery.sources = vec![oteryn_client_runtime::cyclopedia_character::gallery::owned::Source::Starter as u8; entries];
+        mailbox.cyclopedia_character.gallery.owned_selected = true;
+    }
 }

@@ -1,0 +1,1406 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ADM delivery disposition conformance shapes",
+  "$defs": {
+    "epoch": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "publication_proof": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "const": "oteryn.admin-publication.v1"
+        },
+        "purpose": {
+          "enum": [
+            "disposition",
+            "result"
+          ]
+        },
+        "dispatch_ref": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,18}$"
+        },
+        "request_fingerprint": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "route": {
+          "type": "string",
+          "pattern": "^(global|world/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
+        },
+        "body_sha256": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "publisher_agent_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "publishing_epoch": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "signature": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$"
+        }
+      },
+      "required": [
+        "contract",
+        "purpose",
+        "dispatch_ref",
+        "request_fingerprint",
+        "route",
+        "body_sha256",
+        "publisher_agent_id",
+        "publishing_epoch",
+        "signature"
+      ],
+      "additionalProperties": false
+    },
+    "historical_evidence": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "const": "oteryn.admin-legacy-receipt-evidence.v1"
+        },
+        "issuer": {
+          "enum": [
+            "platform/test",
+            "platform/pre-production",
+            "platform/staging"
+          ]
+        },
+        "route": {
+          "type": "string",
+          "pattern": "^(global|world/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
+        },
+        "original_request_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "admin_operation_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "original_request_fingerprint": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "intent_digest": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "original_agent_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "original_owner_epoch": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "receipt_kind": {
+          "enum": [
+            "agent_result",
+            "node_receipt"
+          ]
+        },
+        "receipt_sha256": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "attested_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "signer_key_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "signature": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$"
+        }
+      },
+      "required": [
+        "contract",
+        "issuer",
+        "route",
+        "original_request_id",
+        "admin_operation_id",
+        "original_request_fingerprint",
+        "intent_digest",
+        "original_agent_id",
+        "original_owner_epoch",
+        "receipt_kind",
+        "receipt_sha256",
+        "attested_at",
+        "signer_key_id",
+        "signature"
+      ],
+      "additionalProperties": false
+    },
+    "grant": {
+      "type": "object",
+      "properties": {
+        "dispatch_ref": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,18}$"
+        },
+        "request_fingerprint": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "history_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "principal_admin_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "principal_session_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "issued_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "expires_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        }
+      },
+      "required": [
+        "dispatch_ref",
+        "request_fingerprint",
+        "history_ref",
+        "principal_admin_id",
+        "principal_session_ref",
+        "issued_at",
+        "expires_at"
+      ],
+      "additionalProperties": false
+    },
+    "history": {
+      "type": "object",
+      "properties": {
+        "grant": {
+          "$ref": "#/$defs/grant"
+        },
+        "evidence": {
+          "$ref": "#/$defs/historical_evidence"
+        },
+        "receipt_base64url": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": [
+        "grant",
+        "evidence",
+        "receipt_base64url"
+      ],
+      "additionalProperties": false
+    },
+    "adm_request": {
+      "$comment": "Bundled from Game v1/request.schema.json at b0dc1d21ab2adcbeca413c89e8349f996c3922c1, with the negotiated envelope field constraints.",
+      "type": "object",
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/adm_actor"
+        },
+        "admin_operation_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "approvals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/adm_approval"
+          }
+        },
+        "contract": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "expires_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "issued_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "command",
+            "query"
+          ]
+        },
+        "nonce": {
+          "type": "string"
+        },
+        "operation": {
+          "type": "string"
+        },
+        "operation_version": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "params": {
+          "description": "Kept opaque until verifier step 5; decoded by the operation's closed schema."
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/adm_reason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "risk_class": {
+          "type": "string",
+          "enum": [
+            "R0",
+            "R1",
+            "R2",
+            "R3",
+            "R4"
+          ]
+        },
+        "signature": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$"
+        },
+        "signer_key_id": {
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/$defs/adm_target"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "request_id",
+        "admin_operation_id",
+        "operation",
+        "operation_version",
+        "kind",
+        "target",
+        "reason",
+        "params",
+        "dry_run",
+        "actor",
+        "approvals",
+        "risk_class",
+        "issued_at",
+        "expires_at",
+        "nonce",
+        "signer_key_id",
+        "signature"
+      ]
+    },
+    "adm_actor": {
+      "type": "object",
+      "properties": {
+        "admin_id": {
+          "type": "string"
+        },
+        "ip_hash": {
+          "type": "string"
+        },
+        "mfa_at": {
+          "type": "string"
+        },
+        "permission": {
+          "type": "string"
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "session_ref": {
+          "type": "string"
+        },
+        "step_up_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "admin_id",
+        "roles",
+        "permission",
+        "mfa_at",
+        "step_up_at",
+        "ip_hash",
+        "session_ref"
+      ]
+    },
+    "adm_approval": {
+      "type": "object",
+      "properties": {
+        "admin_id": {
+          "type": "string"
+        },
+        "approval_id": {
+          "type": "string"
+        },
+        "approved_at": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "admin_id",
+        "approved_at",
+        "approval_id"
+      ]
+    },
+    "adm_reason": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "ticket_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "text",
+        "ticket_ref"
+      ]
+    },
+    "adm_target": {
+      "type": "object",
+      "properties": {
+        "account_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "character_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "node_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "world_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "account_ref",
+        "character_id",
+        "node_id",
+        "world_id"
+      ]
+    },
+    "poll_item": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "assignment": {
+              "type": "object",
+              "properties": {
+                "contract": {
+                  "const": "oteryn.admin-dispatch.v1"
+                },
+                "dispatch_ref": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]{0,18}$"
+                },
+                "request_fingerprint": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                },
+                "route": {
+                  "type": "string",
+                  "pattern": "^(global|world/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
+                },
+                "agent_id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                },
+                "owner_epoch": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "admission_generation": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "mode": {
+                  "const": "execute"
+                },
+                "history_ref": {
+                  "const": null
+                }
+              },
+              "required": [
+                "contract",
+                "dispatch_ref",
+                "request_fingerprint",
+                "route",
+                "agent_id",
+                "owner_epoch",
+                "admission_generation",
+                "mode",
+                "history_ref"
+              ],
+              "additionalProperties": false
+            },
+            "request": {
+              "$ref": "#/$defs/adm_request"
+            },
+            "history": {
+              "const": null
+            }
+          },
+          "required": [
+            "assignment",
+            "request",
+            "history"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "assignment": {
+              "type": "object",
+              "properties": {
+                "contract": {
+                  "const": "oteryn.admin-dispatch.v1"
+                },
+                "dispatch_ref": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]{0,18}$"
+                },
+                "request_fingerprint": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                },
+                "route": {
+                  "type": "string",
+                  "pattern": "^(global|world/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
+                },
+                "agent_id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                },
+                "owner_epoch": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "admission_generation": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "mode": {
+                  "const": "replay_only"
+                },
+                "history_ref": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{43}$"
+                }
+              },
+              "required": [
+                "contract",
+                "dispatch_ref",
+                "request_fingerprint",
+                "route",
+                "agent_id",
+                "owner_epoch",
+                "admission_generation",
+                "mode",
+                "history_ref"
+              ],
+              "additionalProperties": false
+            },
+            "request": {
+              "$ref": "#/$defs/adm_request"
+            },
+            "history": {
+              "$ref": "#/$defs/history"
+            }
+          },
+          "required": [
+            "assignment",
+            "request",
+            "history"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "disposition_frame": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "contract": {
+              "const": "oteryn.admin-delivery-disposition.v1"
+            },
+            "disposition_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            "dispatch_ref": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$"
+            },
+            "request_fingerprint": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            },
+            "route": {
+              "type": "string",
+              "pattern": "^(global|world/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            "admin_operation_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            "kind": {
+              "const": "binding_conflict"
+            },
+            "recorded_at": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "ADM_IDEMPOTENCY_CONFLICT"
+                }
+              },
+              "required": [
+                "code"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "contract",
+            "disposition_id",
+            "dispatch_ref",
+            "request_fingerprint",
+            "route",
+            "request_id",
+            "admin_operation_id",
+            "kind",
+            "recorded_at",
+            "payload"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "contract": {
+              "const": "oteryn.admin-delivery-disposition.v1"
+            },
+            "disposition_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            "dispatch_ref": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$"
+            },
+            "request_fingerprint": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            },
+            "route": {
+              "type": "string",
+              "pattern": "^(global|world/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
+            },
+            "request_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            "admin_operation_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            "kind": {
+              "const": "historical_replay"
+            },
+            "recorded_at": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "evidence": {
+                  "$ref": "#/$defs/historical_evidence"
+                },
+                "receipt_base64url": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]+$"
+                }
+              },
+              "required": [
+                "evidence",
+                "receipt_base64url"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "contract",
+            "disposition_id",
+            "dispatch_ref",
+            "request_fingerprint",
+            "route",
+            "request_id",
+            "admin_operation_id",
+            "kind",
+            "recorded_at",
+            "payload"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "continuation": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "const": "oteryn.admin-ingress-continuation.v1"
+        },
+        "dispatch_ref": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,18}$"
+        },
+        "request_fingerprint": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "route": {
+          "type": "string",
+          "pattern": "^(global|world/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
+        },
+        "history_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "original_agent_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "original_owner_epoch": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "publisher_agent_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "publishing_epoch": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "admission_generation": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "attested_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "signer_key_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "signature": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$"
+        }
+      },
+      "required": [
+        "contract",
+        "dispatch_ref",
+        "request_fingerprint",
+        "route",
+        "history_ref",
+        "original_agent_id",
+        "original_owner_epoch",
+        "publisher_agent_id",
+        "publishing_epoch",
+        "admission_generation",
+        "attested_at",
+        "signer_key_id",
+        "signature"
+      ],
+      "additionalProperties": false
+    },
+    "recovery": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "const": "oteryn.admin-disposition-recovery.v1"
+        },
+        "dispatch_ref": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,18}$"
+        },
+        "request_fingerprint": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "route": {
+          "type": "string",
+          "pattern": "^(global|world/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
+        },
+        "disposition_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "body_sha256": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "attested_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "signer_key_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "signature": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$"
+        }
+      },
+      "required": [
+        "contract",
+        "dispatch_ref",
+        "request_fingerprint",
+        "route",
+        "disposition_id",
+        "body_sha256",
+        "attested_at",
+        "signer_key_id",
+        "signature"
+      ],
+      "additionalProperties": false
+    },
+    "install": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "const": "oteryn.admin-install-confirmation.v1"
+        },
+        "environment": {
+          "enum": [
+            "test",
+            "pre-production",
+            "staging"
+          ]
+        },
+        "authority_revision": {
+          "const": 1
+        },
+        "admission_generation": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "attested_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "signer_key_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "signature": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$"
+        }
+      },
+      "required": [
+        "contract",
+        "environment",
+        "authority_revision",
+        "admission_generation",
+        "attested_at",
+        "signer_key_id",
+        "signature"
+      ],
+      "additionalProperties": false
+    },
+    "error": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "enum": [
+                    "ADM_INVALID_PARAMS",
+                    "ADM_UNKNOWN_OPERATION",
+                    "ADM_SIGNER_UNTRUSTED",
+                    "ADM_BAD_SIGNATURE",
+                    "ADM_FORBIDDEN",
+                    "ADM_CONTROL_MISSING",
+                    "ADM_TARGET_NOT_FOUND",
+                    "ADM_AGENT_SUPERSEDED",
+                    "ADM_LIMIT_EXCEEDED",
+                    "ADM_IDEMPOTENCY_CONFLICT",
+                    "ADM_PRECONDITION_FAILED",
+                    "ADM_INTERNAL"
+                  ]
+                },
+                "retryable": {
+                  "const": false
+                }
+              },
+              "required": [
+                "code",
+                "retryable"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "ADM_TARGET_UNAVAILABLE"
+                },
+                "retryable": {
+                  "const": true
+                }
+              },
+              "required": [
+                "code",
+                "retryable"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "additionalProperties": false
+    },
+    "bare_ack": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "const": "recorded"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "disposition_ack": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "const": "recorded"
+        },
+        "disposition_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "dispatch_ref": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,18}$"
+        },
+        "body_sha256": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      },
+      "required": [
+        "status",
+        "disposition_id",
+        "dispatch_ref",
+        "body_sha256"
+      ],
+      "additionalProperties": false
+    },
+    "lookup_bare_issuance_exchange": {
+      "type": "object",
+      "properties": {
+        "request": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "lookup_bare_issuance"
+            },
+            "original_request_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          },
+          "required": [
+            "kind",
+            "original_request_id"
+          ],
+          "additionalProperties": false
+        },
+        "response": {
+          "type": "object",
+          "properties": {
+            "request": {
+              "$ref": "#/$defs/adm_request"
+            },
+            "delivered_event_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            "original_agent_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+            },
+            "original_owner_epoch": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "request",
+            "delivered_event_id",
+            "original_agent_id",
+            "original_owner_epoch"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "request",
+        "response"
+      ],
+      "additionalProperties": false
+    },
+    "attest_receipt_exchange": {
+      "type": "object",
+      "properties": {
+        "db_now": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "request": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "attest_receipt"
+            },
+            "evidence": {
+              "$ref": "#/$defs/historical_evidence"
+            },
+            "receipt_base64url": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            }
+          },
+          "required": [
+            "kind",
+            "evidence",
+            "receipt_base64url"
+          ],
+          "additionalProperties": false
+        },
+        "response": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": "recorded"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "db_now",
+        "request",
+        "response"
+      ],
+      "additionalProperties": false
+    },
+    "bridge_bare_delivery_exchange": {
+      "type": "object",
+      "properties": {
+        "db_now": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "request": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "bridge_bare_delivery"
+            },
+            "delivered_event_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            "evidence": {
+              "$ref": "#/$defs/historical_evidence"
+            },
+            "receipt_base64url": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            }
+          },
+          "required": [
+            "kind",
+            "delivered_event_id",
+            "evidence",
+            "receipt_base64url"
+          ],
+          "additionalProperties": false
+        },
+        "response": {
+          "type": "object",
+          "properties": {
+            "dispatch_ref": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$"
+            },
+            "request_fingerprint": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            },
+            "route": {
+              "type": "string",
+              "pattern": "^(global|world/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$"
+            },
+            "original_agent_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+            },
+            "original_owner_epoch": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "dispatch_ref",
+            "request_fingerprint",
+            "route",
+            "original_agent_id",
+            "original_owner_epoch"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "db_now",
+        "request",
+        "response"
+      ],
+      "additionalProperties": false
+    },
+    "continue_ingress_exchange": {
+      "type": "object",
+      "properties": {
+        "db_now": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "request": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "continue_ingress"
+            },
+            "ingress": {
+              "$ref": "#/$defs/continuation"
+            }
+          },
+          "required": [
+            "kind",
+            "ingress"
+          ],
+          "additionalProperties": false
+        },
+        "response": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": "recorded"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "db_now",
+        "request",
+        "response"
+      ],
+      "additionalProperties": false
+    },
+    "recover_disposition_exchange": {
+      "type": "object",
+      "properties": {
+        "db_now": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "request": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "recover_disposition"
+            },
+            "recovery": {
+              "$ref": "#/$defs/recovery"
+            },
+            "publisher_agent_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+            },
+            "publishing_epoch": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "kind",
+            "recovery",
+            "publisher_agent_id",
+            "publishing_epoch"
+          ],
+          "additionalProperties": false
+        },
+        "response": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": "recorded"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "db_now",
+        "request",
+        "response"
+      ],
+      "additionalProperties": false
+    },
+    "confirm_install_exchange": {
+      "type": "object",
+      "properties": {
+        "db_now": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+        },
+        "request": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "confirm_install"
+            },
+            "install": {
+              "$ref": "#/$defs/install"
+            }
+          },
+          "required": [
+            "kind",
+            "install"
+          ],
+          "additionalProperties": false
+        },
+        "response": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": "recorded"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "db_now",
+        "request",
+        "response"
+      ],
+      "additionalProperties": false
+    },
+    "bare_recovery_handler_request": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "recover_disposition"
+        },
+        "recovery": {
+          "$ref": "#/$defs/recovery"
+        },
+        "publisher_agent_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "publishing_epoch": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "authorization_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      },
+      "required": [
+        "kind",
+        "recovery",
+        "publisher_agent_id",
+        "publishing_epoch",
+        "authorization_id"
+      ],
+      "additionalProperties": false
+    },
+    "bare_recovery_authorization": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "admin_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "dispatch_digest": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "capability": {
+          "type": "string",
+          "minLength": 1
+        },
+        "created_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "expires_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "consumed_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "session_id": {
+          "type": "string",
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        }
+      },
+      "required": [
+        "id",
+        "admin_id",
+        "request_id",
+        "dispatch_digest",
+        "capability",
+        "created_at",
+        "expires_at",
+        "consumed_at",
+        "session_id"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

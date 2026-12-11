@@ -11,23 +11,29 @@ impl PlayLink {
     /// canonical UUID text for the fresh admission, and the row for the arrival line.
     #[must_use]
     pub fn channel_switch_target(&self) -> Option<SwitchTarget> {
-        let mailbox = lock(&self.mailbox);
-        let target = mailbox.channel_switch_target?;
-        let row = mailbox
-            .channel_switch
-            .rows
-            .iter()
-            .find(|row| row.channel == target)
-            .cloned();
-        Some(SwitchTarget {
-            character_id: mailbox.connection.channel_character.clone(),
-            channel_id: uuid_text(&target),
-            row,
-        })
+        lock(&self.mailbox).terminal_report()?.switch.clone()
+    }
+}
+
+pub(in crate::play) fn switch_target(
+    mailbox: &crate::play::mailbox::Mailbox,
+    target: [u8; 16],
+) -> SwitchTarget {
+    SwitchTarget {
+        character_id: mailbox.connection.channel_character.clone(),
+        channel_id: uuid_text(&target),
+        row: mailbox.channel_switch.rows.iter().find(|row| row.channel == target).cloned(),
     }
 }
 
 impl PlayView {
+    #[cfg(bevy_shell)]
+    pub(crate) fn announce_channel_switch_advice(&self, advice: &str) {
+        if !advice.is_empty() {
+            self.game_notifications.show("channel-switch:advice", advice, false);
+        }
+    }
+
     /// The arrival line after the fresh admission into the target Channel.
     pub fn announce_channel_arrival(&self, row: &oteryn_client_ui::channel_switch::ChannelRow) {
         self.game_notifications.show(

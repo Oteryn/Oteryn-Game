@@ -384,6 +384,8 @@ impl PlayerSpellState {
             && self.premium_current == before.premium_current
             && self.premium_valid_until_micros == before.premium_valid_until_micros
             && self.owned_skills == before.owned_skills
+            && self.imbuement_skills == before.imbuement_skills
+            && self.imbuement_speed == before.imbuement_speed
             && self.wheel_effects == before.wheel_effects
             && self.wheel_gift == before.wheel_gift
             && self.wheel_equipment == before.wheel_equipment
@@ -394,6 +396,7 @@ impl PlayerSpellState {
             && self.equipped_mana_shield == before.equipped_mana_shield
             && self.equipped_defence == before.equipped_defence
             && self.equipped_offence == before.equipped_offence
+            && self.timed_equipment == before.timed_equipment
             && self.base_speed == before.base_speed
             && anchor.expected_revision == before.revision
             && before.revision.checked_add(1) == Some(anchor.next_revision)
@@ -454,6 +457,7 @@ impl PlayerSpellState {
                 .as_ref()
                 .map_or(0, |monk| u32::from(monk.harmony())),
             serene: self.monk.as_ref().is_some_and(MonkState::serene),
+            death_occurrence_id: None,
         }
     }
 

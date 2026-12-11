@@ -8,6 +8,7 @@ use crate::foundation::{ExactActorRef, GameSessionId};
 
 use crate::gameplay_transport::ComposedFreshAdmission;
 
+use oteryn_gameplay_combat_rules::resolution::equipped_offence::FATAL_ROLL_MAX;
 use oteryn_gameplay_combat_rules::{attack::*, resolution::*};
 
 use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, FightModes};
@@ -104,6 +105,7 @@ pub(super) async fn qualify(
     // The same roll must cross Low Blow's exact boundary, including stage III's 9%.
     // Both species are inspected on every attack, independently of assignment order.
     let mut command_floor = 100;
+    let mut fatal_outcomes = [false; 2];
     for (name, bonuses) in [
         ("low_blow", [400, 800, 900]),
         ("savage_blow", [2000, 4000, 4400]),
@@ -137,9 +139,9 @@ pub(super) async fn qualify(
                     let state = states.get_mut(&runtime, actor, session).ok_or("state")?;
                     state.facts.level = 100;
                     let mut installed = baseline.clone();
-                    // The stage/race matrix uses the real 100% cleave fixture. One
-                    // extra case truncates a 0.01% cleave to zero before critical,
-                    // proving an assigned Savage Blow cannot create a hit from zero.
+                    // The stage/race matrix uses the real 100% Cleave fixture. The
+                    // extra case checks that 0.01% Cleave truncates to zero with
+                    // Savage Blow assigned to the flank species.
                     if failed {
                         installed.cleave = 1;
                     }
@@ -230,8 +232,8 @@ pub(super) async fn qualify(
                         )
                         .ok_or("damage draw")?;
                         let mut offence = baseline.clone();
-                        let assigned = race == species;
-                        if assigned {
+                        let charm_applies = !extension && race == species;
+                        if charm_applies {
                             if name == "low_blow" {
                                 offence.critical_chance += u16::try_from(bonus)?;
                             } else {
@@ -243,7 +245,7 @@ pub(super) async fn qualify(
                         } else {
                             raw
                         })?;
-                        if assigned && !boundary && !failed {
+                        if charm_applies && !boundary && !failed {
                             assert!(
                                 offence.critical(damage, u64::try_from(wanted)?)
                                     > baseline.critical(damage, u64::try_from(wanted)?),
@@ -251,12 +253,10 @@ pub(super) async fn qualify(
                             );
                         }
                         if extension && failed {
-                            assert_eq!(damage, 0, "a failed hit gains no charm damage");
-                        }
-                        if !extension || assigned {
-                            damage = offence.critical(damage, u64::try_from(wanted)?);
+                            assert_eq!(damage, 0, "tiny Cleave damage truncates to zero");
                         }
                         if !extension {
+                            damage = offence.critical(damage, u64::try_from(wanted)?);
                             let fatal = swing_draw(
                                 &root,
                                 actor.placement_identity(),
@@ -265,10 +265,12 @@ pub(super) async fn qualify(
                                 b"fatal-hit",
                                 "attack.fatal-hit",
                                 0,
-                                10_000,
+                                FATAL_ROLL_MAX,
                             )
                             .ok_or("fatal")?;
-                            damage = offence.fatal(damage, u64::try_from(fatal)?);
+                            let fatal_damage = offence.fatal(damage, u64::try_from(fatal)?);
+                            fatal_outcomes[usize::from(fatal_damage > damage)] = true;
+                            damage = fatal_damage;
                         }
                         let snapshot = runtime.companion_snapshot(victim).map_err(debug)?;
                         let policy = &snapshot.state.policy;
@@ -375,5 +377,9 @@ pub(super) async fn qualify(
             }
         }
     }
+    assert_eq!(
+        fatal_outcomes, [true; 2],
+        "the drain must exercise hits on both sides of the fatal threshold"
+    );
     Ok(())
 }

@@ -58,6 +58,10 @@ pub fn apply_result(p: &mut DailyBoostPanel, r: &GatedCommandResult) {
         } else {
             Some(tr!("The server returned an invalid boost status"))
         }
+    } else if r.status == CommandStatus::Rejected
+        && r.payload == oteryn_client_runtime::boss_encounter::COMMAND_BUSY_REFUSAL
+    {
+        p.feedback = Some("The server is busy. Please try again.");
     } else {
         p.feedback = Some(tr!("The server refused the action"))
     }

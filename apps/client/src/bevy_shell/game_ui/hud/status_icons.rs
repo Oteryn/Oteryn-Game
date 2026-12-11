@@ -2,7 +2,7 @@
 //! Global StatesBar), read from the admitted play link's confirmed view models.
 use super::{HostOwner, Skins, source};
 use bevy::prelude::*;
-use oteryn_client_ui::condition_status::icon_key;
+use oteryn_client_ui::{actor_live_state::view, condition_status::icon_key};
 use std::time::Duration;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -10,6 +10,7 @@ struct Icon {
     key: String,
     label: String,
     count: usize,
+    capacity: Option<String>,
     hidden_on_bar: bool,
 }
 impl Icon {
@@ -18,6 +19,7 @@ impl Icon {
             key: key.into(),
             label: label.into(),
             count,
+            capacity: None,
             hidden_on_bar: false,
         }
     }
@@ -43,6 +45,7 @@ fn state_cell(key: &str) -> Option<u8> {
         "Drunk" => 3,
         "Paralysed" => 5,
         "Haste" => 6,
+        "In Fight" => 7,
         "Drowning" => 8,
         "Freezing" => 9,
         "Dazzled" => 10,
@@ -80,6 +83,7 @@ pub(super) fn setup(commands: &mut Commands, vitals: Entity, world: Entity) {
     let row = commands
         .spawn((
             Name::new("Status icons"),
+            crate::bevy_shell::hints::LensHudTarget::Conditions,
             StatusRow::default(),
             Node {
                 width: percent(100.),
@@ -116,6 +120,64 @@ pub(super) fn setup(commands: &mut Commands, vitals: Entity, world: Entity) {
     commands.entity(world).add_child(hud);
 }
 
+#[derive(Component)]
+pub(super) enum LiveFeedback {
+    Follow,
+    Shield,
+}
+
+pub(super) fn setup_live_feedback(commands: &mut Commands, skins: &Skins, vitals: Entity) {
+    for kind in [LiveFeedback::Follow, LiveFeedback::Shield] {
+        let label = commands
+            .spawn((
+                kind,
+                source::text("", source::font(skins.font.clone(), true)),
+                Node {
+                    display: Display::None,
+                    ..default()
+                },
+            ))
+            .insert(TextLayout::default())
+            .id();
+        commands.entity(vitals).add_child(label);
+    }
+}
+
+pub(super) fn project_live_feedback(
+    owner: NonSend<HostOwner>,
+    time: Res<Time<Real>>,
+    mut refreshed: Local<Option<(u64, Duration)>>,
+    mut labels: Query<(&LiveFeedback, &mut Text, &mut Node)>,
+) {
+    let actor = owner.play.as_ref().map(|play| {
+        let now = time.elapsed();
+        if refreshed.is_none_or(|(generation, last)| {
+            generation != owner.generation() || now.saturating_sub(last) >= Duration::from_secs(2)
+        }) && play.link.refresh_actor_live_state()
+        {
+            *refreshed = Some((owner.generation(), now));
+        }
+        play.link.actor_live_state()
+    });
+    if actor.is_none() {
+        *refreshed = None;
+    }
+    for (kind, mut text, mut node) in &mut labels {
+        let caption = actor.as_ref().and_then(|state| match kind {
+            LiveFeedback::Follow => view::follow_feedback(state),
+            LiveFeedback::Shield => view::shield_feedback(state),
+        });
+        if text.0 != caption.unwrap_or_default() {
+            text.0 = caption.unwrap_or_default().into();
+            node.display = if caption.is_some() {
+                Display::Flex
+            } else {
+                Display::None
+            };
+        }
+    }
+}
+
 pub(super) fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
@@ -148,12 +210,8 @@ pub(super) fn project(
             && conditions.error.is_none()
             && let Some(status) = &conditions.snapshot
         {
-            // Tibia shows the strip in player-state bit order; conditions without a state bit
-            // follow in the closed wire catalogue (1..=27) order. Sub-IDs identify
-            // simultaneous instances of skill/regeneration conditions.
-            let mut ids: Vec<u8> = (1..=27).collect();
-            ids.sort_by_key(|id| (state_cell(icon_key(*id)).unwrap_or(u8::MAX), *id));
-            for id in ids {
+            // Sub-IDs identify simultaneous instances of skill/regeneration conditions.
+            for id in 1..=27 {
                 let count = status
                     .conditions
                     .iter()
@@ -168,6 +226,29 @@ pub(super) fn project(
                     icon.hidden_on_bar = conditions.hidden.contains(&id);
                     next.push(icon);
                 }
+            }
+        }
+        if play
+            .link
+            .battle_panel()
+            .combat
+            .is_some_and(|state| state.in_fight)
+        {
+            next.push(Icon::new("In Fight", "⚔", 1));
+        }
+        // Keep the strip in player-state bit order, followed by the remaining conditions
+        // in wire catalogue order.
+        next.sort_by_key(|icon| state_cell(&icon.key).unwrap_or(u8::MAX));
+        if let Some(capacity) =
+            view::shield_capacity(play.link.actor_live_state().shield_capacity())
+        {
+            if let Some(icon) = next.iter_mut().find(|icon| icon.key == "Mana Shield") {
+                icon.capacity = Some(capacity);
+            } else {
+                let mut icon = Icon::new("Mana Shield", "Mana Shield", 1);
+                icon.capacity = Some(capacity);
+                icon.hidden_on_bar = conditions.hidden.contains(&17);
+                next.push(icon);
             }
         }
         if rest.selected
@@ -309,7 +390,11 @@ fn render_icons(
             Vec2::splat(ICON),
         );
         commands.entity(container).add_child(slot);
-        if icon.count > 1 {
+        let badge_text = icon
+            .capacity
+            .clone()
+            .or_else(|| (icon.count > 1).then(|| icon.count.to_string()));
+        if let Some(badge_text) = badge_text {
             let badge = commands
                 .spawn((
                     Name::new(if hud {
@@ -317,10 +402,7 @@ fn render_icons(
                     } else {
                         "Status count"
                     }),
-                    source::text(
-                        icon.count.to_string(),
-                        source::font(skins.font.clone(), true),
-                    ),
+                    source::text(badge_text, source::font(skins.font.clone(), true)),
                     Node {
                         padding: UiRect::horizontal(px(2.)),
                         ..default()

@@ -118,3 +118,33 @@ fn worn_eqmod2_reads_cleave_reflection_and_paired_perfect_shot_attributes() -> T
     assert_eq!(offence.reflected(100, false, 8, 50_000), 10);
     Ok(())
 }
+
+#[test]
+fn worn_tier_procs_use_armor_legs_and_boots_in_their_own_slots() -> TestResult {
+    let content = native(&super::input()?)?;
+    let mut worn = snapshot(&content, "oteryn:item.tibia.i3370", 2);
+    worn.items[0].tier = 2;
+    for (slot, key) in [
+        (3, "oteryn:item.tibia.i3372"),
+        (4, "oteryn:item.tibia.i3551"),
+    ] {
+        let mut item = snapshot(&content, key, slot).items.remove(0);
+        item.tier = 1;
+        item.item_instance_id = [slot; 16];
+        worn.items.push(item);
+    }
+    let offence = equipped_offence(&worn, &content).ok_or("tier proc gear")?;
+    assert_eq!(
+        (offence.armor_tier, offence.legs_tier, offence.boots_tier),
+        (2, 1, 1)
+    );
+
+    worn.items[0].slot = 3;
+    worn.items[1].slot = 2;
+    let offence = equipped_offence(&worn, &content).ok_or("mis-slotted gear projection")?;
+    assert_eq!(
+        (offence.armor_tier, offence.legs_tier, offence.boots_tier),
+        (0, 0, 1)
+    );
+    Ok(())
+}

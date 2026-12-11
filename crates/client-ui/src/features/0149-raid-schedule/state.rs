@@ -1,10 +1,13 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Intent {
     Query,
+    SetAnnouncements(bool),
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Panel {
     pub selected: bool,
+    /// The confirmed subscription, when both raid and server messages are selected.
+    pub announcements: Option<bool>,
     pub open: bool,
     pub pending: bool,
     pub pending_kind: u32,

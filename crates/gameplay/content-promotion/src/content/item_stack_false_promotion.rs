@@ -10,7 +10,7 @@ pub const ITEM_STACK_FALSE_PACKET: &[u8] = include_bytes!(
     "../../../../../docs/agents/evidence/OTV2-20261001-item-stack-false-promotion-v1.json"
 );
 pub const ITEM_STACK_FALSE_PACKET_SHA256: &str =
-    "1d223dfebebb5e0ecf48ff667e183220e768b203134aa979e07657e8b8f0f9ac";
+    "c58f56548777671e07f2e264d294e26140c370e245f997fede788821669a2ffe";
 #[derive(Deserialize)]
 struct Packet {
     schema: String,

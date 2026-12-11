@@ -138,17 +138,16 @@ fn callback(
     if reward.item != root.item.key().as_str()
         || u32::from(reward.count) != root.count
         || reward.contents.len() != bound.contents.len()
-        || reward
-            .contents
-            .iter()
-            .zip(&bound.contents)
-            .any(|(expected, actual)| {
+        || reward.contents.iter().zip(&bound.contents).enumerate().any(
+            |(index, (expected, actual))| {
                 expected.item != actual.item.key().as_str()
                     || u32::from(expected.count) != actual.count
                     || expected.fluid_subtype.is_some()
                     || actual.key_number.is_some()
-                    || actual.text.is_some()
-            })
+                    || reward.text.as_ref().and_then(|text| text.content(index))
+                        != actual.text.as_deref()
+            },
+        )
         || reward.text.as_ref().and_then(|text| text.root()) != bound.root_text.as_deref()
     {
         return None;
@@ -229,7 +228,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(command_id) = CommandId::new(command.command_id) else {
             return outcome(UseDisposition::Rejected);
         };
-        let weights = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let weights = NativeItemWeights(native).for_admission(self);
         // The exact Item facts are resolved by the same admitted generation as
         // the map binder. The quest owner rechecks capacity and costs atomically.
         if bound.placement.items.iter().any(|item| {
@@ -288,7 +287,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use crate::content::world_reward_claims::{RewardClaimBase, RewardClaimTile, UniqueEntry};

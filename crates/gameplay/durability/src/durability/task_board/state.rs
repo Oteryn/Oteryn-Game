@@ -62,6 +62,7 @@ pub(super) async fn load(
         .bind(character).bind(world.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
     Ok(TaskBoardView {
         daily_reroll_at: 0,
+        daily_reset_day: None,
         delivery_definition_refs: BTreeMap::new(),
         balances: balances(&tracks),
         data,
@@ -72,6 +73,7 @@ pub(super) async fn load(
         reroll_tokens: u64::try_from(tokens.unwrap_or(0))
             .map_err(|_| DurabilityError::InvalidStoredState)?,
         delivery_available: BTreeMap::new(),
+        bestiary_counts: BTreeMap::new(),
     })
 }
 
@@ -83,10 +85,7 @@ pub(super) struct DailyReset {
 
 impl DailyReset {
     pub fn claim_at(&self, data: &TaskBoardData) -> u64 {
-        if data
-            .daily_bounty_claim_day
-            .is_some_and(|day| day >= self.day)
-        {
+        if data.daily_bounty_claimed_for_committed_reset(self.day) {
             self.next_at
         } else {
             self.started_at
@@ -162,26 +161,30 @@ pub(super) async fn replay(
     request: &TaskBoardCommand,
     binding: &[u8],
 ) -> Result<Option<TaskBoardCommit>, super::writer::Error> {
+    use super::writer::Error;
+
+    let read_failed = |error: sqlx::Error| Error::TaskBoardReadFailed(error.into());
+    let invalid_receipt = |_| Error::TaskBoardReadFailed(DurabilityError::InvalidStoredState);
     let (kind, cause, ordinal) = cause_key(request.cause);
     let row = sqlx::query("SELECT cause_kind,request_binding,reply,refusal FROM game_task_board_receipts WHERE character_id=encode($1,'hex')::uuid AND cause_id=encode($2,'hex')::uuid AND cause_ordinal=$3::text::numeric")
         .bind(fence.character_id.as_bytes().as_slice()).bind(cause.as_slice())
-        .bind(ordinal.to_string()).fetch_optional(&mut **tx).await.map_err(DurabilityError::from)?;
+        .bind(ordinal.to_string()).fetch_optional(&mut **tx).await.map_err(read_failed)?;
     let Some(row) = row else { return Ok(None) };
     if row
         .try_get::<String, _>("cause_kind")
-        .map_err(DurabilityError::from)?
+        .map_err(read_failed)?
         != kind
         || row
             .try_get::<Vec<u8>, _>("request_binding")
-            .map_err(DurabilityError::from)?
+            .map_err(read_failed)?
             != binding
     {
-        return Err(super::writer::Error::ConflictingOccurrence);
+        return Err(Error::ConflictingOccurrence);
     }
-    let view = serde_json::from_value(row.try_get("reply").map_err(DurabilityError::from)?)
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
-    let refusal = serde_json::from_value(row.try_get("refusal").map_err(DurabilityError::from)?)
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let view = serde_json::from_value(row.try_get("reply").map_err(read_failed)?)
+        .map_err(invalid_receipt)?;
+    let refusal = serde_json::from_value(row.try_get("refusal").map_err(read_failed)?)
+        .map_err(invalid_receipt)?;
     Ok(Some(TaskBoardCommit {
         view,
         refusal,
@@ -263,6 +266,7 @@ pub(super) fn plan_changes(
     for key in [
         task_board::POINTS,
         task_board::BOUNTY_POINTS,
+        task_board::ELITE_BOUNTY_POINTS,
         SOULSEALS,
         task_board::TALISMAN_DAMAGE,
         task_board::TALISMAN_LIFE_LEECH,
@@ -438,4 +442,88 @@ pub(super) async fn advance(
         changes,
         experience: xp,
     })
+}
+
+/// Bind generated tasks before recording the fenced board state and its reply.
+pub(super) fn bind_new_tasks(
+    before: &TaskBoardData,
+    after: &mut TaskBoardData,
+    action: &TaskBoardAction,
+    generation: Option<[u8; 32]>,
+) {
+    let weekly_start = match action {
+        TaskBoardAction::StartWeekly { .. } => Some(0),
+        TaskBoardAction::GrantExpansion => before.weekly.as_ref().map(|board| board.kills.len()),
+        _ => None,
+    };
+    if let (Some(start), Some(board)) = (weekly_start, after.weekly.as_mut()) {
+        for task in board.kills.iter_mut().skip(start) {
+            task.content_generation = generation;
+        }
+    }
+    let generated_bounty = match action {
+        TaskBoardAction::OpenBounty => {
+            before.bounty.state
+                == oteryn_gameplay_quests::quest::task_board::full::BountyStatus::None
+        }
+        TaskBoardAction::RerollBounty | TaskBoardAction::ClaimBounty => true,
+        _ => false,
+    };
+    if generated_bounty {
+        for task in &mut after.bounty.offers {
+            task.content_generation = generation;
+        }
+    }
+}
+
+/// Capture the display data with the receipt, using one Bestiary query for the board.
+pub(super) async fn refresh_reply(
+    tx: &mut Transaction<'_, Postgres>,
+    fence: CurrentCharacterGameplayFence,
+    catalogue: &TaskBoardCatalogue,
+    view: &mut TaskBoardView,
+) -> Result<(), DurabilityError> {
+    super::availability::refresh(tx, fence, catalogue, view).await?;
+    let Some(generation) = catalogue.content_generation else {
+        return Ok(());
+    };
+    let weekly = view
+        .data
+        .weekly
+        .iter()
+        .filter(|board| !board.finished)
+        .flat_map(|board| {
+            board
+                .kills
+                .iter()
+                .map(|task| (task.content_generation, task.race.as_str()))
+        });
+    let bounty = &view.data.bounty;
+    let bounties = bounty
+        .offers
+        .iter()
+        .chain(&bounty.active)
+        .map(|task| (task.content_generation, task.race.as_str()));
+    let keys: Vec<_> = weekly
+        .chain(bounties)
+        .filter_map(|(task_generation, key)| {
+            (task_generation == Some(generation) && !key.is_empty()).then_some(key)
+        })
+        .collect();
+    if keys.is_empty() {
+        return Ok(());
+    }
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT race_key, kill_count FROM game_character_bestiary_progress
+         WHERE character_id=encode($1,'hex')::uuid AND race_key=ANY($2::text[])",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(keys)
+    .fetch_all(&mut **tx)
+    .await?;
+    view.bestiary_counts = rows
+        .into_iter()
+        .filter_map(|(key, count)| u32::try_from(count).ok().map(|count| (key, count)))
+        .collect();
+    Ok(())
 }

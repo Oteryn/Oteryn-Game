@@ -2,10 +2,13 @@
 //! (`oteryn-game-native-runtime-status-v1` §8). Nothing here gates boot,
 //! serving or shutdown.
 
+#[cfg(test)]
+use crate::durability::DurabilityError;
+use crate::durability::DurabilityRoot;
 use crate::durability::runtime_scope_assignment::{
-    AssignmentError, AssignmentState, NodeRegistrationFact, RuntimeScopeAssignment,
+    AssignmentError, AssignmentState, NodeIncarnationProof, NodeRegistrationFact,
+    RuntimeScopeAssignment,
 };
-use crate::durability::{DurabilityError, DurabilityRoot};
 use crate::foundation::RuntimeScopeRefV1;
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardStateV1, AdmissionAuthorityPublicationV1,
@@ -19,6 +22,9 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
+
+mod event_instances;
+pub(super) mod workers;
 
 /// The assignment is re-read at most this often. Between reads the snapshot
 /// verified by the `ready = true` commit (or by the last read) stands, so no
@@ -54,7 +60,7 @@ pub(super) fn classify(
             Probe::Current
         }
         Ok(_) => Probe::Lost,
-        Err(AssignmentError::Unavailable(DurabilityError::RootUnavailable)) => Probe::Busy,
+        Err(AssignmentError::Unavailable(error)) if error.is_holder_unavailable() => Probe::Busy,
         Err(_) => Probe::NotReady,
     }
 }
@@ -63,7 +69,7 @@ pub(super) trait AssignmentProbe: Send {
     fn probe(&mut self) -> impl Future<Output = Probe> + Send;
 }
 
-/// Reads through `try_issue_semantic_pass`: it never waits for the
+/// Reads through `checkout_semantic_pass`: it never waits for the
 /// connection, so a busy connection is `Busy` at once.
 struct RootProbe {
     root: DurabilityRoot,
@@ -182,6 +188,7 @@ pub(super) struct Reporter<C> {
     latest: watch::Sender<Option<Publication>>,
     serving: CancellationToken,
     task: tokio::task::JoinHandle<()>,
+    event_instances: Option<tokio::task::JoinHandle<()>>,
     reported: Reported,
 }
 
@@ -195,20 +202,40 @@ pub(super) fn start_platform(
     fact: NodeRegistrationFact,
     generation: u64,
     committed: &AdmissionAuthorityPublicationV1,
+    event_instances: Option<NodeIncarnationProof>,
 ) -> Reporter<SystemClock> {
     let probe = RootProbe {
-        root,
+        root: root.clone(),
         scope,
         fact,
         generation,
     };
-    Reporter::start(
+    let mut reporter = Reporter::start(
         SystemClock::default(),
-        MtlsSink::new(descriptor),
+        MtlsSink::new(descriptor.clone()),
         probe,
         reported,
         committed,
-    )
+    );
+    if let Some(proof) = event_instances
+        && let Ok(generation) = crate::foundation::ScopeOwnershipGeneration::new(generation)
+    {
+        reporter.event_instances = Some(oteryn_task_supervisor::spawn_lifecycle_supervised(
+            "event_instances_reporter",
+            None,
+            event_instances::Worker {
+                descriptor,
+                assignment_epoch: reporter.reported.epoch,
+                root,
+                scope,
+                proof,
+                generation,
+                stop: reporter.serving.clone(),
+            }
+            .run(),
+        ));
+    }
+    reporter
 }
 
 impl<C: ReportClock + Clone + 'static> Reporter<C> {
@@ -257,6 +284,7 @@ impl<C: ReportClock + Clone + 'static> Reporter<C> {
             latest,
             serving,
             task,
+            event_instances: None,
             reported,
         }
     }
@@ -287,6 +315,9 @@ impl<C: ReportClock + Clone + 'static> Reporter<C> {
     /// is sent, then the reporter ends or is abandoned.
     pub(super) async fn finish(self, budget: Duration) {
         self.serving.cancel();
+        if let Some(task) = self.event_instances {
+            task.abort();
+        }
         drop(self.latest);
         let mut task = self.task;
         if runtime_status::first_of(&mut task, self.clock.sleep(budget))
@@ -442,7 +473,7 @@ mod tests {
         assert_eq!(with(|a| a.state = AssignmentState::Revoked), Probe::Lost);
         assert_eq!(classify(Ok(None), fact, 3), Probe::Lost);
         assert_eq!(
-            classify(Err(DurabilityError::RootUnavailable.into()), fact, 3),
+            classify(Err(DurabilityError::RootNotReady.into()), fact, 3),
             Probe::Busy
         );
         assert_eq!(

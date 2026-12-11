@@ -25,7 +25,7 @@ struct State {
     revision: u64,
     root: Option<Entity>,
     snapshot: Option<CyclopediaCharacterPanel>,
-    store: Option<StorePanel>,
+    store: Option<(StorePanel, u64)>,
 }
 #[derive(Component, Clone, Copy)]
 struct Control {
@@ -61,7 +61,7 @@ fn perform(owner: &HostOwner, state: &State, control: Control) {
         return;
     };
     let panel = play.link.cyclopedia_character_panel();
-    if !panel.items.open || state.snapshot.as_ref() != Some(&panel) {
+    if !panel.inbox_items.open {
         return;
     }
     if control.kind == Kind::Close {
@@ -72,7 +72,30 @@ fn perform(owner: &HostOwner, state: &State, control: Control) {
         return;
     }
     let store = play.link.store_panel();
-    if state.store.as_ref() != Some(&store) {
+    if let Some(intent) = match control.kind {
+        Kind::Refresh => Some(Intent::Items),
+        Kind::Previous => Some(Intent::ItemsPrevious),
+        Kind::Next => Some(Intent::ItemsNext),
+        _ => None,
+    } {
+        if control.kind == Kind::Refresh && store.selected {
+            play.link.store_inbox_refresh();
+        }
+        if control.kind == Kind::Refresh {
+            play.link.store_inbox_summary_request(intent, None);
+        } else if let Some(displayed) = &state.snapshot {
+            play.link
+                .store_inbox_summary_request(intent, Some(displayed));
+        }
+        return;
+    }
+    if let Kind::Claim(index) = control.kind {
+        if let Some((_, revision)) = &state.store {
+            play.link.store_inbox_claim(*revision, index);
+        }
+        return;
+    }
+    if state.store.as_ref().map(|(displayed, _)| displayed) != Some(&store) {
         return;
     }
     if control.kind == Kind::FirstClaimPage {
@@ -87,38 +110,7 @@ fn perform(owner: &HostOwner, state: &State, control: Control) {
     }
     if control.kind == Kind::PlaceLamp {
         play.link.store_inbox_place_lamp();
-        return;
     }
-    if let Kind::Claim(index) = control.kind {
-        if store.selected
-            && !store.pending
-            && !store.inbox.claims_require_channel
-            && let Some(entry) = store.inbox.entries.get(index)
-            && let Ok(payload) = wire::encode_inbox_claim_request(&wire::StoreInboxClaimRequest {
-                fulfilment_unit_id: entry.claim_key(),
-            })
-        {
-            play.link
-                .store_request(wire::COMMAND_TYPE_STORE_INBOX_CLAIM, payload);
-        }
-        return;
-    }
-    if control.kind == Kind::Refresh && store.selected && !store.pending {
-        play.link.store_inbox_refresh();
-    }
-    if !panel.selected || panel.pending || panel.blessings.pending {
-        return;
-    }
-    play.link.cyclopedia_character_request(match control.kind {
-        Kind::Refresh => Intent::Items,
-        Kind::Previous => Intent::ItemsPrevious,
-        Kind::Next => Intent::ItemsNext,
-        Kind::Close
-        | Kind::Claim(_)
-        | Kind::FirstClaimPage
-        | Kind::NextClaims
-        | Kind::PlaceLamp => return,
-    });
 }
 fn activate(
     event: On<Activate>,
@@ -176,12 +168,12 @@ fn project(
         .as_ref()
         .filter(|_| owner.phase == Phase::Playing)
         .map(|play| play.link.cyclopedia_character_panel())
-        .filter(|p| p.items.open);
+        .filter(|p| p.inbox_items.open);
     let store = owner
         .play
         .as_ref()
         .filter(|_| panel.is_some())
-        .map(|play| play.link.store_panel());
+        .map(|play| play.link.store_inbox_snapshot());
     if panel == state.snapshot && store == state.store && state.generation == owner.generation() {
         return;
     }
@@ -200,7 +192,7 @@ fn project(
     state.revision = state.revision.wrapping_add(1);
     state.snapshot = panel;
     state.store = store;
-    let (Some(panel), Some(store)) = (&state.snapshot, &state.store) else {
+    let (Some(panel), Some((store, _))) = (&state.snapshot, &state.store) else {
         return;
     };
     let root = commands
@@ -261,8 +253,8 @@ fn project(
     if store.inbox.claims_require_channel && !store.inbox.entries.is_empty() {
         lines.push("Return to the Channel to claim Store items into your backpack.".into());
     }
-    let busy = panel.pending || panel.blessings.pending;
-    let disabled = busy || !panel.selected || panel.target.is_some();
+    let busy = panel.inbox_items.pending_offset.is_some();
+    let disabled = !panel.selected || panel.target.is_some();
     if !panel.selected {
         lines.push("Inbox summary is unavailable in this session.".into());
     } else if panel.target.is_some() {
@@ -271,10 +263,10 @@ fn project(
         if busy {
             lines.push("Waiting for the server…".into());
         }
-        if let Some(feedback) = panel.feedback {
+        if let Some(feedback) = panel.inbox_items.refusal_message() {
             lines.push(feedback.into());
         }
-        if let Some(page) = &panel.items.page {
+        if let Some(page) = &panel.inbox_items.page {
             lines.push(format!(
                 "Summary entries {}–{} of {} (all locations)",
                 if page.total == 0 { 0 } else { page.offset + 1 },
@@ -299,9 +291,13 @@ fn project(
             .id();
         commands.entity(window).add_child(text);
     }
-    let previous = panel.items.page.as_ref().is_some_and(|p| p.offset > 0);
+    let previous = panel
+        .inbox_items
+        .page
+        .as_ref()
+        .is_some_and(|p| p.offset > 0);
     let next = panel
-        .items
+        .inbox_items
         .page
         .as_ref()
         .is_some_and(|p| usize::from(p.offset) + p.rows.len() < usize::from(p.total));

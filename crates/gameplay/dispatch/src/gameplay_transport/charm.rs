@@ -185,7 +185,7 @@ pub async fn charm_view_payload(
     encode_charm_view(&view).map_err(CharmViewFault::OutOfBounds)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;

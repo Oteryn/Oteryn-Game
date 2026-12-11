@@ -1,0 +1,28 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.life_ring_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.life_ring_quest",
+        "revision": "quest-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:dff003207baf226eb771b94b361ae77403347f6421916fec7eb7a12f272521b8",
+      "native": {
+        "path": "content/quests/authored-world-callbacks.json",
+        "entry": "oteryn:quest-callback/authored-life-ring-cache"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/authored-life-ring-cache"
+      },
+      "pg_case": "questpc8_life_ring_pick_descent_exact_rewards_and_replay",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

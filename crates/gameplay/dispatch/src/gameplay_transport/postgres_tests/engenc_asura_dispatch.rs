@@ -8,8 +8,9 @@ fn run(stage: &'static str, trigger: Position) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
+    // The shared debug fixture retains the other native route scenarios on this stack.
     std::thread::Builder::new()
-        .stack_size(64 << 20)
+        .stack_size(128 << 20)
         .spawn(move || {
             super::quest_world_callbacks_fixtures::scenario(stage, trigger, false).map_err(|e| e.to_string())
         })?

@@ -1,12 +1,12 @@
 {
-  "about": "Creatures of client 15.30 staticdata with no Canary 47dfd51f monster file (data-otservbr-global/monster) and none in CrystalServer 00ce02a5 data-global/monster/summer_update_2026. Preparation output: kind is a heuristic from the Crystal directory and wiki facts unless canonical_classification provides the dated public Creature-page correction; confirm the remaining classifications before admission. crystal_other_dir marks creatures CrystalServer has in another directory of the same commit. Names and crystal_other_dir are reproduced by wiki_only_candidates.py --check; family, kind and the wiki_* fields are a preparation probe of the Fandom pages (2026-09-30) and are confirmed at admission.",
+  "about": "Creatures of Global client 2026-12-01 staticdata with no Canary 47dfd51f monster file (data-otservbr-global/monster) and none in CrystalServer 00ce02a5 data-global/monster/summer_update_2026. Preparation output: kind is a heuristic from the Crystal directory and wiki facts unless canonical_classification provides the dated public Creature-page correction; confirm the remaining classifications before admission. crystal_other_dir marks creatures CrystalServer has in another directory of the same commit. Names and crystal_other_dir are reproduced by wiki_only_candidates.py --check; family, kind and the wiki_* fields are a preparation probe of the Fandom pages (2026-09-30) and are confirmed at admission.",
   "generator": "tools/content-schema/monster-authoring/wiki_only_candidates.py",
-  "staticdata_sha256": "91207beaacd782dcdd2f54ad0356c79ffebcf2a05f805a8bc70bd6447c4a2cbd",
+  "staticdata_sha256": "d615fe26b7b2b50a58ffbac1ebeac73c44098320c2924c73b3415129f96f766d",
   "canary": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
   "crystal": "00ce02a57ca5a12e48f32a3476e37471167e4c3f",
-  "count": 64,
+  "count": 76,
   "crystal_elsewhere_count": 50,
-  "wiki_only_count": 14,
+  "wiki_only_count": 26,
   "monsters": [
     {
       "name": "albino dragon",
@@ -1622,6 +1622,10 @@
       "wiki_page": true
     },
     {
+      "name": "giant rat",
+      "crystal_other_dir": null
+    },
+    {
       "name": "gloom maw",
       "family": "Other",
       "kind": "real monster",
@@ -1975,6 +1979,22 @@
       }
     },
     {
+      "name": "greater greed",
+      "crystal_other_dir": null
+    },
+    {
+      "name": "greed elemental",
+      "crystal_other_dir": null
+    },
+    {
+      "name": "greedcarrier rat",
+      "crystal_other_dir": null
+    },
+    {
+      "name": "greedweaver",
+      "crystal_other_dir": null
+    },
+    {
       "name": "haunted hunter",
       "family": "Crypt",
       "kind": "real monster",
@@ -2009,6 +2029,10 @@
       "wiki_summon": "--",
       "wiki_convince": "--",
       "wiki_page": true
+    },
+    {
+      "name": "hoarder rat",
+      "crystal_other_dir": null
     },
     {
       "name": "imperial",
@@ -5465,6 +5489,30 @@
       "wiki_summon": "--",
       "wiki_convince": "--",
       "wiki_page": true
+    },
+    {
+      "name": "omega bastion",
+      "crystal_other_dir": null
+    },
+    {
+      "name": "omega battler",
+      "crystal_other_dir": null
+    },
+    {
+      "name": "omega bulwark",
+      "crystal_other_dir": null
+    },
+    {
+      "name": "omega cinderflayer",
+      "crystal_other_dir": null
+    },
+    {
+      "name": "omega moonbreaker",
+      "crystal_other_dir": null
+    },
+    {
+      "name": "omega rampart",
+      "crystal_other_dir": null
     },
     {
       "name": "orclops bloodbreaker",

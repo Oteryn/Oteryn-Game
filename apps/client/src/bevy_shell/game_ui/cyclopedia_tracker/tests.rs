@@ -148,6 +148,57 @@ fn shows(app: &mut App, wanted: &str) -> bool {
 }
 
 #[test]
+fn full_bestiary_tracker_blocks_add_until_a_slot_opens() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    toolbar(&mut app, "bestiary_tracker")?;
+    assert_eq!(command(&mut commands)?.kind, 383);
+    let mut snapshot = tracker(false, &[]);
+    snapshot.entries = (0..50)
+        .map(|index| TrackerEntry {
+            creature_key: format!("oteryn:creature.test_{index}"),
+            kill_count: 0,
+            thresholds: [5, 25, 250],
+            completed: true,
+        })
+        .collect();
+    reply(&mut app, &outbox, &snapshot)?;
+    click(&mut app, false, &Action::HideCompleted(true))?;
+    let field = app
+        .world_mut()
+        .query_filtered::<Entity, With<KeyField>>()
+        .single(app.world())?;
+    app.world_mut()
+        .entity_mut(field)
+        .insert(EditableText::new("oteryn:creature.wolf"));
+
+    click(&mut app, false, &Action::Track)?;
+    assert!(commands.try_recv().is_err());
+    assert!(shows(&mut app, "Bestiary Tracker is full (50 creatures)"));
+
+    click(&mut app, false, &Action::HideCompleted(false))?;
+    assert_eq!(
+        snapshot.entries.remove(0).creature_key,
+        "oteryn:creature.test_0"
+    );
+    click(
+        &mut app,
+        false,
+        &Action::Stop("oteryn:creature.test_0".into()),
+    )?;
+    assert_eq!(
+        command(&mut commands)?.payload,
+        change(TrackerAction::Remove, "oteryn:creature.test_0")?
+    );
+    reply(&mut app, &outbox, &snapshot)?;
+    click(&mut app, false, &Action::Track)?;
+    assert_eq!(
+        command(&mut commands)?.payload,
+        change(TrackerAction::Add, "oteryn:creature.wolf")?
+    );
+    Ok(())
+}
+
+#[test]
 fn tracker_windows_open_from_toolbar_track_stop_and_follow_domain_pushes() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     toolbar(&mut app, "bestiary_tracker")?;
@@ -653,4 +704,78 @@ fn rejected_tracked_boss_request_preserves_feedback_on_next_frame() {
     assert_eq!(panel.hidden_rarities, before.hidden_rarities);
     assert!(panel.tracker_target.is_none());
     assert!(commands.try_recv().is_err());
+}
+
+#[test]
+fn recovered_bestiary_tracker_renders_authoritative_maximum_once_without_old_generation_update()
+-> TestResult {
+    // audit row L11-091
+    let (mut app, mut commands, outbox) = fixture()?;
+    toolbar(&mut app, "bestiary_tracker")?;
+    let _read = command(&mut commands)?;
+    let entries = (0..oteryn_protocol_oteryn::cyclopedia_tracker::MAX_TRACKED)
+        .map(|index| {
+            (
+                format!("oteryn:creature.audit_{index}"),
+                u32::try_from(index + 1),
+            )
+        })
+        .map(|(key, kills)| Ok((key, kills?)))
+        .collect::<Result<Vec<_>, std::num::TryFromIntError>>()?;
+    let snapshot = TrackerSnapshot {
+        boss: false,
+        entries: entries
+            .iter()
+            .map(|(key, kills)| TrackerEntry {
+                creature_key: key.clone(),
+                kill_count: *kills,
+                thresholds: [5, 25, 250],
+                completed: false,
+            })
+            .collect(),
+    };
+    reply(&mut app, &outbox, &snapshot)?;
+    let owner = app.world().non_send::<HostOwner>();
+    let panel = owner
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .cyclopedia_tracker_panel();
+    assert_eq!(
+        panel.bestiary_snapshot.as_ref().ok_or("snapshot")?.entries,
+        snapshot.entries
+    );
+    assert!(owner.settings.preferences.panel_visible("bestiary-tracker"));
+    assert!(
+        commands.try_recv().is_err(),
+        "no old-generation update was replayed"
+    );
+    Ok(())
+}
+
+#[test]
+fn recovered_bosstiary_snapshot_keeps_eligible_toggle_and_excludes_zero_kill_boss() -> TestResult {
+    // audit row L11-092
+    let (mut app, mut commands, outbox) = fixture()?;
+    toolbar(&mut app, "bosstiary_tracker")?;
+    let _read = command(&mut commands)?;
+    let eligible = "oteryn:creature.eligible_boss";
+    reply(&mut app, &outbox, &tracker(true, &[(eligible, 1)]))?;
+    let owner = app.world().non_send::<HostOwner>();
+    let panel = owner
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .cyclopedia_tracker_panel();
+    let snapshot = panel.bosstiary_snapshot.as_ref().ok_or("boss snapshot")?;
+    assert_eq!(snapshot.entries.len(), 1);
+    assert_eq!(snapshot.entries[0].creature_key, eligible);
+    assert!(snapshot.entries.iter().all(|entry| entry.kill_count > 0));
+    assert!(
+        commands.try_recv().is_err(),
+        "dropped old-generation toggle was not replayed"
+    );
+    Ok(())
 }

@@ -79,7 +79,7 @@ pub(super) async fn sleep(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
-) -> TestResult {
+) -> TestResult<u64> {
     assert!(
         !admitted
             .continuity
@@ -162,6 +162,16 @@ pub(super) async fn sleep(
             use_with_position: None,
         })
         .map_err(debug)?;
+        assert!(!admitted.continuity.selected_capabilities.contains(
+            oteryn_protocol_oteryn::server_modal::CAPABILITY_BED_RECEIPT_V1,
+        ));
+        let mut legacy_receipt = vec![2];
+        legacy_receipt.extend(admitted.game_session_id.as_bytes());
+        legacy_receipt.extend(1_u64.to_be_bytes());
+        assert_eq!(
+            command(&mut client, admitted, &mut next, COMMAND_TYPE_SERVER_MODAL_QUERY, &legacy_receipt).await?,
+            (CommandStatus::Rejected, Vec::new()),
+        );
         let (status, bytes) = command(
             &mut client,
             admitted,
@@ -171,7 +181,7 @@ pub(super) async fn sleep(
         )
         .await?;
         assert_eq!(status, CommandStatus::Accepted);
-        assert_eq!(Reply::decode(&bytes).map_err(debug)?, Reply::None);
+        assert_eq!(bytes, [0], "legacy modal QUERY bytes are unchanged");
         assert_eq!(
             command(
                 &mut client,
@@ -293,6 +303,7 @@ pub(super) async fn sleep(
             button_id: 1,
             choice_id: Some(6),
         };
+        let original_command = next;
         let (status, bytes) = command(
             &mut client,
             admitted,
@@ -318,17 +329,149 @@ pub(super) async fn sleep(
                 .await?,
             1
         );
-        Ok::<(), Box<dyn std::error::Error>>(())
+        Ok::<u64, Box<dyn std::error::Error>>(original_command)
     };
     let (end, result) = tokio::time::timeout(
         std::time::Duration::from_secs(30),
         super::fixture::join_two(serving, playing),
     )
     .await?;
-    result?;
+    let original_command = result?;
     assert!(
         matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)),
         "{end:?}"
     );
+    Ok(original_command)
+}
+
+pub(super) async fn receipt_exchange(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    kind: u32,
+    payloads: &[&[u8]],
+    revoke: Option<&Harness>,
+) -> TestResult<Vec<(CommandStatus, Vec<u8>)>> {
+    use tokio::io::AsyncWriteExt;
+    let (mut stream, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async {
+        let ended = serve_admitted(&mut stream, admitted, owner, IDLE_LIVENESS).await;
+        drop(stream);
+        ended
+    };
+    let driving = async {
+        loop {
+            let frame = read_frame(&mut client).await?;
+            if decode_wire_envelope(&frame).map_err(debug)?.message_type() == MessageType::SnapshotCommit {
+                break;
+            }
+        }
+        let mut next = admitted.continuity.next_command_id;
+        let mut replies = Vec::new();
+        for payload in payloads {
+            replies.push(command(&mut client, admitted, &mut next, kind, payload).await?);
+        }
+        if let Some(h) = revoke {
+            use crate::gameplay_transport::connection::FreshAdmissionAuthority as _;
+
+            let last = next - 1;
+            let payload = payloads.last().ok_or("receipt lookup payload")?;
+            let (status, original) = replies.last().ok_or("original receipt reply")?;
+            assert_eq!(*status, CommandStatus::Accepted);
+            assert_eq!(
+                original.first(),
+                Some(&1),
+                "the last lookup found a receipt"
+            );
+            let mut retry = last;
+            assert_eq!(
+                command(&mut client, admitted, &mut retry, kind, payload).await?,
+                (CommandStatus::DuplicateReplay, original.clone()),
+            );
+            h.root
+                .revoke_node_registration(h.node.fact())
+                .await
+                .map_err(debug)?;
+            assert!(owner.command_controller_current(admitted).await);
+            retry = last;
+            let redacted = if kind
+                == oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY
+            {
+                oteryn_protocol_oteryn::server_modal::Reply::None
+                    .encode()
+                    .map_err(debug)?
+            } else {
+                Vec::new()
+            };
+            assert_eq!(
+                command(&mut client, admitted, &mut retry, kind, payload).await?,
+                (CommandStatus::DuplicateReplay, redacted),
+                "revoked node replayed the retained receipt for command type {kind}",
+            );
+            assert_eq!(
+                command(&mut client, admitted, &mut next, kind, payload).await?,
+                (CommandStatus::Rejected, Vec::new()),
+            );
+        }
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(replies)
+    };
+    let (end, result) = tokio::time::timeout(
+        std::time::Duration::from_secs(15), super::fixture::join_two(serving, driving),
+    ).await?;
+    result.map_err(|error| format!("receipt exchange ended {end:?}: {error}").into())
+}
+
+pub(super) async fn check_receipt(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    fresh: AdmittedSession,
+    original_session: crate::foundation::GameSessionId,
+    original_command: u64,
+) -> TestResult {
+    use oteryn_protocol_oteryn::{command_receipt::ReceiptKey, server_modal as wire};
+    assert!(fresh.continuity.selected_capabilities.contains(wire::CAPABILITY_BED_RECEIPT_V1));
+    let key = ReceiptKey {
+        original_session: oteryn_protocol_oteryn::GameSessionId::decode(original_session.as_bytes()).map_err(debug)?,
+        original_command_id: std::num::NonZeroU64::new(original_command).ok_or("bed answer command")?,
+    };
+    let receipt = wire::encode_bed_receipt_query(key);
+    let missing = wire::encode_bed_receipt_query(ReceiptKey {
+        original_command_id: std::num::NonZeroU64::MAX, ..key
+    });
+    let stamp: i64 = sqlx::query_scalar("SELECT slept_at FROM game_house_bed_sleep_receipts")
+        .fetch_one(&h.pool)
+        .await?;
+    let replies = receipt_exchange(
+        owner,
+        fresh,
+        COMMAND_TYPE_SERVER_MODAL_QUERY,
+        &[&missing, &receipt[..24], &receipt],
+        Some(h),
+    )
+    .await?;
+    assert_eq!(
+        replies,
+        [
+            (CommandStatus::Accepted, vec![0]),
+            (CommandStatus::Rejected, Vec::new()),
+            (
+                CommandStatus::Accepted,
+                wire::BedReceiptReply::Committed {
+                    slept_at_ms: u64::try_from(stamp)?
+                }
+                .encode()
+            ),
+        ]
+    );
+    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_bed_sleep_receipts")
+        .fetch_one(&h.pool).await?;
+    assert_eq!(receipts, 1);
+    let privileges: (bool, bool, bool) = sqlx::query_as(
+        "SELECT has_table_privilege('oteryn_game_runtime','game_house_bed_sleep_receipts','SELECT'),
+                has_function_privilege('oteryn_game_runtime','game_house_bed_sleep_receipt_read(uuid,uuid,uuid,numeric,numeric,numeric,bytea,uuid,numeric)','EXECUTE'),
+                has_function_privilege('oteryn_game_control','game_house_bed_sleep_receipt_read(uuid,uuid,uuid,numeric,numeric,numeric,bytea,uuid,numeric)','EXECUTE')",
+    ).fetch_one(&h.pool).await?;
+    assert_eq!(privileges, (false, true, false));
+    eprintln!("PG_MARKER bed-receipt queried original terminal command from a new session");
     Ok(())
 }

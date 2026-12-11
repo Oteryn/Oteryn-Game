@@ -16,10 +16,14 @@ fn m39b_tomes_repeatable_paid_xp_and_no_free_reward() -> TestResult {
 
 #[test]
 fn m39_tomes_legacy_claim_blocks_a_second_world_reward() -> TestResult {
-    super::qengine_rewards_fixtures::scenario("qengine-rewards-m39-tomes-legacy-first")
+    super::qengine_rewards_fixtures::scenario_on_large_stack(
+        "qengine-rewards-m39-tomes-legacy-first",
+    )
 }
 
 #[test]
 fn m39_tomes_world_claim_blocks_a_second_legacy_reward() -> TestResult {
-    super::qengine_rewards_fixtures::scenario("qengine-rewards-m39-tomes-world-first")
+    super::qengine_rewards_fixtures::scenario_on_large_stack(
+        "qengine-rewards-m39-tomes-world-first",
+    )
 }

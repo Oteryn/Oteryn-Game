@@ -1,6 +1,101 @@
 use super::*;
+use oteryn_client_ui::minimap::{COLUMNS, ROWS, TILE_PX};
+
+const ICON_PX: i32 = 4;
+
+pub(crate) struct MarkerIcon {
+    #[cfg(bevy_shell)]
+    pub(crate) name: &'static str,
+    pub(crate) palette: u8,
+    rows: [u8; ICON_PX as usize],
+}
+
+impl MarkerIcon {
+    const fn new(_name: &'static str, palette: u8, rows: [u8; ICON_PX as usize]) -> Self {
+        Self {
+            #[cfg(bevy_shell)]
+            name: _name,
+            palette,
+            rows,
+        }
+    }
+
+    pub(crate) fn pixels(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        self.rows.iter().enumerate().flat_map(|(y, row)| {
+            (0..ICON_PX as usize).filter_map(move |x| (row & (0b1000 >> x) != 0).then_some((x, y)))
+        })
+    }
+}
+
+impl Marker {
+    // Indices are Crystal's MAPMARK_* IDs. Preserve the original palette for IDs 0–3.
+    pub(crate) const ICONS: [MarkerIcon; 20] = [
+        MarkerIcon::new("Tick",        180, [0b0001, 0b0001, 0b1010, 0b0100]),
+        MarkerIcon::new("Question",      5, [0b0110, 0b0001, 0b0010, 0b0010]),
+        MarkerIcon::new("Exclamation",  30, [0b0110, 0b0110, 0b0000, 0b0110]),
+        MarkerIcon::new("Star",         210, [0b0100, 0b1111, 0b0110, 0b1010]),
+        MarkerIcon::new("Cross",       181, [0b1001, 0b0110, 0b0110, 0b1001]),
+        MarkerIcon::new("Temple",      215, [0b0110, 0b1111, 0b1001, 0b1111]),
+        MarkerIcon::new("Kiss",        185, [0b0101, 0b1111, 0b1111, 0b0110]),
+        MarkerIcon::new("Shovel",      174, [0b0001, 0b0010, 0b0110, 0b1100]),
+        MarkerIcon::new("Sword",       179, [0b0001, 0b1010, 0b0100, 0b1010]),
+        MarkerIcon::new("Flag",        131, [0b1111, 0b1111, 0b1000, 0b1000]),
+        MarkerIcon::new("Lock",        204, [0b0110, 0b1001, 0b1111, 0b1111]),
+        MarkerIcon::new("Bag",         168, [0b0110, 0b0010, 0b0110, 0b1111]),
+        MarkerIcon::new("Skull",       214, [0b1111, 0b1001, 0b1111, 0b0110]),
+        MarkerIcon::new("Dollar",      205, [0b0111, 0b1100, 0b0011, 0b1110]),
+        MarkerIcon::new("Red north",   180, [0b0110, 0b1111, 0b0110, 0b0110]),
+        MarkerIcon::new("Red south",   180, [0b0110, 0b0110, 0b1111, 0b0110]),
+        MarkerIcon::new("Red east",    180, [0b0010, 0b1111, 0b1111, 0b0010]),
+        MarkerIcon::new("Red west",    180, [0b0100, 0b1111, 0b1111, 0b0100]),
+        MarkerIcon::new("Green north",  30, [0b0110, 0b1111, 0b0110, 0b0110]),
+        MarkerIcon::new("Green south",  30, [0b0110, 0b0110, 0b1111, 0b0110]),
+    ];
+}
+
+#[cfg(bevy_shell)]
+impl crate::play::PlayView {
+    pub(crate) fn minimap_marker_edit_position(&self, x: i32, y: i32) -> Option<(i32, i32, i16)> {
+        let map = lock(&self.minimap);
+        map.marker_at_pixel(x, y)
+            .or_else(|| map.position(x / TILE_PX as i32, y / TILE_PX as i32))
+    }
+}
 
 impl Minimap {
+    /// Project local icons in saved order, with later marks drawn on top.
+    pub(crate) fn projected_markers(&self) -> impl DoubleEndedIterator<Item = (&Marker, [i32; 2])> {
+        let project = |tile, center, cells| {
+            let offset: i32 = (tile - center) * TILE_PX as i32;
+            offset.div_euclid(self.zoom) + (cells / 2 * TILE_PX) as i32
+        };
+        self.markers
+            .iter()
+            .filter(|marker| marker.floor == self.floor)
+            .map(move |marker| {
+                let x = project(marker.x, self.x, COLUMNS);
+                let y = project(marker.y, self.y, ROWS);
+                (marker, [x, y])
+            })
+            .filter(|&(_, [x, y])| {
+                (1 - ICON_PX..(COLUMNS * TILE_PX) as i32).contains(&x)
+                    && (1 - ICON_PX..(ROWS * TILE_PX) as i32).contains(&y)
+            })
+    }
+
+    pub(in crate::play) fn marker_at_pixel(&self, x: i32, y: i32) -> Option<(i32, i32, i16)> {
+        self.projected_markers()
+            .rev()
+            .find(|&(marker, [left, top])| {
+                (left..left + ICON_PX).contains(&x)
+                    && (top..top + ICON_PX).contains(&y)
+                    && Marker::ICONS[usize::from(marker.color)]
+                        .pixels()
+                        .any(|(dx, dy)| (left + dx as i32, top + dy as i32) == (x, y))
+            })
+            .map(|(marker, _)| (marker.x, marker.y, marker.floor))
+    }
+
     // Invoked by native Windows controls; the headless tests exercise the same state.
     #[allow(dead_code)]
     pub fn edit_marker(
@@ -14,7 +109,7 @@ impl Minimap {
         if !(0..=65_535).contains(&x)
             || !(0..=65_535).contains(&y)
             || !(0..=15).contains(&floor)
-            || color > 3
+            || usize::from(color) >= Marker::ICONS.len()
             || label.trim().is_empty()
             || label.len() > 128
             || label.chars().any(char::is_control)
@@ -64,6 +159,12 @@ impl Minimap {
         Ok(())
     }
 
+    pub(in crate::play) fn has_quest_marker(&self, position: (i32, i32, i16)) -> bool {
+        self.quest_markers
+            .iter()
+            .any(|m| (m.x, m.y, m.floor) == position)
+    }
+
     fn change_marker(
         &mut self,
         position: (i32, i32, i16),
@@ -76,11 +177,7 @@ impl Minimap {
         } else if self.world.is_some() {
             return Err(io::Error::other("Minimap storage is unavailable"));
         }
-        if self
-            .quest_markers
-            .iter()
-            .any(|m| (m.x, m.y, m.floor) == position)
-        {
+        if self.has_quest_marker(position) {
             return Err(io::Error::other("Quest markers are supplied by the server"));
         }
         let at_position = |marker: &Marker| (marker.x, marker.y, marker.floor) == position;

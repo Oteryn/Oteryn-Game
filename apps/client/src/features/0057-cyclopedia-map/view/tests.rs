@@ -87,10 +87,7 @@ fn shared_host_refresh_routes_to_selected_feature_and_recovers_closed_session()
 #[test]
 fn cyclopedia_host_navigation_round_trip_uses_the_live_map_protocol()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crate::{
-        combat_input::PlayCommand,
-        play::{mailbox::lock, play_channel},
-    };
+    use crate::play::{mailbox::lock, play_channel};
     use oteryn_client_runtime::{
         cyclopedia_map as wire,
         raw_feature::{CommandStatus, GatedCommandResult},
@@ -113,9 +110,7 @@ fn cyclopedia_host_navigation_round_trip_uses_the_live_map_protocol()
         assert!(super::section_text(&mailbox).contains("retained exploration"));
         super::actions::refresh_section(&mut mailbox, &link.commands);
     }
-    let PlayCommand::Feature(command) = receiver.try_recv()? else {
-        return Err("expected feature request".into());
-    };
+    let command = outbox.fixture_feature_command(receiver.try_recv()?).ok_or("expected feature request")?;
     assert_eq!((command.capability, command.kind), (57, 72));
     assert!(command.payload.is_empty());
     let reply = wire::MapResult {

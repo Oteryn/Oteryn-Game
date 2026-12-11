@@ -43,13 +43,15 @@ mod elite_case;
 mod outfit_catalogues;
 #[path = "task_board/progression_case.rs"]
 mod progression_case;
+#[path = "task_board/read_failures.rs"]
+mod read_failures;
 #[path = "task_board/rollback_cases.rs"]
 mod rollback_cases;
 #[path = "task_board/scenarios.rs"]
 mod scenarios;
 #[path = "task_board/token_case.rs"]
 mod token_case;
-use rollback_cases::{RollbackFault, assert_unavailable};
+use rollback_cases::{RollbackFault, assert_rollback_refusal};
 use scenarios::*;
 
 const OPEN_PLAYER: MovementLocalPosition = MovementLocalPosition {
@@ -121,7 +123,7 @@ async fn serve_attempt_kind(
     let mut input = Vec::new();
     for (command_id, payload) in (first..).zip(payloads) {
         let bytes = oteryn_protocol_oteryn::encode_client_command(
-            1,
+            admitted.continuity.connection_generation,
             &oteryn_protocol_oteryn::ClientCommandValue {
                 command_id,
                 command_type: kind,
@@ -163,6 +165,293 @@ async fn serve_attempt_kind(
         }
     }
     Ok((end, values))
+}
+
+async fn task_board_lost_ack(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    harness: &Harness,
+    case: LostAckCase,
+) -> TestResult {
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::{session_ingress::UseReceipt, task_board::TASK_BOARD_LOST_ACK};
+
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+        &[
+            1,
+            wire::CAPABILITY_TASK_BOARD_V1,
+            wire::full::CAPABILITY_WEEKLY_RESULTS_V1,
+            wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1,
+        ],
+    )
+    .ok_or("task-board selection")?;
+    let token_before = if matches!(case, LostAckCase::DailyTokenClaim) {
+        let claimable = full_board(owner, &mut admitted, 4, 0, "").await?;
+        assert!(claimable.bounty.daily_reroll_at > 0);
+        assert!(!claimable.bounty.daily_bounty_claimed_for_committed_reset);
+        Some(lost_ack_token_balance(harness).await?)
+    } else {
+        None
+    };
+    if matches!(case, LostAckCase::EliteQuery) {
+        let enabled = full_command(
+            owner,
+            &mut admitted,
+            wire::full::COMMAND_ELITE_BOUNTY,
+            19,
+            1,
+        )
+        .await?;
+        assert!(enabled.bounty.elite, "elite Query starts enabled");
+    }
+    if matches!(case, LostAckCase::EliteToggle) {
+        let disabled = full_command(
+            owner,
+            &mut admitted,
+            wire::full::COMMAND_ELITE_BOUNTY,
+            4,
+            0,
+        )
+        .await?;
+        assert!(!disabled.bounty.elite, "elite Toggle starts disabled");
+    }
+    let command_id = admitted.continuity.next_command_id;
+    let (kind, payload) = case.wire();
+    let frame = oteryn_protocol_oteryn::encode_client_command(
+        admitted.continuity.connection_generation,
+        &oteryn_protocol_oteryn::ClientCommandValue {
+            command_id,
+            command_type: kind,
+            payload: &payload,
+        },
+    )
+    .map_err(debug)?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    crate::gameplay_transport::tcp_tls::write_frame(&mut client, &frame).await?;
+    client.shutdown().await?;
+    let end = TASK_BOARD_LOST_ACK
+        .scope((), serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS))
+        .await;
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err(format!("lost task-board acknowledgement ended with {end:?}").into());
+    };
+    let reference = CommandRef::new(
+        lost.game_session_id,
+        CommandId::new(command_id).map_err(debug)?,
+    );
+    let receipts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_task_board_receipts WHERE cause_kind='command' AND cause_id=encode($1,'hex')::uuid AND cause_ordinal=$2::text::numeric",
+    )
+    .bind(lost.game_session_id.as_bytes().as_slice())
+    .bind(command_id.to_string())
+    .fetch_one(&harness.pool)
+    .await?;
+    assert_eq!(receipts, 1);
+    let ingress = &owner.states.command_ingress;
+    let (pending, original, receipt) = ingress
+        .pending_use_receipt(lost.game_session_id, lost.item_fence)
+        .flatten()
+        .ok_or("one outstanding task-board receipt")?;
+    assert_eq!(pending, reference);
+    assert_eq!(original, payload);
+    assert!(matches!(receipt, UseReceipt::TaskBoard));
+    if matches!(case, LostAckCase::WeeklyExpiry) {
+        use crate::gameplay_transport::connection::{ControlLossResult, GraceExpiryResult};
+        let character = id(41);
+        let route = || sqlx::query_scalar::<_, i64>(
+            "SELECT COALESCE((SELECT value FROM game_character_quest_tracks
+             WHERE character_id=encode($1,'hex')::uuid AND track_key=$2), 0)",
+        ).bind(character.as_slice()).bind("oteryn:quest-progress/m01c-feral-trappers-route")
+            .fetch_one(&harness.pool);
+        assert_eq!(route().await?, 0, "the work after the board commit remains outstanding");
+        assert!(owner.track_restored(
+            lost.game_session_id,
+            lost.runtime_actor.ok_or("board actor")?,
+            &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+            owner.current_quest_fence_durable(lost.game_session_id).await?.ok_or("board fence")?,
+        ));
+        assert_eq!(owner.lose_control_for_cause(lost, Duration::ZERO, None).await, ControlLossResult::Recorded);
+        assert_eq!(Box::pin(owner.expire_session_control_loss(lost)).await, GraceExpiryResult::Released);
+        assert_eq!(route().await?, 1, "expiry must settle the accepted weekly programme");
+        assert!(!ingress.pending_reconciliation(reference));
+        eprintln!("PG_MARKER grace expiry settled weekly route");
+        return Ok(());
+    }
+    let last_sequence = admitted.continuity.server_sequence;
+    owner.root.await_ready().await?;
+    assert_eq!(
+        owner
+            .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
+            .await,
+        crate::gameplay_transport::connection::ControlLossResult::Recorded
+    );
+    let (mut resumed, replay) = super::item_mutation_receipt::resume_replay_command(
+        owner,
+        lost,
+        reference,
+        kind,
+        &payload,
+        last_sequence,
+    )
+    .await?;
+    assert_eq!(resumed.continuity.next_command_id, command_id + 1);
+    assert!(!ingress.pending_reconciliation(reference));
+    case.assert_exact_reply(owner, &mut resumed, &replay).await?;
+    match case {
+        LostAckCase::EliteQuery => {
+            let reply = wire::full::decode_reply(&replay).map_err(debug)?;
+            assert!(reply.bounty.elite, "Query preserves the enabled preference");
+        }
+        LostAckCase::EliteToggle => {
+            let reply = wire::full::decode_reply(&replay).map_err(debug)?;
+            assert!(reply.bounty.elite, "Toggle changes the disabled preference");
+        }
+        LostAckCase::DailyTokenClaim => {
+            assert_eq!(
+                lost_ack_token_balance(harness).await?,
+                token_before.ok_or("daily token baseline")? + 1,
+                "the claim credits exactly one reroll token"
+            );
+        }
+        LostAckCase::Legacy | LostAckCase::Full | LostAckCase::WeeklyResults | LostAckCase::WeeklyExpiry => {}
+    }
+    let receipts_after: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_task_board_receipts WHERE cause_kind='command' AND cause_id=encode($1,'hex')::uuid AND cause_ordinal=$2::text::numeric",
+    )
+    .bind(resumed.game_session_id.as_bytes().as_slice())
+    .bind(command_id.to_string())
+    .fetch_one(&harness.pool)
+    .await?;
+    assert_eq!(receipts_after, 1, "the board command committed exactly once");
+    eprintln!("TASK_BOARD_LOST_ACK_OK case={}", case.name());
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum LostAckCase {
+    Legacy,
+    Full,
+    WeeklyResults,
+    WeeklyExpiry,
+    EliteQuery,
+    EliteToggle,
+    DailyTokenClaim,
+}
+
+impl LostAckCase {
+    fn wire(self) -> (u32, Vec<u8>) {
+        match self {
+            Self::WeeklyExpiry => (wire::COMMAND_TYPE_TASK_BOARD, full_request(5, 0, "")),
+            Self::Legacy => (wire::COMMAND_TYPE_TASK_BOARD, request(0, 0)),
+            Self::Full => (wire::COMMAND_TYPE_TASK_BOARD, full_request(4, 0, "")),
+            Self::WeeklyResults => (
+                wire::full::COMMAND_WEEKLY_RESULTS,
+                full_request(4, 0, ""),
+            ),
+            Self::EliteQuery => (wire::full::COMMAND_ELITE_BOUNTY, full_request(4, 0, "")),
+            Self::EliteToggle => (wire::full::COMMAND_ELITE_BOUNTY, full_request(19, 1, "")),
+            Self::DailyTokenClaim => (
+                wire::full::COMMAND_CLAIM_DAILY_BOUNTY_TOKEN,
+                full_request(wire::full::ACTION_CLAIM_DAILY_BOUNTY_TOKEN, 0, ""),
+            ),
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Legacy => "legacy",
+            Self::Full => "full",
+            Self::WeeklyResults => "weekly-results",
+            Self::WeeklyExpiry => "weekly-expiry",
+            Self::EliteQuery => "elite-query",
+            Self::EliteToggle => "elite-toggle",
+            Self::DailyTokenClaim => "daily-token-claim",
+        }
+    }
+
+    async fn assert_exact_reply(
+        self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        admitted: &mut AdmittedSession,
+        reply: &[u8],
+    ) -> TestResult {
+        match self {
+            Self::WeeklyExpiry => return Err("weekly expiry ends the session".into()),
+            Self::Legacy => {
+                let recovered = wire::decode_task_board_reply(reply).map_err(debug)?;
+                assert_eq!(recovered, board(owner, admitted, 0, 0).await?);
+            }
+            Self::Full => {
+                let recovered = wire::full::decode_reply(reply).map_err(debug)?;
+                assert_eq!(recovered, full_board(owner, admitted, 4, 0, "").await?);
+            }
+            Self::WeeklyResults => {
+                let recovered = wire::full::decode_reply(reply).map_err(debug)?;
+                assert_eq!(
+                    recovered,
+                    full_command(owner, admitted, wire::full::COMMAND_WEEKLY_RESULTS, 4, 0)
+                        .await?
+                );
+            }
+            Self::EliteQuery | Self::EliteToggle => {
+                let recovered = wire::full::decode_reply(reply).map_err(debug)?;
+                assert_eq!(
+                    recovered,
+                    full_command(owner, admitted, wire::full::COMMAND_ELITE_BOUNTY, 4, 0)
+                        .await?
+                );
+            }
+            Self::DailyTokenClaim => {
+                let recovered = wire::full::decode_reply(reply).map_err(debug)?;
+                assert_eq!(recovered, full_board(owner, admitted, 4, 0, "").await?);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn lost_ack_scenario(case: LostAckCase) -> TestResult {
+    scenario_with_bootstrap(
+        None,
+        false,
+        BootstrapCase::Standard,
+        None,
+        false,
+        Some(case),
+    )
+}
+
+async fn lost_ack_token_balance(harness: &Harness) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT balance FROM game_character_bounty_reroll_tokens WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+    )
+    .bind(id(41).as_slice())
+    .bind(id(42).as_slice())
+    .fetch_optional(&harness.pool)
+    .await?
+    .unwrap_or(0))
+}
+
+async fn full_command(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    kind: u32,
+    action: u8,
+    selection: u16,
+) -> TestResult<wire::full::Reply> {
+    let first = admitted.continuity.next_command_id;
+    let (_, replies) = serve_attempt_kind(
+        owner,
+        admitted,
+        first,
+        &[full_request(action, selection, "")],
+        kind,
+    )
+    .await?;
+    assert_eq!(replies.len(), 1);
+    assert_eq!(replies[0].1, CommandStatus::Accepted, "{replies:?}");
+    wire::full::decode_reply(&replies[0].2).map_err(debug)
 }
 
 /// One accepted board command; returns its decoded board.
@@ -213,13 +502,13 @@ fn task_board_elite_real_dispatch_rarity_combat_xp_and_premium_dust() -> TestRes
 }
 
 fn scenario_with_mode(fault: Option<RollbackFault>, elite_case_enabled: bool) -> TestResult {
-    scenario_with_bootstrap(fault, elite_case_enabled, BootstrapCase::Standard, None, false)
+    scenario_with_bootstrap(fault, elite_case_enabled, BootstrapCase::Standard, None, false, None)
 }
 
 #[test]
 fn task_board_control_epoch_initializer_allows_live_query_postgres() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("task-board-control-epoch", || {
-        scenario_with_bootstrap(None, false, BootstrapCase::ControlEpoch, None, false)
+        scenario_with_bootstrap(None, false, BootstrapCase::ControlEpoch, None, false, None)
     })
 }
 
@@ -229,7 +518,7 @@ fn coutfit_task_board_production_cosmetics_purchase_postgres() -> TestResult {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("task-board-production-cosmetics", || {
-        scenario_with_bootstrap(None, false, BootstrapCase::ProductionCosmetics, None, false)
+        scenario_with_bootstrap(None, false, BootstrapCase::ProductionCosmetics, None, false, None)
     })
 }
 
@@ -239,7 +528,7 @@ fn task_board_production_mount_offers_purchase_and_unlock() -> TestResult {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("task-board-mounts", || {
-        scenario_with_bootstrap(None, false, BootstrapCase::ProductionMounts, None, false)
+        scenario_with_bootstrap(None, false, BootstrapCase::ProductionMounts, None, false, None)
     })
 }
 
@@ -247,13 +536,14 @@ fn task_board_production_mount_offers_purchase_and_unlock() -> TestResult {
 enum BoardUpdateCase {
     CanonicalDelivery,
     DailyBounty,
+    ReadFailure(read_failures::Fault),
 }
 
 #[test]
 fn task_board_canonical_delivery_uses_active_catalogue_in_dispatch() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
     super::kill_reward_e2e_fixtures::scenario_thread::run("task-board-canonical-delivery", || {
-        scenario_with_bootstrap(None, false, BootstrapCase::Standard, Some(BoardUpdateCase::CanonicalDelivery), false)
+        scenario_with_bootstrap(None, false, BootstrapCase::Standard, Some(BoardUpdateCase::CanonicalDelivery), false, None)
     })
 }
 
@@ -261,7 +551,7 @@ fn task_board_canonical_delivery_uses_active_catalogue_in_dispatch() -> TestResu
 fn task_board_daily_bounty_claim_is_fenced_replayable_and_once_per_reset_in_dispatch() -> TestResult {
     let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
     super::kill_reward_e2e_fixtures::scenario_thread::run("task-board-daily-bounty", || {
-        scenario_with_bootstrap(None, false, BootstrapCase::Standard, Some(BoardUpdateCase::DailyBounty), false)
+        scenario_with_bootstrap(None, false, BootstrapCase::Standard, Some(BoardUpdateCase::DailyBounty), false, None)
     })
 }
 
@@ -271,7 +561,7 @@ fn task_board_stock_falconer_and_feral_trapper_outfits_debit_and_unlock() -> Tes
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("task-board-stock-outfits", || {
-        scenario_with_bootstrap(None, false, BootstrapCase::Standard, None, true)
+        scenario_with_bootstrap(None, false, BootstrapCase::Standard, None, true, None)
     })
 }
 
@@ -281,7 +571,7 @@ fn task_board_postgres_stock_cosmetic_achievement_awards() -> TestResult {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("task-board-cosmetic-awards", || {
-        scenario_with_bootstrap(None, false, BootstrapCase::StockCosmeticAwards, None, false)
+        scenario_with_bootstrap(None, false, BootstrapCase::StockCosmeticAwards, None, false, None)
     })
 }
 
@@ -301,11 +591,13 @@ fn scenario_with_bootstrap(
     case: BootstrapCase,
     update_case: Option<BoardUpdateCase>,
     stock_outfits: bool,
+    lost_ack: Option<LostAckCase>,
 ) -> TestResult {
     run(async move |admin| {
         let tag = match update_case {
             Some(BoardUpdateCase::CanonicalDelivery) => "task_board_canonical_delivery",
             Some(BoardUpdateCase::DailyBounty) => "task_board_daily_bounty",
+            Some(BoardUpdateCase::ReadFailure(fault)) => fault.tag(),
             None => fault.map_or("task_board_e2e", RollbackFault::tag),
         };
         let harness = Harness::create_with_admission_seed(admin, tag, false, false).await?;
@@ -316,6 +608,11 @@ fn scenario_with_bootstrap(
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
+        let recovery = if lost_ack.is_some() {
+            Some(super::house_transfer_fixtures::RecoverySource::start(&harness).await?)
+        } else {
+            None
+        };
         let world = WorldId::decode(&id(42)).map_err(debug)?;
         let channel = ChannelId::decode(&id(43)).map_err(debug)?;
         let session = GameSessionId::decode(&id(50)).map_err(debug)?;
@@ -484,6 +781,9 @@ fn scenario_with_bootstrap(
             imported_charms: &charms,
             room: &room,
         }.build();
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         owner.active_generation = Some(active);
         owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
         owner.clock_origin = std::time::Instant::now()
@@ -608,6 +908,14 @@ fn scenario_with_bootstrap(
             .bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice())
             .execute(&harness.pool).await?;
 
+        if let Some(case) = lost_ack {
+            task_board_lost_ack(&owner, admitted, &harness, case).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
+
         // Without the selected capability the command is no Task Board command.
         let first = admitted.continuity.next_command_id;
         let values = serve_from(&owner, &mut admitted, first, &[request(0, 0)]).await?;
@@ -656,6 +964,14 @@ fn scenario_with_bootstrap(
                 }
                 BoardUpdateCase::DailyBounty => {
                     daily_bounty_token_dispatch_claims_once_per_reset(&owner, &harness, &mut admitted).await?;
+                }
+                BoardUpdateCase::ReadFailure(fault) => {
+                    let result = read_failures::check(&owner, &harness, &mut admitted, fault).await;
+                    drop(owner);
+                    drop(authority);
+                    drop(seal);
+                    harness.cleanup().await?;
+                    return result;
                 }
             }
             drop(owner);
@@ -1157,9 +1473,11 @@ fn scenario_with_bootstrap(
         println!(
             "<TASK_BOARD> POSTGRES_CASE_COMPLETED: second_start_preserves_progress_and_accrued_rewards"
         );
-        let mint_fault = fault == Some(RollbackFault::TalismanMint);
+        let mint_fault = fault.filter(|fault| {
+            matches!(fault, RollbackFault::TalismanMint | RollbackFault::TalismanTimeout | RollbackFault::TalismanSerialization)
+        });
         item_shop_and_talisman_cases(&owner, &harness, &mut admitted, mint_fault).await?;
-        if mint_fault {
+        if mint_fault.is_some() {
             drop(owner);
             drop(authority);
             drop(seal);
@@ -1365,3 +1683,32 @@ fn death_occurrence(tag: u16) -> [u8; 16] {
     bytes[8] = 0x80;
     bytes
 }
+
+macro_rules! lost_ack_case {
+    ($test:ident, $case:ident) => {
+        #[test]
+        fn $test() -> super::TestResult {
+            if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+                return Ok(());
+            }
+            std::thread::Builder::new()
+                .name(concat!("task-board-lost-ack-", stringify!($case)).into())
+                .stack_size(64 << 20)
+                .spawn(|| {
+                    lost_ack_scenario(LostAckCase::$case).map_err(|error| error.to_string())
+                })?
+                .join()
+                .map_err(|_| "task-board lost-ack scenario panicked")?
+                .map_err(Into::into)
+        }
+    };
+}
+
+lost_ack_case!(task_board_legacy_lost_ack_recovers_exactly_once, Legacy);
+lost_ack_case!(task_board_full_lost_ack_recovers_exactly_once, Full);
+lost_ack_case!(task_board_weekly_results_lost_ack_recovers_exactly_once, WeeklyResults);
+lost_ack_case!(task_board_elite_query_lost_ack_recovers_exactly_once, EliteQuery);
+lost_ack_case!(task_board_elite_toggle_lost_ack_recovers_exactly_once, EliteToggle);
+lost_ack_case!(task_board_daily_token_claim_lost_ack_recovers_exactly_once, DailyTokenClaim);
+
+lost_ack_case!(task_board_weekly_lost_ack_settles_authored_route_on_grace_expiry, WeeklyExpiry);

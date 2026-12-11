@@ -214,3 +214,65 @@ fn raid_arithmetic_and_corruption_fail_closed() -> Result {
     assert_eq!(s.validate(), Err(RaidError::InvalidState));
     Ok(())
 }
+
+#[test]
+fn raid_immediate_claim_window_applies_across_schedule_policies() -> Result {
+    let initial = RaidSchedule::initial(1, 0)?;
+    let world = WorldId::decode(&id(1))?;
+    let key = ProductionKey::new("raid:immediate")?;
+    let now = CHECK_INTERVAL_MS;
+    let mut d = definition(true)?;
+    d.announcements[0].delay_ms = 0;
+    d.waves[0].delay_ms = 0;
+    let random = initial.plan_with_advance_warning(world, &key, &d, check(now))?;
+    let firing = random
+        .after()
+        .latest_firing
+        .as_ref()
+        .ok_or("random firing")?;
+    assert_eq!(firing.fired_at_ms, now + AREA_WARNING_LEAD_MS);
+    assert_eq!(firing.deadline_ms, firing.fired_at_ms + CHECK_INTERVAL_MS);
+
+    d.policy = RaidPolicy::Fixed {
+        selector: CalendarSelector::Weekday(1),
+        offset_after_reset_ms: u32::try_from(now)?,
+    };
+    let fixed = plan(
+        &initial,
+        &d,
+        RaidAction::Check {
+            now_ms: now,
+            eligible: true,
+            calendar: Some(CalendarDay {
+                reset_at_ms: 0,
+                weekday: 1,
+                month_day: 10,
+            }),
+            firing_id: id(2),
+            bundle_digest: [3; 32],
+        },
+    )?;
+    let firing = fixed.latest_firing.ok_or("fixed firing")?;
+    assert_eq!(
+        (firing.fired_at_ms, firing.deadline_ms),
+        (now, now + CHECK_INTERVAL_MS)
+    );
+
+    d.policy = RaidPolicy::SourceScheduled;
+    let resolved = plan(
+        &initial,
+        &d,
+        RaidAction::ResolvedCheck {
+            now_ms: now,
+            selected: true,
+            firing_id: id(2),
+            bundle_digest: [3; 32],
+        },
+    )?;
+    let firing = resolved.latest_firing.ok_or("resolved firing")?;
+    assert_eq!(
+        (firing.fired_at_ms, firing.deadline_ms),
+        (now, now + CHECK_INTERVAL_MS)
+    );
+    Ok(())
+}

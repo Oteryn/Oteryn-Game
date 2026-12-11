@@ -1,0 +1,131 @@
+mod commands;
+pub(super) mod worker;
+
+use super::{Arguments, Failure, OpsConfig, Outcome, connect_root, event, uuid_text, uuid_v7};
+use oteryn_game_server::node::offline_admin::{self, Committed, WorldAction, WorldRequest};
+use oteryn_game_server::node::operator_files::MAX_OPERATOR_FILE_BYTES;
+use oteryn_game_server::node::secure_file::{self, FileClass, FileError};
+use rustix::fd::OwnedFd;
+use std::path::Path;
+
+pub(super) async fn dispatch(config: &OpsConfig, invoking: u32, arguments: Arguments) -> Outcome {
+    let receipt = execute(
+        config,
+        invoking,
+        arguments,
+        secure_file::open_state_directory,
+        async |request| {
+            let path = config
+                .offline_socket
+                .as_deref()
+                .ok_or_else(|| Failure::Input("offline_socket is required".into()))?;
+            worker::request(path, invoking, request).await
+        },
+    )
+    .await?;
+    let json = serde_json::to_string(&receipt)
+        .map_err(|_| Failure::Unavailable("Committed: could not encode the receipt".into()))?;
+    event(&format!("Committed {json}"));
+    Ok(())
+}
+
+async fn execute(
+    config: &OpsConfig,
+    invoking: u32,
+    mut arguments: Arguments,
+    open_state: impl FnOnce(&Path, u32) -> Result<OwnedFd, FileError>,
+    submit: impl AsyncFn(&WorldRequest) -> Result<Committed, Failure>,
+) -> Result<Committed, Failure> {
+    let action = match arguments.words.as_slice() {
+        [_, world, action]
+            if world == "world"
+                && matches!(action.as_str(), "maintenance-set" | "maintenance-clear") =>
+        {
+            WorldAction::Maintenance {
+                enabled: action == "maintenance-set",
+                expected_revision: arguments.take("expected-revision")?,
+            }
+        }
+        [_, action] if action == "status" => WorldAction::Status,
+        _ => commands::parse(&mut arguments)?,
+    };
+    let name = arguments.take("request")?;
+    let deployment = config
+        .offline_deployment
+        .as_ref()
+        .ok_or_else(|| Failure::Input("offline_deployment is required".into()))?;
+    let mut request = WorldRequest {
+        version: super::FILE_VERSION,
+        operation_id: uuid_text(&uuid_v7().map_err(|_| Failure::Unavailable("randomness".into()))?),
+        world_id: arguments.take("world")?,
+        deployment: deployment.clone(),
+        operator: config.database.username.clone(),
+        reason: arguments.take("reason")?,
+        action,
+    };
+    arguments.finish()?;
+    if !request.is_valid() {
+        return Err(Failure::Input("invalid offline world request".into()));
+    }
+    if deployment.starts_with("production:") {
+        return Err(Failure::Rejected(
+            "NotIssued: offline production is disabled".into(),
+        ));
+    }
+    let state = open_state(&config.operator.state_directory, invoking)
+        .map_err(|error| Failure::Input(format!("operator.state_directory: {error:?}")))?;
+    let read = || {
+        secure_file::read_in_owned_by_any(
+            &state,
+            &name,
+            FileClass::Secret,
+            &[invoking],
+            MAX_OPERATOR_FILE_BYTES,
+        )
+    };
+    match read() {
+        Ok(bytes) => request = retained(&state, request, &bytes)?,
+        Err(FileError::Missing) => {
+            let bytes = serde_json::to_vec(&request)
+                .map_err(|_| Failure::Input("encoding offline world request".into()))?;
+            match secure_file::create_exclusive(&state, &name, None, &bytes) {
+                Ok(()) => {}
+                Err(FileError::Exists) => {
+                    let bytes = read().map_err(|error| file_error(&name, error))?;
+                    request = retained(&state, request, &bytes)?;
+                }
+                Err(error) => return Err(file_error(&name, error)),
+            }
+        }
+        Err(error) => return Err(file_error(&name, error)),
+    }
+    submit(&request).await
+}
+
+fn retained(
+    state: &OwnedFd,
+    mut requested: WorldRequest,
+    bytes: &[u8],
+) -> Result<WorldRequest, Failure> {
+    let retained: WorldRequest = serde_json::from_slice(bytes)
+        .map_err(|_| Failure::Input("invalid retained offline request".into()))?;
+    requested.operation_id.clone_from(&retained.operation_id);
+    if requested != retained || !retained.is_valid() {
+        return Err(Failure::Input(
+            "inputs differ from retained offline request".into(),
+        ));
+    }
+    // Another invocation may have opened the file just after publication.
+    // The writer synced its contents before the rename. Sync the directory
+    // before either invocation may issue the request.
+    rustix::fs::fsync(state)
+        .map_err(|_| Failure::Unavailable("syncing retained request directory".into()))?;
+    Ok(retained)
+}
+
+fn file_error(name: &str, error: FileError) -> Failure {
+    Failure::Input(format!("offline request {name}: {error:?}"))
+}
+
+#[cfg(test)]
+mod tests;

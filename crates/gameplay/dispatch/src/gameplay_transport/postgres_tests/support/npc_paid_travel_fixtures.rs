@@ -47,7 +47,7 @@ pub(super) async fn talk(
     Ok(result)
 }
 
-async fn dispatch_talk(
+pub(super) async fn dispatch_talk(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     dependencies: &Dependencies,
     npc: EntityRef,
@@ -93,6 +93,14 @@ pub(super) fn scenario(reward_fixture: bool) -> TestResult {
 }
 
 pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) -> TestResult {
+    scenario_with_client(reward_fixture, foreign_pin, None)
+}
+
+pub(super) fn scenario_with_client(
+    reward_fixture: bool,
+    foreign_pin: bool,
+    client: Option<super::ClientExercise>,
+) -> TestResult {
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(
@@ -331,11 +339,40 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
                 generation: placed.generation,
             }
         };
+        dependencies.initialize(&owner).await;
+        dependencies.bind_current_lease(&owner).await?;
+        if let Some(exercise) = client {
+            let mut admitted = dependencies.admitted;
+            admitted.first_entry = crate::gameplay_transport::connection::FirstEntryOutcome::Positioned;
+            admitted.item_fence = Some(owner.current_quest_fence(session).await
+                .map_err(|_| "travel fence")?.ok_or("travel session")?.item_fence());
+            admitted.continuity.selected_capabilities =
+                crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                    crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                    &[3, 6],
+                ).ok_or("NPC service and visible actors")?;
+            let result = exercise(&h, &owner, admitted).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return result;
+        }
         if reward_fixture {
             owner.refresh_quest_session(session, true).await;
         }
         talk(&owner, &dependencies, npc, 1, "hi").await?;
-        assert!(line(&talk(&owner, &dependencies, npc, 2, "venore").await?).contains("170 gold"));
+        let (destination, expected) = if reward_fixture {
+            ("venore", "Do you seek a passage to Venore for 170 gold?")
+        } else {
+            ("edron", "Do you seek a passage to Edron for 160 gold?")
+        };
+        let quote = talk(&owner, &dependencies, npc, 2, destination).await?;
+        assert_eq!(line(&quote), expected);
+        assert_eq!(
+            quote.conversation.and_then(|reply| reply.open),
+            Some((npc, oteryn_protocol_oteryn::npc_service::NpcConversationState::Confirming))
+        );
         if reward_fixture {
             super::engnpc_paid_confirmation_fixtures::assert_quote_scope(&mut owner, &dependencies, npc)
                 .await?;
@@ -887,17 +924,6 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
             }
         };
         if !reward_fixture {
-            dependencies.initialize(&owner).await;
-            let fence = owner.current_quest_fence(session).await
-                .map_err(|()| "current fence")?.ok_or("live session")?;
-            dependencies.runtime.lock().await.bind_attacker_lease(
-                dependencies.actor,
-                session,
-                crate::foundation::CharacterLease::new(
-                    crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
-                    fence.character_lease_generation,
-                ).map_err(debug)?,
-            ).map_err(debug)?;
             owner.quest_catalogue = Some(Arc::new(
                 oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
                     .map_err(debug)?.catalogue().clone(),
@@ -913,9 +939,16 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
         let mut decline_failures = Vec::new();
         let all_passages = S10T_PASSAGES.iter().chain(POSTMAN_TOUR.iter().filter(|_| !reward_fixture));
         for (index, (captain, destination, fare, tile)) in all_passages.enumerate() {
-            if index == S10T_PASSAGES.len() {
-                owner.premium_coordinator = Some(&free);
-            }
+            let free_sea_route = matches!(
+                (*captain, *destination),
+                ("captain_bluebear" | "captain_fearless" | "captain_greyhound" | "captain_sinbeard", "yalahar")
+                    | ("karith", "ab'dendriel")
+            );
+            owner.premium_coordinator = Some(if free_sea_route || index >= S10T_PASSAGES.len() {
+                &free
+            } else {
+                &coordinator
+            });
             let tour_stage = POSTMAN_TOUR.iter().position(|(npc, dest, ..)| npc == captain && dest == destination)
                 .map(|stage| i64::try_from(stage).map(|stage| stage + 1)).transpose()?;
             if let Some(stage) = tour_stage.filter(|_| foreign_pin) {
@@ -969,10 +1002,8 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
             let track = route.quest_gate.clone().or_else(|| route.yalahar_town_gate.as_ref()
                 .map(|town|format!("oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/searoutes_around_yalahar/{town}")));
             if let Some(track) = track {
-                assert!(
-                    line(&talk(&owner, &dependencies, npc, command_id + 1, destination).await?)
-                        .contains("don't sail there")
-                );
+                let reply = line(&talk(&owner, &dependencies, npc, command_id + 1, destination).await?);
+                assert!(reply.contains("don't sail there"), "{captain}/{destination}: {reply}");
                 let quest = if track.contains("explorer_society") {
                     "oteryn:quest.the_explorer_society_quest"
                 } else if track.contains("the_shattered_isles") {
@@ -1420,7 +1451,7 @@ async fn fees(h: &Harness) -> TestResult<i64> {
     )
 }
 
-async fn seed_bank(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> TestResult {
+pub(super) async fn seed_bank(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> TestResult {
     let hex = |n: u8| id(n).iter().map(|b| format!("{b:02x}")).collect::<String>();
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!("INSERT INTO game_account_bank_operations(operation_occurrence_id,transaction_id,event_id,kind,request_binding,acting_character_id,account_id,world_id,channel_id,runtime_scope_ownership_generation,amount,outcome,occurred_at,envelope_sha256,committed_at,planned_platinum_item_instance_id,planned_gold_item_instance_id,backpack_item_instance_id) VALUES('{occ}'::uuid,'{op}'::uuid,'{event}'::uuid,1,sha256('seed'),'{character}'::uuid,'{account}'::uuid,'{world}'::uuid,'{channel}'::uuid,1,1,0,1,sha256('seed'),0,'{p}'::uuid,'{g}'::uuid,'{backpack}'::uuid); INSERT INTO game_account_bank_entries(entry_id,transaction_id,account_id,world_id,kind,amount,balance_before,balance_after,acting_character_id) VALUES('{entry}'::uuid,'{op}'::uuid,'{account}'::uuid,'{world}'::uuid,1,200,0,200,'{character}'::uuid); INSERT INTO game_account_bank_balances VALUES('{account}'::uuid,'{world}'::uuid,200,'{entry}'::uuid);",occ=hex(80),op=hex(81),event=hex(82),character=hex(41),account=hex(40),world=hex(42),channel=hex(43),p=hex(83),g=hex(84),backpack=hex(70),entry=hex(85)))).execute(&mut **tx).await?;
     Ok(())

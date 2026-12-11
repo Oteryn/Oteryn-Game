@@ -122,7 +122,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod boot_tests {
     #[test]
     fn house_map_cue_frame_uses_current_custody_and_rejects_foreign_session() -> Result<(), String>

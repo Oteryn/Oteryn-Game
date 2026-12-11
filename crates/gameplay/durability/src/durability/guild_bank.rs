@@ -3,7 +3,8 @@
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{assert_item_only_fence, numeric_u64, uuid_text};
 use super::db::{
-    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+    begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
+    lock_admission_relations,
 };
 use super::guild::{GuildDisbandTransaction, GuildError};
 use super::guild_bank_audit::{self as audit, Values};
@@ -61,31 +62,13 @@ impl DurabilityRoot {
                     let result = async {
                         assert_recovery_fence(&mut tx, &recovery).await?;
                         lock_admission_relations(&mut tx).await?;
-                        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('guild-bank:'||encode($1,'hex'),0))")
-                            .bind(request.operation_id.as_slice())
-                            .execute(&mut *tx)
-                            .await?;
+                        lock_occurrence(&mut tx, request.operation_id).await?;
                         let account = lock_actor(&mut tx, &node, &fence).await?;
-                        let mut digest = Sha256::new();
-                        digest.update(b"oteryn:guild-bank-binding:v1");
-                        digest.update(fence.character_id.as_bytes());
-                        digest.update(account);
-                        digest.update(fence.runtime_scope.world_id().as_bytes());
-                        digest.update(fence.game_session_id.as_bytes());
-                        digest.update(request.command.command_id().get().to_be_bytes());
-                        digest.update(encoded);
-                        digest.update(request.wire_digest);
-                        let binding: [u8; 32] = digest.finalize().into();
-                        if let Some(row) = sqlx::query("SELECT request_binding,reply FROM game_guild_bank_operations WHERE operation_id=encode($1,'hex')::uuid")
-                            .bind(request.operation_id.as_slice())
-                            .fetch_optional(&mut *tx)
-                            .await?
+                        let binding = request_binding(&request, &fence, account, &encoded);
+                        if let Some(reply) =
+                            read_receipt(&mut tx, request.operation_id, binding).await?
                         {
-                            if row.try_get::<Vec<u8>, _>("request_binding")? != binding {
-                                return Err(GuildError::ConflictingOccurrence);
-                            }
-                            return wire::decode_guild_bank_reply(&row.try_get::<Vec<u8>, _>("reply")?)
-                                .map_err(|_| invalid());
+                            return Ok(reply);
                         }
                         execute(&mut tx, &fence, &request, account, binding).await
                     }
@@ -102,7 +85,95 @@ impl DurabilityRoot {
             })
             .await?
     }
+
+    pub async fn read_guild_bank_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        request: GuildBankRequest,
+    ) -> Result<Option<GuildBankReply>> {
+        if request.command.game_session_id() != fence.game_session_id {
+            return Err(GuildError::NotCurrent);
+        }
+        let encoded = wire::encode_guild_bank_intent(&request.intent)
+            .map_err(|_| GuildError::InvalidInput)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| GuildError::NotCurrent)?;
+        let node = node.clone();
+        self.issue_ready_semantic_pass()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    lock_occurrence(&mut tx, request.operation_id).await?;
+                    let result = async {
+                        let account = lock_actor(&mut tx, &node, &fence).await?;
+                        let binding = request_binding(&request, &fence, account, &encoded);
+                        read_receipt(&mut tx, request.operation_id, binding).await
+                    }
+                    .await;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(result)
+                })
+            })
+            .await?
+    }
 }
+async fn lock_occurrence(
+    tx: &mut Transaction<'_, Postgres>,
+    operation_id: [u8; 16],
+) -> std::result::Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('guild-bank:'||encode($1,'hex'),0))",
+    )
+    .bind(operation_id.as_slice())
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+fn request_binding(
+    request: &GuildBankRequest,
+    fence: &CurrentCharacterItemFence,
+    account: [u8; 16],
+    encoded: &[u8],
+) -> [u8; 32] {
+    let mut digest = Sha256::new();
+    digest.update(b"oteryn:guild-bank-binding:v1");
+    digest.update(fence.character_id.as_bytes());
+    digest.update(account);
+    digest.update(fence.runtime_scope.world_id().as_bytes());
+    digest.update(fence.game_session_id.as_bytes());
+    digest.update(request.command.command_id().get().to_be_bytes());
+    digest.update(encoded);
+    digest.update(request.wire_digest);
+    digest.finalize().into()
+}
+
+async fn read_receipt(
+    tx: &mut Transaction<'_, Postgres>,
+    operation_id: [u8; 16],
+    binding: [u8; 32],
+) -> Result<Option<GuildBankReply>> {
+    let row = sqlx::query("SELECT request_binding,reply FROM game_guild_bank_operations WHERE operation_id=encode($1,'hex')::uuid")
+        .bind(operation_id.as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    if row.try_get::<Vec<u8>, _>("request_binding")? != binding {
+        return Err(GuildError::ConflictingOccurrence);
+    }
+    wire::decode_guild_bank_reply(&row.try_get::<Vec<u8>, _>("reply")?)
+        .map(Some)
+        .map_err(|_| invalid())
+}
+
 async fn lock_actor(
     tx: &mut Transaction<'_, Postgres>,
     node: &NodeIncarnationProof,
@@ -256,7 +327,13 @@ async fn execute(
             TransferDirection::Withdraw
         };
         let room = if kind == audit::DEPOSIT {
-            rules::GUILD_BALANCE_MAX - guild_before
+            let guild_room: i64 = sqlx::query_scalar(
+                "SELECT greatest(0,game_war_bank_headroom(encode($1,'hex')::uuid))",
+            )
+            .bind(guild.as_slice())
+            .fetch_one(&mut *balances)
+            .await?;
+            nonnegative(guild_room)?
         } else {
             headroom
         };

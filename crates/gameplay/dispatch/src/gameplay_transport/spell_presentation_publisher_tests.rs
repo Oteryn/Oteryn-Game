@@ -428,6 +428,35 @@ fn production_sound_emits_committed_spell_cast() {
 }
 
 #[test]
+fn production_presentation_emits_committed_spell_effect_once() {
+    use oteryn_protocol_oteryn::presentation::{PresentationEventKind, PresentationSource};
+
+    let (mut runtime, caster, _, session) = runtime();
+    let mut owner = SpellPresentationOwner::new(&runtime);
+    commit_fixture(&mut owner, &mut runtime, caster, session, 1);
+    let position = wire_position(runtime.read_actor_position(caster).unwrap().position()).unwrap();
+    let mut publisher = SoundPublisher::default();
+    publisher.capture(&mut owner, &runtime).unwrap();
+    let (revision, events) = publisher
+        .observe(&runtime, caster, session, 0, true)
+        .unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(
+        events[0].kind,
+        PresentationEventKind::MagicEffect {
+            position,
+            effect_id: 18,
+            source: PresentationSource::Own,
+        },
+    );
+    publisher.capture(&mut owner, &runtime).unwrap();
+    assert_eq!(
+        publisher.observe(&runtime, caster, session, revision, true),
+        Some((revision, Vec::new()))
+    );
+}
+
+#[test]
 fn production_sound_normalizes_native_floors_for_the_allocated_wire() {
     let (runtime, caster, _, session) = runtime();
     let mut publisher = SoundPublisher::default();

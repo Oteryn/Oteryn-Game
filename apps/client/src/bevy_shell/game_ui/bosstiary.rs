@@ -20,6 +20,7 @@ struct Action {
 enum Kind {
     Request(Intent),
     Boss(bool),
+    Difficulty,
     Search,
     Rarity(u8),
     Stage(u8),
@@ -49,6 +50,7 @@ struct Snapshot(
         u64,
         oteryn_client_ui::boss_encounter::BossEncounterPanel,
         Tracking,
+        bool,
     )>,
 );
 pub(super) fn install(app: &mut App) {
@@ -84,25 +86,27 @@ fn project(
                 owner.generation(),
                 play.link.boss_encounter_panel(),
                 tracking,
+                play.link.boss_difficulty_panel().selected,
             )
         });
     if snapshot.0 == panel {
         return;
     }
-    let draft = snapshot
-        .0
-        .as_ref()
-        .zip(panel.as_ref())
-        .and_then(|((old, _, _), (new, _, _))| {
-            (old == new)
-                .then(|| drafts.single().ok().map(|field| field.value().to_string()))
-                .flatten()
-        });
+    let draft =
+        snapshot
+            .0
+            .as_ref()
+            .zip(panel.as_ref())
+            .and_then(|((old, _, _, _), (new, _, _, _))| {
+                (old == new)
+                    .then(|| drafts.single().ok().map(|field| field.value().to_string()))
+                    .flatten()
+            });
     snapshot.0 = panel.clone();
     for root in &roots {
         commands.entity(root).despawn();
     }
-    let Some((generation, panel, tracking)) = panel else {
+    let Some((generation, panel, tracking, difficulty_selected)) = panel else {
         return;
     };
     let root = commands
@@ -156,6 +160,10 @@ fn project(
             .get(&panel.fields[0])
             .map_or(panel.fields[0].as_str(), String::as_str);
         text.push_str(&format!("Selected boss: {name}\n"));
+        if let Some(pity) = panel.pity_windows.get(&panel.fields[0]) {
+            text.push_str(&oteryn_client_ui::boss_difficulty_pity::tracker_text(pity));
+            text.push('\n');
+        }
     }
     text.push_str(&slot_text(&panel));
     if !panel.summary.is_empty() {
@@ -221,6 +229,7 @@ fn project(
         ("Raise hazard", Kind::Request(Intent::HazardRaise)),
         ("Previous boss", Kind::Boss(true)),
         ("Next boss", Kind::Boss(false)),
+        (tr!("Boss difficulty"), Kind::Difficulty),
         ("Enter boss room", Kind::Request(Intent::Enter)),
         ("Leave: defeated", Kind::Request(Intent::Defeated)),
         ("Leave: time out", Kind::Request(Intent::Timeout)),
@@ -231,6 +240,9 @@ fn project(
         ("Equip slot", Kind::Request(Intent::SlotEquipSelected)),
         ("Remove slot", Kind::Request(Intent::SlotRemoveSelected)),
     ] {
+        if kind == Kind::Difficulty && !difficulty_selected {
+            continue;
+        }
         let button = commands
             .spawn((
                 oteryn_client_ui_bevy::button(skins.buttons.clone(), 120.),
@@ -405,6 +417,7 @@ fn activate(
     event: On<Activate>,
     controls: Query<&Action>,
     search: Query<&bevy::text::EditableText, With<BossSearch>>,
+    snapshot: Res<Snapshot>,
     owner: NonSend<HostOwner>,
     guard: WindowAccess,
 ) {
@@ -418,6 +431,13 @@ fn activate(
         && let Some(play) = &owner.play
     {
         match action.kind {
+            Kind::Request(intent @ (Intent::CatalogueNext | Intent::CataloguePrevious)) => {
+                if let Some((generation, displayed, _, _)) = &snapshot.0
+                    && *generation == action.generation
+                {
+                    play.link.boss_encounter_page(displayed, intent);
+                }
+            }
             Kind::Request(intent) => play.link.boss_encounter_request(intent),
             Kind::Stage(i) => play.link.boss_visibility_toggle(false, i),
             Kind::Rarity(i) => play.link.boss_visibility_toggle(true, i),
@@ -430,14 +450,8 @@ fn activate(
                     play.link.boss_encounter_request(Intent::Catalogue);
                 }
             }
-            Kind::Boss(previous) => {
-                let panel = play.link.boss_encounter_panel();
-                play.link.boss_encounter_browse(
-                    &panel.browser_search,
-                    panel.browser_category,
-                    previous,
-                )
-            }
+            Kind::Boss(previous) => play.link.bosstiary_select_boss(previous),
+            Kind::Difficulty => play.link.bosstiary_difficulty_open(),
             Kind::Slot => play.link.boss_slot_select_slot(),
             Kind::SlotBoss(previous) => play.link.boss_slot_select_boss(previous),
         }

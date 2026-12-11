@@ -22,6 +22,16 @@ pub const TEMPLE_REMOVAL_HORIZONTAL_RANGE: u32 = 1;
 /// Vertical bound of the source temple rectangle; the current tile must be a PZ.
 pub const TEMPLE_REMOVAL_RADIUS: u32 = 10;
 
+/// Revelation Mastery adds progress in its domain only when its whole slice is funded.
+pub fn revelation_progress(points: u16, capacity: u16, conviction: &str) -> u32 {
+    u32::from(points)
+        + if conviction == "revelation_mastery" && points == capacity {
+            125
+        } else {
+            0
+        }
+}
+
 /// The four domains, in the order `WheelStages` reports them.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
@@ -516,8 +526,14 @@ impl WheelStages {
             return Self::default();
         };
         let mut domains = [0_u32; 4];
-        for (points, rule) in allocation.slots.0.iter().zip(&ruleset.slots) {
-            domains[rule.domain.index()] += u32::from(*points);
+        for ((points, rule), key) in allocation
+            .slots
+            .0
+            .iter()
+            .zip(&ruleset.slots)
+            .zip(&rules.convictions)
+        {
+            domains[rule.domain.index()] += revelation_progress(*points, rule.capacity, key);
         }
         // Only stages above 0 are kept, so an all-zero result equals the default.
         let revelations = WheelDomain::ALL
@@ -692,11 +708,34 @@ mod tests {
     }
 
     #[test]
+    fn mastery_unlocks_only_its_domain_when_the_second_slice_is_full() {
+        let ruleset = ruleset();
+        for (domain, center, mastery) in [
+            (WheelDomain::Green, 15, 9),
+            (WheelDomain::Red, 16, 17),
+            (WheelDomain::Blue, 21, 20),
+            (WheelDomain::Purple, 22, 28),
+        ] {
+            for vocation in ["knight", "paladin", "sorcerer", "druid", "monk"] {
+                let rules = ruleset.vocation(vocation).expect("vocation");
+                for (points, expected) in [(74, 0), (75, 1)] {
+                    let allocation = current(slots(&[(center, 50), (mastery, points)]));
+                    let stages = WheelStages::derive(&ruleset, &allocation, vocation, 175, true);
+                    for other in WheelDomain::ALL {
+                        let stage = stages.revelation_stage(&rules.revelations[other.index()]);
+                        assert_eq!(stage, if other == domain { expected } else { 0 });
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn revelation_stages_follow_the_thresholds() {
         let ruleset = ruleset();
         // Green: the centre 15 (50) then 9 and 14 (75 each), 3 and 8 (100 each), ...
         let green = full(&ruleset, WheelDomain::Green);
-        for (points, stage) in [(249, 0), (250, 1), (500, 2), (999, 2), (1000, 3)] {
+        for (points, stage) in [(249, 0), (250, 1), (500, 2), (874, 2), (875, 3), (1000, 3)] {
             let mut left = points;
             let mut allocation = Vec::new();
             for (slot, capacity) in &green {

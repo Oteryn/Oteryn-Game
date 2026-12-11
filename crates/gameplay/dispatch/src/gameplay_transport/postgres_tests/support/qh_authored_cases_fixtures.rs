@@ -193,6 +193,7 @@ pub(super) async fn exercise(
             "cellar-and-rewards" => city_cellar_and_rewards(owner, admitted, h).await,
             "iriana-start-and-restart" => city_iriana_start_and_restart(owner, admitted, h).await,
             "jimmy-pursuit" => city_jimmy_pursuit(owner, admitted, h).await,
+            "journey" => city_journey(owner, admitted, h).await,
             _ => Err(format!("unknown Top of the City variant {variant}").into()),
         },
         DIG | BARE | WRONG_TOOL | NO_PICK => dig(name, owner, admitted, h).await,
@@ -223,6 +224,15 @@ async fn dig(
     .await?;
     let mut sequence = 2000_u64;
     start_city(owner, admitted, h, npcs, &mut sequence).await?;
+    dig_cellar(name, owner, admitted, h).await
+}
+
+async fn dig_cellar(
+    name: &str,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -476,7 +486,7 @@ async fn start_city(
 }
 
 // A local Say selects its NPC by proximity.
-async fn framed_talk(
+pub(super) async fn framed_talk(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     npc_actor: impl Into<Option<EntityRef>>,
@@ -485,7 +495,7 @@ async fn framed_talk(
     expected_line: Option<&str>,
 ) -> TestResult {
     use crate::foundation::{MessageType, decode_wire_envelope};
-    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use crate::gameplay_transport::connection::ConnectionEnd;
     use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
     use oteryn_protocol_oteryn::chat;
     use oteryn_protocol_oteryn::npc_service::{
@@ -507,7 +517,9 @@ async fn framed_talk(
     // A fresh join snapshot ends the conversation, so the greeting and the words share one connection.
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
-        let ended = serve_admitted(&mut server, before, owner, IDLE_LIVENESS).await;
+        let ended =
+            super::quest_world_callbacks_fixtures::boxed_quest_connection(&mut server, before, owner)
+                .await;
         drop(server);
         ended
     };
@@ -518,7 +530,20 @@ async fn framed_talk(
             != MessageType::SnapshotCommit
         {}
         let first = before.continuity.next_command_id;
-        let greeting = (npc_actor.is_some() && matches!(text, "quest" | "iriana")).then_some("hi");
+        let greeting = (npc_actor.is_some()
+            && matches!(
+                text,
+                "quest"
+                    | "iriana"
+                    | "lantern"
+                    | "report"
+                    | "survey"
+                    | "quarry survey"
+                    | "quarry report"
+                    | "windward survey"
+                    | "windward report"
+            ))
+        .then_some("hi");
         for (offset, words) in greeting.into_iter().chain([text]).enumerate() {
             let command_id = first + u64::try_from(offset)?;
             let (command_type, payload) = if let Some(npc_actor) = npc_actor {
@@ -563,7 +588,14 @@ async fn framed_talk(
             while !acknowledged || (!is_subject || expected.is_some()) && !found_line {
                 let frame = read_frame(&mut client).await?;
                 let envelope = decode_wire_envelope(&frame).map_err(debug)?;
-                if envelope.message_type() == MessageType::CommandResult {
+                if envelope.message_type() == MessageType::LivenessProbe {
+                    super::qengine_rewards_fixtures::acknowledge_probe(
+                        &mut client,
+                        before.continuity.connection_generation,
+                        envelope.payload(),
+                    )
+                    .await?;
+                } else if envelope.message_type() == MessageType::CommandResult {
                     let result = decode_command_result(envelope.payload()).map_err(debug)?;
                     assert_eq!(result.command_id, command_id);
                     assert_eq!(result.status, status, "{words}");
@@ -594,15 +626,25 @@ async fn framed_talk(
                     {
                         let dialogue = decode_npc_conversation(delta.payload).map_err(debug)?;
                         found_line |= match expected {
-                            Some(line) => dialogue.lines.iter().any(|actual| actual == line),
+                            Some(line) => {
+                                let matches = dialogue.lines.iter().any(|actual| actual == line);
+                                if disposition == NpcIntentDisposition::Rejected {
+                                    assert!(
+                                        matches,
+                                        "NPC_TALK {text:?} returned {:?}, expected {line:?}",
+                                        dialogue.lines
+                                    );
+                                }
+                                matches
+                            }
                             None => dialogue.open.is_some_and(|(actor, _)| actor == npc_actor),
                         };
                     }
                 }
             }
             if npc_actor.is_none() && found_line {
-                assert!(owner.states.npc_conversations.recovered_quest_lines(before.game_session_id)
-                    .is_none_or(|(original, _)| original != command_id),
+                assert!(owner.states.npc_conversations.recovered_reply_lines(before.game_session_id)
+                    .is_none_or(|(original, _, _)| original != command_id),
                     "local greeting must not replay as NPC dialogue");
             }
         }
@@ -869,6 +911,52 @@ async fn city_cellar_and_rewards(
         owner, admitted, h, &[(CITY_STAGE, 2), (PURSUIT, PURSUIT_COMPLETE), (ASSASSINS, 3)],
     ).await?;
     relocate_city(owner, admitted, CELLAR).await?;
+    finish_city(owner, admitted, h, [iriana, jimmy]).await
+}
+
+async fn city_journey(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    prepare_city(owner, admitted).await?;
+    super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
+    let [iriana, jimmy] = install_city_npcs(owner, admitted, &city_npc_table()?).await?;
+    assert_eq!(completion_receipts(h).await?, 0);
+    assert_eq!(track(h, CITY_STAGE).await?, -1);
+    framed_talk(
+        owner,
+        admitted,
+        iriana,
+        "quest",
+        NpcIntentDisposition::Ok,
+        None,
+    )
+    .await?;
+    assert_eq!(track(h, CITY_STAGE).await?, 1);
+
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(300);
+    city_route::roof_to_door(owner, admitted, deadline).await?;
+    assert_eq!(track(h, PURSUIT).await?, PURSUIT_COMPLETE);
+    assert_eq!(
+        city_route::use_jimmy_door(owner, admitted, deadline).await?,
+        UseDisposition::Committed
+    );
+    city_route::enter_jimmy(owner, admitted, deadline).await?;
+    jimmy_ambush(owner, admitted, h, jimmy, Some("hello Jimmy")).await?;
+
+    relocate_city(owner, admitted, BEFORE_DIG).await?;
+    dig_cellar(DIG, owner, admitted, h).await?;
+    city_route::rope_out_of_tunnel(owner, admitted, deadline).await?;
+    finish_city(owner, admitted, h, [iriana, jimmy]).await
+}
+
+async fn finish_city(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    [iriana, jimmy]: [EntityRef; 2],
+) -> TestResult {
     let command = admitted.continuity.next_command_id;
     assert_eq!(
         use_target(

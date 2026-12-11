@@ -11,11 +11,12 @@ import shutil
 import stat
 import sys
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 import zipfile
 
 
-ROLES = {"all", "bins", "lib", *(f"{kind}-{n}" for kind in ("lib", "dispatch") for n in range(1, 4))}
+ROLES = {"all", "bins", "lib", *(f"lib-{n}" for n in range(1, 8)), *(f"dispatch-{n}" for n in range(1, 7))}
 FIELDS = {"head", "base_sha", "role", "shard", "slug", "run_id", "run_attempt", "image", "platform",
           "build_image", "build_platform", "pending_packages", "exit_code", "completed"}
 MAX_RESULT = 64 << 10
@@ -141,7 +142,35 @@ def unpack_report(bundle, directory, role, slug):
                 shutil.copyfileobj(source, target, 1 << 20)
 
 
-def download_reports(reports, env, *, api=None):
+STEP_SETTLE_TIMEOUT = 300
+STEP_SETTLE_INTERVAL = 5
+
+
+def role_jobs(jobs, role, shard):
+    suffix = f"Unit-test archive ({role}, {shard})"
+    return [job for job in jobs if job.get("name") == suffix
+            or job.get("name", "").endswith(" / " + suffix)]
+
+
+def unsettled_steps(jobs):
+    """True while GitHub still reports a completed job without final timestamps."""
+    return any(job.get("status") == "completed"
+               and (job.get("completed_at") is None or not isinstance(job.get("steps"), list)
+                    or any(not isinstance(step, dict) or step.get("status") != "completed"
+                           or step.get("completed_at") is None for step in job["steps"]))
+               for job in jobs)
+
+
+def job_identities(jobs):
+    identities = {}
+    for job in jobs:
+        if job.get("id") in identities:
+            raise ValueError("duplicate archive-shard job id while awaiting step evidence")
+        identities[job.get("id")] = (job.get("run_attempt"), job.get("name"))
+    return identities
+
+
+def download_reports(reports, env, *, api=None, clock=time.monotonic, sleep=time.sleep):
     expected, roles, _, _, _ = plan(env)
     no_symlinks(reports)
     if reports.exists() and (not reports.is_dir() or any(reports.iterdir())):
@@ -156,12 +185,33 @@ def download_reports(reports, env, *, api=None):
     shared.validate_run(run, {"source": {"repository": repository, "head": expected["head"]}})
     if run["id"] != int(expected["run_id"]) or run["run_attempt"] != int(expected["run_attempt"]):
         raise ValueError("result workflow run or current attempt mismatch")
+    # GitHub can finalize step records after the job itself completes; wait a
+    # bounded time for them, then apply the unchanged strict evidence check.
+    # A job seen once must stay with the same attempt and name, or the wait
+    # fails closed; newly visible jobs go on to the strict check. A read that
+    # finishes after the deadline is discarded.
+    deadline = clock() + STEP_SETTLE_TIMEOUT
     jobs = api_pages(api, base + "/jobs?filter=all", "jobs")
+    seen = job_identities(job for role in roles for job in role_jobs(jobs, role, expected["shard"]))
+    while unsettled_steps(job for role in roles for job in role_jobs(jobs, role, expected["shard"])):
+        remaining = deadline - clock()
+        if remaining <= 0:
+            break
+        sleep(min(STEP_SETTLE_INTERVAL, remaining))
+        if clock() >= deadline:
+            break
+        refreshed = api_pages(api, base + "/jobs?filter=all", "jobs")
+        if clock() > deadline:
+            break
+        current = [job for role in roles for job in role_jobs(refreshed, role, expected["shard"])]
+        identities = job_identities(current)
+        if any(identities.get(job_id) != identity for job_id, identity in seen.items()):
+            raise ValueError("archive-shard job inventory changed while awaiting step evidence")
+        seen.update(identities)
+        jobs = refreshed
     selected = {}
     for role in roles:
-        suffix = f"Unit-test archive ({role}, {expected['shard']})"
-        matches = [job for job in jobs if job.get("name") == suffix
-                   or job.get("name", "").endswith(" / " + suffix)]
+        matches = role_jobs(jobs, role, expected["shard"])
         job = shared.select_actual_execution(matches, run_id=run["id"],
                                              head_sha=expected["head"], max_attempt=run["run_attempt"])
         if job is None:

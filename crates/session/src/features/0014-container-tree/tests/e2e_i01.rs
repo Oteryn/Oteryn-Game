@@ -110,3 +110,31 @@ fn e2e_i01_replays_container_capacity_and_stack_quantities()
     assert_eq!(state, retained);
     Ok(())
 }
+
+#[test]
+fn container_tree_seek_rejects_metadata_for_a_different_requested_page() -> Result<(), SessionError>
+{
+    let seek = ContainerSeek {
+        view_id: 4,
+        offset: 12,
+        page_size: 12,
+    };
+    let page = ContainerPage {
+        offset: seek.offset,
+        total: 13,
+        page_size: seek.page_size,
+    };
+    let mut result = GatedCommandResult {
+        command_id: 1,
+        status: CommandStatus::Accepted,
+        server_sequence: 20,
+        payload: page.encode().to_vec(),
+    };
+    assert_eq!(decode_container_seek_result(seek, &result)?, Some(page));
+    result.payload = ContainerPage { offset: 0, ..page }.encode().to_vec();
+    assert!(decode_container_seek_result(seek, &result).is_err());
+    result.status = CommandStatus::Rejected;
+    result.payload.clear();
+    assert_eq!(decode_container_seek_result(seek, &result)?, None);
+    Ok(())
+}

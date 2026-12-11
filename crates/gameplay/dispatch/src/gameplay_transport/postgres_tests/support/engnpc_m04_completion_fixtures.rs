@@ -98,7 +98,7 @@ async fn invoke(
     source: &NpcRuleCatalog,
 ) -> Result<NpcProgramCommit, CharacterProgressionError> {
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or(CharacterProgressionError::AuthorityRejected)?;
     let _slot = owner.revision_sequencer.acquire(fence.character_id).await;

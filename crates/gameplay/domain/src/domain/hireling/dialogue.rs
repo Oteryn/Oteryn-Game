@@ -10,6 +10,7 @@ pub enum Topic {
     Services,
     Bank,
     Food,
+    SurpriseFoodConfirmation,
     SpecificFood,
     SkillFood,
     Goods,
@@ -134,7 +135,10 @@ impl Dialogue {
                     Action::Reply("Alright then, I will be here.")
                 }
             }
-            Topic::Food | Topic::SpecificFood | Topic::SkillFood => {
+            Topic::Food
+            | Topic::SurpriseFoodConfirmation
+            | Topic::SpecificFood
+            | Topic::SkillFood => {
                 if !Skill::Cook.owned(skills) {
                     return Action::Reply(MISSING_SKILL);
                 }
@@ -147,25 +151,29 @@ impl Dialogue {
 
     fn food(&mut self, text: &str, roll: u8) -> Action {
         let plan = match self.topic {
+            Topic::Food | Topic::SurpriseFoodConfirmation if text == "no" => {
+                self.topic = Topic::Services;
+                return Action::Services;
+            }
             Topic::Food => match text {
                 "specific" => {
                     self.topic = Topic::SpecificFood;
                     return Action::Reply(FOOD_CHOICES);
                 }
-                "surprise" => match food::surprise(roll) {
-                    Some(Some(plan)) => Some(plan),
-                    Some(None) => {
-                        self.topic = Topic::SkillFood;
-                        return Action::Reply(SKILL_CHOICES);
-                    }
-                    None => None,
-                },
-                "yes" => food::ordinary(roll),
-                "no" => {
-                    self.topic = Topic::Services;
-                    return Action::Services;
+                "surprise" => {
+                    self.topic = Topic::SurpriseFoodConfirmation;
+                    return Action::Reply("Shall I prepare a surprise meal? Say yes or no.");
                 }
+                "yes" => food::ordinary(roll),
                 _ => None,
+            },
+            Topic::SurpriseFoodConfirmation if text == "yes" => match food::surprise(roll) {
+                Some(Some(plan)) => Some(plan),
+                Some(None) => {
+                    self.topic = Topic::SkillFood;
+                    return Action::Reply(SKILL_CHOICES);
+                }
+                None => None,
             },
             Topic::SpecificFood => food::specific(text),
             Topic::SkillFood => food::skill_dish(text),
@@ -244,7 +252,8 @@ mod tests {
         );
         assert_eq!(topic.step("carrot pie", 2, true, 0), Action::Services);
         topic.step("food", 2, true, 0);
-        topic.step("surprise", 2, true, 5);
+        topic.step("surprise", 2, true, 0);
+        topic.step("yes", 2, true, 5);
         assert_eq!(topic.topic, Topic::SkillFood);
         assert_eq!(
             topic.step("magic", 2, true, 0),

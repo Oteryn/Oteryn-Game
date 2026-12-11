@@ -1,0 +1,32 @@
+{
+  "request_id": "019a5620-0000-7000-8000-000000000001",
+  "admin_operation_id": "019a5620-0000-7000-8000-000000000002",
+  "status": "succeeded",
+  "error": null,
+  "result": null,
+  "dry_run_preview": {
+    "digest": "8S1hkoDAa9q0mrStKkx7zzQ3Y2YJfU8s_rIsFy-xpMY",
+    "effects": [
+      {
+        "aggregate": "character_placement",
+        "id": "019a5620-0000-7000-8000-000000000005",
+        "before_revision": "12:47",
+        "after_revision": "12:48"
+      },
+      {
+        "aggregate": "character_rescue_destination",
+        "id": "thais_temple",
+        "before_revision": "3",
+        "after_revision": null
+      }
+    ]
+  },
+  "game_ledger_id": "019a5620-0000-7000-8000-000000000009",
+  "audit_event_ids": [],
+  "effective_revision": null,
+  "progress": null,
+  "completed_at": "2026-11-28T12:00:02Z",
+  "agent_id": "gpo-5-agent-fixture",
+  "agent_build": "gpo-5-v1",
+  "signature": "EN-TefBU9FQKalZZn09uPxgw2xK0pfM9qujwOCrwiO_s8OHOc0dRYnF-qkPYCvg6Cq3JevlSR9-pfTMlQJwlCA"
+}

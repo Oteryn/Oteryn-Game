@@ -145,7 +145,12 @@ pub(super) async fn exercise(
             StepDisposition::Moved
         );
         assert_eq!(sewers(owner, position)?, 1);
-        let (reply, payload) = use_sewer(owner, admitted, step_id + 1, position).await?;
+        let drop_down = use_sewer(owner, admitted, step_id + 1, position);
+        let (reply, payload) = if name.ends_with("-busy") {
+            super::vertical_move_fixtures::queue_movement_policy(owner, drop_down).await?
+        } else {
+            drop_down.await?
+        };
         let expected = if name.ends_with("blocked") {
             oteryn_protocol_oteryn::world_object::UseDisposition::NotPossible
         } else {

@@ -1,0 +1,17 @@
+{
+  "id": 752,
+  "name": "HOUSE_GUILD_ACL_SNAPSHOT_V1",
+  "constant": "house::CAPABILITY_HOUSE_GUILD_ACL_SNAPSHOT_V1",
+  "requires": [
+    515
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

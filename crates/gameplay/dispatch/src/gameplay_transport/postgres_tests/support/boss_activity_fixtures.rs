@@ -29,6 +29,95 @@ use oteryn_protocol_oteryn::{
     encode_client_command_for_session,
 };
 
+pub(super) async fn wait_for_blocked_query(
+    pool: &sqlx::PgPool,
+    blocker: i32,
+) -> Result<(), sqlx::Error> {
+    loop {
+        let blocked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                           AND $1=ANY(pg_blocking_pids(pid)))",
+        )
+        .bind(blocker)
+        .fetch_one(pool)
+        .await?;
+        if blocked {
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    }
+}
+
+pub(super) struct SqlContention {
+    stage: &'static str,
+    barrier: crate::gameplay_transport::logout::RetryBarrier,
+}
+
+impl SqlContention {
+    pub(super) fn new(stage: &'static str) -> Self {
+        Self { stage, barrier: Default::default() }
+    }
+
+    pub(super) async fn observe<F: std::future::Future>(&self, operation: F) -> F::Output {
+        crate::gameplay_transport::logout::DURABILITY_RETRY_BARRIER
+            .scope((self.stage, std::cell::Cell::new(Some(self.barrier.clone()))), operation)
+            .await
+    }
+
+    pub(super) async fn wait(&self, pool: &sqlx::PgPool, blocker: i32) -> Result<(), sqlx::Error> {
+        tokio::select! {
+            result = wait_for_blocked_query(pool, blocker) => result,
+            () = self.barrier.0.notified() => Ok(()),
+        }
+    }
+
+    pub(super) async fn retry(&self) {
+        self.barrier.0.notified().await;
+    }
+
+    pub(super) fn resume(&self) {
+        self.barrier.1.notify_one();
+    }
+}
+
+pub(super) async fn seed_contention_move(h: &Harness) -> TestResult {
+    super::item_look_fixtures::seed_main_backpack(
+        h,
+        &[("oteryn:item.tibia.i2854", 1), ("oteryn:item.tibia.i3031", 1)],
+    )
+    .await
+}
+
+pub(super) async fn move_contention_item(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> TestResult {
+    use crate::gameplay_transport::{
+        connection::UseCommand,
+        item_move::{LoopMove, LoopMoveResult, LoopTarget},
+        item_view::ItemKey,
+        loop_move::move_loop_item,
+    };
+    let command = UseCommand {
+        game_session_id: fence.game_session_id,
+        command_id: 90,
+        item_fence: Some(fence),
+    };
+    let request = LoopMove {
+        item: ItemKey::Instance(fixture::id(72)),
+        count: None,
+        target: LoopTarget::Container(ItemKey::Instance(fixture::id(71))),
+        slot: None,
+    };
+    let result = tokio::time::timeout(
+        std::time::Duration::from_millis(750),
+        move_loop_item(owner, actor, command, request),
+    ).await?;
+    assert_eq!(result, LoopMoveResult::Committed, "item move during the boss SQL wait");
+    Ok(())
+}
+
 pub(super) async fn issue_content_and_reset(
     h: &Harness,
     pin: &oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin,

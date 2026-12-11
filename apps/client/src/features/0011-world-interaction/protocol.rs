@@ -1,3 +1,4 @@
+use crate::play::feature_0152_item_forge::protocol::world_open::{self, UseOutcome};
 use crate::play::{Outbox, Stepper, mailbox::lock};
 use oteryn_client_runtime::world_interaction::{Command, Response};
 impl Outbox {
@@ -26,9 +27,20 @@ impl Outbox {
         ) {
             self.target_walk_replaced();
         }
+        if let UseOutcome::Handled = world_open::try_open(self, session, command).await? {
+            return Ok(());
+        }
         // Selections stay native (map tiles); only creature checks and the position target
         // are taken to the wire frame, inside the runtime send.
-        let raw_wire = lock(&self.0).wire_frame() == crate::play::wire_frame::WireFrame::Raw;
+        let raw_wire = {
+            let mut mailbox = lock(&self.0);
+            if mailbox.logout_pending() {
+                mailbox.world_context.pending = false;
+                mailbox.use_with_pending = false;
+                return Ok(());
+            }
+            mailbox.wire_frame() == crate::play::wire_frame::WireFrame::Raw
+        };
         let result = session.world_context_response(command, raw_wire).await;
         let mut mailbox = lock(&self.0);
         mailbox.world_context.pending = false;
@@ -36,6 +48,13 @@ impl Outbox {
         // The ordinary use owns the result; refresh advisory multiaction data afterwards.
         mailbox.bar_actions.item_cooldowns.clear();
         match result {
+            Ok(Response::FishingRefusal(reason)) => {
+                mailbox.world_context.set_feedback(
+                    oteryn_client_ui::localization::tr(reason.reference_message()).into(),
+                    std::time::Instant::now(),
+                );
+                Ok(())
+            }
             Ok(Response::Feedback(text)) => {
                 #[cfg(bevy_shell)]
                 crate::play::feature_local_text_messages::view::record_look(
@@ -46,6 +65,36 @@ impl Outbox {
                 mailbox
                     .world_context
                     .set_feedback(text, std::time::Instant::now());
+                Ok(())
+            }
+            Ok(Response::PotionUtterance(utterance)) => {
+                oteryn_client_ui::potion_utterance::apply_utterance(
+                    &mut mailbox.world_context,
+                    utterance,
+                    std::time::Instant::now(),
+                );
+                #[cfg(bevy_shell)]
+                if mailbox.wire.own_native().is_some() {
+                    // Leave the line for map speech and hide it from ordinary use feedback.
+                    mailbox.world_context.feedback_at = None;
+                } else {
+                    publish_use_feedback(&mut mailbox);
+                }
+                Ok(())
+            }
+            Ok(Response::MultiOfflineTraining) => {
+                #[cfg(any(bevy_shell, test))]
+                if !mailbox.world_input_blocked() {
+                    mailbox.multi_training_offered = true;
+                }
+                Ok(())
+            }
+            Ok(Response::RewardGranted(_)) => {
+                mailbox
+                    .world_context
+                    .set_feedback("You found a reward.".into(), std::time::Instant::now());
+                #[cfg(bevy_shell)]
+                publish_use_feedback(&mut mailbox);
                 Ok(())
             }
             Ok(Response::Imbuement(response)) => {
@@ -66,6 +115,7 @@ impl Outbox {
                 }
                 Ok(())
             }
+            Err(error @ oteryn_session::SessionError::LogoutInterrupted { .. }) => Err(error),
             Err(error) => {
                 mailbox
                     .world_context
@@ -73,6 +123,31 @@ impl Outbox {
                 Err(error)
             }
         }
+    }
+}
+
+#[cfg(bevy_shell)]
+impl crate::play::PlayLink {
+    pub(crate) fn take_potion_utterance(&self) -> Option<(oteryn_session::ActorPosition, String)> {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.world_context.feedback_at.is_some() {
+            return None;
+        }
+        let text = mailbox.world_context.feedback.take()?;
+        if mailbox.world_input_blocked() {
+            return None;
+        }
+        let position = mailbox.wire.own_native()?;
+        Some((position, text))
+    }
+}
+
+#[cfg(bevy_shell)]
+fn publish_use_feedback(mailbox: &mut crate::play::mailbox::Mailbox) {
+    use crate::play::feature_local_text_messages::view::NoticeKind;
+    mailbox.world_context.feedback_at = None;
+    if let Some(text) = mailbox.world_context.feedback.take() {
+        mailbox.window_notice(NoticeKind::System, text);
     }
 }
 
@@ -131,6 +206,42 @@ macro_rules! dispatch {
 }
 pub(in crate::play) use dispatch;
 
+#[cfg(test)]
+mod audit_recovery_tests {
+    #[tokio::test]
+    async fn coin_converter_recovery_keeps_each_committed_variant_and_authoritative_charges()
+    -> Result<(), Box<dyn std::error::Error>> {
+        // audit row L05-013
+        use crate::combat_input::{CombatCommand, CombatReport};
+        use crate::play::{Stepper, play_channel};
+        use oteryn_client_runtime::world_interaction::{Action, Command, Response, Target};
+        use oteryn_session::{ItemEntry, LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome};
+        use std::{num::{NonZeroU32, NonZeroU64}, time::Duration};
+        struct Peer(&'static str);
+        impl Stepper for Peer {
+            async fn world_context_response(&mut self, _: &Command, _: bool) -> Result<Response, SessionError> { Ok(Response::Feedback(format!("Use: {} completed", self.0))) }
+            async fn step(&mut self, _: StepDirection) -> Result<StepOutcome, SessionError> { Err(SessionError::SessionUnusable) }
+            async fn serve(&mut self, _: Duration) -> Result<(), SessionError> { Ok(()) }
+            fn drain(&mut self) -> Vec<SessionEvent> { vec![] }
+            async fn combat(&mut self, _: CombatCommand) -> Result<CombatReport, SessionError> { Err(SessionError::SessionUnusable) }
+            async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> { Ok(None) }
+        }
+        for (index, variant) in ["charged-small", "charged-large", "timed-small", "timed-large"].into_iter().enumerate() {
+            let (link, _, outbox) = play_channel();
+            outbox.world_context_initialize(true, false);
+            let handle = NonZeroU64::new(u64::try_from(index + 1)?) .ok_or("handle")?;
+            let mut peer = Peer(variant);
+            outbox.world_context_run(&mut peer, &Command { target: Target::Item(handle), action: Action::Use, selection: None }).await?;
+            let remaining = ItemEntry { handle, item_definition_ref: NonZeroU32::new(100 + u32::try_from(index)?).ok_or("definition")?, appearance_id: 1, count: NonZeroU32::new(9).ok_or("charge")?, sub_type: u32::try_from(index)? };
+            outbox.inventory_initialize(Some(oteryn_session::CharacterInventory { entries: vec![remaining], ..Default::default() }), true);
+            let panel = link.inventory_panel();
+            assert_eq!(panel.inventory.ok_or("snapshot")?.entries, vec![remaining]);
+            assert!(link.world_context_feedback().as_deref().is_some_and(|text| text.contains(variant)));
+        }
+        Ok(())
+    }
+}
+
 #[cfg(all(test, bevy_shell))]
 impl Outbox {
     pub(crate) fn bevy_world_look_selected(&self) {
@@ -141,3 +252,70 @@ impl Outbox {
 #[cfg(test)]
 #[path = "tests/shrine_handoff_tests.rs"]
 mod shrine_handoff_tests;
+
+#[cfg(test)]
+#[path = "../0148-wheel-allocation/tests/client_gap_receipts.rs"]
+pub(crate) mod use_receipts;
+
+#[cfg(all(test, bevy_shell))]
+impl Outbox {
+    pub(crate) async fn bevy_potion_receipt(
+        &self,
+        position: oteryn_session::ActorPosition,
+    ) -> Result<(), oteryn_session::SessionError> {
+        use crate::combat_input::{CombatCommand, CombatReport};
+        use oteryn_client_runtime::world_interaction::{
+            Action, Target, world_object::PotionUtterance,
+        };
+        use oteryn_session::{
+            LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome,
+        };
+
+        struct PotionPeer;
+
+        impl Stepper for PotionPeer {
+            async fn world_context_response(
+                &mut self,
+                _: &Command,
+                _: bool,
+            ) -> Result<Response, SessionError> {
+                Ok(Response::PotionUtterance(PotionUtterance::Restore))
+            }
+
+            async fn step(&mut self, _: StepDirection) -> Result<StepOutcome, SessionError> {
+                Err(SessionError::SessionUnusable)
+            }
+
+            async fn serve(&mut self, _: std::time::Duration) -> Result<(), SessionError> {
+                Ok(())
+            }
+
+            fn drain(&mut self) -> Vec<SessionEvent> {
+                vec![]
+            }
+
+            async fn combat(&mut self, _: CombatCommand) -> Result<CombatReport, SessionError> {
+                Err(SessionError::SessionUnusable)
+            }
+
+            async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
+                Ok(None)
+            }
+        }
+
+        lock(&self.0).wire.observe_wire(position);
+        self.world_context_run(
+            &mut PotionPeer,
+            &Command {
+                action: Action::Use,
+                target: Target::Item(std::num::NonZeroU64::MIN),
+                selection: None,
+            },
+        )
+        .await
+    }
+}
+
+#[cfg(test)]
+#[path = "tests/fishing_refusals.rs"]
+mod fishing_refusals;

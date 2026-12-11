@@ -1,6 +1,6 @@
 //! W19: fenced, receipt-keyed consume/transform and donor-table event rewards.
 use super::character_authority::ReconciledCharacterAuthority;
-use super::character_equipment::assert_current_equipment_in_transaction;
+use super::character_equipment::{assert_current_equipment_in_transaction, observe_equipment_replay};
 use super::db::begin_type2_transaction;
 use super::item_loop_move::{ItemLoopContent, carried_weight};
 use super::item_mint::TypedDefinitionRef;
@@ -30,7 +30,8 @@ pub use ground::{GroundActionContext, GroundActionSource};
 #[path = "consume_transform_house.rs"]
 mod house;
 pub(super) use house::house_action_current_in_transaction;
-pub use house::{HouseActionContext, HouseDecorationBaseItem};
+pub(super) use house::native_rotation_key;
+pub use house::{HouseActionContext, HouseDecorationBaseItem, HouseReceiptContext};
 
 pub const CRYSTAL_PACKAGE: &str = "oteryn:item.tibia.i15802";
 const UNPACK_CRYSTAL: &str = "oteryn:bigfoot.unpack-crystal";
@@ -139,6 +140,57 @@ struct ActionGroundFences<'a> {
 }
 
 impl DurabilityRoot {
+    /// Read an immutable consume-transform result by its original command and intent.
+    pub async fn read_consume_transform_receipt(
+        &self,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        intent: Vec<u8>,
+    ) -> Result<Option<ConsumeTransformResult>, DurabilityError> {
+        if command.game_session_id() != fence.game_session_id {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let record = recovery
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_type2_transaction(holder, deadline).await?;
+                    super::character_authority::assert_recovery_fence(&mut tx, &record).await?;
+                    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:consume-transform:' || encode($1,'hex') || ':' || $2,0))")
+                        .bind(command.game_session_id().as_bytes().as_slice())
+                        .bind(command.command_id().get().to_string())
+                        .execute(&mut **tx).await?;
+                    let previous: Option<(Vec<u8>, Vec<u8>, Value, String)> = sqlx::query_as(
+                        "SELECT intent,uuid_send(character_id),effects,recipe FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+                    )
+                    .bind(command.game_session_id().as_bytes().as_slice())
+                    .bind(command.command_id().get().to_string())
+                    .fetch_optional(&mut **tx)
+                    .await?;
+                    let result = match previous {
+                        Some((stored, character, effects, recipe))
+                            if stored == intent && character == fence.character_id.as_bytes() =>
+                        {
+                            Some(ConsumeTransformResult {
+                                disposition: UseDisposition::Committed,
+                                fresh: false,
+                                effects,
+                                recipe: Some(recipe),
+                            })
+                        }
+                        Some(_) => return Err(DurabilityError::InvalidStoredState),
+                        None => None,
+                    };
+                    tx.commit(deadline).await?;
+                    Ok(result)
+                })
+            })
+            .await
+    }
+
     pub async fn unpack_crystal<C: ItemLoopContent>(
         &self,
         fences: ConsumeTransformFences<'_, '_, '_>,
@@ -342,17 +394,18 @@ impl DurabilityRoot {
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:consume-transform:' || encode($1,'hex') || ':' || $2,0))")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
                 .execute(&mut **tx).await?;
-            if matches!(context.3, ActionContext::CakeBaker(_)) &&
-                assert_current_equipment_in_transaction(&mut tx,&record,&node,&fence,Some(request.command),context.1.loop_content_digest()).await.is_err() {
-                return Ok(Some(ConsumeTransformResult::refused(UseDisposition::Rejected)));
-            }
             let previous: Option<(Vec<u8>, Vec<u8>, Value, String)> = sqlx::query_as("SELECT intent,uuid_send(character_id),effects,recipe FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
                 .fetch_optional(&mut **tx).await?;
+            let cake_baker = matches!(context.3, ActionContext::CakeBaker(_));
+            if cake_baker && (probe || previous.is_some()) &&
+                observe_equipment_replay(&mut tx,&node,&fence,request.command,context.1.loop_content_digest()).await.is_err() {
+                return Ok(Some(ConsumeTransformResult::refused(UseDisposition::Rejected)));
+            }
             if let Some((intent, character, effects, recipe)) = previous {
-                if recipe == UNPACK_CRYSTAL {
+                if recipe == UNPACK_CRYSTAL && !cake_baker {
                     use super::character_equipment::EquipmentError;
-                    match assert_current_equipment_in_transaction(&mut tx, &record, &node, &fence, Some(request.command), context.1.loop_content_digest()).await {
+                    match observe_equipment_replay(&mut tx, &node, &fence, request.command, context.1.loop_content_digest()).await {
                         Ok(_) => {}
                         Err(EquipmentError::Rejected(_)) => return Ok(Some(ConsumeTransformResult::refused(UseDisposition::Rejected))),
                         Err(EquipmentError::Database(error)) => return Err(error.into()),
@@ -617,8 +670,8 @@ async fn write<C: ItemLoopContent>(
     };
     let mut conversion = if matches!(ground, ActionContext::CrystalPackage) {
         let quantity: i64 = source.try_get("quantity")?;
-        let Some(plan) = crystal_plan(native, &definition)
-            .filter(|_| request.target.is_none() && quantity == 1)
+        let Some(plan) =
+            crystal_plan(native, &definition).filter(|_| request.target.is_none() && quantity == 1)
         else {
             return Ok(ConsumeTransformResult::refused(UseDisposition::StaleState));
         };
@@ -1242,7 +1295,9 @@ async fn persist_action(
     // Afflicted Ground USE leaves the clicked trigger intact and spends all six
     // carried pieces. SQL admits this exact exception with the same owner proofs.
     let dispenser = plan.recipe == "oteryn:dispenser.fill";
-    if !dispenser {
+    if plan.recipe == cake::RECIPE {
+        cake::apply_extra_inputs(tx, plan, &transaction).await?;
+    } else if !dispenser {
         for input in &plan.extra_inputs {
             consume_count(
                 permit,

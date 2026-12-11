@@ -7,7 +7,6 @@ pub mod details;
 pub mod equipment_tracker;
 #[path = "../0470-imbuement-scroll-catalogue/view.rs"]
 mod family_names;
-pub use catalogue_protocol::apply_result;
 mod input;
 mod view;
 pub use family_names::{family_name, panel_text};
@@ -25,6 +24,10 @@ pub enum Intent {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ImbuePanel {
     pub details_selected: bool,
+    pub affordability_selected: bool,
+    /// Gold coverage in the order of the current material quotes.
+    pub details_affordable: Vec<bool>,
+    pub protection_pending: Option<ItemHandle>,
     /// Capability 491 is selected: offers carry their success percentage.
     pub success_selected: bool,
     /// The success percentage of each offer of `window`, in offer order.
@@ -48,11 +51,27 @@ pub struct ImbuePanel {
     pub feedback: Option<&'static str>,
 }
 
+pub fn apply_result(panel: &mut ImbuePanel, response: &ImbueResponse) {
+    if response.reply.is_none() {
+        panel.window = None;
+        panel.success.clear();
+        panel.details = None;
+        panel.details_affordable.clear();
+        panel.details_pending = None;
+        panel.details_attempted = false;
+        panel.details_feedback = None;
+        panel.slot = 0;
+        panel.offer = 0;
+    }
+    catalogue_protocol::apply_result(panel, response);
+}
+
 impl ImbuePanel {
     pub fn invalidate_item_scope(&mut self) {
         *self = Self {
             selected: self.selected,
             details_selected: self.details_selected,
+            affordability_selected: self.affordability_selected,
             success_selected: self.success_selected,
             open: self.open,
             tracker_open: self.tracker_open,
@@ -71,6 +90,7 @@ impl ImbuePanel {
         self.window = None;
         self.success.clear();
         self.details = None;
+        self.details_affordable.clear();
         self.details_pending = None;
         self.details_attempted = false;
         self.details_feedback = None;
@@ -106,26 +126,34 @@ impl ImbuePanel {
         true
     }
     pub fn can_apply(&self) -> bool {
+        self.apply_offer_available()
+    }
+
+    pub fn can_request_protection(&self) -> bool {
+        self.affordability_selected && self.apply_offer_available()
+    }
+
+    fn apply_offer_available(&self) -> bool {
         self.selected
             && self.item.is_some()
             && !self.pending
             && self.window.as_ref().is_some_and(|window| {
+                let Some(offer) = window.offers.get(self.offer) else {
+                    return false;
+                };
                 self.slot < window.slot_count
-                    && self.offer < window.offers.len()
-                    && !window
-                        .applied
-                        .iter()
-                        .any(|applied| applied.slot == self.slot)
-                    && (!self.details_selected
-                        || self.details.as_ref().is_some_and(|details| {
-                            let offer = &window.offers[self.offer];
-                            Some(details.item) == self.item
-                                && details.quotes.iter().any(|quote| {
-                                    quote.family == offer.family
-                                        && quote.tier == offer.tier
-                                        && quote.recipe_available
-                                })
-                        }))
+                    && !window.applied.iter().any(|applied| {
+                        applied.slot == self.slot
+                            || conflict_group(applied.family) == conflict_group(offer.family)
+                    })
+                    && !self.details.as_ref().is_some_and(|details| {
+                        Some(details.item) == self.item
+                            && details.quotes.iter().any(|quote| {
+                                quote.family == offer.family
+                                    && quote.tier == offer.tier
+                                    && !quote.recipe_available
+                            })
+                    })
             })
     }
     pub fn can_clear(&self) -> bool {
@@ -139,6 +167,15 @@ impl ImbuePanel {
                         .iter()
                         .any(|applied| applied.slot == self.slot)
             })
+    }
+}
+
+/// One-based families corresponding to the server's imbuement_category_group.
+fn conflict_group(family: u8) -> u8 {
+    match family {
+        21..=25 => 2,
+        26 => 13,
+        other => other,
     }
 }
 
@@ -160,9 +197,7 @@ pub fn request(panel: &mut ImbuePanel, intent: Intent) -> Option<ImbueCommand> {
         }
         Intent::Apply => {
             if !panel.can_apply() {
-                panel.feedback = Some(tr!(
-                    "Select an empty slot and an available offer; refresh missing material details"
-                ));
+                panel.feedback = Some(tr!("This imbuement is not allowed"));
                 return None;
             }
             let window = panel.window.as_ref()?;

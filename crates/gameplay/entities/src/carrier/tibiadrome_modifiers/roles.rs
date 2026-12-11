@@ -34,7 +34,7 @@ impl DromeCreatureRole {
             None
         }
     }
-    pub(super) const ALL: [Self; 5] = [
+    pub const ALL: [Self; 5] = [
         Self::Domestikion,
         Self::Hoodinion,
         Self::Mearidion,

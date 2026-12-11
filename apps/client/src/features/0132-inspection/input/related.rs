@@ -67,8 +67,8 @@ impl PlayLink {
                 return false;
             };
             panel.catalogue_definition = item.definition_ref.to_string();
-            panel.catalogue_open = true;
             panel.open = false;
+            super::catalogue::set_catalogue_open(&mut mailbox, true);
             drop(mailbox);
             self.discovery_send(command)
         }

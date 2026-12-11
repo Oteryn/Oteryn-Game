@@ -33,7 +33,7 @@ async fn capture(
     capture_origin(owner, admitted, creature, position, serial, true).await
 }
 
-async fn capture_origin(
+pub(super) async fn capture_origin(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     creature: &str,

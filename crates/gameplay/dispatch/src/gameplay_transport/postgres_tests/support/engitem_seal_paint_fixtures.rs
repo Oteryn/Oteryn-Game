@@ -426,7 +426,7 @@ async fn legacy_fresh_refused(
     .fetch_one(&h.pool)
     .await?;
     let selected = selected.try_into().map_err(|_| "legacy selected UUID")?;
-    let permit = owner.spell_lane_permit().await.ok_or("legacy lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("legacy lane")?;
     let context = {
         let runtime = owner.runtime.lock().await;
         QuestWorldContext {

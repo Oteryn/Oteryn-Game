@@ -3,7 +3,6 @@
 //! World/event durability owns the decision; this module only projects its admitted effects.
 
 use super::bundle_npcs::NpcBoot;
-use super::event;
 use crate::foundation::{ChannelRuntimeV1, MovementFacing, NpcPlacement, NpcPlacements, WorldId};
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_world_change::daily::DailyWorldChanges;
@@ -155,9 +154,12 @@ pub(super) fn apply(
         };
         match runtime.place_dynamic_npc(key, at) {
             Ok(_) => placed += 1,
-            Err(error) => event(&format!(
-                "event=daily_world_change_npc state=refused npc_key={key} reason={error:?}"
-            )),
+            Err(error) => super::coded_event(
+                &format!(
+                    "event=daily_world_change_npc state=refused npc_key={key} reason={error:?}"
+                ),
+                super::BootErrorKind::ContentActivationRefused,
+            ),
         }
     }
     placed
@@ -190,9 +192,12 @@ pub(super) fn apply_items(
         if present {
             placed += 1;
         } else {
-            event(&format!(
-                "event=daily_world_change_item state=refused appearance={appearance} x={x} y={y} z={z}"
-            ));
+            super::coded_event(
+                &format!(
+                    "event=daily_world_change_item state=refused appearance={appearance} x={x} y={y} z={z}"
+                ),
+                super::BootErrorKind::ContentActivationRefused,
+            );
         }
     }
     placed

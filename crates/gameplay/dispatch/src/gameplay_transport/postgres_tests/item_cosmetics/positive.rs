@@ -25,3 +25,8 @@ fn item_cosmetics_outfit_addons_prerequisite_duplicate_and_full_achievement() ->
 fn item_cosmetics_ground_afflicted_commits_six_nested_pieces() -> TestResult {
     run_all(true, true, Some(Case::Afflicted))
 }
+
+#[test]
+fn targeted_cosmetic_writer_fault_withholds_terminal_and_replays_once() -> TestResult {
+    super::super::item_cosmetics_fixtures::run_targeted_cosmetic_lost_ack()
+}

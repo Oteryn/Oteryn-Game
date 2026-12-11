@@ -1029,11 +1029,18 @@ def admit(
         ):
             import authored_quest_item_custody
 
+            existing = present.get(key)
             if key in EXPLORER_SAMPLE_WEIGHTS:
-                definition = explorer_sample_definition(definition)
-            if key in present and key not in tracing_ground_only:
+                donor_definition = explorer_sample_definition(definition)
+                # Fresh qualification uses the Crystal donor. A published profile
+                # may already have the canonical Global weight from the registrar.
+                physical = (existing or {}).get("semantics", {}).get("physical", {})
+                canonical_weight = definition["semantics"]["physical"]["value"]["weight"]
+                if physical.get("value", {}).get("weight") != canonical_weight:
+                    definition = donor_definition
+            if existing is not None and key not in tracing_ground_only:
                 authored_quest_item_custody.reuse_existing(
-                    definition, present[key], bindings
+                    definition, existing, bindings
                 )
                 continue
             profile = authored_quest_item_custody.qualify(

@@ -1,0 +1,34 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.oriental_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "action_id": 50161,
+        "item_id": 5745,
+        "blocked_if": "FirstOrientalAddon storage is not 1, or player has addon 1 on outfit 150 (female) or 146 (male)",
+        "storage": "Storage.Quest.U7_8.OrientalOutfits.FirstOrientalAddon",
+        "success": {
+          "transform_to": 5746,
+          "teleport_position_operand": "toPosition",
+          "push_movement": true
+        }
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/others/actions_calassa_comb_door.lua",
+        "line": 7
+      }
+    }
+  ],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "Crystal has the FirstOrientalAddon exchanges in Habdel and Ishina and the SecondOrientalAddon dialogues in Miraia and Razan. The complete Calassa access route and map binding for action 50161 are still unverified, including the concrete door tile used as toPosition."
+    }
+  ]
+}

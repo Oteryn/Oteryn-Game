@@ -2,6 +2,8 @@ use oteryn_client_runtime::spell_catalog::CatalogState;
 #[derive(Debug, Clone, Default)]
 pub struct Panel {
     pub selected: bool,
+    pub direction_selected: bool,
+    pub target_or_direction_selected: bool,
     pub info: std::collections::BTreeMap<u32, oteryn_client_runtime::server_info::SpellInfo>,
     pub open: bool,
     pub archive_open: bool,

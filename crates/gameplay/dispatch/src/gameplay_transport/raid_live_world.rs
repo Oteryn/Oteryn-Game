@@ -5,7 +5,7 @@ mod feroxa_map;
 mod feroxa_spectators;
 pub(in crate::gameplay_transport) use feroxa_spectators::FeroxaSpectators;
 
-use super::ComposedFreshAdmission;
+use super::{AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome, ComposedFreshAdmission};
 use crate::durability::DurabilityError;
 use crate::durability::raid_runner::{
     CommittedRaidAction, CommittedRaidStep, RaidCreaturePlan, RaidPlacementOutcome,
@@ -27,7 +27,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         step: &CommittedRaidStep,
         selected: &SelectedRaid,
         seed: [u8; 32],
-    ) -> Result<Vec<RaidPlacementOutcome>, ()> {
+    ) -> Result<Option<Vec<RaidPlacementOutcome>>, ()> {
         let CommittedRaidAction::Wave {
             creatures, wave, ..
         } = &step.action
@@ -57,8 +57,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Preserve the existing physical owner's lock order: lane, runtime,
         // Item transaction, then LocalObjectRuntime.
-        let permit = self.spell_lane_permit().await.ok_or(())?;
-        let mut runtime = self.runtime.lock().await;
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        let (permit, mut runtime, pass) = loop {
+            match self.try_spell_lane_permit().await.checkout_outcome() {
+                CheckoutOutcome::Acquired(permit) => {
+                    let runtime = self.runtime.lock().await;
+                    match self.root.checkout_semantic_pass().checkout_outcome() {
+                        CheckoutOutcome::Acquired(pass) => break (permit, runtime, pass),
+                        CheckoutOutcome::Busy(_) => drop((runtime, permit)),
+                        CheckoutOutcome::Failed(error) => {
+                            crate::gameplay_transport::report_checkout_failure(&error);
+                            return Err(());
+                        }
+                    }
+                }
+                CheckoutOutcome::Busy(_) => {
+                    if !budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        return Ok(None);
+                    }
+                    continue;
+                }
+                CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    return Err(());
+                }
+            }
+            if !budget
+                .retries_unavailable(AdmissionRefusal::Unavailable)
+                .await
+            {
+                return Ok(None);
+            }
+        };
         let binding = runtime.binding();
         if binding.channel_id() != Some(step.identity.channel)
             || binding.scope_generation() != step.identity.generation
@@ -71,9 +104,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .active_generation
             .and_then(|generation| generation.native_gameplay())
             .ok_or(())?;
-        let pass = self.root.try_issue_semantic_pass().map_err(|_| ())?;
         let mut context = (self, &mut *runtime, &permit, room, native, step, selected);
-        let (outcomes, moves) = pass.run_with_context(&mut context, move |holder, deadline, context| {
+        let result = pass.run_with_context(&mut context, move |holder, deadline, context| {
             Box::pin(async move {
                 use crate::durability::spell_item_transaction::{
                     assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
@@ -84,7 +116,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let authority = assert_spell_item_scope_in_transaction(
                     &mut tx, permit, owner.root, owner.character, owner.holder,
                     binding.runtime_scope(), binding.scope_generation().get(),
-                ).await.map_err(|_| DurabilityError::Unavailable)?;
+                ).await.map_err(super::spell_item_durability_error)?;
                 let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) = room.movement_cells().index()
                 else { return Err(DurabilityError::Unavailable); };
                 if !crate::durability::raid_runner::raid_effect_pending_in_transaction(
@@ -183,7 +215,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 tx.rollback().await.map_err(|_| DurabilityError::Unavailable)?;
                 Ok((outcomes, moves))
             })
-        }).await.map_err(|_| ())?;
+        }).await;
+        let (outcomes, moves) =
+            match crate::durability::CheckoutResult::classify(result).checkout_outcome() {
+                CheckoutOutcome::Acquired(result) => result,
+                CheckoutOutcome::Busy(_) => return Ok(None),
+                CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    return Err(());
+                }
+            };
         if !moves.is_empty() {
             let map = self.bundle_map().ok_or(())?;
             let mut states = self.states.spell_states.lock().await;
@@ -208,7 +249,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
             }
         }
-        Ok(outcomes)
+        Ok(Some(outcomes))
     }
 }
 

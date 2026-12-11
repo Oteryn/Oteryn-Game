@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/authored-lantern-standard/inspect",
+      "quest": "oteryn:quest.authored.lantern_standard",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32555,
+          "y": 32490,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/lantern-standard/stage",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": "The signal yard is clear. Report back to Zella.",
+      "sources": [
+        "oteryn-authored:content/quests/authored-recipes/lantern-standard.json"
+      ],
+      "requires_world_admission": true
+    }
+  ]
+}

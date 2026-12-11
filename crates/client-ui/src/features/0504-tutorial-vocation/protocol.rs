@@ -14,7 +14,13 @@ pub fn request(panel: &mut VocationPanel, choice: Option<u8>) -> Option<FeatureC
         return None;
     }
     panel.pending = true;
-    panel.feedback = None;
+    panel.submitting = choice.is_some();
+    if !panel.submitting && panel.background_poll_refused {
+        panel.background_poll_retried = true;
+    }
+    if panel.submitting {
+        panel.feedback = None;
+    }
     Some(FeatureCommand {
         capability: wire::CAPABILITY_TUTORIAL_VOCATION_V1,
         kind: wire::COMMAND_TYPE_TUTORIAL_VOCATION,
@@ -26,6 +32,7 @@ pub fn apply_result(panel: &mut VocationPanel, result: &GatedCommandResult) {
         return;
     }
     panel.pending = false;
+    let submitting = std::mem::take(&mut panel.submitting);
     if matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
@@ -33,9 +40,28 @@ pub fn apply_result(panel: &mut VocationPanel, result: &GatedCommandResult) {
     {
         panel.observation = Some(observation);
         panel.feedback = None;
+        panel.background_poll_refused = false;
+        panel.background_poll_retried = false;
     } else {
-        // An old offer cannot authorize another click after a refused submission.
         panel.observation = None;
-        panel.feedback = Some("The vocation choice could not be completed. Refreshing the offer.");
+        panel.background_poll_refused = !submitting;
+        panel.feedback = Some(match (submitting, result.status) {
+            (true, CommandStatus::Rejected) => {
+                "The server refused the vocation choice. Refreshing the offer."
+            }
+            (true, CommandStatus::DuplicateOutcomeExpired) => {
+                "The vocation choice reply has expired. Refreshing the offer."
+            }
+            (true, CommandStatus::Accepted | CommandStatus::DuplicateReplay) => {
+                "The server sent an invalid vocation choice reply. Refreshing the offer."
+            }
+            (false, CommandStatus::Rejected) => "The server refused the vocation offer request.",
+            (false, CommandStatus::DuplicateOutcomeExpired) => {
+                "The vocation offer reply has expired."
+            }
+            (false, CommandStatus::Accepted | CommandStatus::DuplicateReplay) => {
+                "The server sent an invalid vocation offer reply."
+            }
+        });
     }
 }

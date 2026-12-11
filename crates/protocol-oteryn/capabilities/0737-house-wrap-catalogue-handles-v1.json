@@ -1,0 +1,18 @@
+{
+  "id": 737,
+  "name": "HOUSE_WRAP_CATALOGUE_HANDLES_V1",
+  "constant": "house_wrap::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1",
+  "requires": [
+    18,
+    207
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

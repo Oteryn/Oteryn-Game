@@ -506,7 +506,7 @@ async fn outside_container_is_refused(
         content_revision: ground_row.try_get("content_revision")?,
         native_room_placement_context: ground_row.try_get("native_room_placement_context")?,
     };
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let mut bag = h
         .root
         .freeze_item_mint(
@@ -552,5 +552,89 @@ async fn outside_container_is_refused(
     let escaped: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_nested_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid")
         .bind(bag.item_instance_id.as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(escaped, 0);
+    Ok(())
+}
+
+thread_local! {
+    pub(super) static CLIENT_LOOT: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+pub(super) fn run_client_loot(case: Case, expected: usize) -> TestResult {
+    use super::kill_reward_e2e_fixtures::{scenario, scenario_thread};
+    scenario_thread::run("client-corpse-loot", move || {
+        CASE.set(Some(case));
+        CLIENT_LOOT.set(Some(expected));
+        scenario()
+    })
+}
+
+pub(super) async fn client_corpse(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    mut admitted: super::AdmittedSession,
+    expected: usize,
+) -> TestResult {
+    use crate::gameplay_transport::capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities};
+    use oteryn_dev_client::client_runtime::world_interaction::{self, Action, Command, Selection, Target};
+    use oteryn_protocol_oteryn::{
+        item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+        world_map::{CAPABILITY_WORLD_MAP_VIEW_V1, MapOrigin},
+        world_object::UseDisposition,
+        world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+    };
+    use std::{num::NonZeroU64, time::Duration};
+
+    let fence = owner.current_quest_fence(admitted.game_session_id).await
+        .map_err(|()| "corpse fence")?.ok_or("current corpse owner")?;
+    admitted.first_entry = super::FirstEntryOutcome::Positioned;
+    admitted.item_fence = Some(fence.item_fence());
+    let wanted = [
+        CAPABILITY_ITEM_VIEW_MOVE_V1,
+        CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        CAPABILITY_WORLD_MAP_VIEW_V1,
+    ];
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &wanted)
+            .ok_or("corpse capabilities")?;
+    assert_eq!(admitted.continuity.selected_capabilities.as_slice(), wanted);
+    let rows = || {
+        sqlx::query_as::<_, (String, i64)>(
+            "SELECT i.definition_production_key,i.quantity FROM game_item_corpse_container_entries e JOIN game_item_instances i USING(item_instance_id) ORDER BY e.placement_ordinal",
+        )
+    };
+    let expected_rows = vec![("oteryn:item.tibia.i3031".to_owned(), 1); expected];
+    super::source_boss_handoff_fixtures::with_client_peer(owner, admitted, async |mut peer| {
+        let map = peer.world_map_snapshot().ok_or("client loot map")?;
+        let (position, corpse) = map.tiles.iter().find_map(|tile| {
+            tile.items.iter().find_map(|item| match item.origin {
+                MapOrigin::Handle(handle) if item.appearance_id == 5964 => Some((tile.position, handle)),
+                _ => None,
+            })
+        }).ok_or("visible rat corpse")?;
+        assert_eq!(rows().fetch_all(&h.pool).await?, expected_rows);
+        assert_eq!(peer.use_item(NonZeroU64::MAX).await?.disposition, UseDisposition::StaleState);
+        assert!(peer.open_container().is_none_or(|view| view.container_handle.is_none()));
+        assert_eq!(rows().fetch_all(&h.pool).await?, expected_rows);
+
+        let feedback = world_interaction::send(&mut peer, &Command {
+            action: Action::Open,
+            target: Target::Item(corpse),
+            selection: Some(Selection { position, binding: None }),
+        }).await?;
+        assert_eq!(feedback, "Open: completed");
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while !peer.open_container().is_some_and(|view| view.container_handle.is_some()) {
+                peer.service_liveness_discarding_events(Duration::from_millis(20)).await?;
+            }
+            Ok::<(), oteryn_session::SessionError>(())
+        }).await??;
+        let view = peer.open_container().ok_or("visible corpse contents")?;
+        assert_eq!(view.container_handle, Some(corpse));
+        assert_eq!(view.entries.len(), expected);
+        assert!(view.entries.iter().all(|entry| entry.count.get() == 1));
+        assert!(view.entries.windows(2).all(|pair| pair[0].item_definition_ref == pair[1].item_definition_ref));
+        assert_eq!(rows().fetch_all(&h.pool).await?, expected_rows);
+        Ok(())
+    }).await?;
     Ok(())
 }

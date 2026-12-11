@@ -44,8 +44,15 @@ impl PlayLink {
         submit(&mut lock(&self.mailbox), &self.commands, intent);
     }
     pub fn house_move_out_open(&self) {
-        if self.house_panel().ownership.model.available() {self.house_ownership_open();return;}
-        lock(&self.mailbox).properties.house_move_out.open = true;
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mailbox.properties.house_move_out;
+        if !(panel.selected && panel.prefer_named)
+            && mailbox.properties.house.ownership.model.available()
+        {
+            super::super::feature_0049_house::input::ownership::open(&mut mailbox, &self.commands);
+        } else {
+            mailbox.properties.house_move_out.open = true;
+        }
     }
     pub fn house_move_out_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if !oteryn_client_ui::house_move_out::open_key(events) {
@@ -69,5 +76,8 @@ pub(in crate::play) fn edit(
             return;
         }
         *slot = value;
+        if field == 0 {
+            panel.summary.clear();
+        }
     }
 }

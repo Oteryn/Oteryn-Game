@@ -1,0 +1,119 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.hunter_outfits_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "canary:interaction/hunter_outfits_quest/action_all_hymn_piano_teleport",
+            "semantics": {
+              "action_id": 33216,
+              "condition": "All four HunterMusicSheet storages equal 1",
+              "storage_operands": [
+                "Storage.Quest.U7_8.HunterOutfits.HunterMusicSheet01",
+                "Storage.Quest.U7_8.HunterOutfits.HunterMusicSheet02",
+                "Storage.Quest.U7_8.HunterOutfits.HunterMusicSheet03",
+                "Storage.Quest.U7_8.HunterOutfits.HunterMusicSheet04"
+              ],
+              "destination": {
+                "x": 32402,
+                "y": 32794,
+                "z": 9
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/hunter_outfits_quest/action_all_hymn_piano_teleport.lua",
+              "line": 5
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/hunter_outfits_quest/action_music_sheet",
+            "semantics": {
+              "item_storage_map": {
+                "6087": "Storage.Quest.U7_8.HunterOutfits.HunterMusicSheet01",
+                "6088": "Storage.Quest.U7_8.HunterOutfits.HunterMusicSheet02",
+                "6089": "Storage.Quest.U7_8.HunterOutfits.HunterMusicSheet03",
+                "6090": "Storage.Quest.U7_8.HunterOutfits.HunterMusicSheet04"
+              },
+              "on_use": "Unmapped item returns immediately. For a mapped item whose storage is not 1, write 1, notify the player, play the red magic effect, and consume one sheet. At storage 1, only notify the player that the verse is already known."
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/hunter_outfits_quest/action_music_sheet.lua",
+              "line": 10
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/hunter_outfits_quest/action_all_hymn_piano_teleport.lua",
+        "line": 5
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "interactions": [
+          {
+            "interaction_id": "canary:interaction/hunter_outfits_quest/action_all_hymn_piano_teleport",
+            "semantics": {
+              "action_id": 33216,
+              "condition": "All four HunterMusicSheet storages equal 1",
+              "storage_operands": [
+                "Storage.Quest.U7_8.HunterOutfits.HunterMusicSheet01",
+                "Storage.Quest.U7_8.HunterOutfits.HunterMusicSheet02",
+                "Storage.Quest.U7_8.HunterOutfits.HunterMusicSheet03",
+                "Storage.Quest.U7_8.HunterOutfits.HunterMusicSheet04"
+              ],
+              "destination": {
+                "x": 32402,
+                "y": 32794,
+                "z": 9
+              }
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/hunter_outfits_quest/action_all_hymn_piano_teleport.lua",
+              "line": 5
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/hunter_outfits_quest/action_music_sheet",
+            "semantics": {
+              "item_storage_map": {
+                "6087": "Storage.Quest.U7_8.HunterOutfits.HunterMusicSheet01",
+                "6088": "Storage.Quest.U7_8.HunterOutfits.HunterMusicSheet02",
+                "6089": "Storage.Quest.U7_8.HunterOutfits.HunterMusicSheet03",
+                "6090": "Storage.Quest.U7_8.HunterOutfits.HunterMusicSheet04"
+              },
+              "on_use": "Unmapped item returns immediately. For a mapped item whose storage is not 1, write 1, notify the player, play the red magic effect, and consume one sheet. At storage 1, only notify the player that the verse is already known."
+            },
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/hunter_outfits_quest/action_music_sheet.lua",
+              "line": 10
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/hunter_outfits_quest/action_all_hymn_piano_teleport.lua",
+        "line": 5
+      }
+    }
+  ],
+  "unresolved": []
+}

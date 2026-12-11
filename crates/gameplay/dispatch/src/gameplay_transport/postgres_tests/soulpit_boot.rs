@@ -42,8 +42,7 @@ fn scenario(case: Case) -> TestResult {
                     .map_err(debug)?;
                 let deps = Dependencies::new()?;
                 let admission = deps.owner(&h, &authority);
-                h.root
-                    .try_issue_semantic_pass()
+                crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())
                     .map_err(debug)?
                     .run(|holder, _| {
                         Box::pin(async move {
@@ -72,7 +71,7 @@ fn scenario(case: Case) -> TestResult {
                     sqlx::query("LOCK TABLE game_durability_admission_account_guards IN ACCESS EXCLUSIVE MODE")
                         .execute(&mut *discovery_gate)
                         .await?;
-                    let held = h.root.try_issue_semantic_pass()?;
+                    let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
                     assert!(!h.root.background_holder_ready());
                     let _owner_clock = admission.freeze_owner_clock_for_test();
                     let stop = oteryn_foundation::CancellationToken::new();

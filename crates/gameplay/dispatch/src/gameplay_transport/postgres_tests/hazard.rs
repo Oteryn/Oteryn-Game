@@ -112,6 +112,7 @@ fn scenario() -> TestResult {
                 .await?
                 .0;
         admitted.item_fence = item_fence_of(current);
+        deps.bind_lease(admitted.item_fence.ok_or("item fence")?).await?;
         let unselected = admitted.continuity.selected_capabilities;
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &[CAPABILITY_HAZARD_V1])

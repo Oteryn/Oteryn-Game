@@ -1,8 +1,8 @@
 //! W18 explicit730 protocol -> selected capability -> composed owner -> PostgreSQL.
-use tokio::io::AsyncReadExt;
-use tokio::io::AsyncWriteExt;
 use super::*;
 use oteryn_protocol_oteryn::house_rotation as rotation;
+use tokio::io::AsyncReadExt;
+use tokio::io::AsyncWriteExt;
 
 pub(super) async fn scenario(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -91,7 +91,7 @@ pub(super) async fn scenario(
     assert_eq!(item(h).await?, after);
     assert_eq!(receipts(h).await?, if unchanged { 0 } else { 1 });
     // The real durable owner independently replays history even if ingress has
-    // lost its transient reply directory, and still checks current authority.
+    // lost its transient reply directory and the session has a new controller.
     let context = {
         let runtime = owner.runtime.lock().await;
         crate::durability::consume_transform::HouseActionContext::from_native_owner(
@@ -118,15 +118,139 @@ pub(super) async fn scenario(
         .active_generation
         .and_then(|g| g.native_gameplay())
         .ok_or("native")?;
-    let replay = owner
-        .root
-        .consume_transform_in_house(owner.holder, context, command, native)
+    let replay = if unchanged {
+        owner
+            .root
+            .consume_transform_in_house(owner.holder, context, command, native)
+            .await?
+    } else {
+        let original = context.fence();
+        super::super::set_receipt_replay_generation(
+            &h.pool,
+            original,
+            original.connection_generation.get() + 1,
+        )
         .await?;
+        let blocker = super::super::lock_character_root(&h.pool).await?;
+        let probe = owner
+            .root
+            .reconcile_house_item_action(owner.holder, context.fence(), context.house(), &command)
+            .await;
+        let replay = owner
+            .root
+            .consume_transform_in_house(owner.holder, context, command, native)
+            .await;
+        blocker.rollback().await?;
+        super::super::set_receipt_replay_generation(
+            &h.pool,
+            original,
+            original.connection_generation.get(),
+        )
+        .await?;
+        assert_eq!(
+            probe?.ok_or("committed House USE receipt")?.disposition,
+            UseDisposition::Committed
+        );
+        replay?
+    };
     assert_eq!(replay.disposition, UseDisposition::Committed);
     assert!(!replay.fresh);
     assert_eq!(item(h).await?, after);
+    if matches!(case, Case::Decoration(2358, _)) {
+        instance_receipts(owner, h, admitted).await?;
+    }
+    if !unchanged {
+        let actor = admitted.runtime_actor.ok_or("House actor")?;
+        owner.runtime.lock().await.record_house_control_loss(
+            actor, admitted.game_session_id, crate::foundation::ControlLossMark {
+                epoch: 1, grace_deadline: i64::MAX,
+            },
+        ).map_err(debug)?;
+        assert_eq!(
+            crate::gameplay_transport::house_rotation::execute(owner, admitted, 2, request).await,
+            Some(rotation::Reply::Applied(UseDisposition::Committed)),
+            "the committed receipt precedes the live House control check",
+        );
+    }
     eprintln!(
         "W18 POSTGRES_CASE_COMPLETED explicit730 real_catalogue_route_mutation_duplicate_and_durable_replay source={after_id}"
+    );
+    Ok(())
+}
+
+async fn instance_receipts(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    mut admitted: AdmittedSession,
+) -> TestResult {
+    use super::super::item_mutation_receipt::{fail_recovery_read, recover, reserve};
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::item_rotate::{Target, execute};
+    use crate::gameplay_transport::item_view::ItemKey;
+    use oteryn_protocol_oteryn::{item_rotate, world_object};
+    use std::{future::Future, task::Poll};
+    let request = rotation::Request::Rotate(rotation::Target::Item {
+        item: id(71),
+        expected_revision: 2,
+    });
+    let wire = request.encode().ok_or("House rotation wire")?;
+    let reference = CommandRef::new(
+        admitted.game_session_id,
+        CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
+    );
+    let fence = admitted.item_fence;
+    let before = super::scenario::receipts(h).await?;
+    let commands = [(rotation::COMMAND, wire)];
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        let mut serving = std::pin::pin!(super::super::store_fixtures::serve(owner, &mut admitted, &commands));
+        let finished = std::future::poll_fn(|cx| match serving.as_mut().poll(cx) {
+            Poll::Ready(reply) => Poll::Ready(Some(reply)),
+            Poll::Pending if owner.states.command_ingress.pending_use_receipt(reference.game_session_id(), fence).is_none() => {
+                Poll::Ready(None)
+            }
+            Poll::Pending => Poll::Pending,
+        }).await;
+        if let Some(reply) = finished {
+            return Err(format!("House rotation ended before receipt binding: {reply:?}").into());
+        }
+        let (replies, committed) = crate::durability::with_stalled_commit_response(serving).await;
+        assert!(committed, "the actual rotation writer must commit");
+        assert!(replies?.is_empty(), "the original rotation must stay pending for receipt recovery");
+        Ok::<_, Box<dyn std::error::Error>>(())
+    }).await??;
+    assert_eq!(super::scenario::receipts(h).await?, before + 1);
+    fail_recovery_read(owner, &admitted, reference).await?;
+    let (admitted, payload) = recover(owner, admitted, reference).await?;
+    assert_eq!(
+        rotation::Reply::decode(&payload),
+        Some(rotation::Reply::Applied(UseDisposition::Committed))
+    );
+
+    let (admitted, reply, status) =
+        exchange_with_holder(owner, admitted, reference.command_id().get(), request, true).await?;
+    assert_eq!(status, CommandStatus::DuplicateReplay);
+    assert_eq!(reply, rotation::Reply::Applied(UseDisposition::Committed));
+
+    owner.root.await_ready().await?;
+    let wire = item_rotate::encode(&world_object::UseTarget::Item(std::num::NonZeroU64::MIN))
+        .map_err(debug)?;
+    let (stream, reference) = reserve(owner, &admitted, &wire)?;
+    assert_eq!(
+        execute(
+            owner,
+            admitted,
+            reference.command_id().get(),
+            Target::Item(ItemKey::Instance(id(71))),
+            &wire
+        )
+        .await,
+        Some(UseDisposition::Committed)
+    );
+    drop(stream);
+    let (_, payload) = recover(owner, admitted, reference).await?;
+    assert_eq!(
+        world_object::decode_use_result(&payload).map_err(debug)?,
+        UseDisposition::Committed
     );
     Ok(())
 }
@@ -137,6 +261,30 @@ async fn exchange(
     id: u64,
     request: rotation::Request,
 ) -> TestResult<(AdmittedSession, rotation::Reply, CommandStatus)> {
+    exchange_with_holder(owner, admitted, id, request, false).await
+}
+
+async fn exchange_with_holder(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    id: u64,
+    request: rotation::Request,
+    hold_holder: bool,
+) -> TestResult<(AdmittedSession, rotation::Reply, CommandStatus)> {
+    let (admitted, result) =
+        exchange_wire(owner, admitted, id, request, hold_holder, false).await?;
+    let (reply, status) = result.ok_or("missing rotation reply")?;
+    Ok((admitted, reply, status))
+}
+
+async fn exchange_wire(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    id: u64,
+    request: rotation::Request,
+    hold_holder: bool,
+    lose_ack: bool,
+) -> TestResult<(AdmittedSession, Option<(rotation::Reply, CommandStatus)>)> {
     let payload = request.encode().ok_or("request encode")?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let generation = admitted.continuity.connection_generation;
@@ -148,6 +296,11 @@ async fn exchange(
                 break;
             }
         }
+        let _holder = if hold_holder {
+            Some(owner.root.issue_ready_semantic_pass().await.map_err(debug)?)
+        } else {
+            None
+        };
         let bytes = encode_client_command(
             generation,
             &ClientCommandValue {
@@ -159,7 +312,9 @@ async fn exchange(
         .map_err(debug)?;
         client.write_u32(u32::try_from(bytes.len())?).await?;
         client.write_all(&bytes).await?;
-        client.shutdown().await?;
+        if !lose_ack {
+            client.shutdown().await?;
+        }
         let mut reply = None;
         loop {
             let length = match client.read_u32().await {
@@ -178,12 +333,20 @@ async fn exchange(
                         .ok_or("decoded native rotation reply")?,
                     response.status,
                 ));
+                if lose_ack {
+                    client.shutdown().await?;
+                }
             }
         }
-        reply.ok_or_else(|| Box::<dyn std::error::Error>::from("missing rotation reply"))
+        Ok::<_, Box<dyn std::error::Error>>(reply)
     };
     let serving = async {
-        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        let serve = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+        let end = if lose_ack {
+            crate::gameplay_transport::command_write::with_lost_use_ack(serve).await
+        } else {
+            serve.await
+        };
         drop(server);
         end
     };
@@ -216,6 +379,6 @@ async fn exchange(
     let ConnectionEnd::AdmittedThenDisconnected(admitted) = end.ok_or("server ended")? else {
         return Err("rotation server admission lost".into());
     };
-    let (reply, status) = result.ok_or("rotation client ended")??;
-    Ok((admitted, reply, status))
+    let reply = result.ok_or("rotation client ended")??;
+    Ok((admitted, reply))
 }

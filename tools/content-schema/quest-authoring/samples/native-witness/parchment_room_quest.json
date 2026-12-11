@@ -1,0 +1,29 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.parchment_room_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "claim",
+        "key": "oteryn:reward-claim.quest.u7_2.parchment_room.bag",
+        "revision": "reward-claim-r1"
+      },
+      "hold": {
+        "code": "claim_native_lowering_missing",
+        "source_key": "canary:reward-claim/quest/u7_2/parchment_room/bag"
+      },
+      "recipe_digest": "sha256:91a4ec09bbb4fbe30fb7117f4cbfcf799393cbb64dfdbc3fdff8153edc1be5f1",
+      "native": {
+        "path": "content/interactions/reward_claims/reward-claim-variants-00000-00099.json",
+        "entry": "oteryn:reward-claim.quest.u7_2.parchment_room.bag"
+      },
+      "admitted": {
+        "kind": "delivery",
+        "id": "oteryn:reward-claim.quest.u7_2.parchment_room.bag"
+      },
+      "pg_case": "quest_reward_claims_batch_two_parchment_room_key_bag",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

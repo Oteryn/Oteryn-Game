@@ -81,7 +81,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Option<(u64, super::super::actor_spell::ActorVitals)> {
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let now = self.owner_now().get();
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
@@ -126,7 +126,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !geometry.contains(runtime.read_actor_position(actor).ok()?.position()) {
             return None;
         }
-        let pass = self.root.try_issue_semantic_pass().ok()?;
+        let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                None
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                None
+            }
+        })?;
         let mut context = (self, &mut *runtime, &mut *states, &permit, geometry);
         pass.run_with_context(&mut context,move|holder,deadline,context|Box::pin(async move {
             use crate::durability::spell_item_transaction::{assert_spell_item_scope_in_transaction,begin_spell_owner_transaction,check_scope_transaction};

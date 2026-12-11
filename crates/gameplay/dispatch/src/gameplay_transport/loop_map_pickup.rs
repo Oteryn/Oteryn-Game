@@ -1,22 +1,45 @@
 //! MAP-PICKUP-1: command 9 joins the existing exact eligibility, map MINT and item loop owners.
-//! The spell permit spans both transactions. A MINT receipt without a move receipt resumes
-//! that same item; a different command against its hidden origin is stale without a write.
+//! Ground drops compose MINT and move in one transaction. Container pickups can resume
+//! an existing MINT receipt for the exact command under the same spell permit.
 
 use super::*;
+use crate::durability::item_loop_move::MapItemLoopDropError;
 use crate::durability::map_item_mint::{
     FlatMapCrateProof, MapItemMintError, MapItemMintOutcome, MapItemMintRequest,
     plan_map_item_mint_request,
 };
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::map::overlay::pickup::{self, MintResolution};
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static STEP_DOOR_ITEM_MOVED:
+        std::cell::RefCell<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>;
+    /// Parks one map pickup between its committed MINT and the Ground reread.
+    pub(in crate::gameplay_transport) static AFTER_MAP_MINT:
+        std::cell::RefCell<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>;
+    pub(in crate::gameplay_transport) static EXPIRE_MAP_PICKUP_AFTER_MINT: ();
+    pub(in crate::gameplay_transport) static MAP_MINT_ACK_LOST:
+        std::cell::RefCell<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>;
+    pub(in crate::gameplay_transport) static MAP_MINT_ROLLBACK: ();
+    pub(in crate::gameplay_transport) static MAP_MINT_RECEIPT_BUSY:
+        std::sync::Arc<tokio::sync::Notify>;
+}
+
 pub(super) async fn move_map_item(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     command: UseCommand,
     request: LoopMove,
     permit: &SpellLanePermit,
-    source_origin: Option<SourceItemOrigin>,
+    source: Option<(
+        SourceItemOrigin,
+        &std::sync::atomic::AtomicBool,
+        super::super::session_ingress::MapPickupReply,
+    )>,
 ) -> LoopMoveResult {
+    let source_origin = source.map(|(origin, _, _)| origin);
+    // Doorway relocations use a synthetic command. Their receipts belong to movement.
+    let tracks_command = !matches!(source_origin, Some(SourceItemOrigin::Door { .. }));
     let door_origin = source_origin.map(SourceItemOrigin::tile);
     let ground_cache = &admission.states.loop_ground;
     let refused = LoopMoveResult::Refused;
@@ -29,9 +52,8 @@ pub(super) async fn move_map_item(
     };
     // The caller already holds the lane permit: runtime, then spell state, then no guards
     // across durable IO (SPELL-LOCK-2 §1.2), exactly as the instance move.
-    let (native, index, at) = {
-        let mut runtime = admission.runtime.lock().await;
-        let states = admission.states.spell_states.lock().await;
+    let (native, index, at, placement_context) = {
+        let (mut runtime, states) = ground_teleport::move_guards(admission).await;
         let native = native_for_move(
             &runtime,
             admission.active_generation,
@@ -39,9 +61,9 @@ pub(super) async fn move_map_item(
             states.has_pending_spell_commit(actor, command.game_session_id),
         );
         let index = pinned_index(&runtime, admission.active_generation);
-        drop(states);
+        let placement_context = runtime.content_pin().frame_binding_digest();
         let at = super::super::bundle_map_position(&mut runtime, admission.movement_cells(), actor);
-        (native, index, at)
+        (native, index, at, placement_context)
     };
     let Some(native) = native else {
         return refused(LoopMoveRefusal::Rejected);
@@ -49,6 +71,8 @@ pub(super) async fn move_map_item(
     let (Some(index), Some(at)) = (index, at) else {
         return refused(LoopMoveRefusal::NotSupported);
     };
+    let actor_at = (at.at.x, at.at.y, at.at.floor);
+    let mut teleport_hops = None;
     let destination = match request.target {
         LoopTarget::MainBackpack => LoopDestination::MainBackpack,
         LoopTarget::Container(ItemKey::Instance(id)) => LoopDestination::Container(id),
@@ -56,18 +80,23 @@ pub(super) async fn move_map_item(
             let base = at.map.overlay.base();
             let cell = match source_origin {
                 Some(origin) => origin.drop_cell(base, to),
-                None => drop_cell(base, (at.at.x, at.at.y, at.at.floor), to),
+                None => {
+                    ground_teleport::drop_position(base, admission.movement_cells(), actor_at, to)
+                        .map(|hops| {
+                            teleport_hops = hops;
+                            ground_cell(to.x, to.y, to.floor)
+                        })
+                }
             };
             let spatial_position = match cell {
                 Ok(cell) => cell,
                 Err(result) => return result,
             };
-            let runtime = admission.runtime.lock().await;
             LoopDestination::Ground(LoopGround {
                 spatial_position,
                 map_revision: map_revision(at.map.overlay.base()),
                 content_revision: sha256_revision(native.source_digest()),
-                placement_context: runtime.content_pin().frame_binding_digest().to_vec(),
+                placement_context: placement_context.to_vec(),
             })
         }
         _ => return refused(LoopMoveRefusal::NotSupported),
@@ -92,8 +121,41 @@ pub(super) async fn move_map_item(
         Ok(prepared) => prepared,
         Err(result) => return result,
     };
-    let Some(ground) = loop_ground(admission, base, Some(index)).await else {
-        return LoopMoveResult::Unknown;
+    if tracks_command {
+        // The MINT or atomic map drop can commit before the writer sees a receipt.
+        admission.mark_item_mutation(
+            mint.command,
+            super::super::session_ingress::ItemMutationReceipt::MapPickup {
+                mint: mint.clone(),
+                reply: source
+                    .map(|(_, _, reply)| reply)
+                    .unwrap_or(super::super::session_ingress::MapPickupReply::ItemMove),
+            },
+        );
+    }
+    // Redispatch classifies the durable MINT before any fallible preflight or Ground read.
+    // Once committed, this command must resume that write rather than be terminalized as a
+    // precommit rejection because a later read happens to fail.
+    let committed_mint = match admission
+        .root
+        .checkout_bound_map_item_mint_receipt(admission.character, &fence, &mint)
+        .await
+        .checkout_outcome()
+    {
+        super::super::CheckoutOutcome::Acquired(receipt) => {
+            if tracks_command && receipt.is_some() {
+                // The MINT alone only proves materialization. Custody still needs its receipt.
+                super::super::record_unresolved();
+            }
+            receipt
+        }
+        super::super::CheckoutOutcome::Busy(busy) => return LoopMoveResult::HolderBusy(busy),
+        super::super::CheckoutOutcome::Failed(error) => return first_mint_probe_error(error),
+    };
+    let ground = match loop_ground_in_lane(admission, permit, base, index).await {
+        Ok(ground) => ground,
+        Err(LaneGroundError::HolderBusy(busy)) => return LoopMoveResult::HolderBusy(busy),
+        Err(LaneGroundError::Unavailable) => return LoopMoveResult::Retry,
     };
     if let Some(node) = &nested {
         let mut ancestor = node.parent;
@@ -113,14 +175,19 @@ pub(super) async fn move_map_item(
             .tile(pos)
             .is_some_and(|tile| tile.is_hidden(ordinal));
     // A crash-retry is the sole exception to the hidden-origin gate. This probe writes nothing.
-    if hidden {
+    if hidden && committed_mint.is_none() {
         match admission
             .root
-            .read_map_item_mint_receipt(admission.character, &fence, &mint)
+            .checkout_bound_map_item_mint_receipt(admission.character, &fence, &mint)
             .await
+            .checkout_outcome()
         {
-            Ok(Some(_)) => {}
-            Ok(None) => {
+            super::super::CheckoutOutcome::Acquired(Some(_)) => {
+                if tracks_command {
+                    super::super::record_unresolved();
+                }
+            }
+            super::super::CheckoutOutcome::Acquired(None) => {
                 // A prior unknown attempt may have reserved but not committed its MINT.
                 // Only that pending command may reconcile it; other commands remain stale.
                 let Ok(state) = ground_cache.state.lock() else {
@@ -130,7 +197,8 @@ pub(super) async fn move_map_item(
                     return stale;
                 }
             }
-            Err(error) => return mint_error(error),
+            super::super::CheckoutOutcome::Busy(busy) => return LoopMoveResult::HolderBusy(busy),
+            super::super::CheckoutOutcome::Failed(error) => return precommit_mint_error(error),
         }
     }
     let player = match (
@@ -146,21 +214,35 @@ pub(super) async fn move_map_item(
     if !pickup::within_reach(door_origin.unwrap_or(player), pos) {
         return LoopMoveResult::TooFar;
     }
-    match admission
-        .root
-        .preflight_map_item_loop_pickup(
-            admission.character,
-            admission.holder,
-            &fence,
-            &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
-            &mint,
-            &destination,
-        )
-        .await
-    {
-        Ok(Ok(())) => {}
-        Ok(Err(reason)) => return refused(reason),
-        Err(_) => return LoopMoveResult::Unknown,
+    let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
+    if committed_mint.is_none() {
+        match admission
+            .root
+            .preflight_map_item_loop_pickup(
+                permit,
+                admission.character,
+                admission.holder,
+                &fence,
+                &weights,
+                &mint,
+                &destination,
+            )
+            .await
+        {
+            Ok(Ok(())) => {}
+            Ok(Err(reason)) => return refused(reason),
+            // The preflight's holder checkout was refused before the MINT: queue in the FIFO.
+            Err(error) => {
+                if let Some(busy) = super::super::checkout_outcome(&error) {
+                    return LoopMoveResult::HolderBusy(busy);
+                }
+                return if retryable_move_error(&error) {
+                    LoopMoveResult::Retry
+                } else {
+                    LoopMoveResult::Unknown
+                };
+            }
+        }
     }
     // Use the existing overlay budget admission against every currently hidden origin.
     let mut overlay = ChannelOverlay::new(base.clone(), admission.world_id, admission.channel_id);
@@ -182,46 +264,213 @@ pub(super) async fn move_map_item(
     {
         return refused(LoopMoveRefusal::NoRoom);
     }
-    pending_origin(ground_cache, placement_key, Some(mint.command));
     let mut candidate = match admission
         .root
         .freeze_map_item_mint(admission.character, admission.holder, fence, mint)
         .await
     {
         Ok(candidate) => candidate,
-        Err(error @ MapItemMintError::Unavailable(_)) => return mint_error(error),
         Err(error) => {
-            pending_origin(ground_cache, placement_key, None);
-            return mint_error(error);
+            // Freezing can reserve identities but cannot commit the MINT.
+            return precommit_mint_error(error);
         }
     };
-    let committed = if hidden {
+    pending_origin(
+        ground_cache,
+        placement_key,
+        Some(candidate.request().command),
+    );
+    let mut attempt = GroundMintAttempt {
+        cache: ground_cache,
+        origin: Some(Arc::new(UncertainOrigin {
+            fence,
+            mint: candidate.request().clone(),
+        })),
+    };
+    if let LoopTarget::Ground(entry) = request.target {
+        let proof = ground_teleport::GroundDropProof {
+            actor,
+            fence,
+            origin: actor_at,
+            entry,
+            hops: teleport_hops.as_deref(),
+            script: source_origin,
+            control_lost: source.map(|(_, lost, _)| lost),
+            corpse_source: None,
+            bundle: base.digest(),
+            frame: placement_context,
+        };
+        let hops: Vec<_> = proof
+            .hops
+            .unwrap_or_default()
+            .iter()
+            .map(|at| ground_cell(at.x, at.y, at.floor))
+            .collect();
+        let pickup = LoopMoveRequest {
+            item: *candidate.item_instance_id(),
+            count: None,
+            pickup_cell: Some(ground_cell(
+                i32::from(pos.x),
+                i32::from(pos.y),
+                i16::from(pos.floor),
+            )),
+            destination,
+        };
+        let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
+        let current = || proof.current(admission);
+        let commit = admission.root.commit_map_item_loop_drop(
+            permit,
+            admission.character,
+            admission.holder,
+            &fence,
+            &weights,
+            &mut candidate,
+            pickup,
+            request.slot,
+            &hops,
+            &current,
+        );
+        #[cfg(not(test))]
+        let result = commit.await;
+        #[cfg(test)]
+        let result = if MAP_MINT_ROLLBACK.try_with(|()| ()).is_ok() {
+            crate::durability::item_loop_move::with_map_item_loop_drop_commit_transport_loss(commit)
+                .await
+        } else {
+            commit.await
+        };
+        #[cfg(test)]
+        let result = if (result.is_ok()
+            || matches!(&result, Err(MapItemLoopDropError::CommitUncertain(_))))
+            && let Ok(Some(barrier)) = MAP_MINT_ACK_LOST.try_with(std::cell::RefCell::take)
+        {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+            Err(MapItemLoopDropError::CommitUncertain(
+                crate::durability::DurabilityError::CommitOutcomeUnknown,
+            ))
+        } else {
+            result
+        };
+        let result = match result {
+            Err(MapItemLoopDropError::CommitUncertain(_)) => {
+                if tracks_command {
+                    super::super::record_unresolved();
+                }
+                return LoopMoveResult::Unknown;
+            }
+            Err(MapItemLoopDropError::NotCommitted(error)) => Err(error),
+            Ok(outcome) => Ok(outcome),
+        };
+        attempt.origin = None;
+        pending_origin(ground_cache, placement_key, None);
+        return match result {
+            Ok(Ok(_)) => {
+                if tracks_command {
+                    super::super::record_committed();
+                }
+                admission
+                    .states
+                    .attack
+                    .lock()
+                    .await
+                    .forget_weapon(actor, command.game_session_id);
+                #[cfg(test)]
+                if matches!(source_origin, Some(SourceItemOrigin::Door { .. }))
+                    && let Ok(Some(barrier)) =
+                        STEP_DOOR_ITEM_MOVED.try_with(std::cell::RefCell::take)
+                {
+                    barrier.0.notify_one();
+                    barrier.1.notified().await;
+                }
+                LoopMoveResult::Committed
+            }
+            Ok(Err(reason)) => refused(reason),
+            Err(error) => precommit_mint_error(error),
+        };
+    }
+    let committed = if let Some(minted) = committed_mint {
+        super::super::CheckoutOutcome::Acquired(Some(minted))
+    } else if hidden {
         admission
             .root
-            .reconcile_map_item_mint(admission.character, &mut candidate)
+            .checkout_map_item_mint_receipt(admission.character, &mut candidate)
             .await
+            .checkout_outcome()
     } else {
-        match admission
-            .root
-            .commit_map_item_mint(
-                permit,
-                admission.character,
-                admission.holder,
-                fence,
-                &mut candidate,
-            )
-            .await
+        let commit = admission.root.commit_map_item_mint(
+            permit,
+            admission.character,
+            admission.holder,
+            fence,
+            &mut candidate,
+        );
+        #[cfg(not(test))]
+        let result = commit.await;
+        #[cfg(test)]
+        let result = if MAP_MINT_ROLLBACK.try_with(|()| ()).is_ok() {
+            crate::durability::map_item_mint::with_map_item_mint_commit_transport_loss(commit).await
+        } else {
+            commit.await
+        };
+        #[cfg(test)]
+        let result = if (result.is_ok()
+            || matches!(
+                &result,
+                Err(MapItemMintError::Unavailable(
+                    crate::durability::DurabilityError::CommitOutcomeUnknown
+                ))
+            ))
+            && let Ok(Some(barrier)) = MAP_MINT_ACK_LOST.try_with(std::cell::RefCell::take)
         {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+            result.and(Err(MapItemMintError::Unavailable(
+                crate::durability::DurabilityError::CommitOutcomeUnknown,
+            )))
+        } else {
+            result
+        };
+        match result {
             Ok(
                 MapItemMintOutcome::Committed(minted)
                 | MapItemMintOutcome::AlreadyCommitted(minted),
-            ) => Ok(Some(minted)),
-            // An uncertain commit keeps the origin hidden until reconciliation proves its state.
+            ) => super::super::CheckoutOutcome::Acquired(Some(minted)),
+            Err(MapItemMintError::Unavailable(error))
+                if super::super::checkout_outcome(&error).is_some() =>
+            {
+                attempt.origin = None;
+                let _ = pickup::settle_origin(
+                    &mut overlay,
+                    placement_key,
+                    MintResolution::ProvenNotCommitted,
+                );
+                pending_origin(ground_cache, placement_key, None);
+                if let Some(busy) = super::super::checkout_outcome(&error) {
+                    return LoopMoveResult::HolderBusy(busy);
+                }
+                return LoopMoveResult::Unknown;
+            }
+            Err(MapItemMintError::Unavailable(
+                crate::durability::DurabilityError::CommitRejected
+                | crate::durability::DurabilityError::CommitTransactionTimeout,
+            )) => super::super::CheckoutOutcome::Acquired(None),
+            // The read-only cause lookup proves absence without another write
+            // to charge the candidate's work budget after the lost COMMIT.
             Err(MapItemMintError::Unavailable(_)) => {
-                admission
+                let receipt = admission
                     .root
-                    .reconcile_map_item_mint(admission.character, &mut candidate)
+                    .checkout_bound_map_item_mint_receipt(
+                        admission.character,
+                        &fence,
+                        candidate.request(),
+                    )
                     .await
+                    .checkout_outcome();
+                if !matches!(receipt, super::super::CheckoutOutcome::Acquired(None)) {
+                    super::super::record_unresolved();
+                }
+                receipt
             }
             Err(
                 error @ (MapItemMintError::InvalidInput
@@ -230,6 +479,7 @@ pub(super) async fn move_map_item(
                 | MapItemMintError::ConflictingCause
                 | MapItemMintError::ConflictingCandidate),
             ) => {
+                attempt.origin = None;
                 // A semantic refusal proves this attempt did not MINT. A durable receipt
                 // belonging to another command is still re-hidden by the invalidated reader.
                 let _ = pickup::settle_origin(
@@ -240,11 +490,16 @@ pub(super) async fn move_map_item(
                 pending_origin(ground_cache, placement_key, None);
                 return mint_error(error);
             }
-            Err(error @ MapItemMintError::CapacityExceeded) => Err(error),
+            Err(error @ MapItemMintError::CapacityExceeded) => {
+                super::super::CheckoutOutcome::Failed(error)
+            }
         }
     };
     let minted = match committed {
-        Ok(Some(minted)) => {
+        super::super::CheckoutOutcome::Acquired(Some(minted)) => {
+            attempt.origin = None;
+            // The requested pickup is outstanding until the Ground-to-container move commits.
+            super::super::record_unresolved();
             let _ = pickup::settle_origin(
                 &mut overlay,
                 placement_key,
@@ -253,23 +508,52 @@ pub(super) async fn move_map_item(
             pending_origin(ground_cache, placement_key, None);
             minted
         }
-        Ok(None) => {
+        super::super::CheckoutOutcome::Acquired(None) => {
+            attempt.origin = None;
             let _ = pickup::settle_origin(
                 &mut overlay,
                 placement_key,
                 MintResolution::ProvenNotCommitted,
             );
             pending_origin(ground_cache, placement_key, None);
-            return LoopMoveResult::Unknown;
+            // Confirmed absence settles the command even if a previous poll
+            // recorded MINT issuance before losing its response.
+            super::super::record_committed();
+            return refused(LoopMoveRefusal::Rejected);
         }
-        Err(error) => {
+        super::super::CheckoutOutcome::Busy(busy) => {
+            #[cfg(test)]
+            let _ = MAP_MINT_RECEIPT_BUSY.try_with(|busy| busy.notify_one());
+            let _ = pickup::settle_origin(&mut overlay, placement_key, MintResolution::Unknown);
+            return LoopMoveResult::HolderBusy(busy);
+        }
+        super::super::CheckoutOutcome::Failed(error) => {
             let _ = pickup::settle_origin(&mut overlay, placement_key, MintResolution::Unknown);
             return mint_error(error);
         }
     };
+    #[cfg(test)]
+    if let Ok(Some(barrier)) = AFTER_MAP_MINT.try_with(std::cell::RefCell::take) {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
+    #[cfg(test)]
+    if EXPIRE_MAP_PICKUP_AFTER_MINT.try_with(|()| ()).is_ok() {
+        tokio::time::sleep_until(super::super::item_command_retry_deadline()).await;
+        return LoopMoveResult::Retry;
+    }
     // The invalidated read proves this exact instance is still on its own tile, even on retry.
-    let Some(ground) = loop_ground(admission, base, Some(index)).await else {
-        return LoopMoveResult::Unknown;
+    // A busy holder after MINT is retried whole by the command: the same command id replays
+    // the committed MINT from its receipt and continues to the pickup, minting nothing new.
+    // A conflicting Ground read must leave time to return the holder for the next retry.
+    let ground = match admission
+        .root
+        .with_periodic_lock_budget(loop_ground_in_lane(admission, permit, base, index))
+        .await
+    {
+        Ok(ground) => ground,
+        Err(LaneGroundError::HolderBusy(busy)) => return LoopMoveResult::HolderBusy(busy),
+        Err(LaneGroundError::Unavailable) => return LoopMoveResult::Retry,
     };
     if ground
         .ground_entry(&minted.item_instance_id)
@@ -288,7 +572,6 @@ pub(super) async fn move_map_item(
         )),
         destination,
     };
-    let weights = NativeItemWeights(native).with_wheel(admission.premium_coordinator);
     // Capability 510: the picked-up entry takes the requested container slot.
     let result = match request.slot {
         Some(slot) => {
@@ -321,6 +604,9 @@ pub(super) async fn move_map_item(
                 .await
         }
     };
+    if matches!(result, Ok(Ok(_))) {
+        super::super::record_committed();
+    }
     ground_cache.invalidate();
     admission
         .states
@@ -331,7 +617,9 @@ pub(super) async fn move_map_item(
     match result {
         Ok(Ok(_)) => LoopMoveResult::Committed,
         Ok(Err(reason)) => refused(reason),
-        Err(_) => LoopMoveResult::Unknown,
+        // The holder was never checked out, so the pickup wrote nothing; the command replays.
+        Err(error) => super::super::checkout_outcome(&error)
+            .map_or(LoopMoveResult::Unknown, LoopMoveResult::HolderBusy),
     }
 }
 pub(in crate::gameplay_transport) struct PreparedMapItemMint {
@@ -499,8 +787,161 @@ pub(in crate::gameplay_transport) fn prepare_map_item_mint(
     })
 }
 
+/// A ground drop's MINT and move share a transaction. Its exact MINT receipt
+/// proves the fate of both, even after the original session has gone away.
+#[derive(Debug)]
+pub(super) struct UncertainOrigin {
+    fence: CurrentCharacterItemFence,
+    mint: MapItemMintRequest,
+}
+
+struct GroundMintAttempt<'a> {
+    cache: &'a LoopGroundCache,
+    origin: Option<Arc<UncertainOrigin>>,
+}
+
+impl Drop for GroundMintAttempt<'_> {
+    fn drop(&mut self) {
+        if let Some(origin) = self.origin.take()
+            && let Ok(mut state) = self.cache.state.lock()
+            && state.pending_origins.get(&origin.mint.placement_key) == Some(&origin.mint.command)
+        {
+            // Expose the recovery probe only when the writer has returned or
+            // been cancelled. A receipt could be absent before it starts.
+            state
+                .uncertain_origins
+                .insert(origin.mint.placement_key, origin);
+        }
+    }
+}
+
+pub(in crate::gameplay_transport) async fn reconcile_ground_origins(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    bundle_digest: [u8; 32],
+) -> Result<Option<()>, super::super::HolderBusy> {
+    let cache = &admission.states.loop_ground;
+    let unresolved: Vec<_> = {
+        let Ok(state) = cache.state.lock() else {
+            return Ok(None);
+        };
+        state
+            .uncertain_origins
+            .values()
+            .filter(|origin| {
+                origin.fence.runtime_scope == scope
+                    && origin.mint.base_bundle_digest == bundle_digest
+                    && origin.mint.reset_epoch == admission.reset_epoch
+            })
+            .cloned()
+            .collect()
+    };
+    if unresolved.is_empty() {
+        return Ok(Some(()));
+    }
+    let retry = super::super::AdmissionRetryBudget::for_command(admission.root);
+    for origin in unresolved {
+        // The read asserts the current recovery fence and locks the original
+        // cause before checking its intent-bound receipt. In either proved
+        // outcome, the next projection reads the authoritative taken state.
+        loop {
+            match admission
+                .root
+                .checkout_bound_map_item_mint_receipt(
+                    admission.character,
+                    &origin.fence,
+                    &origin.mint,
+                )
+                .await
+                .checkout_outcome()
+            {
+                super::super::CheckoutOutcome::Acquired(_) => break,
+                super::super::CheckoutOutcome::Busy(busy) => {
+                    if !retry
+                        .retries_unavailable(super::super::AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        return Err(busy);
+                    }
+                }
+                super::super::CheckoutOutcome::Failed(MapItemMintError::Unavailable(error))
+                    if retryable_move_error(&error)
+                        && retry
+                            .retries_unavailable(super::super::AdmissionRefusal::Unavailable)
+                            .await =>
+                {
+                    continue;
+                }
+                super::super::CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::operator_event(&format!(
+                        "event=holder_checkout_failed error={error:?}"
+                    ));
+                    return Ok(Some(()));
+                }
+            }
+        }
+        let key = origin.mint.placement_key;
+        let Ok(mut state) = cache.state.lock() else {
+            return Ok(None);
+        };
+        if state
+            .uncertain_origins
+            .get(&key)
+            .is_some_and(|current| Arc::ptr_eq(current, &origin))
+        {
+            state.uncertain_origins.remove(&key);
+            if state.pending_origins.get(&key) == Some(&origin.mint.command) {
+                state.pending_origins.remove(&key);
+                state.epoch = state.epoch.wrapping_add(1);
+                state.current = None;
+            }
+        }
+    }
+    Ok(Some(()))
+}
+
+/// Settle the original origin before retaining the recovered command result.
+pub(in crate::gameplay_transport) async fn recover_mint_origin(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    fence: CurrentCharacterItemFence,
+    mint: &MapItemMintRequest,
+) -> Option<()> {
+    match admission
+        .root
+        .checkout_bound_map_item_mint_receipt(admission.character, &fence, mint)
+        .await
+        .checkout_outcome()
+    {
+        // Both outcomes can drop the speculative reservation. The invalidated
+        // Ground projection reads the durable taken origin if MINT committed.
+        super::super::CheckoutOutcome::Acquired(Some(_))
+        | super::super::CheckoutOutcome::Acquired(None) => {}
+        super::super::CheckoutOutcome::Busy(busy) => {
+            super::super::flag_busy(busy);
+            return None;
+        }
+        super::super::CheckoutOutcome::Failed(error) => {
+            super::super::operator_event(&format!(
+                "event=map_mint_recovery_failed error={error:?}"
+            ));
+            return None;
+        }
+    }
+    let Ok(mut state) = admission.states.loop_ground.state.lock() else {
+        return None;
+    };
+    if state.pending_origins.get(&mint.placement_key) == Some(&mint.command) {
+        state.pending_origins.remove(&mint.placement_key);
+        state.uncertain_origins.remove(&mint.placement_key);
+        state.epoch = state.epoch.wrapping_add(1);
+        state.current = None;
+    }
+    Some(())
+}
+
 fn pending_origin(cache: &LoopGroundCache, key: u64, pending: Option<CommandRef>) {
     if let Ok(mut state) = cache.state.lock() {
+        state.uncertain_origins.remove(&key);
         if let Some(command) = pending {
             state.pending_origins.insert(key, command);
         } else {
@@ -509,6 +950,45 @@ fn pending_origin(cache: &LoopGroundCache, key: u64, pending: Option<CommandRef>
         state.epoch = state.epoch.wrapping_add(1);
         state.current = None;
     }
+}
+
+fn first_mint_probe_error(error: MapItemMintError) -> LoopMoveResult {
+    // This read issued nothing. Any previously issued MINT still has its
+    // original command write state carried across redispatch.
+    match error {
+        MapItemMintError::Unavailable(_) => LoopMoveResult::Retry,
+        MapItemMintError::CapacityExceeded => LoopMoveResult::Refused(LoopMoveRefusal::NoRoom),
+        definitive => mint_error(definitive),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn first_mint_probe_failure_is_retryable_without_an_issued_write() {
+    assert!(matches!(
+        first_mint_probe_error(MapItemMintError::Unavailable(
+            crate::durability::DurabilityError::Unavailable
+        )),
+        LoopMoveResult::Retry,
+    ));
+    assert!(matches!(
+        first_mint_probe_error(MapItemMintError::CapacityExceeded),
+        LoopMoveResult::Refused(LoopMoveRefusal::NoRoom),
+    ));
+}
+
+/// A MINT error at an exit that has committed nothing: a refused holder checkout
+/// queues in the holder FIFO; it is never a retry or an unknown outcome.
+fn precommit_mint_error(error: MapItemMintError) -> LoopMoveResult {
+    if let MapItemMintError::Unavailable(error) = &error {
+        if let Some(busy) = super::super::checkout_outcome(error) {
+            return LoopMoveResult::HolderBusy(busy);
+        }
+        if retryable_move_error(error) {
+            return LoopMoveResult::Retry;
+        }
+    }
+    mint_error(error)
 }
 
 fn mint_error(error: MapItemMintError) -> LoopMoveResult {

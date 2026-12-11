@@ -82,18 +82,20 @@ def overlay_region(raw, palette, rows):
     return codec.encode_region(z, rx, ry, sectors), added, new_attributes
 
 
-def overlay_outputs(outputs, root=ROOT):
-    capture = (root / CAPTURE).read_bytes()
+def overlay_outputs(
+    outputs, root=ROOT, *, capture_path=CAPTURE, source_key="classic_quests"
+):
+    capture = (root / capture_path).read_bytes()
     groups = defaultdict(list)
     for row in json.loads(capture)["placements"]:
         groups[region_path(row["position"])].append(row)
     index = json.loads(outputs[INDEX])
     summary = json.loads(outputs[SUMMARY])
-    previous = index["source"].get("classic_quests", {})
+    previous = index["source"].get(source_key, {})
     digest = hashlib.sha256(capture).hexdigest()
-    if "classic_quests" in index["source"] and previous.get("sha256") != digest:
+    if source_key in index["source"] and previous.get("sha256") != digest:
         raise ValueError(
-            "classic quest placement capture changed; rebuild from Crystal"
+            f"{capture_path}: placement capture changed; rebuild from Crystal"
         )
     attrs = Counter(
         name
@@ -119,8 +121,8 @@ def overlay_outputs(outputs, root=ROOT):
         region["sha256"] = hashlib.sha256(outputs[path]).hexdigest()
     if groups:
         raise ValueError(f"missing classic quest regions: {groups.keys()}")
-    index["source"]["classic_quests"] = {
-        "path": CAPTURE,
+    index["source"][source_key] = {
+        "path": capture_path,
         "sha256": digest,
         "attributes": dict(attrs),
         "items_added": previous.get("items_added", 0) + added,
@@ -155,17 +157,21 @@ def donor_delta(summary):
 
 
 def apply(check):
+    import authored_teleport_placements as authored
+
     paths = {INDEX, SUMMARY} | {
         region_path(row["position"])
         for row in json.loads((ROOT / CAPTURE).read_bytes())["placements"]
     }
+    paths.update(authored.region_paths(ROOT))
     outputs = {path: (ROOT / path).read_bytes() for path in paths}
     overlay_outputs(outputs)
+    authored.overlay_outputs(outputs, ROOT)
     for path, data in outputs.items():
         target = ROOT / path
         if check:
             if target.read_bytes() != data:
-                raise ValueError(f"classic quest placement drift: {path}")
+                raise ValueError(f"placement overlay drift: {path}")
         else:
             target.write_bytes(data)
 

@@ -17,7 +17,7 @@ fn pushed_party_line_is_visible_and_send_builds_party_intent() -> Result<(), Str
         },
     );
     assert!(panel_text(&panel).contains("Leader: ready"));
-    let intent = request(&mut panel);
+    let intent = request(&mut panel, None);
     assert_eq!(
         intent,
         Some(ChatIntent::Party {
@@ -33,4 +33,30 @@ fn pushed_party_line_is_visible_and_send_builds_party_intent() -> Result<(), Str
         ]
     );
     Ok(())
+}
+
+#[test]
+fn party_chat_refusal_explains_membership_without_retry_delay() {
+    use oteryn_client_runtime::{
+        CommandStatus,
+        chat_public_channels::{ChatDisposition, ChatOutcome},
+    };
+    let mut panel = ChatPartyRoomPanel {
+        selected: true,
+        pending: true,
+        ..Default::default()
+    };
+    apply_result(
+        &mut panel,
+        &ChatOutcome {
+            command_id: 1,
+            status: CommandStatus::Accepted,
+            disposition: ChatDisposition::NotAllowed,
+            wait_seconds: 0,
+            result_server_sequence: 1,
+        },
+    );
+    assert!(!panel.pending);
+    assert!(panel_text(&panel).contains("No party"));
+    assert!(!panel_text(&panel).contains("seconds"));
 }

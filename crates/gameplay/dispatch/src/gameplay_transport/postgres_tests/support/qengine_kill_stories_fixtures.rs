@@ -187,6 +187,13 @@ pub(super) async fn queue_death_at(
     Ok(target)
 }
 
+// The drain's nested settlement stays on the heap. Construct it off the
+// fixture's polling frame so its temporary is gone before the drain is polled.
+#[inline(never)]
+fn pin_death_drain<F: std::future::Future>(make: impl FnOnce() -> F) -> std::pin::Pin<Box<F>> {
+    Box::pin(make())
+}
+
 pub(super) async fn drain_deaths(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
@@ -194,14 +201,12 @@ pub(super) async fn drain_deaths(
 ) -> TestResult {
     use crate::gameplay_transport::kill_reward::DrainOutcome;
     let session = admitted.game_session_id;
-    assert_eq!(
-        owner.drain_kill_rewards(session).await,
-        DrainOutcome::Drained
-    );
-    assert_eq!(
-        owner.drain_kill_rewards(session).await,
-        DrainOutcome::Drained
-    );
+    for _ in 0..2 {
+        assert_eq!(
+            pin_death_drain(|| owner.drain_kill_rewards(session)).await,
+            DrainOutcome::Drained
+        );
+    }
     // Both duplicate projections and drains have settled before reclaiming the fixture slot.
     for target in targets {
         owner

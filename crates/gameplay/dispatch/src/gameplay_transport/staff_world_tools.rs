@@ -192,9 +192,9 @@ mod apply;
 mod effects;
 #[path = "staff_world_tools/lookup.rs"]
 mod lookup;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "staff_world_tools/owner_flag_tests.rs"]
 mod owner_flag_tests;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "staff_world_tools/tests.rs"]
 mod tests;

@@ -1,0 +1,3563 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.elemental_spheres_quest",
+  "resolutions": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/actions_lever",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/2",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "activation_position": [
+                33270,
+                31835,
+                10
+              ],
+              "room_center": [
+                33268,
+                31836,
+                12
+              ],
+              "room_range": [
+                30,
+                30,
+                30,
+                30
+              ],
+              "slots": [
+                {
+                  "base_vocation": "SORCERER",
+                  "position": [
+                    33268,
+                    31833,
+                    10
+                  ],
+                  "item_id": 946,
+                  "destination": [
+                    33268,
+                    31833,
+                    12
+                  ]
+                },
+                {
+                  "base_vocation": "DRUID",
+                  "position": [
+                    33268,
+                    31838,
+                    10
+                  ],
+                  "item_id": 947,
+                  "destination": [
+                    33267,
+                    31838,
+                    12
+                  ]
+                },
+                {
+                  "base_vocation": "KNIGHT",
+                  "position": [
+                    33266,
+                    31835,
+                    10
+                  ],
+                  "item_id": 948,
+                  "destination": [
+                    33265,
+                    31835,
+                    12
+                  ]
+                },
+                {
+                  "base_vocation": "PALADIN",
+                  "position": [
+                    33270,
+                    31835,
+                    10
+                  ],
+                  "item_id": 942,
+                  "destination": [
+                    33270,
+                    31835,
+                    12
+                  ]
+                }
+              ],
+              "operation": "Only perform entry for switch 2772 and an actor at the activation position. Block if there is any same-floor nearby player or BossRoom global storage > 0. Read the top creature at each slot in the indicated order. Require a player of that base vocation with at least one required item and QuestLine >= 1. Collect the players and, once all pass, teleport each to the paired destination. The lever leaves those items in inventory."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 35
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 39
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 40
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 47
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 54
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 59
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 62
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 63
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 68
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/actions_lord_of_elements_lever",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/1",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/3/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2",
+              "/unresolved/3",
+              "/unresolved/4"
+            ],
+            "semantics": {
+              "global_machine_flags": [
+                "Machine1",
+                "Machine2",
+                "Machine3",
+                "Machine4"
+              ],
+              "player_positions": [
+                [
+                  33272,
+                  31840,
+                  12
+                ],
+                [
+                  33263,
+                  31840,
+                  12
+                ],
+                [
+                  33263,
+                  31831,
+                  12
+                ],
+                [
+                  33272,
+                  31831,
+                  12
+                ]
+              ],
+              "lever_positions": [
+                [
+                  33273,
+                  31831,
+                  12
+                ],
+                [
+                  33273,
+                  31840,
+                  12
+                ],
+                [
+                  33262,
+                  31840,
+                  12
+                ],
+                [
+                  33262,
+                  31831,
+                  12
+                ]
+              ],
+              "wall_regions": [
+                {
+                  "from": [
+                    33275,
+                    31834,
+                    12
+                  ],
+                  "to": [
+                    33275,
+                    31838,
+                    12
+                  ],
+                  "item_id": 5072
+                },
+                {
+                  "from": [
+                    33266,
+                    31843,
+                    12
+                  ],
+                  "to": [
+                    33270,
+                    31843,
+                    12
+                  ],
+                  "item_id": 5071
+                },
+                {
+                  "from": [
+                    33260,
+                    31834,
+                    12
+                  ],
+                  "to": [
+                    33260,
+                    31838,
+                    12
+                  ],
+                  "item_id": 5072
+                },
+                {
+                  "from": [
+                    33266,
+                    31828,
+                    12
+                  ],
+                  "to": [
+                    33270,
+                    31828,
+                    12
+                  ],
+                  "item_id": 5071
+                }
+              ],
+              "boss_center": [
+                33267,
+                31836,
+                12
+              ],
+              "operation": "For switch 2772, set all four global machine flags to 1 before checking that every flag is positive. The player position must match a configured slot index. Flip the switch and count the configured tiles with item 2773. Use that slot’s wall rectangle and create one configured wall item at each coordinate in the inclusive bounds. With all four switches flipped, collect the UID of any top creature at each player slot, set BossRoom to 1, spawn Lord of the Elements, and use the collected UIDs for the five-minute warning and ten-minute reset."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 30
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 121
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 122
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 135
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 139
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 143
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 144
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 148
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 150
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 151
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 156
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 157
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 159
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 164
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 169
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 170
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 172
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 176
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 177
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 179
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 180
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+              "line": 136
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/actions_machine1",
+            "operands": [
+              "/rules/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/0/branch/0/then/0",
+              "/rules/0/branch/0/then/1/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/1/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/then/0/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "destination_by_base_vocation": {
+                "SORCERER": [
+                  33183,
+                  32197,
+                  13
+                ],
+                "DRUID": [
+                  33331,
+                  32076,
+                  13
+                ],
+                "PALADIN": [
+                  33265,
+                  32202,
+                  13
+                ],
+                "KNIGHT": [
+                  33087,
+                  32096,
+                  13
+                ]
+              },
+              "teleport_tiles": [
+                [
+                  33268,
+                  31830,
+                  10
+                ],
+                [
+                  33269,
+                  31830,
+                  10
+                ]
+              ],
+              "gem_threshold": 20,
+              "paired_transform_by_item": {
+                "842": {
+                  "x_delta": 1,
+                  "other_item_id": 843,
+                  "id_delta": 4
+                },
+                "843": {
+                  "x_delta": -1,
+                  "other_item_id": 842,
+                  "id_delta": 4
+                },
+                "846": {
+                  "x_delta": 1,
+                  "other_item_id": 847,
+                  "id_delta": -4
+                },
+                "847": {
+                  "x_delta": -1,
+                  "other_item_id": 846,
+                  "id_delta": -4
+                }
+              },
+              "operation": "For IDs 842 or 843, if the target position is a configured teleport tile and the MachineGemCount is at least 20, teleport to the vocation destination and deduct 20 from the stored count. In either item state, shift target x, check the resulting tile and find its paired item. Transform the pair only when the item is found. Transform the used item by the row delta either way."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 27
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 31
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 32
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 33
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 34
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 37
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+              "line": 13
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/actions_machine2",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "bounds": [
+                [
+                  33238,
+                  31806,
+                  12
+                ],
+                [
+                  33297,
+                  31865,
+                  12
+                ]
+              ],
+              "paired_transform_by_item": {
+                "844": {
+                  "y_delta": 1,
+                  "other_item_id": 845,
+                  "id_delta": 4
+                },
+                "845": {
+                  "y_delta": -1,
+                  "other_item_id": 844,
+                  "id_delta": 4
+                },
+                "848": {
+                  "y_delta": 1,
+                  "other_item_id": 849,
+                  "id_delta": -4
+                },
+                "849": {
+                  "y_delta": -1,
+                  "other_item_id": 848,
+                  "id_delta": -4
+                }
+              },
+              "operation": "Return false for a use position outside the bounds. Otherwise shift the target y and look up the paired item. Transform the paired item by the row delta if found and always transform the used item by that delta."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 7
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 21
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+              "line": 3
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/actions_soils1",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/1/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/1/then/0",
+              "/rules/0/otherwise/0/otherwise/0/branch/1/then/1/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/1/then/1/branch/0/then/0",
+              "/rules/0/otherwise/0/otherwise/1/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "instructions_by_item": {
+                "940": {
+                  "target_id": 7742,
+                  "transform_to_id": 7746,
+                  "effect": "CONST_ME_BIGPLANTS"
+                },
+                "941": {
+                  "target_id": 7743,
+                  "transform_to_id": 7745
+                },
+                "944": {
+                  "target_id": 7741,
+                  "transform_to_id": 7744,
+                  "effect": "CONST_ME_ICEATTACK"
+                },
+                "945": {
+                  "target_id": 7737,
+                  "create_id": 2126
+                }
+              },
+              "operation": "Look up the soil by used item ID. Return if absent or the target ID differs. Either transform the target and start decay or create the configured item at the use target position and start its decay if creation succeeds. Emit a configured effect when present and decrement the used item subtype by one."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 30
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 34
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+              "line": 12
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/actions_soils2",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "bounds": [
+                [
+                  33238,
+                  31806,
+                  12
+                ],
+                [
+                  33297,
+                  31865,
+                  12
+                ]
+              ],
+              "permitted_machine_ids": [
+                842,
+                843,
+                844,
+                845
+              ],
+              "charge_by_item_id": {
+                "942": {
+                  "vocation": "PALADIN",
+                  "global_storage": 10007
+                },
+                "946": {
+                  "vocation": "SORCERER",
+                  "global_storage": 10005
+                },
+                "947": {
+                  "vocation": "DRUID",
+                  "global_storage": 10006
+                },
+                "948": {
+                  "vocation": "KNIGHT",
+                  "global_storage": 10008
+                }
+              },
+              "operation": "Require a configured machine ID, use target within the bounds, and a sphere matching base vocation. The alternate machine state (846 through 849) prompts without consuming. With a permitted machine state, set the global key for that vocation to 1 and consume one sphere."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 35
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 36
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+              "line": 21
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/creaturescripts_overlord_kill",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/branch/0/when/unresolved",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "global_flag_by_boss": {
+                "energy overlord": "KnightBoss",
+                "fire overlord": "SorcererBoss",
+                "ice overlord": "PaladinBoss",
+                "earth overlord": "DruidBoss"
+              },
+              "operation": "Look up the lowercased creature name. If configured with a global flag clear it to zero. If the row has a player storage, visit damage-map players and set BossStorage to 1 for each player below 1. The Lord of the Elements row has neither key."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1075
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+              "line": 13
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/movements_aoe_teleport_out",
+            "operands": [
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "player_storage_keys": [
+                10005,
+                10006,
+                10007,
+                10008
+              ],
+              "destination": [
+                33265,
+                31838,
+                10
+              ],
+              "operation": "On player step-in, teleport the character out, then set each listed player storage to -1."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_aoe_teleport_out.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_aoe_teleport_out.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_aoe_teleport_out.lua",
+                "line": 18
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/elemental_spheres/movements_aoe_teleport_out.lua",
+              "line": 12
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/movements_soil_entrance",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "minimum_level": 10,
+              "routes_by_uid": {
+                "1062": {
+                  "vocation": "KNIGHT",
+                  "destination": [
+                    33085,
+                    32096,
+                    13
+                  ],
+                  "storage": 10130
+                },
+                "1063": {
+                  "vocation": "PALADIN",
+                  "destination": [
+                    33264,
+                    32201,
+                    13
+                  ],
+                  "storage": 10131
+                },
+                "1064": {
+                  "vocation": "DRUID",
+                  "destination": [
+                    33330,
+                    32077,
+                    13
+                  ],
+                  "storage": 10132
+                },
+                "1065": {
+                  "vocation": "SORCERER",
+                  "destination": [
+                    33183,
+                    32198,
+                    13
+                  ],
+                  "storage": 10133
+                }
+              },
+              "operation": "Select the route by stepped-on UID. Return the player to the prior tile if there is no route, the base vocation differs, or the level is below 10. Otherwise teleport to the destination and set the paired storage to 1."
+            },
+            "additional_sources": [
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/elemental_spheres/movements_soil_entrance.lua",
+                "line": 2
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/elemental_spheres/movements_soil_entrance.lua",
+                "line": 3
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/elemental_spheres/movements_soil_entrance.lua",
+                "line": 4
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/elemental_spheres/movements_soil_entrance.lua",
+                "line": 5
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/elemental_spheres/movements_soil_entrance.lua",
+                "line": 16
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/elemental_spheres/movements_soil_entrance.lua",
+                "line": 18
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/elemental_spheres/movements_soil_entrance.lua",
+                "line": 24
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/elemental_spheres/movements_soil_entrance.lua",
+                "line": 26
+              }
+            ],
+            "source": {
+              "repository": "opentibiabr/canary",
+              "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+              "path": "data-otservbr-global/scripts/quests/elemental_spheres/movements_soil_entrance.lua",
+              "line": 17
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/movements_soil_exit",
+            "operands": [
+              "/rules/0/otherwise/0",
+              "/rules/0/otherwise/2",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "destinations": [
+                {
+                  "storage": 10130,
+                  "destination": [
+                    33264,
+                    31835,
+                    10
+                  ]
+                },
+                {
+                  "storage": 10131,
+                  "destination": [
+                    33272,
+                    31835,
+                    10
+                  ]
+                },
+                {
+                  "storage": 10132,
+                  "destination": [
+                    33268,
+                    31840,
+                    10
+                  ]
+                },
+                {
+                  "storage": 10133,
+                  "destination": [
+                    33268,
+                    31831,
+                    10
+                  ]
+                }
+              ],
+              "operation": "For a player, scan the rows in order and take the first route with storage >= 1. Teleport and clear that storage to zero. Without a matching row, teleport to the current town temple."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua",
+                "line": 26
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua",
+              "line": 16
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/movements_summon_overlord",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "conditions_by_tile_item": {
+                "7738": {
+                  "global_storage": "KnightBoss",
+                  "corpse_item_id": 8139,
+                  "charge_item_id": 2126,
+                  "boss": "energy overlord",
+                  "summon_position": [
+                    33095,
+                    32194,
+                    13
+                  ],
+                  "charge_positions": [
+                    [
+                      33094,
+                      32189,
+                      13
+                    ],
+                    [
+                      33097,
+                      32189,
+                      13
+                    ],
+                    [
+                      33099,
+                      32191,
+                      13
+                    ],
+                    [
+                      33099,
+                      32194,
+                      13
+                    ],
+                    [
+                      33097,
+                      32196,
+                      13
+                    ],
+                    [
+                      33094,
+                      32196,
+                      13
+                    ],
+                    [
+                      33092,
+                      32194,
+                      13
+                    ],
+                    [
+                      33092,
+                      32191,
+                      13
+                    ]
+                  ]
+                },
+                "7739": {
+                  "global_storage": "SorcererBoss",
+                  "corpse_item_id": 8141,
+                  "charge_item_id": 7745,
+                  "boss": "fire overlord",
+                  "summon_position": [
+                    33199,
+                    32103,
+                    13
+                  ],
+                  "charge_positions": [
+                    [
+                      33198,
+                      32102,
+                      13
+                    ],
+                    [
+                      33201,
+                      32102,
+                      13
+                    ],
+                    [
+                      33203,
+                      32104,
+                      13
+                    ],
+                    [
+                      33203,
+                      32107,
+                      13
+                    ],
+                    [
+                      33201,
+                      32109,
+                      13
+                    ],
+                    [
+                      33198,
+                      32109,
+                      13
+                    ],
+                    [
+                      33196,
+                      32107,
+                      13
+                    ],
+                    [
+                      33196,
+                      32104,
+                      13
+                    ]
+                  ]
+                },
+                "7740": {
+                  "global_storage": "PaladinBoss",
+                  "corpse_item_id": 8140,
+                  "charge_item_id": 7744,
+                  "boss": "Ice Overlord",
+                  "summon_position": [
+                    33286,
+                    32102,
+                    13
+                  ],
+                  "charge_positions": [
+                    [
+                      33285,
+                      32097,
+                      13
+                    ],
+                    [
+                      33288,
+                      32097,
+                      13
+                    ],
+                    [
+                      33290,
+                      32099,
+                      13
+                    ],
+                    [
+                      33290,
+                      32102,
+                      13
+                    ],
+                    [
+                      33288,
+                      32104,
+                      13
+                    ],
+                    [
+                      33285,
+                      32104,
+                      13
+                    ],
+                    [
+                      33283,
+                      32102,
+                      13
+                    ],
+                    [
+                      33283,
+                      32099,
+                      13
+                    ]
+                  ]
+                },
+                "7748": {
+                  "global_storage": "DruidBoss",
+                  "corpse_item_id": 8106,
+                  "charge_item_id": 7746,
+                  "boss": "Earth Overlord",
+                  "summon_position": [
+                    33347,
+                    32208,
+                    13
+                  ],
+                  "charge_positions": [
+                    [
+                      33346,
+                      32203,
+                      13
+                    ],
+                    [
+                      33349,
+                      32203,
+                      13
+                    ],
+                    [
+                      33351,
+                      32205,
+                      13
+                    ],
+                    [
+                      33351,
+                      32208,
+                      13
+                    ],
+                    [
+                      33349,
+                      32210,
+                      13
+                    ],
+                    [
+                      33346,
+                      32210,
+                      13
+                    ],
+                    [
+                      33344,
+                      32208,
+                      13
+                    ],
+                    [
+                      33344,
+                      32205,
+                      13
+                    ]
+                  ]
+                }
+              },
+              "operation": "On item addition, select config by the tile item ID. Return if absent, if the added item is the wrong corpse, or if the selected global flag equals 1. At each configured position require the selected charge item. Then consume the corpse, emit the configured effects, spawn the selected boss and set the paired global flag to 1."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 28
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 30
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 40
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 48
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 50
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 60
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 67
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 69
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 84
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 90
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 94
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 95
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 100
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 103
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 104
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+              "line": 85
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+        "line": 46
+      }
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "value": {
+        "entries": [
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/actions_lever",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/2",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "activation_position": [
+                33270,
+                31835,
+                10
+              ],
+              "room_center": [
+                33268,
+                31836,
+                12
+              ],
+              "room_range": [
+                30,
+                30,
+                30,
+                30
+              ],
+              "slots": [
+                {
+                  "base_vocation": "SORCERER",
+                  "position": [
+                    33268,
+                    31833,
+                    10
+                  ],
+                  "item_id": 946,
+                  "destination": [
+                    33268,
+                    31833,
+                    12
+                  ]
+                },
+                {
+                  "base_vocation": "DRUID",
+                  "position": [
+                    33268,
+                    31838,
+                    10
+                  ],
+                  "item_id": 947,
+                  "destination": [
+                    33267,
+                    31838,
+                    12
+                  ]
+                },
+                {
+                  "base_vocation": "KNIGHT",
+                  "position": [
+                    33266,
+                    31835,
+                    10
+                  ],
+                  "item_id": 948,
+                  "destination": [
+                    33265,
+                    31835,
+                    12
+                  ]
+                },
+                {
+                  "base_vocation": "PALADIN",
+                  "position": [
+                    33270,
+                    31835,
+                    10
+                  ],
+                  "item_id": 942,
+                  "destination": [
+                    33270,
+                    31835,
+                    12
+                  ]
+                }
+              ],
+              "operation": "Only perform entry for switch 2772 and an actor at the activation position. Block if there is any same-floor nearby player or BossRoom global storage > 0. Read the top creature at each slot in the indicated order. Require a player of that base vocation with at least one required item and QuestLine >= 1. Collect the players and, once all pass, teleport each to the paired destination. The lever leaves those items in inventory."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 35
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 39
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 40
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 47
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 54
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 59
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 62
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 63
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+                "line": 68
+              }
+            ]
+          },
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/actions_lord_of_elements_lever",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/1",
+              "/rules/0/otherwise/0/otherwise/0/otherwise/3/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1",
+              "/unresolved/2",
+              "/unresolved/3",
+              "/unresolved/4"
+            ],
+            "semantics": {
+              "global_machine_flags": [
+                "Machine1",
+                "Machine2",
+                "Machine3",
+                "Machine4"
+              ],
+              "player_positions": [
+                [
+                  33272,
+                  31840,
+                  12
+                ],
+                [
+                  33263,
+                  31840,
+                  12
+                ],
+                [
+                  33263,
+                  31831,
+                  12
+                ],
+                [
+                  33272,
+                  31831,
+                  12
+                ]
+              ],
+              "lever_positions": [
+                [
+                  33273,
+                  31831,
+                  12
+                ],
+                [
+                  33273,
+                  31840,
+                  12
+                ],
+                [
+                  33262,
+                  31840,
+                  12
+                ],
+                [
+                  33262,
+                  31831,
+                  12
+                ]
+              ],
+              "wall_regions": [
+                {
+                  "from": [
+                    33275,
+                    31834,
+                    12
+                  ],
+                  "to": [
+                    33275,
+                    31838,
+                    12
+                  ],
+                  "item_id": 5072
+                },
+                {
+                  "from": [
+                    33266,
+                    31843,
+                    12
+                  ],
+                  "to": [
+                    33270,
+                    31843,
+                    12
+                  ],
+                  "item_id": 5071
+                },
+                {
+                  "from": [
+                    33260,
+                    31834,
+                    12
+                  ],
+                  "to": [
+                    33260,
+                    31838,
+                    12
+                  ],
+                  "item_id": 5072
+                },
+                {
+                  "from": [
+                    33266,
+                    31828,
+                    12
+                  ],
+                  "to": [
+                    33270,
+                    31828,
+                    12
+                  ],
+                  "item_id": 5071
+                }
+              ],
+              "boss_center": [
+                33267,
+                31836,
+                12
+              ],
+              "operation": "For switch 2772, set all four global machine flags to 1 before checking that every flag is positive. The player position must match a configured slot index. Flip the switch and count the configured tiles with item 2773. Use that slot’s wall rectangle and create one configured wall item at each coordinate in the inclusive bounds. With all four switches flipped, collect the UID of any top creature at each player slot, set BossRoom to 1, spawn Lord of the Elements, and use the collected UIDs for the five-minute warning and ten-minute reset."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 30
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 121
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 122
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 135
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 139
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 143
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 144
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 148
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 150
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 151
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 156
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 157
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 159
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 164
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 169
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 170
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 172
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 176
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 177
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 179
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+                "line": 180
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/elemental_spheres/actions_lord_of_elements_lever.lua",
+              "line": 136
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/actions_machine1",
+            "operands": [
+              "/rules/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/0/branch/0/then/0",
+              "/rules/0/branch/0/then/1/branch/0/when/unresolved",
+              "/rules/0/branch/0/then/1/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/then/0/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "destination_by_base_vocation": {
+                "SORCERER": [
+                  33183,
+                  32197,
+                  13
+                ],
+                "DRUID": [
+                  33331,
+                  32076,
+                  13
+                ],
+                "PALADIN": [
+                  33265,
+                  32202,
+                  13
+                ],
+                "KNIGHT": [
+                  33087,
+                  32096,
+                  13
+                ]
+              },
+              "teleport_tiles": [
+                [
+                  33268,
+                  31830,
+                  10
+                ],
+                [
+                  33269,
+                  31830,
+                  10
+                ]
+              ],
+              "gem_threshold": 20,
+              "paired_transform_by_item": {
+                "842": {
+                  "x_delta": 1,
+                  "other_item_id": 843,
+                  "id_delta": 4
+                },
+                "843": {
+                  "x_delta": -1,
+                  "other_item_id": 842,
+                  "id_delta": 4
+                },
+                "846": {
+                  "x_delta": 1,
+                  "other_item_id": 847,
+                  "id_delta": -4
+                },
+                "847": {
+                  "x_delta": -1,
+                  "other_item_id": 846,
+                  "id_delta": -4
+                }
+              },
+              "operation": "For IDs 842 or 843, if the target position is a configured teleport tile and the MachineGemCount is at least 20, teleport to the vocation destination and deduct 20 from the stored count. In either item state, shift target x, check the resulting tile and find its paired item. Transform the pair only when the item is found. Transform the used item by the row delta either way."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 14
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 15
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 27
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 31
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 32
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 33
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 34
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+                "line": 37
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/elemental_spheres/actions_machine1.lua",
+              "line": 13
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/actions_machine2",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/then/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "bounds": [
+                [
+                  33238,
+                  31806,
+                  12
+                ],
+                [
+                  33297,
+                  31865,
+                  12
+                ]
+              ],
+              "paired_transform_by_item": {
+                "844": {
+                  "y_delta": 1,
+                  "other_item_id": 845,
+                  "id_delta": 4
+                },
+                "845": {
+                  "y_delta": -1,
+                  "other_item_id": 844,
+                  "id_delta": 4
+                },
+                "848": {
+                  "y_delta": 1,
+                  "other_item_id": 849,
+                  "id_delta": -4
+                },
+                "849": {
+                  "y_delta": -1,
+                  "other_item_id": 848,
+                  "id_delta": -4
+                }
+              },
+              "operation": "Return false for a use position outside the bounds. Otherwise shift the target y and look up the paired item. Transform the paired item by the row delta if found and always transform the used item by that delta."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 7
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 8
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 13
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+                "line": 21
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/elemental_spheres/actions_machine2.lua",
+              "line": 3
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/actions_soils1",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/1/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/1/then/0",
+              "/rules/0/otherwise/0/otherwise/0/branch/1/then/1/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/1/then/1/branch/0/then/0",
+              "/rules/0/otherwise/0/otherwise/1/branch/0/when/unresolved"
+            ],
+            "semantics": {
+              "instructions_by_item": {
+                "940": {
+                  "target_id": 7742,
+                  "transform_to_id": 7746,
+                  "effect": "CONST_ME_BIGPLANTS"
+                },
+                "941": {
+                  "target_id": 7743,
+                  "transform_to_id": 7745
+                },
+                "944": {
+                  "target_id": 7741,
+                  "transform_to_id": 7744,
+                  "effect": "CONST_ME_ICEATTACK"
+                },
+                "945": {
+                  "target_id": 7737,
+                  "create_id": 2126
+                }
+              },
+              "operation": "Look up the soil by used item ID. Return if absent or the target ID differs. Either transform the target and start decay or create the configured item at the use target position and start its decay if creation succeeds. Emit a configured effect when present and decrement the used item subtype by one."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 16
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 22
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 23
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 30
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+                "line": 34
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/elemental_spheres/actions_soils1.lua",
+              "line": 12
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/actions_soils2",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "bounds": [
+                [
+                  33238,
+                  31806,
+                  12
+                ],
+                [
+                  33297,
+                  31865,
+                  12
+                ]
+              ],
+              "permitted_machine_ids": [
+                842,
+                843,
+                844,
+                845
+              ],
+              "charge_by_item_id": {
+                "942": {
+                  "vocation": "PALADIN",
+                  "global_storage": 10007
+                },
+                "946": {
+                  "vocation": "SORCERER",
+                  "global_storage": 10005
+                },
+                "947": {
+                  "vocation": "DRUID",
+                  "global_storage": 10006
+                },
+                "948": {
+                  "vocation": "KNIGHT",
+                  "global_storage": 10008
+                }
+              },
+              "operation": "Require a configured machine ID, use target within the bounds, and a sphere matching base vocation. The alternate machine state (846 through 849) prompts without consuming. With a permitted machine state, set the global key for that vocation to 1 and consume one sphere."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 10
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 29
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 35
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+                "line": 36
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/elemental_spheres/actions_soils2.lua",
+              "line": 21
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/creaturescripts_overlord_kill",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/1/branch/0/when/unresolved",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "global_flag_by_boss": {
+                "energy overlord": "KnightBoss",
+                "fire overlord": "SorcererBoss",
+                "ice overlord": "PaladinBoss",
+                "earth overlord": "DruidBoss"
+              },
+              "operation": "Look up the lowercased creature name. If configured with a global flag clear it to zero. If the row has a player storage, visit damage-map players and set BossStorage to 1 for each player below 1. The Lord of the Elements row has neither key."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 6
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 12
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 17
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 20
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 24
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 25
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+                "line": 26
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data/libs/functions/functions.lua",
+                "line": 1075
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/elemental_spheres/creaturescripts_overlord_kill.lua",
+              "line": 13
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/movements_aoe_teleport_out",
+            "operands": [
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "player_storage_keys": [
+                10005,
+                10006,
+                10007,
+                10008
+              ],
+              "destination": [
+                33265,
+                31838,
+                10
+              ],
+              "operation": "On player step-in, teleport the character out, then set each listed player storage to -1."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_aoe_teleport_out.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_aoe_teleport_out.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_aoe_teleport_out.lua",
+                "line": 18
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/elemental_spheres/movements_aoe_teleport_out.lua",
+              "line": 12
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/movements_soil_entrance",
+            "operands": [
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/otherwise/0",
+              "/unresolved/0"
+            ],
+            "semantics": {
+              "minimum_level": 10,
+              "routes_by_uid": {
+                "1062": {
+                  "vocation": "KNIGHT",
+                  "destination": [
+                    33085,
+                    32096,
+                    13
+                  ],
+                  "storage": 10130
+                },
+                "1063": {
+                  "vocation": "PALADIN",
+                  "destination": [
+                    33264,
+                    32201,
+                    13
+                  ],
+                  "storage": 10131
+                },
+                "1064": {
+                  "vocation": "DRUID",
+                  "destination": [
+                    33330,
+                    32077,
+                    13
+                  ],
+                  "storage": 10132
+                },
+                "1065": {
+                  "vocation": "SORCERER",
+                  "destination": [
+                    33183,
+                    32198,
+                    13
+                  ],
+                  "storage": 10133
+                }
+              },
+              "operation": "Select the route by stepped-on UID. Return the player to the prior tile if there is no route, the base vocation differs, or the level is below 10. Otherwise teleport to the destination and set the paired storage to 1."
+            },
+            "additional_sources": [
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/elemental_spheres/movements_soil_entrance.lua",
+                "line": 2
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/elemental_spheres/movements_soil_entrance.lua",
+                "line": 3
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/elemental_spheres/movements_soil_entrance.lua",
+                "line": 4
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/elemental_spheres/movements_soil_entrance.lua",
+                "line": 5
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/elemental_spheres/movements_soil_entrance.lua",
+                "line": 16
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/elemental_spheres/movements_soil_entrance.lua",
+                "line": 18
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/elemental_spheres/movements_soil_entrance.lua",
+                "line": 24
+              },
+              {
+                "repository": "opentibiabr/canary",
+                "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+                "path": "data-otservbr-global/scripts/quests/elemental_spheres/movements_soil_entrance.lua",
+                "line": 26
+              }
+            ],
+            "source": {
+              "repository": "opentibiabr/canary",
+              "revision": "666a60f6fef803b043cbaf1c7b5fab219da9bfa9",
+              "path": "data-otservbr-global/scripts/quests/elemental_spheres/movements_soil_entrance.lua",
+              "line": 17
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/movements_soil_exit",
+            "operands": [
+              "/rules/0/otherwise/0",
+              "/rules/0/otherwise/2",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "destinations": [
+                {
+                  "storage": 10130,
+                  "destination": [
+                    33264,
+                    31835,
+                    10
+                  ]
+                },
+                {
+                  "storage": 10131,
+                  "destination": [
+                    33272,
+                    31835,
+                    10
+                  ]
+                },
+                {
+                  "storage": 10132,
+                  "destination": [
+                    33268,
+                    31840,
+                    10
+                  ]
+                },
+                {
+                  "storage": 10133,
+                  "destination": [
+                    33268,
+                    31831,
+                    10
+                  ]
+                }
+              ],
+              "operation": "For a player, scan the rows in order and take the first route with storage >= 1. Teleport and clear that storage to zero. Without a matching row, teleport to the current town temple."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua",
+                "line": 3
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua",
+                "line": 4
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua",
+                "line": 5
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua",
+                "line": 18
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua",
+                "line": 19
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua",
+                "line": 26
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/elemental_spheres/movements_soil_exit.lua",
+              "line": 16
+            }
+          },
+          {
+            "interaction_id": "canary:interaction/elemental_spheres/movements_summon_overlord",
+            "operands": [
+              "/rules/0/branch/0/when/unresolved",
+              "/rules/0/otherwise/0/branch/0/when/unresolved",
+              "/unresolved/0",
+              "/unresolved/1"
+            ],
+            "semantics": {
+              "conditions_by_tile_item": {
+                "7738": {
+                  "global_storage": "KnightBoss",
+                  "corpse_item_id": 8139,
+                  "charge_item_id": 2126,
+                  "boss": "energy overlord",
+                  "summon_position": [
+                    33095,
+                    32194,
+                    13
+                  ],
+                  "charge_positions": [
+                    [
+                      33094,
+                      32189,
+                      13
+                    ],
+                    [
+                      33097,
+                      32189,
+                      13
+                    ],
+                    [
+                      33099,
+                      32191,
+                      13
+                    ],
+                    [
+                      33099,
+                      32194,
+                      13
+                    ],
+                    [
+                      33097,
+                      32196,
+                      13
+                    ],
+                    [
+                      33094,
+                      32196,
+                      13
+                    ],
+                    [
+                      33092,
+                      32194,
+                      13
+                    ],
+                    [
+                      33092,
+                      32191,
+                      13
+                    ]
+                  ]
+                },
+                "7739": {
+                  "global_storage": "SorcererBoss",
+                  "corpse_item_id": 8141,
+                  "charge_item_id": 7745,
+                  "boss": "fire overlord",
+                  "summon_position": [
+                    33199,
+                    32103,
+                    13
+                  ],
+                  "charge_positions": [
+                    [
+                      33198,
+                      32102,
+                      13
+                    ],
+                    [
+                      33201,
+                      32102,
+                      13
+                    ],
+                    [
+                      33203,
+                      32104,
+                      13
+                    ],
+                    [
+                      33203,
+                      32107,
+                      13
+                    ],
+                    [
+                      33201,
+                      32109,
+                      13
+                    ],
+                    [
+                      33198,
+                      32109,
+                      13
+                    ],
+                    [
+                      33196,
+                      32107,
+                      13
+                    ],
+                    [
+                      33196,
+                      32104,
+                      13
+                    ]
+                  ]
+                },
+                "7740": {
+                  "global_storage": "PaladinBoss",
+                  "corpse_item_id": 8140,
+                  "charge_item_id": 7744,
+                  "boss": "Ice Overlord",
+                  "summon_position": [
+                    33286,
+                    32102,
+                    13
+                  ],
+                  "charge_positions": [
+                    [
+                      33285,
+                      32097,
+                      13
+                    ],
+                    [
+                      33288,
+                      32097,
+                      13
+                    ],
+                    [
+                      33290,
+                      32099,
+                      13
+                    ],
+                    [
+                      33290,
+                      32102,
+                      13
+                    ],
+                    [
+                      33288,
+                      32104,
+                      13
+                    ],
+                    [
+                      33285,
+                      32104,
+                      13
+                    ],
+                    [
+                      33283,
+                      32102,
+                      13
+                    ],
+                    [
+                      33283,
+                      32099,
+                      13
+                    ]
+                  ]
+                },
+                "7748": {
+                  "global_storage": "DruidBoss",
+                  "corpse_item_id": 8106,
+                  "charge_item_id": 7746,
+                  "boss": "Earth Overlord",
+                  "summon_position": [
+                    33347,
+                    32208,
+                    13
+                  ],
+                  "charge_positions": [
+                    [
+                      33346,
+                      32203,
+                      13
+                    ],
+                    [
+                      33349,
+                      32203,
+                      13
+                    ],
+                    [
+                      33351,
+                      32205,
+                      13
+                    ],
+                    [
+                      33351,
+                      32208,
+                      13
+                    ],
+                    [
+                      33349,
+                      32210,
+                      13
+                    ],
+                    [
+                      33346,
+                      32210,
+                      13
+                    ],
+                    [
+                      33344,
+                      32208,
+                      13
+                    ],
+                    [
+                      33344,
+                      32205,
+                      13
+                    ]
+                  ]
+                }
+              },
+              "operation": "On item addition, select config by the tile item ID. Return if absent, if the added item is the wrong corpse, or if the selected global flag equals 1. At each configured position require the selected charge item. Then consume the corpse, emit the configured effects, spawn the selected boss and set the paired global flag to 1."
+            },
+            "additional_sources": [
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 2
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 9
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 11
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 21
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 28
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 30
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 40
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 48
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 50
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 60
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 67
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 69
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 84
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 90
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 94
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 95
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 100
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 103
+              },
+              {
+                "repository": "zimbadev/crystalserver",
+                "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+                "line": 104
+              }
+            ],
+            "source": {
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "path": "data-global/scripts/quests/elemental_spheres/movements_summon_overlord.lua",
+              "line": 85
+            }
+          }
+        ]
+      },
+      "source": {
+        "repository": "zimbadev/crystalserver",
+        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+        "path": "data-global/scripts/quests/elemental_spheres/actions_lever.lua",
+        "line": 46
+      }
+    }
+  ],
+  "unresolved": []
+}

@@ -1,10 +1,17 @@
 //! TRADE-WIRE-1: two independently admitted sessions, real ingress and atomic native writer.
-use super::player_trade_fixtures::{run_scenario, run_scenario_with_offer_contention, run_scenario_with_read_priority};
+use super::antidup;
+use super::player_trade_fixtures::{run_antidup_trade, run_scenario, run_scenario_with_offer_contention, run_scenario_with_read_priority};
+
+#[path = "player_trade/player_trade_78.rs"]
+mod player_trade_78;
 
 use super::TestResult;
 
 #[test]
 fn player_trade_postgres_two_real_sessions_atomic_replay_and_cancellation() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     run_scenario(false)
 }
 #[test]
@@ -28,4 +35,15 @@ fn player_trade_postgres_frozen_nested_contents_wire_inspection_and_swap() -> Te
 #[test]
 fn npc_fish_hand_in_refuses_a_live_player_trade_offer() -> TestResult {
     super::player_trade_fixtures::run_quest_hand_in_trade()
+}
+
+#[test]
+fn suspended_featherweight_refuses_player_trade() -> TestResult {
+    super::player_trade_fixtures::run_suspended_capacity()
+}
+
+
+#[test]
+fn value_command_guard() -> TestResult {
+    antidup::value_command_guard()
 }

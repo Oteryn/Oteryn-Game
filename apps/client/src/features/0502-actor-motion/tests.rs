@@ -329,3 +329,32 @@ fn run_mount_scenario(scenario: Scenario) -> TestResult {
 fn accepted_redundant_mount_allows_dismount_without_another_delta() -> TestResult {
     run_mount_scenario(Scenario::RedundantMount)
 }
+
+#[path = "tests/mount_refusal.rs"]
+mod mount_refusal;
+
+#[test]
+fn ctrl_r_without_usable_mount_shows_refusal() -> TestResult {
+    run_mount_refusal(None)
+}
+
+#[test]
+fn late_world_information_preserves_queued_mount_refusal() -> TestResult {
+    run_mount_refusal(Some("Players online: 17"))
+}
+
+fn run_mount_refusal(world_info: Option<&'static str>) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> TestResult {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            use oteryn_client_ui::localization::{Language, with_language};
+            with_language(Language::En, || {
+                runtime.block_on(mount_refusal::scenario(world_info))
+            })
+        })?
+        .join()
+        .map_err(|_| "mount refusal test panicked")?
+}

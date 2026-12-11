@@ -122,6 +122,7 @@ pub(super) enum Case {
     CrystalKey,
     FullCharge,
     Full,
+    FullNoCollectRetry,
     Forgemaster,
     ForgemasterChoices { policy: ForgemasterAccessPolicy },
     Weight,
@@ -469,7 +470,7 @@ fn scenario_case(
         } else if committed {
             match unique {
                 6038 | 6113 | 6155 | 6196 => (chest.0, chest.1 + 1),
-                6171 | 6176 | 6178 => (chest.0 + 1, chest.1),
+                5008 | 6171 | 6176 | 6178 => (chest.0 + 1, chest.1),
                 _ => (chest.0 - 1, chest.1),
             }
         } else {
@@ -482,6 +483,8 @@ fn scenario_case(
             committed || classic_region.is_some() || grease_shelf || retained.is_some();
         let pinned_source = pinned_completion_chest || use_source_start;
         let corrected_reward = committed && matches!(unique, 6196 | 6202 | 6310);
+        // The Ornamented Shield chest needs an enterable neighbor selected after boot.
+        let choose_approach_after_boot = corrected_reward || committed && unique == 6062;
         let world = if let Some(world) = retained {
             world.fresh_channel_for_test()?
         } else if grease_shelf {
@@ -495,7 +498,7 @@ fn scenario_case(
                 ..source
             };
             super::source_world_crop::world(source, south, south, native)?
-        } else if corrected_reward {
+        } else if choose_approach_after_boot {
             super::qc_pinned_world::world_near(native, &[(chest.0, chest.1)])?
         } else if committed && classic_region.is_none() {
             use oteryn_gameplay_quests::quest::world_callbacks::Position;
@@ -578,7 +581,7 @@ fn scenario_case(
                     .is_some_and(|tile| tile.walkable())
             );
             start
-        } else if corrected_reward {
+        } else if choose_approach_after_boot {
             // Boot uses the published entry. Stage USE at an enterable neighbor.
             let at = [
                 (-1, 0),
@@ -1122,13 +1125,14 @@ fn scenario_case(
                 "stale authority cannot reserve any part of the reward"
             );
         }
-        if matches!(case, Case::Full | Case::Weight) {
+        let full = matches!(case, Case::Full | Case::FullNoCollectRetry);
+        if full || matches!(case, Case::Weight) {
             // Establish real durable before-state through the existing leaf
             // owner. The tested action remains the literal native chest USE.
             let backpack = generation_item_facts(native, &template.definition).map_err(debug)?;
             let coin = generation_item_facts(native, &definition("oteryn:item.tibia.i3031"))
                 .map_err(debug)?;
-            let burdens = if matches!(case, Case::Full) {
+            let burdens = if full {
                 vec![(coin, 1); 20]
             } else {
                 let level: i64 = sqlx::query_scalar("SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid")
@@ -1249,6 +1253,11 @@ fn scenario_case(
                 owner.admit_progression_session(&mut admitted).await;
                 owner.admit_quest_session(&admitted).await;
                 deps.initialize(&owner).await;
+                let collect_retry = || -> TestResult<Option<std::time::Instant>> {
+                    Ok(owner.states.quest_sessions.lock().map_err(debug)?
+                        .get(&admitted.game_session_id).ok_or("admitted quest session")?.retry_at)
+                };
+                let retry_before = collect_retry()?;
                 assert_eq!(
                     wire_use_targets(
                         &owner,
@@ -1262,6 +1271,9 @@ fn scenario_case(
                         (CommandStatus::Rejected, UseDisposition::Rejected),
                     ]
                 );
+                if matches!(case, Case::FullNoCollectRetry) {
+                    assert_eq!(collect_retry()?, retry_before, "a refused chest schedules no Collect retry");
+                }
             }
             let counts:(i64,i64,i64) = sqlx::query_as("SELECT \
                 (SELECT count(*) FROM game_reward_claims WHERE claim_production_key=$1), \
@@ -1273,6 +1285,7 @@ fn scenario_case(
                 (0, 0, 0),
                 "room/weight refusal must leave no partial or pending reward"
             );
+            assert_eq!(super::quest_collect_owed_fixtures::outcome_count(&harness).await?, 0);
         } else if catalogue.is_some_and(|chest| !chest.servable) {
             // A Canary-only UID cannot acquire a Crystal World binding just
             // because its numeric value matches. This negative source-alias

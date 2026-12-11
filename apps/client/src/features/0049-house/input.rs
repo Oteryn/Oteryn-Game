@@ -1,3 +1,5 @@
+#[path = "input/exchange.rs"]
+pub(in crate::play) mod exchange;
 #[path = "input/ownership.rs"]
 pub(in crate::play) mod ownership;
 use crate::combat_input::PlayCommand;
@@ -26,6 +28,11 @@ pub(in crate::play) const BUTTONS: &[&str] = &[
     "Load subowners",
     "Load door",
     "Ownership and move-out",
+    "Sort by auction end",
+    "Save guild guests",
+    "Save guild subowners",
+    "Catalogue order",
+    "Save door guilds",
 ];
 
 pub(in crate::play) fn prepare(
@@ -46,10 +53,15 @@ pub(in crate::play) fn prepare(
     let town = panel.fields[1].trim();
     if panel.model.world != world || panel.model.town != town {
         panel.model.page_after = None;
+        panel.model.collecting = false;
         panel.model.page = Default::default();
         panel.model.index = 0;
         panel.model.world = world;
         panel.model.town = town.into();
+    }
+    if matches!(selection, 15 | 18) {
+        return oteryn_client_ui::house::query(&mut panel.model, selection == 15)
+            .map_err(str::to_owned);
     }
     if selection >= 2 {
         panel.model.index = panel.fields[2]
@@ -59,7 +71,16 @@ pub(in crate::play) fn prepare(
             .and_then(|n| n.checked_sub(1))
             .ok_or(tr!("Select a house row (starting at 1)"))?;
     }
-    if selection >= 11 {
+    if matches!(selection, 16 | 17) {
+        confirm(panel)?;
+        let rules = guild_rules(&panel.fields[7])?;
+        let command =
+            oteryn_client_ui::house::replace_guild_acl(&mut panel.model, selection == 17, &rules)
+                .map_err(str::to_owned)?;
+        panel.fields[6].clear();
+        return Ok(command);
+    }
+    if matches!(selection, 11..=14) {
         use oteryn_client_runtime::house::HouseAclSelector;
         let selector = match selection {
             11 => HouseAclSelector::Guest,
@@ -97,7 +118,7 @@ pub(in crate::play) fn prepare(
         2 => Some(Action::Bid(amount()?)),
         3 => Some(Action::Guests(members()?)),
         4 => Some(Action::Subowners(members()?)),
-        5 => {
+        5 | 19 => {
             let coordinates = panel.fields[5].split_whitespace().collect::<Vec<_>>();
             let [x, y, floor] = coordinates.as_slice() else {
                 return Err(tr!("Enter door x y floor").into());
@@ -120,29 +141,62 @@ pub(in crate::play) fn prepare(
         8 => Some(Action::Notice(amount()?)),
         _ => return Err(tr!("Invalid action").into()),
     };
-    if selection >= 2 && panel.fields[6].trim() != "CONFIRM" {
-        return Err(tr!("Review the selected house and enter CONFIRM to apply").into());
+    if selection >= 2 {
+        confirm(panel)?;
     }
-    let result = controller::submit(&mut panel.model, selection, action).map_err(str::to_owned);
+    let result = if let (19, Some(action)) = (selection, action.as_ref()) {
+        let rules = guild_rules(&panel.fields[7])?;
+        oteryn_client_ui::house::replace_door_acl_with_guild(&mut panel.model, action, &rules)
+    } else {
+        controller::submit(&mut panel.model, selection, action)
+    }
+    .map_err(str::to_owned);
     if result.is_ok() {
         panel.fields[6].clear();
     }
     result
 }
+fn guild_rules(text: &str) -> Result<Vec<&str>, String> {
+    let rules: Vec<_> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    if rules.iter().any(|line| {
+        !line
+            .split_once('@')
+            .is_some_and(|(_, guild)| !guild.trim().is_empty() && !guild.contains('@'))
+    }) {
+        return Err("Enter one @Guild or Rank@Guild selector per line".into());
+    }
+    Ok(rules)
+}
+
+fn confirm(panel: &Panel) -> Result<(), String> {
+    if panel.fields[6].trim() != "CONFIRM" {
+        return Err(tr!("Review the selected house and enter CONFIRM to apply").into());
+    }
+    Ok(())
+}
+
 pub(in crate::play) fn submit(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
     selection: usize,
 ) {
-    let panel = &mut mailbox.properties.house;
-    match prepare(panel, selection) {
+    let mut panel = mailbox.properties.house.clone();
+    match prepare(&mut panel, selection) {
         Ok(command) => {
-            if commands.send(PlayCommand::Feature(command)).is_err() {
-                panel.model.pending = None;
-                panel.model.feedback = tr!("The session has ended").into();
-            }
+            let mutation = matches!(selection, 2..=6 | 8 | 16 | 17 | 19);
+            exchange::enqueue(
+                mailbox,
+                commands,
+                command,
+                exchange::Reservation::Catalogue(Box::new(panel)),
+                mutation,
+            );
         }
-        Err(message) => panel.model.feedback = message,
+        Err(message) => mailbox.properties.house.model.feedback = message,
     }
 }
 #[cfg(all(test, bevy_shell))]
@@ -156,8 +210,8 @@ impl PlayLink {
         &self,
         revision: u64,
         expected: &oteryn_client_ui::house::Panel,
-        expected_fields: &[String; 7],
-        fields: [String; 7],
+        expected_fields: &[String; 8],
+        fields: [String; 8],
         selection: usize,
     ) -> bool {
         let mut mailbox = lock(&self.mailbox);
@@ -180,6 +234,48 @@ impl PlayLink {
         submit(&mut mailbox, &self.commands, selection);
         true
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn house_catalogue_next(
+        &self,
+        revision: u64,
+        displayed: &oteryn_client_ui::house::Panel,
+        world: &str,
+        town: &str,
+    ) {
+        let mut mailbox = lock(&self.mailbox);
+        let current = &mailbox.properties.house;
+        let live = &current.model;
+        if mailbox.world_input_blocked()
+            || mailbox.scope_initialize
+            || mailbox.activity_reset_commands
+            || current.activity_revision != revision
+            || live.pending.is_some()
+            || live.world != displayed.world
+            || live.town != displayed.town
+            || live.auction_order != displayed.auction_order
+            || live.page_after != displayed.page_after
+            || live.page.cursor != displayed.page.cursor
+            || crate::play::feature_0115_mail::protocol::uuid(world.trim()).ok()
+                != Some(displayed.world)
+            || town.trim() != displayed.town
+        {
+            return;
+        }
+        let mut prepared = mailbox.properties.house.clone();
+        match oteryn_client_ui::house::request(&mut prepared.model, None, true) {
+            Ok(command) => {
+                exchange::enqueue(
+                    &mut mailbox,
+                    &self.commands,
+                    command,
+                    exchange::Reservation::Catalogue(Box::new(prepared)),
+                    false,
+                );
+            }
+            Err(message) => mailbox.properties.house.model.feedback = message.into(),
+        }
+    }
+
     #[cfg(all(test, bevy_shell))]
     fn probe_house_handoff(&self) {
         SUBMIT_HANDOFF.with(|hook| {
@@ -194,7 +290,11 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn house_browse_all(&self, start: bool) {
         let mut mailbox = lock(&self.mailbox);
-        let panel = &mut mailbox.properties.house.model;
+        if start && mailbox.collect_owned_house_pages() {
+            return;
+        }
+        let mut prepared = mailbox.properties.house.clone();
+        let panel = &mut prepared.model;
         if !panel.selected {
             return;
         }
@@ -206,25 +306,30 @@ impl PlayLink {
         }
         let first = panel.page_after.is_some();
         if !first && panel.page.cursor.is_none() {
-            panel.collecting = false;
+            mailbox.properties.house.model.collecting = false;
             return;
         }
         match oteryn_client_ui::house::request(panel, None, !first) {
             Ok(command) => {
-                if self.commands.send(PlayCommand::Feature(command)).is_err() {
-                    panel.pending = None;
-                    panel.collecting = false;
-                    panel.feedback = "The session has ended".into();
-                }
+                exchange::enqueue(
+                    &mut mailbox,
+                    &self.commands,
+                    command,
+                    exchange::Reservation::Catalogue(Box::new(prepared)),
+                    false,
+                );
             }
             Err(error) => {
-                panel.collecting = false;
-                panel.feedback = error.into();
+                mailbox.properties.house.model.collecting = false;
+                mailbox.properties.house.model.feedback = error.into();
             }
         }
     }
     pub fn house_request(&self, selection: usize) {
-        if matches!(selection,8|9|14) {self.house_ownership_open();return;}
+        if matches!(selection, 8 | 9 | 14) {
+            self.house_ownership_open();
+            return;
+        }
         submit(&mut lock(&self.mailbox), &self.commands, selection);
     }
     pub fn house_edit(&self, field: usize, value: String) {
@@ -255,7 +360,7 @@ impl PlayLink {
 #[test]
 fn house_query_serializes_handoff_with_draft_and_dispatch() -> Result<(), Box<dyn std::error::Error>>
 {
-    let (link, mut receiver, _) = crate::play::play_channel();
+    let (link, mut receiver, outbox) = crate::play::play_channel();
     link.bevy_house_list_fixture();
     let expected = link.house_panel();
     let mut fields = expected.fields.clone();
@@ -287,7 +392,7 @@ fn house_query_serializes_handoff_with_draft_and_dispatch() -> Result<(), Box<dy
     let current = link.house_panel();
     assert_eq!(current.activity_revision, expected.activity_revision);
     assert_eq!(current.fields, fields);
-    let PlayCommand::Feature(command) = receiver.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(receiver.try_recv()?) else {
         return Err("house query".into());
     };
     assert_eq!(command.kind, 57);

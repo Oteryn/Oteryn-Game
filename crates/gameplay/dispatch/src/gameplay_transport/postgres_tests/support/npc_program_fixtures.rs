@@ -157,9 +157,7 @@ pub(super) async fn exercise(
         .await
         .map_err(debug)?;
     assert!(!empty.tracks().contains_key(STAG));
-    let normal_trigger_mode: String = owner
-        .root
-        .try_issue_semantic_pass()?
+    let normal_trigger_mode: String = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?
         .run(|holder, _| {
             Box::pin(async move {
                 Ok(sqlx::query_scalar("SHOW session_replication_role")
@@ -294,7 +292,7 @@ pub(super) async fn exercise(
         admitted.game_session_id,
         CommandId::new(2403).map_err(debug)?,
     );
-    let item_permit = owner.spell_lane_permit().await.ok_or("NPC item lane")?;
+    let item_permit = owner.optional_spell_lane_permit().await.ok_or("NPC item lane")?;
     let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
     assert!(matches!(
         slot.commit_npc_program(

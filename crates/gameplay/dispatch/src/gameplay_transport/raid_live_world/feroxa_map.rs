@@ -10,7 +10,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         firing: [u8; 16],
         now_ms: i64,
     ) -> Result<(), ()> {
-        let permit = self.spell_lane_permit().await.ok_or(())?;
+        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let runtime = self.runtime.lock().await;
         let binding = runtime.binding();
         if binding.world_id() != self.world_id || binding.channel_id() != Some(self.channel_id) {
@@ -27,7 +27,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .active_generation
             .and_then(|generation| generation.native_gameplay())
             .ok_or(())?;
-        let pass = self.root.try_issue_semantic_pass().map_err(|_| ())?;
+        let pass = (match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                crate::gameplay_transport::flag_busy(busy);
+                Err(())
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => {
+                crate::gameplay_transport::report_checkout_failure(&error);
+                Err(())
+            }
+        })?;
         let mut context = (self, &*runtime, &permit, room, native);
         pass.run_with_context(&mut context, move |holder, deadline, context| {
             Box::pin(async move {

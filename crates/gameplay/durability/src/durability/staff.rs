@@ -15,6 +15,7 @@ use super::db::{
 };
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
+use super::spell_item_transaction::{SpellItemAuthority, check_transaction};
 use super::{DurabilityError, DurabilityRoot};
 use crate::durability::db::commit_semantic_read;
 use oteryn_protocol_oteryn::staff::{SignedEnvelope, StaffResult, encode_result};
@@ -329,27 +330,69 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        let environment = self
-            .staff_trust()
-            .map(|trust| trust.environment().to_owned());
+        let root = self.clone();
         self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| Box::pin(async move {
-                let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                assert_recovery_fence(&mut tx, &recovery).await?;
-                lock_admission_relations(&mut tx).await?;
-                if assert_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
-                    return Ok(None);
-                }
-                // The pinned environment isolates a configured operator node. A node
-                // without operator trust conservatively honours all sanctions in its
-                // database; it cannot silently bypass moderation on reconnect.
-                let until: Option<i64> = sqlx::query_scalar(
-                    "SELECT ends_at_ms FROM game_character_sanctions WHERE character_id=encode($1,'hex')::uuid AND ($2::text IS NULL OR environment=$2) AND lifted_at_ms IS NULL ORDER BY ends_at_ms DESC LIMIT 1",
-                ).bind(fence.character_id.as_bytes().as_slice()).bind(environment)
-                    .fetch_optional(&mut *tx).await?;
-                commit_semantic_read(tx, deadline).await?;
-                Ok(Some(until.unwrap_or(0).try_into()
-                    .map_err(|_| DurabilityError::InvalidStoredState)?))
-            })).await
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    if assert_item_only_fence(&mut tx, &fence, &node)
+                        .await?
+                        .is_err()
+                    {
+                        return Ok(None);
+                    }
+                    let until = root
+                        .read_staff_mute_end(&mut tx, fence.character_id.as_bytes())
+                        .await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Some(until))
+                })
+            })
+            .await
+    }
+
+    /// Recheck a fresh spell under the same admission lock as the signed sanction
+    /// writer. The transaction keeps that lock through the cast receipt.
+    pub async fn spell_staff_mute_end_in_transaction(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        authority: &SpellItemAuthority,
+    ) -> Result<u64, DurabilityError> {
+        if !self.staff_moderation_configured() {
+            return Ok(0);
+        }
+        check_transaction(tx, authority)
+            .await
+            .map_err(|_| DurabilityError::Unavailable)?;
+        self.read_staff_mute_end(tx, &authority.character_id_bytes())
+            .await
+    }
+
+    async fn read_staff_mute_end(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        character: &[u8; 16],
+    ) -> Result<u64, DurabilityError> {
+        // Without operator trust, honour sanctions from every environment.
+        let trust = self.staff_trust();
+        let until: Option<i64> = sqlx::query_scalar(
+            "SELECT ends_at_ms FROM game_character_sanctions WHERE character_id=encode($1,'hex')::uuid AND ($2::text IS NULL OR environment=$2) AND lifted_at_ms IS NULL
+             UNION ALL
+             SELECT e.expires_at_ms FROM game_platform_enforcement_streams e
+             JOIN game_character_roots r ON r.character_id=e.character_id AND r.account_id=e.account_id
+             WHERE e.character_id=encode($1,'hex')::uuid AND e.profile='MUTE' AND e.admin_origin
+             AND e.state='ACTIVE' AND e.effective_at_ms<=game_platform_enforcement_now_ms()
+             ORDER BY ends_at_ms DESC LIMIT 1",
+        )
+        .bind(character.as_slice())
+        .bind(trust.as_ref().map(|trust| trust.environment()))
+        .fetch_optional(connection)
+        .await?;
+        until
+            .unwrap_or(0)
+            .try_into()
+            .map_err(|_| DurabilityError::InvalidStoredState)
     }
 }

@@ -1,0 +1,322 @@
+{
+  "creature": {
+    "identity": {
+      "key": "oteryn:creature.mamma_longlegs",
+      "revision": "definition-r1"
+    },
+    "display_name": "Mamma Longlegs",
+    "stats": {
+      "max_health": 1800,
+      "experience": 2200,
+      "armor": 58,
+      "speed": 110,
+      "defense": 0,
+      "critical_chance_percent": 0,
+      "initial_health": 1800
+    },
+    "resistances": [
+      {
+        "damage_type": "physical",
+        "reduction_percent": {
+          "numerator": 0,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "fire",
+        "reduction_percent": {
+          "numerator": 10,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "death",
+        "reduction_percent": {
+          "numerator": 0,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "energy",
+        "reduction_percent": {
+          "numerator": 15,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "holy",
+        "reduction_percent": {
+          "numerator": 0,
+          "denominator": 1
+        }
+      },
+      {
+        "damage_type": "ice",
+        "reduction_percent": {
+          "numerator": 20,
+          "denominator": 1
+        }
+      }
+    ],
+    "immunities": {
+      "damage_types": [
+        "earth"
+      ],
+      "conditions": []
+    },
+    "flags": {
+      "illusionable": false,
+      "attackable": true,
+      "health_hidden": false
+    },
+    "summoning": {
+      "summonable": false,
+      "convinceable": false,
+      "is_familiar": false
+    },
+    "behavior": {
+      "family": "Behavior",
+      "key": "oteryn:behavior.creature.mamma_longlegs",
+      "revision": "definition-r1"
+    },
+    "presentation": {
+      "family": "Presentation",
+      "key": "oteryn:presentation.creature.mamma_longlegs",
+      "revision": "definition-r1"
+    },
+    "loot": {
+      "family": "Loot",
+      "key": "oteryn:loot.creature.mamma_longlegs",
+      "revision": "definition-r1"
+    },
+    "inspection": {
+      "description": "Mamma Longlegs"
+    },
+    "damage_reflection": [],
+    "healing_from_damage": []
+  },
+  "behavior": {
+    "identity": {
+      "key": "oteryn:behavior.creature.mamma_longlegs",
+      "revision": "definition-r1"
+    },
+    "movement": {
+      "pushable": false,
+      "push_items": true,
+      "field_permissions": {
+        "fire": false,
+        "poison": true,
+        "energy": true
+      },
+      "can_walk": true,
+      "pass_through": false,
+      "push_creatures": false
+    },
+    "defenses": [
+      {
+        "ability": {
+          "family": "Ability",
+          "key": "oteryn:ability.creature.mamma_longlegs.attack-4",
+          "revision": "definition-r1"
+        },
+        "magnitude": {
+          "minimum": 150,
+          "maximum": 200
+        },
+        "interval_ms": 2000,
+        "chance_percent": 100
+      }
+    ],
+    "targeting": {
+      "hostile": true,
+      "can_target": true,
+      "sense_invisible": false,
+      "target_distance_tiles": 1,
+      "static_attack_chance_percent": 95,
+      "flee_health": 0
+    },
+    "attacks": [],
+    "event_bindings": []
+  },
+  "presentation": {
+    "identity": {
+      "key": "oteryn:presentation.creature.mamma_longlegs",
+      "revision": "definition-r1"
+    },
+    "appearance": {
+      "asset_binding": "canary.appearance:outfit/208",
+      "palette_bindings": [],
+      "attachment_bindings": [],
+      "visual_effect_bindings": []
+    },
+    "light": {
+      "level": 0
+    },
+    "audio": {
+      "event_bindings": []
+    }
+  },
+  "loot": {
+    "identity": {
+      "key": "oteryn:loot.creature.mamma_longlegs",
+      "revision": "definition-r1"
+    },
+    "entries": [
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3371",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i7419",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0.8402,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i7416",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 0.3953,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i5886",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 1.1858,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3370",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 5.9289,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3055",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 8.3004,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3351",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 12.253,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3051",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 30.0395,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3049",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 32.0158,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3053",
+          "revision": "definition-r1"
+        },
+        "probability_percent": 36.7589,
+        "min_count": 1,
+        "max_count": 1,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i239",
+          "revision": "definition-r1"
+        },
+        "min_count": 1,
+        "max_count": 4,
+        "probability_percent": 54.5455,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i5879",
+          "revision": "definition-r1"
+        },
+        "min_count": 1,
+        "max_count": 2,
+        "probability_percent": 74.7036,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3031",
+          "revision": "definition-r1"
+        },
+        "min_count": 1,
+        "max_count": 100,
+        "probability_percent": 100,
+        "skip_later_same_item_after_success": false
+      },
+      {
+        "item": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i3035",
+          "revision": "definition-r1"
+        },
+        "min_count": 1,
+        "max_count": 10,
+        "probability_percent": 100,
+        "skip_later_same_item_after_success": false
+      }
+    ],
+    "algorithm": "IndependentBernoulli"
+  }
+}

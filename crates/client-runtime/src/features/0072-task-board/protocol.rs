@@ -21,7 +21,22 @@ pub async fn send_full<S: SessionStream>(
     ) {
         return Err(SessionError::SessionUnusable);
     }
-    task_board::full::decode_reply(&result.payload).map_err(|_| SessionError::SessionUnusable)
+    decode_full_reply(&result.payload, session.selected_capabilities())
+}
+
+/// Decode a full board using the receiving session's negotiated capabilities.
+pub fn decode_full_reply(
+    payload: &[u8],
+    selected_capabilities: &[u32],
+) -> Result<task_board::full::Reply, SessionError> {
+    use task_board::full;
+    full::decode_reply_with_extensions(
+        payload,
+        selected_capabilities.contains(&full::CAPABILITY_TASK_BOARD_MARKERS_V1),
+        selected_capabilities.contains(&full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1),
+    )
+    .map(|(reply, _)| reply)
+    .map_err(|_| SessionError::SessionUnusable)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +45,7 @@ pub struct TaskBoardCommand(pub task_board::TaskBoardRequest);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskBoardResponse {
     pub status: CommandStatus,
-    pub reply: task_board::TaskBoardReply,
+    pub reply: Option<task_board::TaskBoardReply>,
 }
 
 pub async fn send<S: SessionStream>(
@@ -49,10 +64,20 @@ pub async fn send<S: SessionStream>(
             &payload,
         )
         .await?;
-    let reply = task_board::decode_task_board_reply(&result.payload)
-        .map_err(|_| SessionError::SessionUnusable)?;
+    let reply = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
+        None
+    } else {
+        Some(
+            task_board::decode_task_board_reply(&result.payload)
+                .map_err(|_| SessionError::SessionUnusable)?,
+        )
+    };
     Ok(TaskBoardResponse {
         status: result.status,
         reply,
     })
 }
+
+#[cfg(test)]
+#[path = "tests/markers.rs"]
+mod tests;

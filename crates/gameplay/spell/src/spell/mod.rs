@@ -479,32 +479,20 @@ fn resolve_with_wheel(
     wheel: wheel_formula::WheelFormulaMagic,
     draw: &mut dyn FnMut(i64, i64) -> i64,
 ) -> Result<CastResolution, CastRejection> {
-    // Canary's movement pacification precedes PZ, resource and spell cooldown checks.
-    if spell.aggressive {
-        check_group(
-            cooldowns,
-            oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY,
-            now,
-        )?;
-    }
-    // Order of Canary Spell::playerSpellCheck: an aggressive spell in a protection zone is
-    // refused first, then the group, spell and secondary group cooldowns.
-    if let Facts::Owned(operational, _) | Facts::CarriedItem(operational) = facts
-        && let Some(profile) = &spell.authored
-        && oteryn_gameplay_spell_rules::dispatch_plans::cast_legality::protection_rejected(
-            profile,
-            operational.in_protection_zone,
-        )
-    {
-        return Err(CastRejection::ProtectionZoneRejected);
-    }
+    let protection = matches!(facts, Facts::Owned(operational, _) | Facts::CarriedItem(operational)
+        if operational.in_protection_zone);
+    check_cast_origin(spell, cooldowns, now, protection)?;
     let mut groups = spell.groups.iter();
     if let Some(primary) = groups.next() {
         check_group(cooldowns, &primary.key, now)?;
     }
-    if let Some(ready_at) = cooldowns
-        .spell_ready_at(&spell.key)
-        .filter(|ready_at| *ready_at > now)
+    // Rune use only exhausts the cast groups, with a separate deadline for Paralyse.
+    let has_individual_cooldown = matches!(spell.carrier, Carrier::Instant { .. })
+        || spell.key == "candidate:spell/rune/paralyze_rune";
+    if has_individual_cooldown
+        && let Some(ready_at) = cooldowns
+            .spell_ready_at(&spell.key)
+            .filter(|ready_at| *ready_at > now)
     {
         return Err(CastRejection::SpellCooling { ready_at });
     }
@@ -729,9 +717,13 @@ fn resolve_with_wheel(
         now.checked_add(delay)
             .map_err(|_| CastRejection::TimeOverflow)
     };
-    after
-        .spells
-        .insert(spell.key.clone(), ready(spell.cooldown_micros)?);
+    if has_individual_cooldown {
+        after
+            .spells
+            .insert(spell.key.clone(), ready(spell.cooldown_micros)?);
+    } else {
+        after.spells.remove(&spell.key);
+    }
     for group in &spell.groups {
         after
             .groups
@@ -777,6 +769,31 @@ fn scale(effect: ResolvedEffect, step: u32, step_percent: i32) -> ResolvedEffect
         },
         other => other,
     }
+}
+
+fn check_cast_origin(
+    spell: &SpellDefinition,
+    cooldowns: &Cooldowns,
+    now: SemanticTimeMicros,
+    in_protection_zone: bool,
+) -> Result<(), CastRejection> {
+    // Movement pacification precedes protection, which precedes spell costs and cooldowns.
+    if spell.aggressive {
+        check_group(
+            cooldowns,
+            oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY,
+            now,
+        )?;
+    }
+    if let Some(profile) = &spell.authored
+        && oteryn_gameplay_spell_rules::dispatch_plans::cast_legality::protection_rejected(
+            profile,
+            in_protection_zone,
+        )
+    {
+        return Err(CastRejection::ProtectionZoneRejected);
+    }
+    Ok(())
 }
 
 fn check_group(

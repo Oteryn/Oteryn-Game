@@ -19,9 +19,12 @@ pub use oteryn_client_runtime::task_board::{
     CommandStatus, TaskBoardCommand, TaskBoardResponse, task_board,
 };
 pub use protocol::{FullIntent, apply_full_result, full_request};
+#[path = "state/status.rs"]
+mod status;
+pub use status::{DailyBountyClaim, TaskBoardStatus};
 pub use view::{
-    DIFFICULTIES, REROLL_TOKEN_CAP, difficulty_name, difficulty_tooltip, rarity_name,
-    shop_offer_choice, shop_offer_text,
+    DIFFICULTIES, REROLL_TOKEN_CAP, difficulty_name, difficulty_tooltip, displayed_bounty_elite,
+    rarity_name, shop_offer_choice, shop_offer_text,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,14 +41,19 @@ pub struct TaskBoardPanel {
     pub selected: bool,
     pub open: bool,
     pub open_weekly: bool,
+    pub weekly_market_feedback: Option<&'static str>,
     pub soulseals_open: bool,
+    pub daily_bounty_selected: bool,
+    pub daily_bounty_claimed_selected: bool,
     pub weekly_results_selected: bool,
+    pub markers_selected: bool,
+    pub markers: task_board::full::Markers,
     pub weekly_checked: bool,
     pub weekly_results_open: bool,
     pub weekly_results_seen: Option<u64>,
     pub pending: bool,
     pub state: Option<task_board::TaskBoardReply>,
-    pub feedback: Option<&'static str>,
+    pub status: TaskBoardStatus,
     pub weekly: Option<task_board::full::Reply>,
 }
 
@@ -67,25 +75,41 @@ pub fn weekly_request(
     };
     task_board::full::encode_request(&request).ok()?;
     panel.pending = true;
+    panel.status = TaskBoardStatus::Idle;
     Some(request)
 }
 
 pub fn apply_weekly(panel: &mut TaskBoardPanel, reply: task_board::full::Reply) {
+    apply_weekly_result(panel, reply, None);
+}
+
+fn apply_weekly_result(
+    panel: &mut TaskBoardPanel,
+    reply: task_board::full::Reply,
+    command_id: Option<u64>,
+) {
     panel.pending = false;
-    panel.feedback = tree::refusal_message(reply.refusal);
+    panel.status = if reply.refusal == 0 {
+        TaskBoardStatus::Idle
+    } else {
+        TaskBoardStatus::Refused {
+            command_id,
+            code: Some(reply.refusal),
+        }
+    };
     if reply.weekly_results.is_none() {
         panel.weekly_results_open = false;
     }
+    panel.markers = task_board::full::Markers::default();
     panel.weekly = Some(reply);
 }
 
 pub fn request(panel: &mut TaskBoardPanel, intent: Intent) -> Option<TaskBoardCommand> {
     if !panel.selected {
-        panel.feedback = Some(tr!("Task Board is unavailable in this session"));
+        panel.status = TaskBoardStatus::Unavailable;
         return None;
     }
     if panel.pending {
-        panel.feedback = Some(tr!("Waiting for the server"));
         return None;
     }
     let (action, task) = match intent {
@@ -97,25 +121,29 @@ pub fn request(panel: &mut TaskBoardPanel, intent: Intent) -> Option<TaskBoardCo
     let value = task_board::TaskBoardRequest { action, task };
     task_board::encode_task_board_request(&value).ok()?;
     panel.pending = true;
-    panel.feedback = None;
+    panel.status = TaskBoardStatus::Idle;
     Some(TaskBoardCommand(value))
 }
 
 pub fn apply_result(panel: &mut TaskBoardPanel, response: &TaskBoardResponse) {
     panel.pending = false;
-    panel.weekly = None;
-    panel.feedback = Some(if response.reply.refused {
-        tr!("The server refused the Task Board action")
-    } else {
-        tr!("The server confirmed the Task Board action")
-    });
-    panel.state = Some(response.reply.clone());
+    panel.status = TaskBoardStatus::Refused {
+        command_id: None,
+        code: None,
+    };
+    if let Some(reply) = &response.reply {
+        panel.weekly = None;
+        if !reply.refused {
+            panel.status = TaskBoardStatus::LegacyConfirmed;
+        }
+        panel.state = Some(reply.clone());
+    }
 }
 
 #[must_use]
 pub fn panel_text(panel: &TaskBoardPanel) -> String {
     if let Some(reply) = &panel.weekly {
-        return view::panel_text(reply, panel.feedback);
+        return view::panel_text(reply, panel.feedback());
     }
     let mut text = String::from(tr!("Task Board\n"));
     if let Some(state) = &panel.state {
@@ -151,7 +179,7 @@ pub fn panel_text(panel: &TaskBoardPanel) -> String {
     } else {
         text.push_str(tr!("Refresh to load the board\n"));
     }
-    if let Some(feedback) = panel.feedback {
+    if let Some(feedback) = panel.feedback() {
         text.push_str(feedback);
     }
     text
@@ -214,7 +242,7 @@ mod tests {
             &mut panel,
             &TaskBoardResponse {
                 status: CommandStatus::Accepted,
-                reply: reply(true),
+                reply: Some(reply(true)),
             },
         );
         let text = panel_text(&panel);

@@ -53,7 +53,7 @@ jobs:
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
       - name: Install pinned Rust toolchain
-        run: rustup toolchain install 1.100.0 --profile minimal
+        run: rustup toolchain install 1.100.1 --profile minimal
 
       - name: Restore trimmed Cargo cache from protected main
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -63,9 +63,9 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             target/
-          key: rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-
+            rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-
 
       - name: Normalize source mtimes for the restored Cargo cache
         run: python tools/repository/normalize_cargo_mtimes.py
@@ -73,19 +73,19 @@ jobs:
       - name: Qualify every raw FX/audio import case
         run: |
           set -euo pipefail
-          cargo +1.100.0 test --locked -p oteryn-game-server --test integration_rest content_item_fx_audio_raw:: 2>&1 | tee "$RUNNER_TEMP/content-item-fx-audio-raw.log"
+          cargo +1.100.1 test --locked -p oteryn-game-server --test integration_rest content_item_fx_audio_raw:: 2>&1 | tee "$RUNNER_TEMP/content-item-fx-audio-raw.log"
           grep -Eq '^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/content-item-fx-audio-raw.log"
 
       - name: Qualify every World reward-claim binding case
         run: |
           set -euo pipefail
-          cargo +1.100.0 test --locked -p oteryn-game-server --test integration_rest world_reward_claims_binding:: 2>&1 | tee "$RUNNER_TEMP/world-reward-claims-binding.log"
+          cargo +1.100.1 test --locked -p oteryn-game-server --test integration_rest world_reward_claims_binding:: 2>&1 | tee "$RUNNER_TEMP/world-reward-claims-binding.log"
           grep -Eq '^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/world-reward-claims-binding.log"
 
       - name: Qualify the complete seal inventory and its negative cases
         run: |
           set -euo pipefail
-          cargo +1.100.0 test --locked -p oteryn-game-server --test sealed_impl_allowlist 2>&1 | tee "$RUNNER_TEMP/sealed-impl-allowlist.log"
+          cargo +1.100.1 test --locked -p oteryn-game-server --test sealed_impl_allowlist 2>&1 | tee "$RUNNER_TEMP/sealed-impl-allowlist.log"
           grep -Eq '^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/sealed-impl-allowlist.log"
 
   offline_death_postgres:
@@ -140,7 +140,7 @@ jobs:
           echo "PostgreSQL server_version_num=$version"
 
       - name: Install pinned Rust toolchain
-        run: rustup toolchain install 1.100.0 --profile minimal
+        run: rustup toolchain install 1.100.1 --profile minimal
 
       - name: Restore trimmed Cargo cache from protected main
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -150,9 +150,9 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             target/
-          key: rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-
+            rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-
 
       - name: Normalize source mtimes for the restored Cargo cache
         run: python tools/repository/normalize_cargo_mtimes.py
@@ -162,8 +162,15 @@ jobs:
           set -euo pipefail
           if [[ -f tools/repository/check_dispatch_pg_shards.py ]] && \
               python3 tools/repository/check_dispatch_pg_shards.py --help 2>/dev/null | grep -q -- '--test'; then
-            shard="$(python3 tools/repository/check_dispatch_pg_shards.py 3 --test "$DISPATCH_TEST_NAME")"
-            [[ "$shard" =~ ^[123]/3$ ]]
+            shards=3
+            if grep -qx 'DEFAULT_FAMILY_SHARDS = 6' tools/repository/check_dispatch_pg_shards.py; then
+              shards=6
+            elif grep -qx 'DEFAULT_FAMILY_SHARDS = 4' tools/repository/check_dispatch_pg_shards.py; then
+              shards=4
+            fi
+            shard="$(python3 tools/repository/check_dispatch_pg_shards.py "$shards" --test "$DISPATCH_TEST_NAME")"
+            [[ "$shard" =~ ^([1-6])/$shards$ ]]
+            (( BASH_REMATCH[1] <= shards ))
             echo "OTERYN_DISPATCH_PG_SHARD=$shard" >> "$GITHUB_ENV"
           else
             # Older PR heads lack the exact-test resolver. Keep their complete
@@ -202,7 +209,7 @@ jobs:
         run: |
           set -euo pipefail
           /usr/bin/time -v -o "$RUNNER_TEMP/offline-death-build.resources" \
-            cargo +1.100.0 test --locked --config 'profile.dev.package.oteryn-gameplay-dispatch.debug=0' \
+            cargo +1.100.1 test --locked --config 'profile.dev.package.oteryn-gameplay-dispatch.debug=0' \
             -p oteryn-gameplay-dispatch --lib --no-run --message-format=json-render-diagnostics \
             > "$RUNNER_TEMP/offline-death-build.jsonl"
           python3 - <<'PY'

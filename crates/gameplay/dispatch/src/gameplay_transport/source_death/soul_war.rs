@@ -180,24 +180,18 @@ impl SoulWarAction {
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
-    ) -> Result<(), ()> {
+    ) -> Result<(), super::KillDrainError> {
         let Some((entry, rates)) = &self.0.reward else {
             return Ok(());
         };
         super::super::kill_reward::prepare_source_boss_victory(owner, entry).await?;
         let mut prepared = entry.clone();
-        super::super::kill_reward::prepare_experience(owner, &mut prepared, *rates)
-            .await
-            .map_err(|_| ())?;
+        super::super::kill_reward::prepare_experience(owner, &mut prepared, *rates).await?;
         let settled = owner
             .settle_source_soul_war_experience(permit, &prepared, self)
-            .await
-            .map_err(|_| ())?;
-        if matches!(
-            settled.xp,
-            Err(crate::combat::CombatDeathRewardXpError::Progression(_))
-        ) {
-            return Err(());
+            .await?;
+        if let Err(crate::combat::CombatDeathRewardXpError::Progression(error)) = settled.xp {
+            return Err(error.into());
         }
         owner
             .states

@@ -1,8 +1,13 @@
-//! Session mailbox projection; the driver remains the sole reducer and transport owner.
-use super::{Answer, Driver, Entry, Panel, Submission};
-use crate::play::{Outbox, PlayLink, mailbox::lock};
-use std::sync::{Arc, Mutex, PoisonError};
-use tokio::sync::{mpsc, oneshot};
+//! The shared modal descriptor and its revision belong to the mailbox.
+use super::{Answer, Driver, Entry, Panel};
+use crate::play::{
+    Outbox, PlayLink,
+    mailbox::{lock, logout::ExchangeSlot},
+};
+use std::sync::Arc;
+
+#[path = "exchange.rs"]
+mod exchange;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerModalPanel {
@@ -15,67 +20,155 @@ pub struct ServerModalPanel {
 #[derive(Debug, Default)]
 pub(in crate::play) struct SharedModal {
     revision: u64,
-    panel: Panel,
-    sender: Option<mpsc::Sender<Submission>>,
-    entry: Option<Arc<Mutex<Entry>>>,
+    pub(super) panel: Panel,
     queued: bool,
 }
 impl SharedModal {
     pub(in crate::play) fn clear(&mut self) {
+        self.revision = self.revision.saturating_add(1);
         self.panel = Panel::default();
-        self.sender = None;
-        self.entry = None;
         self.queued = false;
     }
 
     pub(in crate::play) fn is_active(&self) -> bool {
         self.panel.active.is_some()
     }
+
+    pub(in crate::play) fn input_selected(&self) -> bool {
+        self.panel.input
+    }
 }
+impl Outbox {
+    pub(in crate::play) fn initialize_modal_selection(
+        &self,
+        selected: bool,
+        defaults: bool,
+        input: bool,
+    ) {
+        let mut mailbox = lock(&self.0);
+        let panel = &mut mailbox.server_modal.panel;
+        panel.selected = selected;
+        panel.defaults = defaults;
+        panel.input = input;
+    }
+}
+
 impl Driver {
     pub(in crate::play) fn with_outbox(mut self, outbox: &Outbox) -> Self {
+        {
+            let mut mailbox = lock(&outbox.0);
+            if !mailbox.owns_exchange_slot(ExchangeSlot::Modal) {
+                mailbox.server_modal.clear();
+                mailbox.server_modal.panel.clone_from(&self.panel);
+            }
+        }
         self.shared = Some(Arc::clone(&outbox.0));
         self
     }
-    pub(super) fn shared_frontend(&self) -> bool {
-        self.shared
-            .as_ref()
-            .is_some_and(|shared| lock(shared).shared_frontend)
+    pub(in crate::play) fn drive_registered(&mut self) {
+        let Some(shared) = &self.shared else { return };
+        let mut mailbox = lock(shared);
+        if self.next_query <= tokio::time::Instant::now() && !mailbox.logout_pending() {
+            self.next_query = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+            exchange::query(&mut mailbox);
+        }
+        let modal = &mailbox.server_modal;
+        let Some(dialog) = modal.panel.active.clone() else {
+            self.shown = None;
+            return;
+        };
+        if mailbox.shared_frontend || self.shown == Some(dialog.id) {
+            return;
+        }
+        self.shown = Some(dialog.id);
+        let revision = modal.revision;
+        let input = modal.panel.active_input.clone();
+        let remember = modal.panel.input;
+        let commands = mailbox.cyclopedia_commands.clone();
+        let shared = Arc::downgrade(shared);
+        drop(mailbox);
+        super::super::view::open(dialog, input, remember, move |answer, entry, ack| {
+            let (Some(shared), Some(commands)) = (
+                shared.upgrade(),
+                commands.as_ref().and_then(|sender| sender.upgrade()),
+            ) else {
+                let _ = ack.send(false);
+                return false;
+            };
+            exchange::submit(
+                &mut lock(&shared),
+                &commands,
+                revision,
+                answer,
+                entry,
+                Some(ack),
+            )
+        });
     }
+
+    #[cfg(test)]
+    pub(super) fn fixture_native_submit(
+        &self,
+        link: &PlayLink,
+        answer: Answer,
+        acknowledgement: tokio::sync::oneshot::Sender<bool>,
+    ) -> bool {
+        let mut mailbox = lock(&link.mailbox);
+        let revision = mailbox.server_modal.revision;
+        exchange::submit(
+            &mut mailbox,
+            &link.commands,
+            revision,
+            answer,
+            Entry::default(),
+            Some(acknowledgement),
+        )
+    }
+
+    #[cfg(test)]
     pub(super) fn publish(&self, answered: bool) {
         let Some(shared) = &self.shared else {
             return;
         };
         let mut mailbox = lock(shared);
+        if mailbox.owns_exchange_slot(ExchangeSlot::Modal) {
+            return;
+        }
         let state = &mut mailbox.server_modal;
         if state.panel.active != self.panel.active
             || state.panel.active_input != self.panel.active_input
         {
             let Some(next) = state.revision.checked_add(1) else {
-                state.sender = None;
-                state.entry = None;
                 return;
             };
             state.revision = next;
             state.queued = false;
         }
+        let background_feedback = self.panel.feedback.filter(|feedback| {
+            self.panel.active.is_none()
+                && (state.panel.active.is_some() || state.panel.feedback != Some(*feedback))
+        });
         state.panel.clone_from(&self.panel);
         if answered {
             state.queued = false;
         }
-        if self.panel.active.is_some() {
-            state.sender = Some(self.sender.clone());
-            state.entry = Some(Arc::clone(&self.entry));
-        } else {
-            state.sender = None;
-            state.entry = None;
+        if let Some(feedback) = background_feedback {
+            mailbox.chat.feedback = Some(feedback.into());
+            #[cfg(bevy_shell)]
+            mailbox.window_notice(
+                crate::play::feature_local_text_messages::view::NoticeKind::System,
+                feedback.into(),
+            );
         }
     }
 }
 impl Drop for Driver {
     fn drop(&mut self) {
         if let Some(shared) = &self.shared {
-            lock(shared).server_modal.clear();
+            let mut mailbox = lock(shared);
+            if !mailbox.owns_exchange_slot(ExchangeSlot::Modal) {
+                mailbox.server_modal.clear();
+            }
         }
     }
 }
@@ -102,31 +195,42 @@ impl PlayLink {
         if !mailbox.shared_frontend {
             return false;
         }
-        let state = &mut mailbox.server_modal;
-        if state.revision != revision || state.queued {
-            return false;
-        }
-        let mut panel = state.panel.clone();
-        if oteryn_client_ui::server_modal::answer_with(&mut panel, answer, &entry).is_none() {
-            return false;
-        }
-        let (Some(sender), Some(collected)) = (&state.sender, &state.entry) else {
-            return false;
-        };
-        if sender.is_closed() {
-            return false;
-        }
-        // The queued latch stays set until the session driver has consumed this exact entry.
-        let mut collected = collected.lock().unwrap_or_else(PoisonError::into_inner);
-        let previous = std::mem::replace(&mut *collected, entry);
-        let (acknowledged, _) = oneshot::channel();
-        if sender.try_send((answer, acknowledged)).is_err() {
-            *collected = previous;
-            return false;
-        }
-        state.queued = true;
-        true
+        exchange::submit(&mut mailbox, &self.commands, revision, answer, entry, None)
     }
+}
+
+#[cfg(test)]
+pub(super) async fn fixture_answer(
+    shared: &crate::play::mailbox::SharedMailbox,
+    session: &mut impl crate::play::Stepper,
+) -> Result<Option<Option<super::Completion>>, oteryn_session::SessionError> {
+    let outbox = Outbox(Arc::clone(shared));
+    let answer = match lock(shared).server_modal.panel.pending {
+        Some(oteryn_client_ui::server_modal::Pending::Answer(answer)) => answer,
+        _ => return Ok(None),
+    };
+    let Some(attempt) = outbox.fixture_take_ordered_slot(ExchangeSlot::Modal) else {
+        return Ok(None);
+    };
+    let raw = session.feature(&attempt.command).await?;
+    let raw = crate::play::tests::tests_audit::fixture_feature_exchange(
+        &attempt.command,
+        &attempt.progress,
+        raw,
+    )?;
+    outbox.hold_exchange_reply(attempt.id, Ok(raw))?;
+    let ended = outbox.publish_exchange_reply(attempt.id);
+    if ended {
+        return Ok(Some(Some(super::Completion::LoggedOut)));
+    }
+    Ok(Some(
+        lock(shared)
+            .server_modal
+            .panel
+            .active
+            .is_none()
+            .then_some(super::Completion::Answered(answer)),
+    ))
 }
 
 /// Keeps the real driver's mailbox projection alive for frontend caller tests.
@@ -214,5 +318,128 @@ impl BevyServerModalFixture {
             oteryn_client_runtime::server_modal::input::InputAnswer::decode(&bytes)
                 .map_err(|_| "input answer decode")?,
         ))
+    }
+}
+
+use crate::play::{
+    Stepper,
+    mailbox::{
+        logout::{ExchangeCommand, ExchangeReply, WireExchange},
+        outcome_notices::{Attempt, Receipt},
+    },
+};
+use oteryn_client_runtime::server_modal as wire;
+use oteryn_session::CommandStatus;
+
+pub(in crate::play) struct BedAnswerReceipt {
+    attempt: Attempt,
+    answer: Answer,
+    input: bool,
+}
+
+impl BedAnswerReceipt {
+    pub(in crate::play) fn begin(
+        session: &impl Stepper,
+        outbox: &Outbox,
+        exchange: &WireExchange<ExchangeCommand>,
+    ) -> Option<Self> {
+        if !session.feature_selected(wire::CAPABILITY_BED_RECEIPT_V1) {
+            return None;
+        }
+        let ExchangeCommand::Feature(command) = &exchange.command else {
+            return None;
+        };
+        if command.kind != wire::COMMAND_TYPE_SERVER_MODAL_ANSWER {
+            return None;
+        }
+        let mailbox = lock(&outbox.0);
+        let panel = &mailbox.server_modal.panel;
+        let dialog = panel.active.as_ref()?;
+        let Some(oteryn_client_ui::server_modal::Pending::Answer(answer)) = panel.pending else {
+            return None;
+        };
+        // The wire descriptor has no modal kind. The bed owner emits this fixed descriptor.
+        if dialog.title != "Choose a Skill"
+            || dialog.message != "Please choose a skill for offline training:"
+            || answer.button_id != 1
+            || answer.choice_id.is_none()
+        {
+            return None;
+        }
+        let input = panel.input;
+        drop(mailbox);
+        let attempt = Attempt::new(
+            &outbox.0,
+            Receipt::Sleep,
+            session.next_receipt_key()?,
+            exchange.progress.clone(),
+        );
+        Some(Self {
+            attempt,
+            answer,
+            input,
+        })
+    }
+
+    pub(in crate::play) fn observe(
+        &mut self,
+        mailbox: &mut crate::play::mailbox::Mailbox,
+        reply: &ExchangeReply,
+    ) {
+        let ExchangeReply::Feature(reply) = reply else {
+            return;
+        };
+        if reply.status == CommandStatus::Rejected {
+            self.attempt.settle_in(mailbox);
+            return;
+        }
+        match oteryn_client_ui::server_modal_input::decode_reply(self.input, &reply.payload) {
+            Ok((wire::Reply::AnsweredAndLoggedOut(answer), _))
+                if answer == self.answer && reply.status == CommandStatus::Accepted =>
+            {
+                mailbox.connection.notices.confirm(ExchangeSlot::Modal, tr!("Offline training started."));
+                self.attempt.settle_in(mailbox);
+            }
+            Ok((wire::Reply::Answered(answer), _)) if answer == self.answer => {
+                self.attempt.settle_in(mailbox);
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Outbox {
+    pub(in crate::play) async fn recover_bed_sleep(
+        &self,
+        session: &mut impl Stepper,
+    ) -> Result<(), oteryn_session::SessionError> {
+        if !session.feature_selected(wire::CAPABILITY_BED_RECEIPT_V1) {
+            return Ok(());
+        }
+        let keys = Receipt::Sleep.pending(&mut lock(&self.0));
+        for key in keys {
+            let progress = lock(&self.0).receipt_progress();
+            let reply = session
+                .feature_exchange(&oteryn_client_runtime::raw_feature::FeatureCommand {
+                    capability: wire::CAPABILITY_SERVER_MODAL_V1,
+                    kind: wire::COMMAND_TYPE_SERVER_MODAL_QUERY,
+                    payload: wire::encode_bed_receipt_query(key).to_vec(),
+                }, None, &progress)
+                .await?;
+            if reply.status != CommandStatus::Accepted {
+                continue;
+            }
+            let receipt = wire::BedReceiptReply::decode(&reply.payload)
+                .ok_or(oteryn_session::FoundationProtocolError::MalformedEnvelope)?;
+            let mut mailbox = lock(&self.0);
+            if Receipt::Sleep.resolve(&mut mailbox, key) {
+                let message = match receipt {
+                    wire::BedReceiptReply::Committed { .. } => tr!("Offline training started."),
+                    wire::BedReceiptReply::NotFound => tr!("The sleep action did not complete."),
+                };
+                Receipt::report(&mut mailbox, message);
+            }
+        }
+        Ok(())
     }
 }

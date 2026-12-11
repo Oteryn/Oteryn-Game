@@ -83,26 +83,26 @@ pub(super) async fn qualify(
     sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,6,encode($3,'hex')::uuid,encode($3,'hex')::uuid)")
         .bind(character.as_bytes().as_slice()).bind(id(42).as_slice()).bind(id(116).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
-    let target = {
+    let (target, target_actor, initial_health) = {
         let runtime = owner.runtime.lock().await;
         let row = *runtime
             .visible_entities()
             .creatures
             .first()
             .ok_or("training skeleton")?;
+        let snapshot = runtime.companion_snapshot(row.actor).map_err(debug)?;
         assert_eq!(
-            runtime
-                .companion_snapshot(row.actor)
-                .map_err(debug)?
-                .state
-                .policy
-                .definition_key,
+            snapshot.state.policy.definition_key,
             "oteryn:creature.party_skeleton"
         );
-        oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
-            identity: row.actor.placement_identity(),
-            generation: row.generation,
-        }
+        (
+            oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+                identity: row.actor.placement_identity(),
+                generation: row.generation,
+            },
+            row.actor,
+            snapshot.health,
+        )
     };
     super::equipment_mods_fixtures::framed_target(owner, actor, session, target).await?;
     let mut credited = false;
@@ -120,6 +120,17 @@ pub(super) async fn qualify(
     assert!(
         credited,
         "ordinary spear damage did not reach native quest settlement"
+    );
+    let credited_health = owner
+        .runtime
+        .lock()
+        .await
+        .companion_snapshot(target_actor)
+        .map_err(debug)?
+        .health;
+    assert!(
+        credited_health > 0 && credited_health < initial_health,
+        "ordinary damage must earn durable credit while the target is still alive"
     );
     assert_eq!(sqlx::query_scalar::<_, i64>(
         "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2"

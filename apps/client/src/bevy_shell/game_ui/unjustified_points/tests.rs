@@ -28,6 +28,7 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
         situations: vec![oteryn_client_runtime::party_skull::PvpSituation {
             incoming: true,
             situation_id: None,
+            attacker_placement: None,
             remaining_ms: 9000,
         }],
     };
@@ -228,6 +229,7 @@ fn incoming_capture(identified: bool) -> Result {
                 oteryn_client_runtime::party_skull::PvpSituation {
                     incoming,
                     situation_id: identified.then_some(10 + index.min(2) as u64),
+                    attacker_placement: None,
                     remaining_ms: if (index == 2 && !identified) || (index == 3 && identified) {
                         15000
                     } else {
@@ -255,5 +257,124 @@ fn incoming_capture(identified: bool) -> Result {
         );
         settings.cancel_screenshot();
     }
+    Ok(())
+}
+
+#[test]
+fn pvp_attacker_name_survives_unrelated_entity_leaving() -> Result {
+    use oteryn_client_runtime::party_skull::PvpSituation;
+    use oteryn_session::{
+        ActorPosition, AppliedDelta, EntityDetail, EntityDisplayName, EntityKind, EntityRef,
+        SessionEvent, StepDirection, WorldSpatialEntitiesDelta, WorldSpatialEntity,
+    };
+
+    let mut owner = HostOwner::new(None)?;
+    let (link, mut receiver, outbox) = play_channel();
+    link.use_shared_frontend();
+    outbox.bevy_pvp_initialize();
+    let attacker = WorldSpatialEntity {
+        motion: None,
+        display_name: Some(EntityDisplayName::new("Aldo").map_err(|e| format!("{e:?}"))?),
+        entity: EntityRef {
+            identity: [17; 16],
+            generation: 1,
+        },
+        kind: EntityKind::Player,
+        position: ActorPosition {
+            x: 101,
+            y: 100,
+            floor: 7,
+        },
+        detail: EntityDetail::Actor {
+            direction: StepDirection::South,
+            appearance_ref: 0,
+            health_percent: 100,
+        },
+    };
+    let bystander = EntityRef {
+        identity: [18; 16],
+        generation: 1,
+    };
+    let actor_position = attacker.position;
+    let placement = attacker.entity.identity;
+    outbox.bevy_pvp_attacker_selected(vec![
+        WorldSpatialEntity {
+            entity: bystander,
+            display_name: None,
+            ..attacker
+        },
+        attacker,
+    ]);
+    owner.phase = Phase::Playing;
+    owner.play = Some(crate::bevy_shell::owner::ActivePlay {
+        view: PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+        link,
+    });
+    open(&owner);
+    let crate::combat_input::PlayCommand::Feature(command) = receiver.try_recv()? else {
+        return Err("expected PvP query".into());
+    };
+    let status = PvpStatus {
+        points_milli: [0; 3],
+        red_limits_milli: [3000; 3],
+        black_limits_milli: [6000; 3],
+        skull: 0,
+        remaining_ms: 0,
+        situations: vec![PvpSituation {
+            incoming: true,
+            situation_id: Some(1),
+            attacker_placement: Some(placement),
+            remaining_ms: 9000,
+        }],
+    };
+    outbox.bevy_pvp_result(
+        &command,
+        &GatedCommandResult {
+            command_id: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            server_sequence: 1,
+            payload: status.encode().map_err(|e| format!("{e:?}"))?,
+        },
+    );
+
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .insert_non_send(owner)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::ZERO,
+        ))
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    install(&mut app);
+    let names_attacker = |app: &mut App| {
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| {
+                text.0
+                    .contains("Incoming attack from Aldo: 9s at observation")
+            })
+    };
+    app.update();
+    assert!(names_attacker(&mut app));
+    outbox.push(vec![SessionEvent::WorldSpatialEntities(AppliedDelta {
+        server_sequence: 2,
+        base_revision: 1,
+        new_revision: 2,
+        value: WorldSpatialEntitiesDelta {
+            content_generation: [1; 32],
+            actor_position,
+            enter: vec![],
+            update: vec![],
+            leave: vec![bystander],
+        },
+    })]);
+    app.update();
+    assert!(
+        names_attacker(&mut app),
+        "the current PvP observation lost its attacker name"
+    );
+    assert!(receiver.try_recv().is_err());
     Ok(())
 }

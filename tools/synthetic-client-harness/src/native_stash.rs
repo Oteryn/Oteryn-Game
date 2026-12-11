@@ -1,12 +1,14 @@
-//! C30: carried picker -> production play task -> stash adapter -> refreshed views.
+//! C30: carried picker -> production play task -> registered stash exchange -> refreshed views.
 use oteryn_client::{
     combat_input::{CombatCommand, CombatReport},
-    play::{PlayLink, Stepper, play_channel, run_session},
+    play::{PlayLink, Stepper, SubmissionStamp, play_channel, run_session},
 };
+use oteryn_client_runtime::raw_feature::FeatureCommand;
+use oteryn_client_ui::stash::stash;
 use oteryn_client_ui::stash::{Intent, panel_text};
-use oteryn_client_ui::stash::{StashCommand, StashResponse, stash};
 use oteryn_session::{
-    CommandStatus, ItemEntry, LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome,
+    CommandStatus, ExchangeProgress, GatedCommandResult, ItemEntry, LogoutResult, SessionError,
+    SessionEvent, StepDirection, StepOutcome,
 };
 use std::{
     num::{NonZeroU32, NonZeroU64},
@@ -26,6 +28,7 @@ struct Peer {
     carried: bool,
     stored: bool,
     refuse: bool,
+    command_id: u64,
 }
 impl Stepper for Peer {
     fn stash_selected(&self) -> bool {
@@ -38,7 +41,18 @@ impl Stepper for Peer {
         }
         items
     }
-    async fn stash(&mut self, command: &StashCommand) -> Result<StashResponse, SessionError> {
+    async fn feature_exchange(
+        &mut self,
+        command: &FeatureCommand,
+        _: Option<SubmissionStamp>,
+        progress: &ExchangeProgress,
+    ) -> Result<GatedCommandResult, SessionError> {
+        assert_eq!(command.kind, stash::COMMAND_TYPE_STASH_INTENT);
+        assert_eq!(command.capability, stash::CAPABILITY_STASH_V1);
+        self.command_id += 1;
+        if !progress.fixture_first_write(command.kind, self.command_id) {
+            return Err(SessionError::LogoutInterrupted { sent: false });
+        }
         let (intent, _filter) = stash::decode_stash_query(&command.payload)
             .map_err(|_| SessionError::SessionUnusable)?;
         let outcome = match intent.action {
@@ -80,15 +94,18 @@ impl Stepper for Peer {
                     definition_revision: "r1".into(),
                     quantity: 1,
                     migration_required: false,
+                    stack_maximum: None,
                 }]
             } else {
                 vec![]
             },
         };
         let wire = stash::encode_stash_reply(&reply).map_err(|_| SessionError::SessionUnusable)?;
-        Ok(StashResponse {
+        Ok(GatedCommandResult {
+            command_id: self.command_id,
             status: CommandStatus::Accepted,
-            reply: stash::decode_stash_reply(&wire).map_err(|_| SessionError::SessionUnusable)?,
+            server_sequence: self.command_id,
+            payload: wire,
         })
     }
     async fn serve(&mut self, duration: Duration) -> Result<(), SessionError> {
@@ -140,6 +157,7 @@ fn native_stash_picker_stow_refusal_retrieve_refresh_and_logout() -> Result<(), 
                             carried: true,
                             stored: false,
                             refuse: true,
+                            command_id: 0,
                         },
                         commands,
                         outbox,

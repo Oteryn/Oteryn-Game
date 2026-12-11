@@ -1,5 +1,5 @@
 // Directory-scanned mechanic registration, following REGISTRY-SPLIT-1. No parser dependency:
-// headers are key=value lines followed by a [route] Rust expression, copied without rewriting.
+// headers are key=value lines. Commands supply a [route] Rust expression, copied unchanged.
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
@@ -11,8 +11,8 @@ struct Mechanic {
     transport: Option<String>,
     composed: Option<String>,
     authority: Option<String>,
-    offer: Option<(u32, String, String)>,
-    route: String,
+    offers: Vec<(u32, String, Option<String>)>,
+    route: Option<String>,
 }
 
 fn identifier(value: &str) -> bool {
@@ -25,16 +25,21 @@ fn identifier(value: &str) -> bool {
 fn parse(text: &str) -> Result<Mechanic, String> {
     let (header, route) = text
         .split_once("[route]\n")
-        .ok_or("missing [route] expression")?;
-    if route.trim().is_empty() {
+        .map_or((text, None), |(header, route)| (header, Some(route)));
+    if route.is_some_and(|route| route.trim().is_empty()) {
         return Err("empty [route] expression".into());
     }
     let mut fields = BTreeMap::new();
+    let mut offer_values = Vec::new();
     for line in header.lines().filter(|line| !line.is_empty()) {
         let (key, value) = line.split_once('=').ok_or("expected key=value")?;
+        if key == "offer" {
+            offer_values.push(value);
+            continue;
+        }
         if !matches!(
             key,
-            "name" | "commands" | "transport" | "composed" | "authority" | "offer"
+            "name" | "commands" | "transport" | "composed" | "authority"
         ) {
             return Err(format!("unknown field {key}"));
         }
@@ -48,8 +53,8 @@ fn parse(text: &str) -> Result<Mechanic, String> {
     }
     let commands = fields
         .get("commands")
-        .ok_or("missing commands")?
-        .split(',')
+        .into_iter()
+        .flat_map(|value| value.split(','))
         .map(|id| {
             id.parse::<u32>()
                 .ok()
@@ -69,31 +74,42 @@ fn parse(text: &str) -> Result<Mechanic, String> {
     {
         return Err(format!("invalid transport module {value}"));
     }
-    let offer = fields
-        .get("offer")
+    let offers = offer_values
+        .into_iter()
         .map(|value| {
             let parts: Vec<_> = value.split(',').collect();
-            let [order, path, available] = parts[..] else {
-                return Err("offer expects order,path,availability_method".to_owned());
+            let (order, path, available) = match parts[..] {
+                [order, path] => (order, path, None),
+                [order, path, available] => (order, path, Some(available)),
+                _ => return Err("offer expects order,path[,availability_method]".to_owned()),
             };
-            if !path.split("::").all(identifier) || !identifier(available) {
+            if !path.split("::").all(identifier)
+                || available.is_some_and(|value| !identifier(value))
+            {
                 return Err(format!("invalid offer {value}"));
             }
             Ok((
                 order.parse::<u32>().map_err(|_| "invalid offer order")?,
                 path.to_owned(),
-                available.to_owned(),
+                available.map(str::to_owned),
             ))
         })
-        .transpose()?;
+        .collect::<Result<Vec<_>, _>>()?;
+    if commands.is_empty() {
+        if route.is_some() || offers.is_empty() {
+            return Err("a fragment without commands requires an offer and no [route]".into());
+        }
+    } else if route.is_none() {
+        return Err("missing [route] expression".into());
+    }
     Ok(Mechanic {
         name: name.to_owned(),
         commands,
         transport: fields.get("transport").map(|s| (*s).to_owned()),
         composed: fields.get("composed").map(|s| (*s).to_owned()),
         authority: fields.get("authority").map(|s| (*s).to_owned()),
-        offer,
-        route: route.to_owned(),
+        offers,
+        route: route.map(str::to_owned),
     })
 }
 
@@ -116,10 +132,10 @@ fn validate(mechanics: &[Mechanic]) -> Result<(), String> {
         {
             return Err(format!("duplicate transport module {module}"));
         }
-        if let Some((order, _, _)) = &mechanic.offer
-            && !offers.insert(order)
-        {
-            return Err(format!("duplicate offer order {order}"));
+        for (order, _, _) in &mechanic.offers {
+            if !offers.insert(order) {
+                return Err(format!("duplicate offer order {order}"));
+            }
         }
     }
     Ok(())
@@ -190,15 +206,19 @@ fn write_outputs(
     }
     std::fs::write(out.join("mechanic_modules.rs"), modules)?;
     // Offer hooks retain the original order explicitly; dispatch order comes from file names.
-    let mut hooks: Vec<_> = mechanics.iter().filter_map(|m| m.offer.as_ref()).collect();
+    let mut hooks: Vec<_> = mechanics.iter().flat_map(|m| &m.offers).collect();
     hooks.sort_by_key(|(order, _, _)| order);
     let mut offers = String::from(
         "fn mechanic_offers<A: FreshAdmissionAuthority>(authority: &A, offered: Vec<OfferedCapability>) -> Vec<OfferedCapability> {\n",
     );
     for (index, (_, path, available)) in hooks.iter().enumerate() {
+        let arguments = available.as_ref().map_or_else(
+            || "offered".to_owned(),
+            |method| format!("&offered, authority.{method}()"),
+        );
         writeln!(
             offers,
-            "{}crate::gameplay_transport::{path}(&offered, authority.{available}()){}",
+            "{}crate::gameplay_transport::{path}({arguments}){}",
             if index + 1 == hooks.len() {
                 ""
             } else {
@@ -216,7 +236,10 @@ fn write_outputs(
         "pub(super) async fn execute<S, A>(stream: &mut S, authority: &A, session: &mut ServeState, command: oteryn_protocol_oteryn::ClientCommandView<'_>, outcome: &mut CommandOutcome) -> Result<Dispatch, ServeEnd>\nwhere S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority {\nroute_registered(stream, authority, session, command, outcome).await\n}\n\nasync fn route_registered<S, A>(stream: &mut S, authority: &A, session: &mut ServeState, command: oteryn_protocol_oteryn::ClientCommandView<'_>, outcome: &mut CommandOutcome) -> Result<Dispatch, ServeEnd>\nwhere S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority {\nmatch command.command_type {\n",
     );
     let mut table = String::from("#[cfg(test)]\nconst REGISTERED_ROUTES: &[(u32, &str)] = &[\n");
-    for mechanic in mechanics {
+    for (mechanic, route) in mechanics
+        .iter()
+        .filter_map(|mechanic| mechanic.route.as_deref().map(|route| (mechanic, route)))
+    {
         let pattern = mechanic
             .commands
             .chunk_by(|left, right| left.checked_add(1) == Some(*right))
@@ -237,8 +260,7 @@ fn write_outputs(
         // before the caller can box it. Keep return/`?` inside the Result boundary.
         writeln!(
             routes,
-            "{pattern} => Box::pin(async move {{\nOk({{\n{}\n}})\n}}).await,",
-            mechanic.route
+            "{pattern} => start_registered(|| async move {{\nOk({{\n{route}\n}})\n}}).await,",
         )?;
         for command in &mechanic.commands {
             writeln!(table, "({command}, {:?}),", mechanic.name)?;
@@ -301,8 +323,26 @@ mod tests {
             "name=first\nname=first\ncommands=7\n[route]\nbody",
             "name=first\ncommands=7\n[route]\n",
             "name=first\ncommands=7\noffer=1,bad-path,available\n[route]\nbody",
+            "name=first\ncommands=7\noffer=1,offer_path\n",
+            "name=first\n",
+            "name=first\noffer=1,offer_path\n[route]\nbody",
         ] {
             assert!(parse(text).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn registry_accepts_offer_only_fragment_and_rejects_duplicate_order() -> Result<(), String> {
+        let offer = parse(
+            "name=command_refusal_detail\noffer=737,capabilities::with_command_refusal_detail\n",
+        )?;
+        assert!(offer.commands.is_empty());
+        assert!(offer.route.is_none());
+        let other = parse("name=other\noffer=737,other::offered,available\n")?;
+        assert_eq!(
+            validate(&[offer, other]),
+            Err("duplicate offer order 737".into())
+        );
+        Ok(())
     }
 }

@@ -25,6 +25,23 @@ def identity(title):
     return {'key': 'oteryn:quest.authored.' + slug, 'revision': 'authored-r1'}
 
 
+def reward_subjects(recipe):
+    return {f'/reward_intents/{index}' for index, reward in enumerate(recipe['reward_intents'])
+            if reward['kind'] != 'none'}
+
+
+def covered_native_holds(definition, qualified_subjects):
+    """Project both authored holds only with complete event and delivery evidence."""
+    from quest_native_witness import AUTHORED_HOLD, QUEST_HOLD
+    recipe = definition['recipe']
+    required = {('stage', stage['key']) for stage in recipe['stages']}
+    required.update(('claim', key) for key in reward_subjects(recipe))
+    if required <= qualified_subjects:
+        return [hold for hold in definition['missing_data']
+                if hold['code'] in (QUEST_HOLD, AUTHORED_HOLD)]
+    return []
+
+
 def validate_recipes(selection, recipes, specifications, schema):
     titles = selection['titles']
     if len(titles) != 68 or len(set(titles)) != 68 or selection['selection_count'] != 68:

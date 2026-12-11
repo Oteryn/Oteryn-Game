@@ -1,12 +1,22 @@
 use super::*;
 
-#[test]
-fn carried_tool_presence_keeps_legacy_plans_and_rejects_replacement() -> Result<(), String> {
-    let mut callback: serde_json::Value = serde_json::from_str::<serde_json::Value>(include_str!(
+fn braindeath_callback() -> Result<serde_json::Value, String> {
+    let source: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../../content/quests/authored-world-callbacks.json"
     ))
-    .map_err(|e| e.to_string())?["callbacks"][0]
-        .clone();
+    .map_err(|e| e.to_string())?;
+    source["callbacks"]
+        .as_array()
+        .ok_or("callbacks")?
+        .iter()
+        .find(|row| row["key"] == "oteryn:quest-callback/authored-braindeath")
+        .cloned()
+        .ok_or_else(|| "authored Braindeath callback missing".to_owned())
+}
+
+#[test]
+fn carried_tool_presence_keeps_legacy_plans_and_rejects_replacement() -> Result<(), String> {
+    let mut callback = braindeath_callback()?;
     callback["key"] = "oteryn:quest-callback/authored-tool-test".into();
     callback["trigger"] = "use".into();
     callback["selector"]["appearance"] = 355.into();
@@ -40,11 +50,7 @@ fn carried_tool_presence_keeps_legacy_plans_and_rejects_replacement() -> Result<
 
 #[test]
 fn carried_prerequisites_and_arrived_travel_are_bounded_and_legacy_stable() -> Result<(), String> {
-    let mut callback: serde_json::Value = serde_json::from_str::<serde_json::Value>(include_str!(
-        "../../../../../../content/quests/authored-world-callbacks.json"
-    ))
-    .map_err(|e| e.to_string())?["callbacks"][0]
-        .clone();
+    let mut callback = braindeath_callback()?;
     callback["key"] = "oteryn:quest-callback/authored-presence-test".into();
     let document =
         |c: &serde_json::Value| serde_json::json!({"schema":1,"callbacks":[c]}).to_string();
@@ -102,11 +108,7 @@ fn read_only_native_step_entry_has_no_unchecked_value_or_premium_effects() -> Re
 
 #[test]
 fn carried_input_sets_are_bounded_unique_and_keep_legacy_hashes() -> Result<(), String> {
-    let mut value: serde_json::Value = serde_json::from_str::<serde_json::Value>(include_str!(
-        "../../../../../../content/quests/authored-world-callbacks.json"
-    ))
-    .map_err(|e| e.to_string())?["callbacks"][0]
-        .clone();
+    let mut value = braindeath_callback()?;
     value["trigger"] = "use".into();
     value["effects"] = serde_json::json!({"transform":null,"facing":null,"magic":null,"portals":null,"item_cycle":null,"encounter":null,"carried_inputs":[
         {"item":"oteryn:item.tibia.i50336","count":1},

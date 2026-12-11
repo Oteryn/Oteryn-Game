@@ -1,0 +1,14 @@
+{
+  "id": 692,
+  "name": "DEATH_OUTCOME_V1",
+  "owner_decision": "2026-12-01 death screen outcome",
+  "owner": "Game death receipts and item settlement",
+  "requires": [
+    584
+  ],
+  "command_types": [],
+  "extends_capability_commands": [6331],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES only. Extends command 6331 when selected."
+}

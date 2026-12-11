@@ -141,6 +141,22 @@ pub(super) async fn tick<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
     authority: &A,
     session: &mut ServeState,
 ) -> Result<(), ServeEnd> {
+    let deadline = crate::gameplay_transport::operation_deadline(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+    );
+    crate::gameplay_transport::within_operation(
+        deadline,
+        tick_with_deadline(stream, authority, session),
+    )
+    .await
+    .map_err(|_| ServeEnd::Disconnected)?
+}
+
+async fn tick_with_deadline<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+) -> Result<(), ServeEnd> {
     session.chase_yielded = false;
     let Some(mut walk) = session.target_walk.take() else {
         return Ok(());
@@ -195,9 +211,28 @@ pub(super) async fn tick<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
             return None;
         }
         let direction = route.steps.pop_front()?;
-        let (outcome, duration, current) = authority
-            .item_walk_step(actor, id, route.expected, direction, route.follow)
-            .await;
+        let (outcome, duration, current) = match crate::gameplay_transport::detect_parked_command(
+            authority.item_walk_step(actor, id, route.expected, direction, route.follow),
+        )
+        .await
+        {
+            Ok(result) => result,
+            Err(_) => {
+                record_actor_step(
+                    &mut session.pacer,
+                    authority,
+                    actor,
+                    &session.step_holder,
+                    None,
+                )
+                .await;
+                route.steps.push_front(direction);
+                walk.due =
+                    tokio::time::Instant::now() + crate::gameplay_transport::HOLDER_RETRY_FLOOR;
+                session.target_walk = Some(walk);
+                return None;
+            }
+        };
         record_actor_step(
             &mut session.pacer,
             authority,
@@ -269,5 +304,5 @@ async fn no_way<S: AsyncWrite + Unpin>(
     .ok_or(ServeEnd::Disconnected)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests;

@@ -130,7 +130,7 @@ def read_derived_shard(path):
 def loot_successor(root, creatures, native_item_profiles=None):
     # Crystal cake_golem.lua:73 binds its real source loot, never an empty
     # stand-in. The existing loot producer copies exact canonical table entries.
-    packet, _ = read_canonical(root / PACKET)
+    packet, _ = read_canonical(root / PACKET, root=root)
     expected = next(r for r in packet['staged']['records']
                     if r['identity']['family'] == 'Loot')
     tables = []
@@ -144,7 +144,8 @@ def loot_successor(root, creatures, native_item_profiles=None):
     from build_full_spell_artifact import loot_tables, LIMITS
     raw = loot_tables(creatures, root / 'content/creatures/definitions',
                       root / 'content/loot', root / 'content/items/definitions', native_item_profiles,
-                      qualify_carried_yields=native_item_profiles is not None)
+                      qualify_carried_yields=native_item_profiles is not None,
+                      canonical_root=root)
     if len(raw) > LIMITS['loot_tables']:
         raise ValueError('CAKE_NATIVE_LOOT_BYTE_BOUND')
     return raw
@@ -152,7 +153,7 @@ def loot_successor(root, creatures, native_item_profiles=None):
 
 def admit(root, generated):
     """Use the normal canonical union, restricted to this lane's one Creature."""
-    packet, _ = read_canonical(root / PACKET)
+    packet, _ = read_canonical(root / PACKET, root=root)
     declarations = read_project_document(root, 'definitions/declarations.json')
     reference = read_project_document(root, 'definitions/reference.json')
     rows = []
@@ -161,7 +162,7 @@ def admit(root, generated):
         # a commit. The selected source rows are checked exactly below.
         document = read_derived_shard(path)
         rows.extend(document['records'])
-    item_bindings, _ = read_canonical(root / 'imports/crystalserver/bindings/items.json')
+    item_bindings, _ = read_canonical(root / 'imports/crystalserver/bindings/items.json', root=root)
     cake = qualify(rows, declarations, reference, packet, item_bindings)
     active = json.loads(generated[CREATURES])
     presentations = json.loads(generated[PRESENTATIONS])

@@ -7,6 +7,7 @@ use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::weapon_proficiency::ProficiencyModifiedPerk;
+use crate::foundation::ChannelId;
 use sqlx::Row;
 pub struct CommittedProficiencyState {
     pub revision: u64,
@@ -58,5 +59,152 @@ impl DurabilityRoot {
             commit_semantic_read(tx,deadline).await?;
             Ok(Ok(CommittedProficiencyState { revision,slots }))
         })).await?
+    }
+}
+
+/// The command families have distinct occurrence domains and immutable receipt lines.
+pub enum ProficiencySubmission {
+    Select,
+    Modify,
+}
+
+pub enum ProficiencySubmissionReceipt {
+    Selected(Vec<Option<u8>>),
+    Modified(Option<ProficiencyModifiedPerk>),
+    RevisionChanged,
+}
+
+impl DurabilityRoot {
+    /// Read the immutable result under the requesting Character's current session fence.
+    pub async fn read_weapon_proficiency_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        house_origin: Option<ChannelId>,
+        occurrence: super::character_proficiency::ProficiencyOccurrence,
+        submission: ProficiencySubmission,
+    ) -> Result<Option<ProficiencySubmissionReceipt>, CharacterAuthorityError> {
+        let recovery = authority.record_for(self)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    if !command_receipt_fence(&mut tx, &node, &fence, house_origin).await? {
+                        return Ok(Err(CharacterAuthorityError::Rejected));
+                    }
+                    let character = fence.character_id.as_bytes().as_slice();
+                    let occurrence = occurrence.as_bytes().as_slice();
+                    let receipt = match submission {
+                        ProficiencySubmission::Select => {
+                            let selections: Option<Vec<Option<i16>>> = sqlx::query_scalar(
+                                "SELECT selections_after FROM game_character_proficiency_receipt_lines \
+                                 WHERE proficiency_occurrence_id=encode($1,'hex')::uuid \
+                                 AND character_id=encode($2,'hex')::uuid AND cause='perk_selection'",
+                            )
+                            .bind(occurrence)
+                            .bind(character)
+                            .fetch_optional(&mut *tx)
+                            .await?;
+                            selections.map(|values| {
+                                values.into_iter()
+                                    .map(|value| value.map(u8::try_from).transpose())
+                                    .collect::<Result<Vec<_>, _>>()
+                                    .map(ProficiencySubmissionReceipt::Selected)
+                                    .map_err(|_| DurabilityError::InvalidStoredState)
+                            }).transpose()?
+                        }
+                        ProficiencySubmission::Modify => {
+                            let line = sqlx::query(
+                                "SELECT level_after, shaping_key_after, shaping_revision_after, \
+                                        entry_index_after, rank_after, pending_offer_after, \
+                                        coalesce(pending_offer_after IS NULL OR \
+                                          (array_ndims(pending_offer_after)=1 AND \
+                                           array_lower(pending_offer_after,1)=1),false) AS canonical \
+                                 FROM game_character_proficiency_modification_lines \
+                                 WHERE proficiency_occurrence_id=encode($1,'hex')::uuid \
+                                 AND character_id=encode($2,'hex')::uuid AND cause='perk_modification'",
+                            )
+                            .bind(occurrence)
+                            .bind(character)
+                            .fetch_optional(&mut *tx)
+                            .await?;
+                            if let Some(line) = line {
+                                let after = super::character_proficiency_modification::decode_perk(
+                                    &line, "_after", "canonical",
+                                )?;
+                                Some(ProficiencySubmissionReceipt::Modified(after))
+                            } else {
+                                let terminal: bool = sqlx::query_scalar(
+                                    "SELECT EXISTS(SELECT 1 \
+                                     FROM game_character_proficiency_modification_terminals \
+                                     WHERE proficiency_occurrence_id=encode($1,'hex')::uuid \
+                                     AND character_id=encode($2,'hex')::uuid)",
+                                )
+                                .bind(occurrence)
+                                .bind(character)
+                                .fetch_one(&mut *tx)
+                                .await?;
+                                terminal.then_some(ProficiencySubmissionReceipt::RevisionChanged)
+                            }
+                        }
+                    };
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok(receipt))
+                })
+            })
+            .await?
+    }
+
+    /// Reauthorize retained receipt delivery under the same durable custody as a fresh lookup.
+    pub async fn authorize_command_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        house_origin: Option<ChannelId>,
+    ) -> Result<bool, CharacterAuthorityError> {
+        let recovery = authority.record_for(self)?;
+        let node = node.clone();
+        Ok(self
+            .try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let current =
+                        command_receipt_fence(&mut tx, &node, &fence, house_origin).await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(current)
+                })
+            })
+            .await?)
+    }
+}
+
+pub(super) async fn command_receipt_fence(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    house_origin: Option<ChannelId>,
+) -> Result<bool, DurabilityError> {
+    lock_admission_relations(tx).await?;
+    if let Some(channel) = house_origin {
+        Ok(super::house_hireling::fence::assert_house_custody_fence(
+            tx,
+            node,
+            fence,
+            *channel.as_bytes(),
+        )
+        .await?
+        .is_some())
+    } else {
+        Ok(
+            super::character_progression::assert_item_only_fence(tx, fence, node)
+                .await?
+                .is_ok(),
+        )
     }
 }

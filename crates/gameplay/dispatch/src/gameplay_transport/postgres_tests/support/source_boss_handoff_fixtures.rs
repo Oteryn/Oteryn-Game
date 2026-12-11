@@ -56,6 +56,105 @@ pub(super) async fn with_unrelated_admission<T>(
     Ok(result)
 }
 
+pub(super) async fn with_step_peer<T>(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: super::AdmittedSession,
+    drive: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult<T>,
+) -> TestResult<T> {
+    with_step_peer_end(owner, admitted, drive)
+        .await
+        .map(|(_, result)| result)
+}
+
+pub(super) async fn with_client_peer<T>(
+    owner: &impl crate::gameplay_transport::connection::FreshAdmissionAuthority,
+    admitted: super::AdmittedSession,
+    drive: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult<T>,
+) -> TestResult<(crate::gameplay_transport::connection::ConnectionEnd, T)> {
+    with_client_peer_policy(
+        owner,
+        admitted,
+        crate::gameplay_transport::connection::IDLE_LIVENESS,
+        drive,
+    )
+    .await
+}
+
+pub(super) async fn with_client_peer_policy<T>(
+    owner: &impl crate::gameplay_transport::connection::FreshAdmissionAuthority,
+    admitted: super::AdmittedSession,
+    policy: crate::gameplay_transport::connection::LivenessPolicy,
+    drive: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult<T>,
+) -> TestResult<(crate::gameplay_transport::connection::ConnectionEnd, T)> {
+    use crate::gameplay_transport::{
+        connection::serve_admitted,
+        tcp_tls::{read_frame, write_frame},
+    };
+    use oteryn_protocol_oteryn::{
+        MessageType, ServerAcceptedValue, decode_wire_envelope, encode_server_accepted,
+    };
+
+    let fence = admitted.item_fence.ok_or("client peer fence")?;
+    let (mut server, client) = tokio::io::duplex(256 * 1024);
+    let serving = async move {
+        let bootstrap = read_frame(&mut server).await?;
+        assert_eq!(
+            decode_wire_envelope(&bootstrap)
+                .map_err(debug)?
+                .message_type(),
+            MessageType::ClientBootstrap
+        );
+        let accepted = encode_server_accepted(&ServerAcceptedValue {
+            game_session_id: admitted.game_session_id,
+            world_id: admitted.world_id,
+            channel_id: admitted.channel_id,
+            connection_generation: admitted.continuity.connection_generation,
+            current_server_sequence: admitted.continuity.server_sequence,
+            next_command_id: admitted.continuity.next_command_id,
+            schema_revision: 1,
+            selected_capabilities: admitted.continuity.selected_capabilities.as_slice(),
+        })
+        .map_err(debug)?;
+        write_frame(&mut server, &accepted).await?;
+        Ok::<_, Box<dyn std::error::Error>>(
+            serve_admitted(&mut server, admitted, owner, policy).await,
+        )
+    };
+    let driving = async {
+        let peer = oteryn_session::Session::admit(
+            client,
+            oteryn_session::Admission {
+                appearance_items: None,
+                schema_revision: 1,
+                character_id: oteryn_protocol_oteryn::CharacterId::decode(
+                    fence.character_id.as_bytes(),
+                )
+                .map_err(debug)?,
+                admission_material: b"committed fixture admission",
+                client_build_id: "dispatch-client-e2e",
+                supported_capabilities: oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+                deadline: Duration::from_secs(5),
+            },
+        )
+        .await?;
+        drive(peer).await
+    };
+    let (served, result) = tokio::time::timeout(
+        Duration::from_secs(30),
+        super::fixture::join_two(serving, driving),
+    )
+    .await?;
+    Ok((served?, result?))
+}
+
+pub(super) async fn with_step_peer_end<T>(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: super::AdmittedSession,
+    drive: impl AsyncFnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> TestResult<T>,
+) -> TestResult<(crate::gameplay_transport::connection::ConnectionEnd, T)> {
+    with_client_peer(owner, admitted, drive).await
+}
+
 pub(super) struct PaidWireLeverFixture {
     pub(super) placement: Vec<u8>,
     pub(super) spare_pad: crate::foundation::MovementLocalPosition,
@@ -122,7 +221,8 @@ pub(super) async fn recover_paid_wire_use(
     };
 
     super::boss_encounter_fixtures::maintain_ready(owner).await?;
-    let mut holder = owner.root.try_acquire_ready().map_err(debug)?;
+    let mut holder =
+        crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()).map_err(debug)?;
     let input = owner.enter_input(peer.1);
     tokio::pin!(input);
     tokio::select! {

@@ -105,6 +105,27 @@ fn native_drag_sends_push_once_without_attacking_or_walking()
             })
         );
         assert!(view.inputs.is_empty());
+        for (status, payload, expected) in [
+            (CommandStatus::Accepted, &[8, 1][..], "Creature pushed"),
+            (CommandStatus::Accepted, &[8, 2][..], "Creature cannot be moved"),
+            (CommandStatus::Rejected, &[8, 3][..], "Push refused"),
+            (CommandStatus::Accepted, &[8, 4][..], "Push not possible"),
+            (CommandStatus::Accepted, &[8, 5][..], "Not enough room to push"),
+            (CommandStatus::Accepted, &[8, 6][..], "Push destination out of reach"),
+            (CommandStatus::Accepted, &[8, 7][..], "Push exhausted"),
+            (CommandStatus::Rejected, &[][..], "Push refused"),
+        ] {
+            outbox.creature_push_result(
+                &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+                    command_id: 2,
+                    status,
+                    server_sequence: 2,
+                    payload: payload.to_vec(),
+                },
+            );
+            view.tick(&link).map_err(|_| "native tick failed")?;
+            assert!(view.compact_hud_status(None).ends_with(expected));
+        }
 
         view.world_pointer_input(&link, &[button(ButtonState::Released)])?;
         assert!(commands.try_recv().is_err());
@@ -204,4 +225,10 @@ fn death_discards_queued_cl3_controls_without_discarding_logout()
     );
     assert!(outbox.death_command(&mut commands).is_err());
     Ok(())
+}
+
+#[test]
+fn cgap_0011_legacy_push_uses_creature_push() -> Result<(), Box<dyn std::error::Error>> {
+    native_drag_sends_push_once_without_attacking_or_walking()?;
+    crate::registration_tests::assert_handler("0011-world-interaction", "retired", &[15])
 }

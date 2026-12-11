@@ -1,0 +1,17 @@
+{
+  "schema": "OTERYN_QUEST_DATA_RECONCILE/v1",
+  "quest_key": "oteryn:quest.the_rookie_guard_quest",
+  "resolutions": [],
+  "unresolved": [
+    {
+      "hold": "reported_source_gap",
+      "target": "interactions_with_gaps",
+      "reason": "The catapult condition depends on a per-tile flag table and the fortress rewards write to a constructed container. The complete flag, recipient and destination mapping remains unverified."
+    },
+    {
+      "hold": "reported_source_gap",
+      "target": "unresolved_items",
+      "reason": "The catapult condition depends on a per-tile flag table and the fortress rewards write to a constructed container. The complete flag, recipient and destination mapping remains unverified. The recorded level constraint is a maximum of 5. It is not a missing quest-wide minimum and cannot resolve the other operands in this aggregate."
+    }
+  ]
+}

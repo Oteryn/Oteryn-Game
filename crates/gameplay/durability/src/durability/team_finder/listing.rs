@@ -34,16 +34,7 @@ async fn online_applicants(
     rows.iter().map(target).collect()
 }
 
-/// Existing commands 390/391 now change the retained template and its active
-/// advertisement together. A historical replay never republishes an old ad.
-pub async fn apply_leader_listing_in_transaction(
-    tx: &mut Transaction<'_, Postgres>,
-    authority: &SpellItemAuthority,
-    listing: Option<LeaderListing>,
-) -> Result<ListingOutcome> {
-    let (scope, party) = owner(tx, authority).await?;
-    let character = authority.character_id_bytes();
-    let command = authority.command();
+fn listing_binding(character: [u8; 16], listing: Option<LeaderListing>) -> Result<[u8; 32]> {
     let mut hash = Sha256::new();
     hash.update(b"oteryn.team-finder.leader.v1");
     hash.update(character);
@@ -54,26 +45,66 @@ pub async fn apply_leader_listing_in_transaction(
         }
         None => hash.update([0]),
     }
-    let binding: [u8; 32] = hash.finalize().into();
-    sqlx::query("SELECT character_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
-        .bind(character.as_slice()).fetch_one(&mut **tx).await?;
-    let replay = sqlx::query("SELECT accepted,binding,uuid_send(leader_character_id) AS character FROM game_team_finder_leader_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric(20,0)")
-        .bind(command.game_session_id().as_bytes().as_slice())
-        .bind(command.command_id().get().to_string())
-        .fetch_optional(&mut **tx).await?;
-    if let Some(row) = replay {
-        if uuid(row.try_get("character")?)? != character
-            || row
-                .try_get::<Option<Vec<u8>>, _>("binding")?
-                .is_some_and(|old| old != binding)
-        {
+    Ok(hash.finalize().into())
+}
+
+pub async fn read_leader_receipt(
+    tx: &mut Transaction<'_, Postgres>,
+    character: crate::domain::CharacterId,
+    command: crate::foundation::CommandRef,
+    listing: Option<LeaderListing>,
+) -> Result<Option<ListingOutcome>> {
+    leader_receipt(tx, character, command, listing_binding(*character.as_bytes(), listing)?).await
+}
+
+async fn leader_receipt(
+    tx: &mut Transaction<'_, Postgres>,
+    character: crate::domain::CharacterId,
+    command: crate::foundation::CommandRef,
+    binding: [u8; 32],
+) -> Result<Option<ListingOutcome>> {
+    let row = super::super::db::read_command_receipt(
+        tx,
+        "SELECT accepted,binding,uuid_send(leader_character_id) AS character
+         FROM game_team_finder_leader_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+        command,
+        character,
+    ).await?;
+    row.map(|(matches_character, row)| {
+        if !matches_character || row.try_get::<Option<Vec<u8>>, _>("binding")?.is_some_and(|old| old != binding) {
             return Err(reject("team finder leader command conflict"));
         }
-        return Ok(ListingOutcome {
-            accepted: row.try_get("accepted")?,
-            changed: false,
-            applicants: Vec::new(),
-        });
+        Ok(ListingOutcome { accepted: row.try_get("accepted")?, changed: false, applicants: Vec::new() })
+    }).transpose()
+}
+
+/// Existing commands 390/391 now change the retained template and its active
+/// advertisement together. A historical replay never republishes an old ad.
+pub async fn apply_leader_listing_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    listing: Option<LeaderListing>,
+) -> Result<ListingOutcome> {
+    let (scope, party) = owner(tx, authority).await?;
+    let character = authority.character_id_bytes();
+    let command = authority.command();
+    let binding = listing_binding(character, listing)?;
+    let identity = crate::domain::CharacterId::from_bytes(character).map_err(|_| reject("team finder Character identity"))?;
+    // The caller's SpellItemAuthority already holds this Character root.
+    if let Some(replay) = leader_receipt(tx, identity, command, binding).await? {
+        return Ok(replay);
+    }
+    // The item fence locks the session row but also permits reconnectable
+    // sessions for recovery work. Authoring requires an active controller.
+    let active: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+          WHERE game_session_id=encode($1,'hex')::uuid AND session_state=2)",
+    )
+    .bind(authority.game_session_id().as_bytes().as_slice())
+    .fetch_one(&mut **tx)
+    .await?;
+    if !active {
+        return Err(reject("team finder active leader session"));
     }
     let (changed, applicants) = if let Some(listing) = listing {
         let (kind, first, area) = match listing.target {

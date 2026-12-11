@@ -8,7 +8,7 @@ use crate::map::boot::{BootPins,boot,tests as bundle_fixture};
 use crate::map::facts::ItemDefinition;
 use oteryn_protocol_oteryn::coin_market::{self as wire,Request};
 use serde_json::Value;
-#[path="coin_market/peer.rs"]mod peer;
+use super::coin_platform_fixtures as peer;
 fn uuid(v:&[u8;16])->String{let h=v.iter().map(|b|format!("{b:02x}")).collect::<String>();format!("{}-{}-{}-{}-{}",&h[..8],&h[8..12],&h[12..16],&h[16..20],&h[20..])}
 async fn call(owner:&crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,session:&mut crate::gameplay_transport::connection::AdmittedSession,id:u64,r:Request)->TestResult<Value>{
  let bytes=wire::encode(&r).map_err(debug)?;let (status,result)=super::cyclopedia_fixtures::support::exchange(owner,session,id,wire::COMMAND,&bytes).await?;
@@ -197,9 +197,11 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  let mut worker_client=peer::client(&shared);
  let b=call(owner,&mut admitted,1,Request{action:9,..Default::default()}).await?;
  assert_eq!((b["transferable"].as_str(),b["non_transferable"].as_str()),(Some("100"),Some("5")));
+ let initial_supply=game_gold_supply(h).await?;
  let sell=Request{action:3,amount:30,price:100,operation:id(101),..Default::default()};
  let placed=call(owner,&mut admitted,2,sell.clone()).await?;assert_eq!(placed["pending"],false);assert_eq!(placed["receipt"]["receipt"]["kind"],"reserve");
  assert_eq!(bank(h,id(40)).await?,9925);
+ assert_eq!(game_gold_supply(h).await?,initial_supply-75);
  let replay=call(owner,&mut admitted,3,sell).await?;assert_eq!(replay["operation"],uuid(&id(101)));assert_eq!(bank(h,id(40)).await?,9925);
  assert_eq!(shared.lock().map_err(|_|"coin peer")?.mutations,1);
  let book=call(owner,&mut admitted,4,Request::default()).await?;assert_eq!(book["offers"][0]["remaining"],30);
@@ -207,6 +209,7 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  let detail=call(owner,&mut admitted,6,Request{action:8,offer:id(101),..Default::default()}).await?;assert_eq!(detail["pending"],false);assert!(detail.to_string().find("account_id").is_none());
  let take=Request{action:5,amount:10,offer:id(101),operation:id(102),..Default::default()};
  assert_eq!(buyer.prepare(take.clone()).await?["pending"],true);assert_eq!(bank(h,buyer_account).await?,9000);
+ assert_eq!(game_gold_supply(h).await?,initial_supply-75,"pending settlement stays in supply");
  shared.lock().map_err(|_|"coin peer")?.dropped_ack=true;
  assert!(reconcile_coin_market(&worker,&mut worker_client).await);
  assert_eq!(bank(h,id(40)).await?,9925,"lost Platform acknowledgement cannot pay seller yet");
@@ -225,6 +228,7 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  let cancel=call(owner,&mut admitted,8,Request{action:6,offer:id(101),operation:id(105),..Default::default()}).await?;assert_eq!(cancel["pending"],false);assert_eq!(cancel["receipt"]["receipt"]["amount"],"20");
  assert_eq!(bank(h,id(40)).await?,10925,"opening fee is not refunded");
  let buy=call(owner,&mut admitted,9,Request{action:4,amount:25,price:90,operation:id(106),..Default::default()}).await?;assert_eq!(buy["pending"],false);assert_eq!(bank(h,id(40)).await?,8619);
+ assert_eq!(game_gold_supply(h).await?,initial_supply-75-56,"buy offer escrow stays in supply");
  let accepted=buyer.prepare(Request{action:5,amount:5,offer:id(106),operation:id(107),..Default::default()}).await?;assert_eq!(accepted["pending"],true);
  assert!(reconcile_coin_market(&worker,&mut restarted).await);assert!(reconcile_coin_market(&worker,&mut restarted).await);
  assert_eq!(bank(h,buyer_account).await?,9450);
@@ -242,6 +246,7 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  let refused=call(owner,&mut admitted,13,Request{action:3,amount:25,price:100,operation:id(112),..Default::default()}).await?;
  assert_eq!(refused["pending"],true);assert_eq!(refused["error"],"insufficient_transferable");assert_eq!(bank(h,id(40)).await?,11312);
  assert_eq!(shared.lock().map_err(|_|"coin peer")?.wallets.get(&uuid(&id(40))).ok_or("wallet")?.non_transferable,100);
+ assert_eq!(game_gold_supply(h).await?,initial_supply-206,"pending opening fee stays in supply");
  // A delayed reserve cannot open an already expired offer or consume its opening fee.
  sqlx::query("UPDATE game_coin_market_offers SET expires_at=clock_timestamp()-interval '1 second' WHERE offer_id=$1::uuid").bind(uuid(&id(112))).execute(&h.pool).await?;
  shared.lock().map_err(|_|"coin peer")?.wallets.get_mut(&uuid(&id(40))).ok_or("wallet")?.transferable=25;
@@ -252,6 +257,8 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  let sum:i64=sqlx::query_scalar("SELECT coalesce(sum(bank_delta+escrow_delta+burn),0)::bigint FROM game_coin_gold_events").fetch_one(&h.pool).await?;assert_eq!(sum,0);
  let fee:i64=sqlx::query_scalar("SELECT sum(burn)::bigint FROM game_coin_gold_events").fetch_one(&h.pool).await?;assert_eq!(fee,206);
  assert_eq!(bank(h,id(40)).await?+bank(h,buyer_account).await?,20000-fee);
+ assert_eq!(game_gold_supply(h).await?,initial_supply-fee);
+ assert_coin_market_ledger(h, fee).await?;
  if case == Scenario::Gift { gifts::exercise(h,authority,owner,&mut admitted).await?; }
  Ok(())
 }
@@ -305,4 +312,28 @@ async fn seed_gold(h:&Harness,accounts:impl IntoIterator<Item=([u8;16],[u8;16],u
 #[test]fn coin_transfer_postgres_real_caller_quote_fence_cross_world_lost_ack_and_replay()->TestResult{
  if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none(){return Ok(());}
  std::thread::Builder::new().stack_size(256<<20).spawn(||scenario(Scenario::Gift).map_err(|e|e.to_string()))?.join().map_err(|_|"gift scenario panicked")??;Ok(())
+}
+
+
+async fn game_gold_supply(h: &Harness) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT coalesce(sum(gold),0)::bigint FROM admin_read.analytics_gold_custody WHERE world_id=$1::uuid",
+    )
+    .bind(uuid(&id(42)))
+    .fetch_one(&h.pool)
+    .await?)
+}
+
+async fn assert_coin_market_ledger(h: &Harness, fee: i64) -> TestResult {
+    let totals: (i64,i64,i64,i64) = sqlx::query_as(
+        "SELECT coalesce(sum(total_gold_units) FILTER (WHERE direction='SINK'),0)::bigint,
+                count(*) FILTER (WHERE direction='TRANSFER_OUT' AND movement_kind='BANK_TO_ESCROW'),
+                count(*) FILTER (WHERE direction='TRANSFER_IN' AND movement_kind='ESCROW_TO_BANK'),
+                count(*) FILTER (WHERE movement_kind='VALUE' AND direction IN ('TRANSFER_OUT','TRANSFER_IN'))
+         FROM game_gold_movements WHERE source='MARKET'",
+    ).fetch_one(&h.pool).await?;
+    // Three buy placements, three sell reservations, one take, four returns
+    // (cancel, expiry, price improvement, reserve refund), and three two-sided fills.
+    assert_eq!(totals, (fee, 7, 4, 6));
+    Ok(())
 }

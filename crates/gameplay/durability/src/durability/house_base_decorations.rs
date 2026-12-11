@@ -3,9 +3,12 @@ use super::consume_transform::HouseActionContext;
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
+use super::house_scope_handoff::HouseId;
+use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation};
 use super::{DurabilityError, DurabilityRoot};
 use crate::durability::db::commit_semantic_read;
+use crate::foundation::CommandRef;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use sqlx::Row;
 
@@ -48,8 +51,8 @@ const LOAD: &str = concat!(
     fence_args!(),
     ",$10)"
 );
-const REPLAY: &str = concat!(
-    "SELECT game_house_base_decoration_replay_fenced(",
+const RECOVER: &str = concat!(
+    "SELECT game_house_base_decoration_recover_fenced(",
     fence_args!(),
     ",$10,$11::text::numeric,$12)"
 );
@@ -69,7 +72,15 @@ fn query(
     node: &NodeIncarnationProof,
     context: &HouseActionContext,
 ) -> sqlx::query::Query<'static, sqlx::Postgres, sqlx::postgres::PgArguments> {
-    let fence = context.fence();
+    fenced_query(sql, node, context.fence(), context.house())
+}
+
+fn fenced_query(
+    sql: &'static str,
+    node: &NodeIncarnationProof,
+    fence: CurrentCharacterItemFence,
+    house: &HouseId,
+) -> sqlx::query::Query<'static, sqlx::Postgres, sqlx::postgres::PgArguments> {
     sqlx::query(sql)
         .bind(fence.game_session_id.as_bytes().to_vec())
         .bind(fence.character_id.as_bytes().to_vec())
@@ -78,8 +89,8 @@ fn query(
         .bind(fence.scope_ownership_generation.get().to_string())
         .bind(node.fact().node_id().as_bytes().to_vec())
         .bind(node.fact().registration_revision().to_string())
-        .bind(context.house().world_id().as_bytes().to_vec())
-        .bind(context.house().house_key().to_owned())
+        .bind(house.world_id().as_bytes().to_vec())
+        .bind(house.house_key().to_owned())
 }
 fn disposition(value: &str) -> UseDisposition {
     match value {
@@ -96,7 +107,7 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         context: &HouseActionContext,
         bundle: [u8; 32],
-    ) -> Result<HouseBaseDecorationSnapshot, DurabilityError> {
+    ) -> Result<Option<HouseBaseDecorationSnapshot>, DurabilityError> {
         let node = node.clone();
         let context = context.clone();
         self.try_issue_semantic_pass()?
@@ -114,10 +125,12 @@ impl DurabilityRoot {
                     if rows.len() > 2000 {
                         return Err(DurabilityError::InvalidStoredState);
                     }
-                    let materialized = rows
-                        .first()
-                        .ok_or(DurabilityError::Unavailable)?
-                        .try_get("materialized")?;
+                    let Some(first) = rows.first() else {
+                        // The fenced loader emits a sentinel even for an empty authorized House.
+                        commit_semantic_read(tx, deadline).await?;
+                        return Ok(None);
+                    };
+                    let materialized = first.try_get("materialized")?;
                     let mut result = Vec::with_capacity(rows.len());
                     for row in rows {
                         let Some(placement) = row.try_get::<Option<String>, _>("placement_key")?
@@ -136,10 +149,10 @@ impl DurabilityRoot {
                         });
                     }
                     commit_semantic_read(tx, deadline).await?;
-                    Ok(HouseBaseDecorationSnapshot {
+                    Ok(Some(HouseBaseDecorationSnapshot {
                         materialized,
                         entries: result,
-                    })
+                    }))
                 })
             })
             .await
@@ -180,31 +193,31 @@ impl DurabilityRoot {
             .await
     }
 
-    pub async fn replay_house_base_decoration(
+    /// Read the previous controller's committed rotation. A miss synchronizes with the map writer.
+    pub async fn reconcile_house_base_decoration(
         &self,
         node: &NodeIncarnationProof,
-        context: &HouseActionContext,
+        fence: CurrentCharacterItemFence,
+        house: &HouseId,
         bundle: [u8; 32],
-        command: u64,
+        command: CommandRef,
         intent: &[u8],
     ) -> Result<Option<UseDisposition>, DurabilityError> {
-        let node = node.clone();
-        let context = context.clone();
+        if command.game_session_id() != fence.game_session_id {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let house = house.clone();
         let intent = intent.to_vec();
+        let query = fenced_query(RECOVER, node, fence, &house)
+            .bind(bundle.to_vec())
+            .bind(command.command_id().get().to_string())
+            .bind(intent);
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     lock_admission_relations(&mut tx).await?;
-                    if !prove_current_incarnation(&mut tx, &node).await? {
-                        return Err(DurabilityError::Unavailable);
-                    }
-                    let row = query(REPLAY, &node, &context)
-                        .bind(bundle.to_vec())
-                        .bind(command.to_string())
-                        .bind(intent)
-                        .fetch_one(&mut *tx)
-                        .await?;
+                    let row = query.fetch_one(&mut *tx).await?;
                     let value: Option<String> = row.try_get(0)?;
                     commit_semantic_read(tx, deadline).await?;
                     Ok(value.as_deref().map(disposition))

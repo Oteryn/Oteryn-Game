@@ -11,7 +11,7 @@ mod imported_recipe;
 mod occurrence;
 pub use occurrence::{
     Occurrence, PersonalEventProfile, counter_canonical_quest, counter_helper_quest,
-    personal_event_offered, personal_event_profile,
+    personal_event_offered, personal_event_profile, wyda_blood_herb_opening,
 };
 mod npc_keys;
 pub use npc_keys::native_dialogue_npcs;
@@ -31,8 +31,8 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
 pub const MAX_BINDING_BYTES: usize = 8 * 1024 * 1024;
-pub const MAX_BOUND_QUESTS: usize = 128;
-pub const MAX_BOUND_STAGES: usize = 2048;
+pub const MAX_BOUND_QUESTS: usize = 512;
+pub const MAX_BOUND_STAGES: usize = 8_192;
 // The base loader caps its registry separately, and each authored world callback uses one stage.
 const MAX_COMPOSED_WORLD_CALLBACKS: usize =
     super::world_callbacks::MAX_EMBEDDED_CALLBACKS + MAX_BOUND_STAGES;
@@ -428,6 +428,9 @@ impl Bindings {
                 .map_err(|e| format!("{e:?}"))?;
         if base.authored_bindings.is_some() {
             return Err("compose all authored bindings in one immutable set".into());
+        }
+        for callback in self.reward_callbacks() {
+            super::reward_callbacks::validate_receipt_predicates(&catalogue, callback)?;
         }
         catalogue.npc_legacy = base.npc_legacy.clone();
         catalogue.native_recipe_evidence = base.native_recipe_evidence.clone();

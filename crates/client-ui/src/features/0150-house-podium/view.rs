@@ -1,20 +1,31 @@
 use super::Panel;
+#[must_use]
+pub fn display_kind_label(kind: &str) -> Option<&'static str> {
+    match kind {
+        "1" => Some(tr!("outfit")),
+        "2" => Some(tr!("mount")),
+        "3" => Some(tr!("creature")),
+        _ => None,
+    }
+}
+
+#[must_use]
+pub fn direction_label(direction: &str) -> Option<&'static str> {
+    match direction {
+        "0" => Some(tr!("north")),
+        "1" => Some(tr!("east")),
+        "2" => Some(tr!("south")),
+        "3" => Some(tr!("west")),
+        _ => None,
+    }
+}
+
 pub fn panel_text(panel: &Panel) -> String {
-    let preview = match (panel.fields[1].trim(), panel.fields[2].trim()) {
-        (kind @ ("1" | "2" | "3"), direction @ ("0" | "1" | "2" | "3"))
-            if !panel.fields[3].trim().is_empty() =>
-        {
-            let kind = match kind {
-                "1" => "outfit",
-                "2" => "mount",
-                _ => "creature",
-            };
-            let direction = match direction {
-                "0" => "north",
-                "1" => "east",
-                "2" => "south",
-                _ => "west",
-            };
+    let preview = match (
+        display_kind_label(panel.fields[1].trim()),
+        direction_label(panel.fields[2].trim()),
+    ) {
+        (Some(kind), Some(direction)) if !panel.fields[3].trim().is_empty() => {
             lfmt!(
                 "Preview: {kind} {} facing {direction} (unsaved)",
                 panel.fields[3].trim(),

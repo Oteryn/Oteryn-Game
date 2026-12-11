@@ -71,3 +71,17 @@ of publication throughput. Alarms use the
 registered social `enforcement_alarm` event with a bounded reason; reconciliation
 drift also increments the bounded `enforcement_reconcile_drift_total` counter.
 No target identifiers, command/result bodies, client keys or bearer material are logged.
+
+## Character-scoped session ending
+
+Owner decision **2026-12-07 (“tak”)** amends the session-ending rule in
+Platform's Game Enforcement Command contract for GPO-3. The current Game
+World and Channel owner may execute the R3 ADM-01
+`character.session.disconnect` command for one exact character session
+generation. If Game independently verifies that generation is already
+terminal and offline, it records an idempotent no-op receipt. Account-wide
+security causes, including ban-driven session ending, continue through the
+account security revocation stream. This amendment applies to test,
+pre-production and staging. Production needs a separate owner decision.
+[Accepted GPO-3 contract](admin-control/v1/gpo-3.md#1-acceptance-and-authority) ·
+[Enforcement session rule](https://github.com/Oteryn/Oteryn-Platform/blob/ebc8a14d5e4ddee046f5994f13d4e7068c4bddd7/docs/contracts/OTERYN_V2_GAME_ENFORCEMENT_COMMAND_CONTRACT.md#active-sessions-and-admission)

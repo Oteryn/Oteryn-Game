@@ -1614,7 +1614,7 @@ pub fn construction_kit_to(source: u32) -> Option<u32> {
         .map(|index| CONSTRUCTION_KITS[index].1)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     #[test]

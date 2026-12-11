@@ -64,8 +64,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+        if matches!(intent, Intent::Cancel) {
+            return self.trade_command_attempt(admitted, command, intent, item, deadline).await;
+        }
+        let Ok(budget) = super::super::AdmissionRetryBudget::for_foreground_command(self.root) else {
+            return Some(CommandOutcome::budget_exhausted());
+        };
+        loop {
+            let outcome = self
+                .trade_command_attempt(admitted, command, intent, item, deadline)
+                .await?;
+            if !outcome.holder_unavailable
+                || !budget
+                    .retries_unavailable(super::super::connection::AdmissionRefusal::Unavailable)
+                    .await
+            {
+                return Some(outcome);
+            }
+        }
+    }
+
+    async fn trade_command_attempt(
+        &self,
+        admitted: AdmittedSession,
+        command: CommandRef,
+        intent: Intent,
+        item: Option<ItemKey>,
+        deadline: tokio::time::Instant,
+    ) -> Option<CommandOutcome> {
         let (permit, runtime) = loop {
-            let permit = self.spell_lane_permit().await?;
+            let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+                crate::gameplay_transport::CheckoutOutcome::Acquired(permit) => permit,
+                crate::gameplay_transport::CheckoutOutcome::Busy(_) => {
+                    return Some(CommandOutcome::budget_exhausted());
+                }
+                crate::gameplay_transport::CheckoutOutcome::Failed(error) => {
+                    crate::gameplay_transport::report_checkout_failure(&error);
+                    return None
+                },
+            };
             let runtime = self.runtime.lock().await;
             let staged = self
                 .states
@@ -82,19 +119,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             drop(permit);
             // Simultaneous accepts wait for the first Foundation terminalization;
             // they never replace its immutable accept or spuriously return BUSY.
-            self.states
-                .player_trades
-                .wait_staged(admitted.game_session_id, deadline)
+            self.root
+                .without_holder_reservation(
+                    self.states
+                        .player_trades
+                        .wait_staged(admitted.game_session_id, deadline),
+                )
                 .await?;
         };
         let now = self.owner_now().get() / 1000;
-        let record = self
-            .states
-            .player_trades
-            .0
-            .lock()
-            .ok()?
-            .record(admitted.game_session_id);
+        let record = {
+            let book = self.states.player_trades.0.lock().ok()?;
+            let live = book.live.get(&admitted.game_session_id)?;
+            if Some(live.actor) != admitted.runtime_actor
+                || live.admitted.item_fence != admitted.item_fence
+                || live.admitted.continuity.connection_generation
+                    != admitted.continuity.connection_generation
+            {
+                return Some(ResultCode::Stale.into());
+            }
+            book.record(admitted.game_session_id)
+        };
         if let Some(mut current) = record.clone() {
             current.lifecycle.observe(now).ok()?;
             if matches!(current.lifecycle.phase(), Phase::Closed(_)) {
@@ -126,8 +171,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Some(ItemKey::Instance(item)) = item else {
                     return Some(ResultCode::NotTradeable.into());
                 };
-                let code = super::preflight::read_retry_detailed(self.root, async || {
-                    self.trade_offer(
+                let code = self
+                    .trade_offer(
                         &permit,
                         &runtime,
                         admitted,
@@ -138,10 +183,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         now,
                     )
                     .await
-                })
-                .await
-                .map(CommandOutcome::from)
-                .unwrap_or_else(|r| r);
+                    .map(CommandOutcome::from)
+                    .unwrap_or_else(CommandOutcome::from);
                 if code.code == ResultCode::TooFar {
                     let mut book = self.states.player_trades.0.lock().ok()?;
                     let name = book
@@ -177,7 +220,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Some(ResultCode::Stale.into());
                 }
                 let lives = self.trade_lives(&record)?;
-                let check = super::preflight::read_retry_detailed(self.root, async || {
+                let check = async {
                     match self.trade_pair(&permit, &runtime, &lives, command).await {
                         Ok(()) => {}
                         Err(CheckError::Unavailable) => return Err(CheckError::Unavailable),
@@ -199,11 +242,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             Ok(Some(Err(ResultCode::Stale.into())))
                         }
                     }
-                })
+                }
                 .await;
                 let refusal = match check {
                     Ok(Some(Ok(()))) => None,
-                    Ok(Some(Err(reason))) | Err(reason) => Some(reason),
+                    Err(CheckError::Unavailable) => return Some(CommandOutcome::budget_exhausted()),
+                    Ok(Some(Err(reason))) => Some(reason),
+                    Err(reason) => Some(reason.into()),
                     Ok(None) => return None,
                 };
                 if let Some(reason) = refusal {
@@ -454,7 +499,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let may_transfer = record.accepts[side].is_none()
             && record.accepts[1 - side].is_some()
             && record.staged.is_none();
-        let preflight = super::preflight::read_retry_detailed(self.root, async || {
+        let preflight = async {
             if record.binding != runtime.binding()
                 || record.digest != runtime.content_pin().server_artifact_digest()
             {
@@ -482,7 +527,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         record.items[1].ok_or(ResultCode::Stale)?,
                     ],
                     record.digest,
-                    &NativeItemWeights(native).with_wheel(self.premium_coordinator),
+                    &NativeItemWeights(native).for_admission(self),
                 )
                 .await
                 .map_err(CheckError::from)?
@@ -503,10 +548,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .await
                     {
                         Err(CharacterProgressionError::Unavailable(error))
-                            if matches!(
+                            if error.is_holder_unavailable() || matches!(
                                 error,
-                                crate::durability::DurabilityError::RootUnavailable
-                                    | crate::durability::DurabilityError::Database(
+                                crate::durability::DurabilityError::Database(
                                         crate::durability::SqlxFailureClass::RetryableStatement
                                     )
                             ) =>
@@ -520,11 +564,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None
             };
             Ok((fences, leaves, pair, progression))
-        })
+        }
         .await;
         let (fences, leaves, pair, progression) = match preflight {
             Ok(v) => v,
+            Err(CheckError::Unavailable) => return Some(CommandOutcome::budget_exhausted()),
             Err(reason) => {
+                let reason = CommandOutcome::from(reason);
                 self.states
                     .player_trades
                     .0
@@ -595,7 +641,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         self.character,
                         self.holder,
                         [fences[1 - side], fences[side]],
-                        &NativeItemWeights(native).with_wheel(self.premium_coordinator),
+                        &NativeItemWeights(native).for_admission(self),
                         request,
                     )
                     .await;
@@ -648,6 +694,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(DurabilityError::Unavailable);
         };
         let _runtime = self.runtime.lock().await;
+        #[cfg(test)]
+        if self.root.has_holder_waiter()
+            && let Ok(barrier) = super::super::paced_movement::STEP_TRADE_CHECKOUT_BARRIER
+                .try_with(std::sync::Arc::clone)
+        {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
         let verdict = match self
             .root
             .reconcile_player_trade(self.character, request.clone())
@@ -674,7 +728,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         self.character,
                         self.holder,
                         fences,
-                        &NativeItemWeights(native).with_wheel(self.premium_coordinator),
+                        &NativeItemWeights(native).for_admission(self),
                         request,
                     )
                     .await

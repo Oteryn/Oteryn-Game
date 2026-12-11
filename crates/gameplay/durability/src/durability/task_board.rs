@@ -38,6 +38,8 @@ pub use talisman::{
 /// Immutable, bounded server content resolved from the active native generation.
 #[derive(Debug, Clone)]
 pub struct TaskBoardCatalogue {
+    /// Server artifact digest used to bind generated creature tasks.
+    pub content_generation: Option<[u8; 32]>,
     pub creatures: Vec<TaskBoardCreature>,
     /// The same Character content pin used by the existing quest owner.
     pub gameplay_content_revision: String,
@@ -72,6 +74,9 @@ pub struct TaskBoardView {
     pub reroll_tokens: u64,
     #[serde(default)]
     pub daily_reroll_at: u64,
+    /// Committed reset day used by the command and frozen with its receipt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daily_reset_day: Option<i64>,
     /// Canonical Item references from the catalogue used for this receipt.
     #[serde(default)]
     pub delivery_definition_refs: BTreeMap<u16, u32>,
@@ -79,6 +84,9 @@ pub struct TaskBoardView {
     /// frozen with the receipt; internal kill receipts do not project item counts.
     #[serde(default)]
     pub delivery_available: BTreeMap<u16, u32>,
+    /// Durable canonical-key counts captured with this receipt.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bestiary_counts: BTreeMap<String, u32>,
 }
 
 #[derive(Debug, Clone)]

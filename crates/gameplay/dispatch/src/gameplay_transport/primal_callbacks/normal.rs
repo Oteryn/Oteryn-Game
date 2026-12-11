@@ -158,18 +158,28 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn finish_primal_normal_source(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
-    ) -> Result<(), ()> {
-        let room = self.rooms().gate_monster_ai().ok_or(())?;
+    ) -> Result<(), DurabilityError> {
+        let room = self
+            .rooms()
+            .gate_monster_ai()
+            .ok_or(DurabilityError::Unavailable)?;
         let native = self
             .active_generation
             .and_then(|active| active.native_gameplay())
-            .ok_or(())?;
+            .ok_or(DurabilityError::Unavailable)?;
         let (pending, plan, scope, generation) = {
             let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.try_lock().map_err(|_| ())?;
-            let pending = states.primal_callbacks.normal_pending().ok_or(())?;
+            let states = self
+                .states
+                .spell_states
+                .try_lock()
+                .map_err(|_native_error| DurabilityError::Unavailable)?;
+            let pending = states
+                .primal_callbacks
+                .normal_pending()
+                .ok_or(DurabilityError::Unavailable)?;
             if !pending.batch().current_for(&runtime) {
-                return Err(());
+                return Err(DurabilityError::Unavailable);
             }
             if pending.source_known() {
                 drop(states);
@@ -180,12 +190,13 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 .states
                 .attack
                 .try_lock()
-                .map_err(|_| ())?
+                .map_err(|_native_error| DurabilityError::Unavailable)?
                 .kills()
-                .core_head()?
+                .core_head()
+                .map_err(|()| DurabilityError::Unavailable)?
                 .is_some()
             {
-                return Err(());
+                return Err(DurabilityError::Unavailable);
             }
             if room.pinned_activity_source_room()
                 != Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Primal)
@@ -197,10 +208,16 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 || native.source_digest() != runtime.content_pin().server_artifact_digest()
                 || !native.qualifies_primal_callbacks(native.source_digest())
             {
-                return Err(());
+                return Err(DurabilityError::Unavailable);
             }
-            let owner = states.primal_callbacks.owner.try_lock().map_err(|_| ())?;
-            let census = runtime.positioned_actor_census().map_err(|_| ())?;
+            let owner = states
+                .primal_callbacks
+                .owner
+                .try_lock()
+                .map_err(|_native_error| DurabilityError::Unavailable)?;
+            let census = runtime
+                .positioned_actor_census()
+                .map_err(|_native_error| DurabilityError::Unavailable)?;
             let boss = owner.boss.or_else(|| {
                 census.iter().find_map(|(actor, position, session)| {
                     (session.is_none()
@@ -231,7 +248,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 drop(runtime);
                 return self.finish_primal_normal_deadlines(permit, &pending).await;
             }
-            let Some(snapshot) = source_snapshot_or_skip(&runtime, boss, &pending)? else {
+            let Some(snapshot) = source_snapshot_or_skip(&runtime, boss, &pending)
+                .map_err(|()| DurabilityError::Unavailable)?
+            else {
                 // Source onThink does not run for a dead/retired boss. Keep
                 // the SAME reservation: live minions still own their thinks.
                 pending.source_known.store(true, Ordering::Release);
@@ -242,24 +261,35 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             };
             let center = owner.think.centre().unwrap_or(snapshot.position);
             let mut positions = Vec::new();
-            positions.try_reserve_exact(121).map_err(|_| ())?;
+            positions
+                .try_reserve_exact(121)
+                .map_err(|_native_error| DurabilityError::Unavailable)?;
             // Fresh getSpawnPosition reads exactly radius5. This phase only
             // records scheduled work; each later admission proves its own
             // SourceSpawnPlan candidates, including any fallback neighbours.
             for dx in -5..=5 {
                 for dy in -5..=5 {
                     positions.push(MovementLocalPosition {
-                        x: center.x.checked_add(dx).ok_or(())?,
-                        y: center.y.checked_add(dy).ok_or(())?,
+                        x: center
+                            .x
+                            .checked_add(dx)
+                            .ok_or(DurabilityError::Unavailable)?,
+                        y: center
+                            .y
+                            .checked_add(dy)
+                            .ok_or(DurabilityError::Unavailable)?,
                         floor: center.floor,
                     });
                 }
             }
-            let objects = self.door.try_lock().map_err(|_| ())?;
+            let objects = self
+                .door
+                .try_lock()
+                .map_err(|_native_error| DurabilityError::Unavailable)?;
             let plan = crate::movement::monster_map::PreparedMonsterMapRead::prepare(
                 &runtime, room, &objects, &positions,
             )
-            .ok_or(())?;
+            .ok_or(DurabilityError::Unavailable)?;
             (
                 pending,
                 plan,
@@ -268,9 +298,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             )
         };
         let mut context = (self, permit, plan, room, native, Arc::clone(&pending));
-        self.root
-            .try_issue_semantic_pass()
-            .map_err(|_| ())?
+        self.primal_semantic_pass()?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     use crate::durability::spell_item_transaction::{
@@ -288,7 +316,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         generation,
                     )
                     .await
-                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    .map_err(super::super::spell_item_durability_error)?;
                     #[cfg(test)]
                     if let Ok(Some((holder_ready, row_locked))) =
                         NORMAL_MAP_READ_GATE.try_with(|gate| gate.borrow_mut().take())
@@ -296,28 +324,26 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         // This transaction already owns the holder and has proved its scope.
                         holder_ready
                             .send(())
-                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                        row_locked
-                            .await
-                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        row_locked.await.map_err(|_| DurabilityError::Unavailable)?;
                     }
                     #[cfg(test)]
                     NORMAL_MAP_READ_EPOCH.fetch_add(1, Ordering::Relaxed);
                     let read = plan
                         .read(&mut tx, &authority)
                         .await
-                        .ok_or(crate::durability::DurabilityError::Unavailable)?;
+                        .ok_or(DurabilityError::Unavailable)?;
                     {
                         let mut runtime = admission.runtime.lock().await;
                         let mut states = admission
                             .states
                             .spell_states
                             .try_lock()
-                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                            .map_err(|_| DurabilityError::Unavailable)?;
                         let objects = admission
                             .door
                             .try_lock()
-                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                            .map_err(|_| DurabilityError::Unavailable)?;
                         if !pending.batch().current_for(&runtime)
                             || !states
                                 .primal_callbacks
@@ -328,37 +354,34 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                                 .states
                                 .attack
                                 .try_lock()
-                                .map_err(|_| crate::durability::DurabilityError::Unavailable)?
+                                .map_err(|_| DurabilityError::Unavailable)?
                                 .kills()
                                 .core_head()
-                                .map_err(|_| crate::durability::DurabilityError::Unavailable)?
+                                .map_err(|_| DurabilityError::Unavailable)?
                                 .is_some()
                         {
-                            return Err(crate::durability::DurabilityError::Unavailable);
+                            return Err(DurabilityError::Unavailable);
                         }
                         let view = read
                             .into_current_view(&runtime, room, &objects, native)
-                            .ok_or(crate::durability::DurabilityError::Unavailable)?;
+                            .ok_or(DurabilityError::Unavailable)?;
                         if !pending.source_known() {
                             publish_source(&mut runtime, &mut states, room, native, &view, pending)
-                                .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                                .map_err(|_| DurabilityError::Unavailable)?;
                         }
                     }
-                    tx.rollback()
-                        .await
-                        .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    tx.rollback().await?;
                     Ok(())
                 })
             })
-            .await
-            .map_err(|_| ())?;
+            .await?;
         self.finish_primal_normal_deadlines(permit, &pending).await
     }
     async fn finish_primal_normal_deadlines(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         pending: &Arc<PendingNormalPrimal>,
-    ) -> Result<(), ()> {
+    ) -> Result<(), DurabilityError> {
         for _ in 0..256 {
             if self
                 .drain_primal_retained_through(
@@ -373,7 +396,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(());
             }
         }
-        Err(())
+        Err(DurabilityError::Unavailable)
     }
 }
 

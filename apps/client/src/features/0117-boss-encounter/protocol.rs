@@ -28,7 +28,16 @@ impl Outbox {
             return;
         }
         let mut mailbox = lock(&self.0);
-        oteryn_client_ui::boss_encounter::apply_result(&mut mailbox.boss_encounter, response);
+        let refreshed = mailbox.boss_encounter.pending
+            && mailbox.boss_encounter.pending_kind
+                == oteryn_client_runtime::boss_encounter::COMMAND_TYPE_BOSS_COOLDOWNS;
+        if oteryn_client_ui::boss_encounter::apply_result(&mut mailbox.boss_encounter, response)
+            && refreshed
+            && !mailbox.boss_difficulty.pending
+            && mailbox.boss_difficulty.context.is_none()
+        {
+            mailbox.boss_difficulty.browsing = false;
+        }
     }
 }
 

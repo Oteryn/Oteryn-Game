@@ -7,7 +7,10 @@
 
 use super::fixture::{Harness, debug, id};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async as run;
-use super::{Dependencies, TestResult, prepare_current_session, reset, revision, track};
+use super::{
+    Dependencies, TestResult, initialize_positioned_actor_with_lease, prepare_current_session,
+    reset, revision, track,
+};
 use crate::durability::fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore};
 use crate::foundation::{AuthenticatedTransportRefV1, GameSessionState};
 use crate::gameplay_transport::ComposedFreshAdmission;
@@ -52,6 +55,7 @@ async fn enter(
     dependencies: &Dependencies,
 ) -> TestResult {
     dependencies.initialize(owner).await;
+    dependencies.bind_current_lease(owner).await?;
     owner
         .runtime
         .lock()
@@ -79,9 +83,11 @@ fn nbeof_logout_busy_holder_postgres() -> TestResult {
             .map_err(debug)?;
         let dependencies = Dependencies::new()?;
         let owner = dependencies.owner(&harness, &authority);
-        enter(&owner, &dependencies).await?;
+        initialize_positioned_actor_with_lease(&owner, &dependencies).await?;
+        track(&owner, &dependencies)?;
 
-        let held = owner.root.try_issue_semantic_pass()?;
+        let held =
+            crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
         let started = Instant::now();
         assert_eq!(
             owner
@@ -114,7 +120,8 @@ fn nbeof_logout_busy_holder_postgres() -> TestResult {
                     .await,
                 FenceStep::Fenced
             ));
-            let held = owner.root.try_issue_semantic_pass()?;
+            let held =
+                crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
             let store = FreshAdmissionStore::from_root(harness.root.clone());
             let settling = owner.settle_unended(&store, dependencies.actor, &mut hold);
             tokio::pin!(settling);
@@ -133,7 +140,8 @@ fn nbeof_logout_busy_holder_postgres() -> TestResult {
         }
 
         {
-            let held = owner.root.try_issue_semantic_pass()?;
+            let held =
+                crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
             let logout = owner.logout(dependencies.admitted);
             tokio::pin!(logout);
             let polled = std::future::poll_fn(|cx| {
@@ -147,15 +155,17 @@ fn nbeof_logout_busy_holder_postgres() -> TestResult {
             // Do not yield after the return: the scheduled owner must refuse the
             // idle holder until the real logout, including its saves, progresses.
             assert!(matches!(
-                owner.root.try_issue_background_semantic_pass(),
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                crate::gameplay_transport::fixture_checkout(
+                    owner.root.checkout_background_semantic_pass()
+                ),
+                Err(crate::durability::DurabilityError::RootNotReady)
             ));
             assert_eq!(logout.await, LogoutReply::Result(LogoutResult::Accepted));
-            owner
-                .root
-                .try_issue_background_semantic_pass()?
-                .run(|_, _| Box::pin(async { Ok(()) }))
-                .await?;
+            crate::gameplay_transport::fixture_checkout(
+                owner.root.checkout_background_semantic_pass(),
+            )?
+            .run(|_, _| Box::pin(async { Ok(()) }))
+            .await?;
         }
         assert_eq!(
             session_state(&harness, &dependencies).await?,
@@ -216,7 +226,8 @@ fn nbeof_lifecycle_reads_keep_holder_preference_postgres() -> TestResult {
             sqlx::query_scalar("SELECT count(*) FROM game_character_build_receipts")
                 .fetch_one(&harness.pool)
                 .await?;
-        let held = owner.root.try_issue_semantic_pass()?;
+        let held =
+            crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
         let mut training = Box::pin(owner.save_spell_training(
             dependencies.actor,
             dependencies.admitted.game_session_id,
@@ -234,14 +245,17 @@ fn nbeof_lifecycle_reads_keep_holder_preference_postgres() -> TestResult {
         assert!(owner.states.spell_states.try_lock().is_ok());
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
         assert!(matches!(
-            owner.root.try_issue_background_semantic_pass(),
-            Err(DurabilityError::RootUnavailable)
+            crate::gameplay_transport::fixture_checkout(
+                owner.root.checkout_background_semantic_pass()
+            ),
+            Err(DurabilityError::RootNotReady)
         ));
         assert_eq!(training.await, TrainingSave::NotApplicable);
         assert_eq!(revision(&harness).await?, before);
 
         // Cancelling an owner that is still waiting releases only its demand.
-        let held = owner.root.try_issue_semantic_pass()?;
+        let held =
+            crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
         let mut cancelled = Box::pin(async {
             let budget = AdmissionRetryBudget::for_foreground_command(owner.root)?;
             budget
@@ -259,15 +273,16 @@ fn nbeof_lifecycle_reads_keep_holder_preference_postgres() -> TestResult {
         assert!(polled.is_pending());
         drop(cancelled);
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-        owner
-            .root
-            .try_issue_background_semantic_pass()?
-            .run(|_, _| Box::pin(async { Ok(()) }))
-            .await?;
+        crate::gameplay_transport::fixture_checkout(
+            owner.root.checkout_background_semantic_pass(),
+        )?
+        .run(|_, _| Box::pin(async { Ok(()) }))
+        .await?;
 
         // Loss keeps the same demand from its first read through its single
         // durable decision. No gap is inserted before the background retake.
-        let held = owner.root.try_issue_semantic_pass()?;
+        let held =
+            crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
         let mut loss = Box::pin(owner.commit_control_loss(
             dependencies.admitted.game_session_id,
             dependencies.actor,
@@ -283,8 +298,10 @@ fn nbeof_lifecycle_reads_keep_holder_preference_postgres() -> TestResult {
         );
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
         assert!(matches!(
-            owner.root.try_issue_background_semantic_pass(),
-            Err(DurabilityError::RootUnavailable)
+            crate::gameplay_transport::fixture_checkout(
+                owner.root.checkout_background_semantic_pass()
+            ),
+            Err(DurabilityError::RootNotReady)
         ));
         assert_eq!(loss.await, ControlLossResult::Recorded);
         let current = FreshAdmissionStore::from_root(owner.root.clone())
@@ -446,7 +463,8 @@ fn nbeof_training_readback_waits_without_replaying_write_postgres() -> TestResul
                     .await?;
                 assert!(matches!(released, ExpiredLossReleaseV1::Released { .. }));
             }
-            let held = owner.root.try_issue_semantic_pass()?;
+            let held =
+                crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
             barrier.1.notify_one();
             let polled = std::future::poll_fn(|cx| {
                 std::task::Poll::Ready(std::future::Future::poll(saving.as_mut(), cx))
@@ -460,8 +478,10 @@ fn nbeof_training_readback_waits_without_replaying_write_postgres() -> TestResul
             assert!(owner.states.spell_states.try_lock().is_ok());
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
             assert!(matches!(
-                owner.root.try_issue_background_semantic_pass(),
-                Err(DurabilityError::RootUnavailable)
+                crate::gameplay_transport::fixture_checkout(
+                    owner.root.checkout_background_semantic_pass()
+                ),
+                Err(DurabilityError::RootNotReady)
             ));
             assert_eq!(
                 saving.await,
@@ -730,11 +750,11 @@ fn logout_in_fight_is_refused_and_changes_nothing() -> TestResult {
         assert!(polled.is_pending());
         // A real combat wait must permit background work even when a previous
         // release attempt retained a demand. Cancel before the melee step.
-        owner
-            .root
-            .try_issue_background_semantic_pass()?
-            .run(|_, _| Box::pin(async { Ok(()) }))
-            .await?;
+        crate::gameplay_transport::fixture_checkout(
+            owner.root.checkout_background_semantic_pass(),
+        )?
+        .run(|_, _| Box::pin(async { Ok(()) }))
+        .await?;
         drop(hold);
         assert!(demand.is_none());
 
@@ -755,6 +775,32 @@ fn logout_in_fight_is_refused_and_changes_nothing() -> TestResult {
 
 #[test]
 fn logout_of_a_superseded_controller_is_busy_and_lifts_its_fence() -> TestResult {
+    async fn replace_transport(
+        harness: &Harness,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        dependencies: &Dependencies,
+        transport: [u8; 16],
+    ) -> TestResult {
+        let session = dependencies.admitted.game_session_id;
+        let generation: String = sqlx::query_scalar(
+            "UPDATE game_durability_reconnect_sessions SET current_transport_ref=$1, \
+             current_generation=current_generation+1 WHERE game_session_id=encode($2,'hex')::uuid \
+             RETURNING current_generation::text",
+        )
+        .bind(transport.as_slice())
+        .bind(session.as_bytes().as_slice())
+        .fetch_one(&harness.pool)
+        .await?;
+        // Resume advances the live transport generation along with the durable predecessor.
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .replace_cooldown_transport(dependencies.actor, session, generation.parse()?);
+        Ok(())
+    }
+
     run(async |admin| {
         reset();
         let harness =
@@ -771,14 +817,7 @@ fn logout_of_a_superseded_controller_is_busy_and_lifts_its_fence() -> TestResult
         enter(&owner, &dependencies).await?;
         // A newer controller generation holds the session on another transport: the logout's
         // stale generation releases nothing.
-        sqlx::query(
-            "UPDATE game_durability_reconnect_sessions SET current_transport_ref=$1, \
-             current_generation=current_generation+1 WHERE game_session_id=encode($2,'hex')::uuid",
-        )
-        .bind([0x0b_u8; 16].as_slice())
-        .bind(id(50).as_slice())
-        .execute(&harness.pool)
-        .await?;
+        replace_transport(&harness, &owner, &dependencies, [0x0b_u8; 16]).await?;
         assert_eq!(
             owner.logout_session(dependencies.admitted).await,
             LogoutReply::Result(LogoutResult::Busy)
@@ -807,14 +846,7 @@ fn logout_of_a_superseded_controller_is_busy_and_lifts_its_fence() -> TestResult
 
         // The BUSY lifted the fence: once the session is this controller's again, a retry
         // fences and commits.
-        sqlx::query(
-            "UPDATE game_durability_reconnect_sessions SET current_transport_ref=$1, \
-             current_generation=current_generation+1 WHERE game_session_id=encode($2,'hex')::uuid",
-        )
-        .bind([9_u8; 16].as_slice())
-        .bind(id(50).as_slice())
-        .execute(&harness.pool)
-        .await?;
+        replace_transport(&harness, &owner, &dependencies, [9_u8; 16]).await?;
         assert_eq!(
             owner.logout_session(dependencies.admitted).await,
             LogoutReply::Result(LogoutResult::Accepted)

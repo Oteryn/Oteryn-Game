@@ -1,8 +1,4 @@
-use crate::play::feature_0115_mail::protocol::accepted;
-use oteryn_client_runtime::{
-    player_report as wire,
-    raw_feature::{FeatureCommand, GatedCommandResult},
-};
+use oteryn_client_runtime::{player_report as wire, raw_feature::FeatureCommand};
 use oteryn_client_ui::player_report::{Intent, Panel};
 
 pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureCommand, String> {
@@ -24,6 +20,9 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
         map_floor: 0,
     };
     match intent {
+        Intent::ContinueConversation | Intent::CloseConversation => {
+            return conversation(panel, intent);
+        }
         Intent::Bug => {
             request.category = number(0)?;
             if request.category == wire::BUG_CATEGORY_MAP {
@@ -47,6 +46,18 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
         }
     }
     wire::validate_player_report(&request).map_err(|_| tr!("Invalid report fields"))?;
+    if intent == Intent::Violation && panel.named_selected {
+        let payload = wire::encode_named_rule_violation(
+            &request,
+            panel.suggestion.unwrap_or(wire::SanctionSuggestion::None),
+        )
+        .map_err(|_| tr!("Invalid report fields"))?;
+        return Ok(FeatureCommand {
+            capability: wire::CAPABILITY_RULE_VIOLATION_V1,
+            kind: wire::COMMAND_TYPE_NAMED_RULE_VIOLATION,
+            payload,
+        });
+    }
     let payload = wire::encode_player_report_request(&request)
         .map_err(|_| tr!("Comment must fit 1,024 UTF-8 bytes; target must fit 29 bytes"))?;
     Ok(FeatureCommand {
@@ -56,39 +67,22 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
     })
 }
 
-pub(in crate::play) fn apply(
-    panel: &mut Panel,
-    command: &FeatureCommand,
-    result: &GatedCommandResult,
-) {
-    if !panel.pending || panel.pending_kind != command.kind {
-        return;
+fn conversation(panel: &Panel, intent: Intent) -> Result<FeatureCommand, String> {
+    if !panel.named_selected {
+        return Err(tr!("Unavailable in this session").into());
     }
-    panel.pending = false;
-    if !accepted(result) {
-        panel.feedback = tr!("The server refused the report").into();
-        return;
+    let mut payload = vec![2];
+    if intent == Intent::ContinueConversation {
+        if panel.conversation_message.len() > wire::MAX_COMMENT_BYTES {
+            return Err(tr!("Invalid report fields").into());
+        }
+        payload[0] = 1;
+        payload.extend_from_slice(panel.conversation_message.as_bytes());
     }
-    let Ok(reply) = wire::decode_player_report_reply(&result.payload) else {
-        panel.feedback = tr!("Invalid report reply").into();
-        return;
-    };
-    panel.feedback = match reply.code {
-        wire::PlayerReportCode::Accepted => {
-            panel.summary = lfmt!("Report #{} queued", reply.report);
-            tr!("Report accepted").into()
-        }
-        wire::PlayerReportCode::Invalid => {
-            tr!("The server refused the report: invalid fields").into()
-        }
-        wire::PlayerReportCode::SelfReport => {
-            tr!("The server refused a report about yourself").into()
-        }
-        wire::PlayerReportCode::AlreadyPending => {
-            tr!("A report about this player is already pending").into()
-        }
-        wire::PlayerReportCode::RateLimited => {
-            lfmt!("Wait {} seconds before reporting again", reply.wait_seconds)
-        }
-    };
+    wire::validate_report_conversation(&payload).map_err(|_| tr!("Invalid report fields"))?;
+    Ok(FeatureCommand {
+        capability: wire::CAPABILITY_RULE_VIOLATION_V1,
+        kind: wire::COMMAND_TYPE_RULE_VIOLATION_CONVERSATION,
+        payload,
+    })
 }

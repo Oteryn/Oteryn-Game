@@ -456,7 +456,7 @@ impl SpellPremiumCoordinator {
             }
         }
     }
-    fn read_now(&self) -> Option<TrustedNow> {
+    pub(super) fn read_now(&self) -> Option<TrustedNow> {
         self.clock
             .as_ref()
             .and_then(|clock| clock.read_current_window())
@@ -491,7 +491,7 @@ impl SpellPremiumCoordinator {
         };
         if !matches!(empty, EmptyLatch::NotActivated) {
             let read = root.read_premium_activation::<B::Output>().await;
-            let delivered = self.after_read(&empty, read).await;
+            let delivered = self.after_read(&empty, read).await.unwrap_or(false);
             return Ok(Settled::Decided { bypass, delivered });
         }
         // The read takes the bypass only if the table is empty.
@@ -521,34 +521,60 @@ impl SpellPremiumCoordinator {
         &self,
         empty: &EmptyLatch,
         read: Result<PremiumActivationRead<T>, DurabilityError>,
-    ) -> bool {
-        match (read, empty, &self.delivery.activation, &self.latch) {
-            (Ok(PremiumActivationRead::Latched(latch)), _, _, _) => {
+    ) -> Result<bool, DurabilityError> {
+        match (read?, empty, &self.delivery.activation, &self.latch) {
+            (PremiumActivationRead::Latched(latch), _, _, _) => {
                 self.delivery.hold(latch);
-                true
+                Ok(true)
             }
             (
-                Ok(PremiumActivationRead::Empty),
+                PremiumActivationRead::Empty,
                 EmptyLatch::Latch { now: at },
                 Some(activation),
                 Some(root),
-            ) => match root
-                .latch_premium_activation(
-                    &activation.activation_id,
-                    activation.switch_over_us,
-                    at.upper_us(),
-                )
-                .await
-            {
-                Ok(latch) => {
-                    self.delivery.hold(latch);
-                    true
-                }
-                Err(_) => false,
-            },
-            _ => false,
+            ) => {
+                let latch = root
+                    .latch_premium_activation(
+                        &activation.activation_id,
+                        activation.switch_over_us,
+                        at.upper_us(),
+                    )
+                    .await?;
+                self.delivery.hold(latch);
+                Ok(true)
+            }
+            _ => Ok(false),
         }
     }
+
+    /// Prime the in-memory entitlement for Market without collapsing a busy
+    /// durability holder into a Free account decision.
+    pub(super) async fn market_premium_gate(
+        &self,
+        account: [u8; 16],
+    ) -> Result<bool, DurabilityError> {
+        if self.delivery.held.get().is_none() {
+            let (Some(activation), Some(root)) = (&self.delivery.activation, &self.latch) else {
+                return Ok(false);
+            };
+            let empty = match self.read_now() {
+                Some(now) if now.upper_us() >= activation.switch_over_us => {
+                    EmptyLatch::Latch { now }
+                }
+                _ => EmptyLatch::NotCurrent,
+            };
+            self.after_read(&empty, root.read_premium_activation::<()>().await)
+                .await?;
+        }
+        Ok(self.market_premium_current(account))
+    }
+
+    pub(super) fn market_premium_current(&self, account: [u8; 16]) -> bool {
+        self.delivered_status(account, self.read_now())
+            .gate()
+            .premium_current()
+    }
+
     fn delivered_status(
         &self,
         account: [u8; 16],
@@ -585,7 +611,9 @@ async fn premium_binding_checkout<T, F: Future<Output = Result<T, DurabilityErro
         }
         let result = read().await;
         if let Some(budget) = budget
-            && matches!(result, Err(DurabilityError::RootUnavailable))
+            && result
+                .as_ref()
+                .is_err_and(|error| error.is_holder_unavailable())
             && budget
                 .retries_unavailable(super::AdmissionRefusal::Unavailable)
                 .await
@@ -613,7 +641,7 @@ fn review_admission_premium_binding_retries_both_reads() -> Result<(), Box<dyn s
                 let actual = premium_binding_checkout(Some(&budget), || async {
                     reads.set(reads.get() + 1);
                     if reads.get() == 1 {
-                        Err(DurabilityError::RootUnavailable)
+                        Err(DurabilityError::RootNotReady)
                     } else {
                         Ok(expected)
                     }

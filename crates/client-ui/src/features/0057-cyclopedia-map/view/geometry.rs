@@ -1,9 +1,17 @@
 use super::Panel;
+use oteryn_client_runtime::cyclopedia_map::raid_warnings::Warning;
 use std::fmt::Write;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rect {
     pub bounds: [i32; 4],
     pub color: u8,
+    pub warning: Option<RaidWarningLayer>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RaidWarningLayer {
+    Area,
+    Subarea,
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Drawing {
@@ -73,14 +81,46 @@ pub fn project(panel: &Panel) -> Drawing {
             oy + (u32::from(y - min_y) * numerator / denominator) as i32,
         ]
     };
-    if !a.hide_geometry {
-        for run in &a.runs {
+    let warnings = panel.raid_warnings.confirmed.as_deref().unwrap_or_default();
+    let area = a.area().map(|area| {
+        if area.parent == 0 {
+            area.id
+        } else {
+            area.parent
+        }
+    });
+    let area_warned = area.is_some_and(|area| {
+        warnings
+            .binary_search(&Warning {
+                area,
+                subarea: None,
+            })
+            .is_ok()
+    });
+    for run in &a.runs {
+        let subarea_warned = area.is_some_and(|area| {
+            warnings
+                .binary_search(&Warning {
+                    area,
+                    subarea: Some(run.subarea),
+                })
+                .is_ok()
+        });
+        let warning = if subarea_warned {
+            Some(RaidWarningLayer::Subarea)
+        } else if area_warned {
+            Some(RaidWarningLayer::Area)
+        } else {
+            None
+        };
+        if !a.hide_geometry || warning.is_some() {
             let [x, y] = point(run.begin, run.y);
             let right = ox + (u32::from(run.end - min_x) * numerator / denominator) as i32;
             let bottom = oy + ((u32::from(run.y - min_y) + 1) * numerator / denominator) as i32;
             draw.rects.push(Rect {
                 bounds: [x, y, (right - x).max(1), (bottom - y).max(1)],
                 color: (run.subarea % 6) as u8,
+                warning,
             });
         }
     }

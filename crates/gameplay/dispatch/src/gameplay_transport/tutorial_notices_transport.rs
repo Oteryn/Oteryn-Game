@@ -69,7 +69,7 @@ pub(super) async fn emit_notice<S: AsyncWrite + Unpin>(
     write_frame(stream, &frame).await.ok()
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
     use crate::gameplay_transport::capabilities::SelectedCapabilities;

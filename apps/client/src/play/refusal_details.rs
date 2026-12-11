@@ -1,11 +1,15 @@
 //! Capability 66 presentation. Text comes from the selected server detail, never a local
 //! guess about distance/capacity. Canary tools.cpp getReturnMessage is pinned by the codec.
+#[cfg(test)]
 use super::{Outbox, mailbox::lock};
 #[cfg(test)]
 use oteryn_session::refusal_detail::RefusalDetail;
+#[cfg(test)]
 impl Outbox {
     pub(super) fn action_feedback(&self, line: Option<&'static str>) {
-        lock(&self.0).action_feedback = Some(line);
+        let mut mailbox = lock(&self.0);
+        mailbox.movement_feedback = None;
+        mailbox.action_feedback = Some(line);
     }
 }
 #[cfg(test)]

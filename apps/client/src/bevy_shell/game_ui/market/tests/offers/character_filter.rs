@@ -23,7 +23,9 @@ fn character_vocation_while_inspecting_another_tab_uses_own_hud_stats() -> TestR
     click(&mut app, "market.filter.two_handed")?;
     let inspection = feature(&mut commands)?;
     click(&mut app, "market.filter.my_vocation")?;
-    assert_eq!(commands.try_recv()?, PlayCommand::HudStamina);
+    let PlayCommand::HudStamina(request_id) = commands.try_recv()? else {
+        return Err("expected HUD stamina request".into());
+    };
     outbox.trade_inspection_result(
         &inspection,
         &GatedCommandResult {
@@ -48,12 +50,19 @@ fn character_vocation_while_inspecting_another_tab_uses_own_hud_stats() -> TestR
         deaths: None,
     })
     .map_err(|_| "encode")?;
-    outbox.hud_stamina_result(&GatedCommandResult {
-        command_id: 1,
-        server_sequence: 1,
-        status: CommandStatus::Accepted,
-        payload,
-    });
+    let format = outbox
+        .hud_stamina_reply_format(request_id)
+        .ok_or("expected pending HUD stamina request")?;
+    outbox.hud_stamina_result(
+        request_id,
+        format,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload,
+        },
+    );
     app.update();
     let query = wire::decode_query(&feature(&mut commands)?.payload).map_err(|_| "query")?;
     assert_eq!(

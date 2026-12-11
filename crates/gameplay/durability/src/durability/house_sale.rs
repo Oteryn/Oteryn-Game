@@ -15,10 +15,33 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{Acquire, Postgres, Transaction};
 pub(in crate::durability) mod audit;
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static STALL_SALE_COMMIT_RESPONSE: std::cell::Cell<bool>;
+}
+
+/// Stall the standalone Sale writer's COMMIT response after PostgreSQL accepts it.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_house_sale_stalled_commit_response<F: std::future::Future>(
+    operation: F,
+) -> (F::Output, bool) {
+    STALL_SALE_COMMIT_RESPONSE
+        .scope(std::cell::Cell::new(false), async {
+            let result = operation.await;
+            (
+                result,
+                STALL_SALE_COMMIT_RESPONSE.with(std::cell::Cell::get),
+            )
+        })
+        .await
+}
+
 #[derive(Debug)]
 pub enum HouseSaleError {
     Rejected,
     Conflict,
+    ReadFailed(DurabilityError),
     Unavailable(DurabilityError),
 }
 impl From<DurabilityError> for HouseSaleError {
@@ -57,6 +80,7 @@ pub struct HouseSaleSnapshot {
 struct Work {
     p: Value,
     mode: &'static str,
+    command: CommandRef,
 }
 impl DurabilityRoot {
     pub async fn house_sale_request<G: PremiumGateOwner>(
@@ -74,20 +98,13 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| HouseSaleError::Rejected)?;
-        let world_id=fence.runtime_scope.world_id();
-        let channel=match fence.runtime_scope { RuntimeScopeRefV1::Channel{channel_id,..}=>Some(hex(channel_id.as_bytes())),RuntimeScopeRefV1::Instance{..}=>None };
-        let mut p = json!({"world":hex(world_id.as_bytes()),"channel":channel,
-            "generation":fence.scope_ownership_generation.get().to_string(),"session":hex(fence.game_session_id.as_bytes()),
-            "character":hex(fence.character_id.as_bytes()),"command":command.command_id().get().to_string(),
-            "connection":fence.connection_generation.get().to_string(),"lease":fence.character_lease_generation.to_string(),
-            "action":request.action,"house":request.house,"revision":request.expected_revision.to_string(),
-            "due":request.due_at_unix_ms,"recipient":request.recipient,"price":request.price,"after":request.after_house});
-        if let RuntimeScopeRefV1::Instance {instance_id,..}=fence.runtime_scope {p["instance"]=hex(&instance_id).into();}
-        let mut work = Work {
-            p,
-            mode: "inspect",
-        };
-        let inspected = run(self, None, &recovery, node, work.clone()).await?;
+        let mut work = sale_inspection(fence, command, request.clone());
+        let inspected = run(self, None, &recovery, node, work.clone())
+            .await
+            .map_err(|error| match error {
+                HouseSaleError::Unavailable(error) => HouseSaleError::ReadFailed(error),
+                error => error,
+            })?;
         if let Some(prior) = inspected.get("prior") {
             return snapshot(prior.clone());
         }
@@ -124,7 +141,75 @@ impl DurabilityRoot {
                 .ok_or(HouseSaleError::Rejected)?,
         )
     }
+
+    /// Probe the original mutation under the same command lock as the writer.
+    /// Reconnect can read the historical answer without issuing the mutation.
+    pub async fn read_house_sale_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        request: HouseSaleRequest,
+        loss_epoch: Option<crate::foundation::ControlLossEpochRefV1>,
+    ) -> Result<Option<HouseSaleSnapshot>> {
+        if request.action == 0 || !request.valid() || command.game_session_id() != fence.game_session_id {
+            return Err(HouseSaleError::Rejected);
+        }
+        let recovery = authority.record_for(self).map_err(|_| HouseSaleError::Rejected)?;
+        let work = sale_inspection(fence, command, request);
+        let node = node.clone();
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            let inspected = port(&mut tx, &node, work.mode, &work.p).await?;
+            let lost_house = matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. })
+                && loss_epoch.is_some();
+            if lost_house
+                && let Some(epoch) = loss_epoch
+                && !super::house_hireling::fence::assert_house_loss_fence(&mut tx, &node, &fence, epoch).await?
+            {
+                return Ok(Err(HouseSaleError::Rejected));
+            }
+            if inspected.get("conflict").is_some() {
+                return Ok(Err(HouseSaleError::Conflict));
+            }
+            let result = if let Some(prior) = inspected.get("prior") {
+                snapshot(prior.clone()).map(Some)
+            } else if lost_house
+                || port(&mut tx, &node, "fence", &work.p).await? == Value::Bool(true)
+            {
+                Ok(None)
+            } else {
+                Err(HouseSaleError::Rejected)
+            };
+            super::db::commit_semantic_read(tx, deadline).await?;
+            Ok(result)
+        })).await?
+    }
 }
+fn sale_inspection(
+    fence: CurrentCharacterItemFence,
+    command: CommandRef,
+    request: HouseSaleRequest,
+) -> Work {
+    let world_id=fence.runtime_scope.world_id();
+    let channel=match fence.runtime_scope { RuntimeScopeRefV1::Channel{channel_id,..}=>Some(hex(channel_id.as_bytes())),RuntimeScopeRefV1::Instance{..}=>None };
+    let mut p = json!({"world":hex(world_id.as_bytes()),"channel":channel,
+        "generation":fence.scope_ownership_generation.get().to_string(),"session":hex(fence.game_session_id.as_bytes()),
+        "character":hex(fence.character_id.as_bytes()),"command":command.command_id().get().to_string(),
+        "connection":fence.connection_generation.get().to_string(),"lease":fence.character_lease_generation.to_string(),
+        "action":request.action,"house":request.house,"revision":request.expected_revision.to_string(),
+        "due":request.due_at_unix_ms,"recipient":request.recipient,"price":request.price,"after":request.after_house});
+    if let RuntimeScopeRefV1::Instance {instance_id,..}=fence.runtime_scope {p["instance"]=hex(&instance_id).into();}
+    Work {
+        p,
+        mode: "inspect",
+        command,
+    }
+}
+
 fn snapshot(value: Value) -> Result<HouseSaleSnapshot> {
     let result: HouseSaleSnapshot =
         serde_json::from_value(value).map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -165,9 +250,23 @@ async fn run(
         .run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                #[cfg(any(test, feature = "test-support"))]
+                let sale_command = work.mode == "command";
                 let result = execute(&mut tx, &recovery, &node, work).await;
                 if result.is_ok() {
-                    commit_semantic_transaction(tx, deadline).await?;
+                    let commit = commit_semantic_transaction(tx, deadline);
+                    #[cfg(any(test, feature = "test-support"))]
+                    let commit = async {
+                        if sale_command && STALL_SALE_COMMIT_RESPONSE.try_with(|_| ()).is_ok() {
+                            let (result, stalled) =
+                                super::db::with_stalled_commit_response(commit).await;
+                            STALL_SALE_COMMIT_RESPONSE.with(|reached| reached.set(stalled));
+                            result
+                        } else {
+                            commit.await
+                        }
+                    };
+                    commit.await?;
                 }
                 Ok(result)
             })
@@ -200,6 +299,9 @@ async fn execute(
         if let Some(event) = value.get("event").and_then(Value::as_str) {
             audit::write(tx, node, &work.p, event).await?;
         }
+    }
+    if work.mode == "command" && value.get("outcome").is_some() {
+        super::db::house_command_commit_issued(work.command);
     }
     Ok(value)
 }

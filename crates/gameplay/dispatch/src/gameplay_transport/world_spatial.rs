@@ -679,7 +679,7 @@ pub fn too_early_step_wait_ms(left: Option<std::time::Duration>) -> u32 {
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[allow(clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
@@ -1576,7 +1576,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod soulpit_icon_projection_tests {
     use super::*;
     #[test]

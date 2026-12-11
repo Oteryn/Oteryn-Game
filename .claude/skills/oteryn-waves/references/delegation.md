@@ -104,6 +104,21 @@ Repository subagents use the model and effort
 set in their own `.claude/agents/*.md` definition: `oteryn-hard-worker` for a
 risk class, `oteryn-impl-worker` for the rest.
 
+Model tiers for every other Claude subagent, workflow agent or child session
+(owner 2026-12-01): set the model explicitly, choosing the cheapest tier that
+fits.
+- `haiku`: mechanical work (lookups, listings, renames, log and check-run
+  reads, regenerating files).
+- `sonnet`: the default for delegated work, including security and integrity
+  audits.
+- `opus`: only risk-class design or contracts, a root cause `sonnet` did not
+  settle, a logic conflict, a final P0/P1 verdict, or a deep audit whose
+  reasoning is the work.
+Escalate a tier only after a concrete miss, not in advance. Security and
+integrity audits run as read-only Claude subagents, never in Codex Cloud (its
+cyber-policy filter refuses them); never rephrase a prompt to pass that
+filter. Codex review model and effort stay as set above.
+
 Submit a Codex Cloud task with `scripts/codex-cloud.mjs` (2026-11-12: the old
 `codex cloud exec --env "Oteryn/Oteryn-Game"` route answers "environment not
 found"). It needs an existing `codex login` and the environment variable
@@ -118,12 +133,58 @@ always pass the model and effort explicitly), `poll <thread>`, `status <thread>`
 client's internal RPC, not an official API: if it fails, report the error
 verbatim and do not retry a submit blindly.
 
+## Risk-class packets: inventory, class sweep, self-check
+
+Owner decision 2026-12-09, after first-round reviews of risk-class PRs kept
+returning P1s in paths the packet never named (missed commit paths, House and
+offline scopes, ownership changes, lock order) and pushes that had never
+compiled. Paste these into every risk-class packet and every fix packet:
+
+- Inventory first, code second. Before writing code, list in the report every
+  caller, commit or write path, scope kind (Channel, House, Activity,
+  offline, ownership or generation change) and lock site the change touches,
+  each with `file:line`. A path left out of the inventory is a finding.
+- Fix the class, not the line. The fix list is the verified tree-wide sweep
+  of `oteryn-review` §7: every instance of each finding's class, sibling tests
+  in other crates or languages included, plus the class guard test. Instances
+  outside the packet's owned paths are reported `OUT OF SCOPE` for their
+  owner, never left silent.
+- Self-check before the push: review the diff at effort high against
+  `docs/agents/review/CODEX-CHECKLIST.md` and put the result in the report
+  (`oteryn-coding` *Before you push*, item 5).
+- Never push an unbuilt crate. Route the pre-push build by dependency, not
+  only by changed crate: `cargo check --tests` in Codex Cloud covers changed
+  crates that do not depend on `oteryn-gameplay-dispatch`; dispatch and every
+  crate that depends on it (for example `oteryn-game-server`) are built and
+  tested on the PC lane or left to CI, and the report says which. A build is
+  not a PostgreSQL run: the PostgreSQL pre-push rule of `oteryn-dev`
+  `references/ci-merge.md` still applies.
+- Size is a warning, not a split order. A risk-class change past about 800
+  hand-written lines or spanning several paths is split only when the parts
+  are independently reviewable and mergeable (`AGENTS.md`, *Work in
+  batches*); an owner and its consumer stay in one PR.
+
+The coordinator checks that a packet carries these lines before forwarding
+it; a lane packet without them goes back to its lane.
+
 ## Limits to paste into every packet
 
 The receiving agent cannot see this skill, so paste these lines verbatim:
 
 - No Docker, no new third-party dependencies, no network access beyond what
   the task names; use only the database route this packet gives.
+- Codex Cloud runs light checks only: `cargo fmt`, `cargo check` and Clippy
+  of the changed crate, the named unit tests of the changed crate, and the
+  focused non-Cargo checks the packet names for its paths (for a `.claude/`
+  or governance change, the Python validator and its tests). No full
+  workspace build, no full nextest, no PostgreSQL tests, no node boot and no
+  heavy suite in Codex Cloud (owner 2026-11-30, repeated 2026-12-01). A
+  required check Codex Cloud cannot run is run by the coordinator or a PC
+  lane (item 6) or is left to GitHub CI; the packet says which. The
+  dispatch crate (`oteryn-gameplay-dispatch`) is never compiled in Codex
+  Cloud, not even for one named test: its build is OOM-killed there even with
+  one Cargo job. Its tests run on the owner's PC lane or in GitHub CI (owner
+  2026-12-03).
 - Never weaken, skip or delete a test; never hand-edit pins or digests; never
   edit a merged migration.
 - Never read credentials, tokens or `.env` files; never print a database URL.
@@ -152,6 +213,25 @@ Before a returned diff goes onto a branch:
    is a claim, not evidence (`oteryn-verify`).
 5. Review it (`oteryn-review`), push one commit with the result, then open or
    update the PR (`oteryn-dev` `references/mechanic.md`, *The PR*).
+
+**Watching a Codex Cloud task (owner 2026-12-01).** The session that
+launched a task checks it every 5 minutes until it ends, and records at
+launch the time and, for a code-writing task, the branch head SHA. Each
+check runs `poll <thread>` (a terminal state means finished) and, for a
+code-writing task, `git ls-remote origin <branch>`; a changed SHA is
+progress and restarts the clock. A finished task is read at once and its
+diff taken back (below); it never waits for the next check. For a
+code-writing task, real progress is a new commit or a new diff in the task,
+never `IN_PROGRESS` or a reply: no new commit or diff for 30 minutes from
+launch or the last change, or no step at all 15 minutes after launch, is a
+stall; report it to the coordinator and relaunch from the same packet. A
+read-only review task (`oteryn-review`) produces no commit while it traces
+callers, so it is not stalled for lack of one. A review that ends without
+a result is not simply resubmitted: first reconcile from the live task and
+the PR (`docs/agents/OWNER_FUNDED_AI_POLICY.md`, failed or ambiguous
+trigger). Resubmit only when the first request never started (no step, its
+environment never came up) or a replacement is separately authorized;
+otherwise it counts as that head's review.
 
 A task that died without a result (capacity error, timeout) is restarted from
 the same packet, not silently dropped. Track every delegated task until its

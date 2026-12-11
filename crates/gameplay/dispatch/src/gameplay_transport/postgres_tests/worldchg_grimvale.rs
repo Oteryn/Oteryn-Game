@@ -828,7 +828,8 @@ async fn producer_scenario(harness: &Harness, proofs: ProducerProofs) -> TestRes
     let outcomes = owner
         .apply_raid_wave(&wave, &selected, bundle_digest)
         .await
-        .map_err(|_| "physical raid wave")?;
+        .map_err(|_| "physical raid wave")?
+        .ok_or("physical raid wave parked")?;
     assert_eq!(outcomes.len(), expected);
     assert!(outcomes.iter().all(|outcome| outcome.placed != block_spawn));
     assert_eq!(
@@ -886,7 +887,8 @@ async fn producer_scenario(harness: &Harness, proofs: ProducerProofs) -> TestRes
         owner
             .apply_raid_wave(&wave, &selected, bundle_digest)
             .await
-            .map_err(|_| "physical raid replay")?,
+            .map_err(|_| "physical raid replay")?
+            .ok_or("physical raid replay parked")?,
         outcomes
     );
     assert_eq!(deps.runtime.lock().await.read_actor_position(deps.actor).map_err(debug)?.position(),
@@ -916,7 +918,8 @@ async fn producer_scenario(harness: &Harness, proofs: ProducerProofs) -> TestRes
         owner
             .apply_raid_wave(&wave, &selected, bundle_digest)
             .await
-            .map_err(|_| "replay")?,
+            .map_err(|_| "replay")?
+            .ok_or("raid replay parked")?,
         outcomes
     );
     assert_eq!(
@@ -1193,7 +1196,7 @@ async fn mint_feroxa_clear_corpse(
         cause: cause(CORPSE_MATERIALIZATION_PURPOSE_KEY, 0), item: definition("oteryn:item.tibia.i5973"),
         quantity: 1, ground, content_revision: "content-1".into(), ruleset_revision: "ruleset-1".into(), sim_revision: "sim-1".into(),
     }).await.map_err(debug)?;
-    let permit = owner.spell_lane_permit().await.ok_or("corpse mint permit")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("corpse mint permit")?;
     let corpse = match h.root.commit_corpse_mint(&permit, owner.character, &h.node, &mut candidate, id(41)).await.map_err(debug)? {
         ItemMintOutcome::Committed(v) => v.item_instance_id,
         other => return Err(debug(other)),

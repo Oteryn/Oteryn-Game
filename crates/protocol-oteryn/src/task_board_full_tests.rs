@@ -46,6 +46,7 @@ fn reply() -> Reply {
             current: 4,
             rerolls: 3,
             daily_reroll_at: 1_800_000_000,
+            daily_bounty_claimed_for_committed_reset: false,
             offers: vec![BountyOffer {
                 elite: false,
                 dust: 0,
@@ -355,7 +356,7 @@ fn full_task_board_reply_closes_refusals_and_owner_balance_ranges() {
     let mut invalid = boundary.clone();
     invalid.bounty.rerolls = i64::MAX.unsigned_abs() + 1;
     assert_eq!(encode_reply(&invalid), Err(Error::Malformed));
-    let valid_bounty = encode_bounty(&boundary.bounty).expect("valid nested bounty fixture");
+    let valid_bounty = encode_bounty(&boundary.bounty, false).expect("valid nested bounty fixture");
     let mut replacement = Vec::new();
     push_varint_field(&mut replacement, 5, invalid.bounty.rerolls);
     let malformed_bounty =
@@ -444,4 +445,72 @@ fn elite_platinum_offer_roundtrips_and_rejects_dust_without_elite() {
     assert_eq!(decode_reply(&bytes), Ok(state.clone()));
     state.bounty.offers[0].elite = false;
     assert!(encode_reply(&state).is_err());
+}
+
+#[test]
+fn task_board_reply_extensions_preserve_legacy_bytes() {
+    let mut reply = reply();
+    reply.bounty.offers[0].grade = 1;
+    reply.bounty.active.as_mut().expect("active fixture").grade = 1;
+    reply.bounty.daily_bounty_claimed_for_committed_reset = true;
+    let legacy = encode_reply(&reply).expect("legacy reply");
+    assert_eq!(
+        legacy,
+        b"\x08\x00\x10\x95\x17\x18\x96\x01\x20\x14\x28\x02\x32\x41\x08\
+        \x01\x10\x00\x18\x00\x20\x01\x28\xba\x0e\x30\xba\x0e\x38\x19\
+        \x40\x00\x4a\x07\x0a\x00\x10\xf4\x03\x18\x33\x4a\x19\x0a\x13\
+        \x6f\x74\x65\x72\x79\x6e\x3a\x63\x72\x65\x61\x74\x75\x72\x65\
+        \x2e\x72\x61\x74\x10\x32\x18\x32\x52\x09\x08\xd7\x17\x10\x64\
+        \x18\x00\x20\x00\x3a\x69\x08\x02\x10\x00\x18\x01\x20\x04\x28\
+        \x03\x30\x80\xa4\xa7\xda\x06\x3a\x1d\x0a\x13\x6f\x74\x65\x72\
+        \x79\x6e\x3a\x63\x72\x65\x61\x74\x75\x72\x65\x2e\x72\x61\x74\
+        \x10\x19\x18\x64\x20\x03\x28\x01\x42\x1d\x0a\x13\x6f\x74\x65\
+        \x72\x79\x6e\x3a\x63\x72\x65\x61\x74\x75\x72\x65\x2e\x72\x61\
+        \x74\x10\x19\x18\x64\x20\x03\x28\x01\x4a\x19\x08\x01\x12\x13\
+        \x6f\x74\x65\x72\x79\x6e\x3a\x63\x72\x65\x61\x74\x75\x72\x65\
+        \x2e\x72\x61\x74\x1a\x00\x42\x07\x08\x01\x10\xfa\x01\x18\x11\
+        \x42\x07\x08\x01\x10\xfa\x01\x18\x11\x42\x07\x08\x01\x10\xfa\
+        \x01\x18\x11\x42\x07\x08\x01\x10\xfa\x01\x18\x11\x4a\x11\x08\
+        \x00\x10\x02\x18\xa0\x8d\x06\x20\xf3\x0e\x28\x00\x30\x00\x38\
+        \x00"
+    );
+    let markers = Markers {
+        weekly_bestiary: 1 << 1,
+        bounty_bestiary: 1 | ACTIVE_BOUNTY_MARKER,
+        bounty_rarity_bonus: 1 | ACTIVE_BOUNTY_MARKER,
+    };
+    for claimed in [false, true] {
+        reply.bounty.daily_bounty_claimed_for_committed_reset = claimed;
+        let bytes = encode_reply_with_extensions(&reply, markers, true).expect("combined reply");
+        assert_eq!(
+            decode_reply_with_extensions(&bytes, true, true),
+            Ok((reply.clone(), markers))
+        );
+        assert!(decode_reply_with_markers(&bytes).is_err());
+    }
+    assert!(decode_reply_with_extensions(&legacy, true, true).is_err());
+    reply.bounty.daily_bounty_claimed_for_committed_reset = false;
+    let extended = encode_reply_with_markers(&reply, markers).expect("extended reply");
+    assert_eq!(&extended[..legacy.len()], legacy.as_slice());
+    assert_eq!(&extended[legacy.len()..], &[90, 4, 2, 0, 9, 9]);
+    assert_eq!(decode_reply(&legacy).expect("old-client decode"), reply);
+    assert!(decode_reply(&extended).is_err());
+    assert_eq!(
+        decode_reply_with_markers(&extended).expect("new-client decode"),
+        (reply.clone(), markers)
+    );
+    assert_eq!(
+        decode_reply_with_markers(&legacy).expect("legacy without markers"),
+        (reply.clone(), Markers::default())
+    );
+    assert!(
+        encode_reply_with_markers(
+            &reply,
+            Markers {
+                weekly_bestiary: 1,
+                ..markers
+            }
+        )
+        .is_err()
+    );
 }

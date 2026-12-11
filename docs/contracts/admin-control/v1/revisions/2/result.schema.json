@@ -1,0 +1,4638 @@
+{
+  "$defs": {
+    "ActiveState": {
+      "enum": [
+        "active"
+      ],
+      "type": "string"
+    },
+    "Agent": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_id": {
+          "type": "string"
+        },
+        "build": {
+          "type": "string"
+        },
+        "catalog_digest": {
+          "type": "string"
+        },
+        "connected": {
+          "type": "boolean"
+        },
+        "last_heartbeat": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_id",
+        "build",
+        "catalog_digest",
+        "last_heartbeat",
+        "connected"
+      ],
+      "type": "object"
+    },
+    "AgentPage": {
+      "additionalProperties": false,
+      "properties": {
+        "agents": {
+          "items": {
+            "$ref": "#/$defs/Agent"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "agents"
+      ],
+      "type": "object"
+    },
+    "Alert": {
+      "additionalProperties": false,
+      "properties": {
+        "acknowledged_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "alert_id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/AlertKind"
+        },
+        "node_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "opened_at": {
+          "type": "string"
+        },
+        "world_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "alert_id",
+        "kind",
+        "opened_at"
+      ],
+      "type": "object"
+    },
+    "AlertAckResult": {
+      "additionalProperties": false,
+      "properties": {
+        "acknowledged_at": {
+          "type": "string"
+        },
+        "alert_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "alert_id",
+        "acknowledged_at"
+      ],
+      "type": "object"
+    },
+    "AlertKind": {
+      "enum": [
+        "node_down",
+        "lag",
+        "disk",
+        "backup_age",
+        "error_spike"
+      ],
+      "type": "string"
+    },
+    "AlertsResult": {
+      "additionalProperties": false,
+      "properties": {
+        "alerts": {
+          "$ref": "#/$defs/PageRows"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "alerts"
+      ],
+      "type": "object"
+    },
+    "AnalyticsCatalog": {
+      "additionalProperties": false,
+      "properties": {
+        "metrics": {
+          "items": {
+            "$ref": "#/$defs/AnalyticsMetric"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "metrics"
+      ],
+      "type": "object"
+    },
+    "AnalyticsMetric": {
+      "additionalProperties": false,
+      "properties": {
+        "metric_revision": {
+          "type": "string"
+        },
+        "query_id": {
+          "type": "string"
+        },
+        "watermark": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "query_id",
+        "metric_revision"
+      ],
+      "type": "object"
+    },
+    "AnalyticsQueryResult": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GoldSourcesSinksResult"
+        },
+        {
+          "$ref": "#/$defs/GoldSupplyResult"
+        },
+        {
+          "$ref": "#/$defs/ItemSupplyByTypeResult"
+        },
+        {
+          "$ref": "#/$defs/MarketPriceSeriesResult"
+        },
+        {
+          "$ref": "#/$defs/MarketVolumeResult"
+        },
+        {
+          "$ref": "#/$defs/NpcTradeFlowResult"
+        },
+        {
+          "$ref": "#/$defs/TopWealthResult"
+        },
+        {
+          "$ref": "#/$defs/HouseOccupancyResult"
+        },
+        {
+          "$ref": "#/$defs/KillsByCreatureResult"
+        }
+      ]
+    },
+    "AnalyticsRows": {
+      "items": {
+        "$ref": "#/$defs/GoldFlowRow"
+      },
+      "maxItems": 10000,
+      "type": "array"
+    },
+    "AnalyticsRows2": {
+      "items": {
+        "$ref": "#/$defs/GoldSupplyRow"
+      },
+      "maxItems": 10000,
+      "type": "array"
+    },
+    "AnalyticsRows3": {
+      "items": {
+        "$ref": "#/$defs/ItemSupplyRow"
+      },
+      "maxItems": 10000,
+      "type": "array"
+    },
+    "AnalyticsRows4": {
+      "items": {
+        "$ref": "#/$defs/MarketPriceRow"
+      },
+      "maxItems": 10000,
+      "type": "array"
+    },
+    "AnalyticsRows5": {
+      "items": {
+        "$ref": "#/$defs/MarketVolumeRow"
+      },
+      "maxItems": 10000,
+      "type": "array"
+    },
+    "AnalyticsRows6": {
+      "items": {
+        "$ref": "#/$defs/NpcTradeRow"
+      },
+      "maxItems": 10000,
+      "type": "array"
+    },
+    "AnalyticsRows7": {
+      "items": {
+        "$ref": "#/$defs/WealthRow"
+      },
+      "maxItems": 10000,
+      "type": "array"
+    },
+    "AnalyticsRows8": {
+      "items": {
+        "$ref": "#/$defs/MetricPoint"
+      },
+      "maxItems": 10000,
+      "type": "array"
+    },
+    "ApplyMigrationsResult": {
+      "additionalProperties": false,
+      "properties": {
+        "applied_count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "migration_plan_digest": {
+          "$ref": "#/$defs/HostHash"
+        }
+      },
+      "required": [
+        "migration_plan_digest",
+        "applied_count"
+      ],
+      "type": "object"
+    },
+    "BackupEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "backup_id": {
+          "pattern": "^[0-9]{8}T[0-9]{6}Z$",
+          "type": "string"
+        },
+        "created_at": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        },
+        "restore_test": {
+          "$ref": "#/$defs/BackupRestoreEvidence"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "size_bytes": {
+          "maxLength": 20,
+          "pattern": "^[1-9][0-9]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "backup_id",
+        "created_at",
+        "size_bytes",
+        "sha256",
+        "restore_test"
+      ],
+      "type": "object"
+    },
+    "BackupListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "backups": {
+          "$ref": "#/$defs/BackupRows"
+        },
+        "published_at": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "published_at",
+        "backups"
+      ],
+      "type": "object"
+    },
+    "BackupRestoreEvidence": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BackupRestoreTest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "BackupRestoreStatus": {
+      "enum": [
+        "passed",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "BackupRestoreTest": {
+      "additionalProperties": false,
+      "properties": {
+        "completed_at": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/BackupRestoreStatus"
+        }
+      },
+      "required": [
+        "status",
+        "completed_at"
+      ],
+      "type": "object"
+    },
+    "BackupRows": {
+      "items": {
+        "$ref": "#/$defs/BackupEntry"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
+    "BanAccountProfile": {
+      "enum": [
+        "ban_account"
+      ],
+      "type": "string"
+    },
+    "BanCharacterProfile": {
+      "enum": [
+        "ban_character"
+      ],
+      "type": "string"
+    },
+    "BanProfile": {
+      "enum": [
+        "ban_character",
+        "ban_account"
+      ],
+      "type": "string"
+    },
+    "BazaarAssetKind": {
+      "enum": [
+        "CHARACTER",
+        "ITEM"
+      ],
+      "type": "string"
+    },
+    "BazaarCommittedCommand": {
+      "enum": [
+        "BindBazaarCharacterTransfer",
+        "DeliverBazaarItem",
+        "EscrowBazaarItem",
+        "LockBazaarCharacter",
+        "PayoutBazaarGold",
+        "ReturnBazaarItem",
+        "TransferCharacterOwnership",
+        "UnlockBazaarCharacter"
+      ],
+      "type": "string"
+    },
+    "BazaarCommittedStep": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "$ref": "#/$defs/BazaarCommittedCommand"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "receipt_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation_id",
+        "command",
+        "receipt_digest"
+      ],
+      "type": "object"
+    },
+    "BazaarCustodyState": {
+      "enum": [
+        "LOCKED",
+        "UNLOCKED",
+        "ESCROWED",
+        "DELIVERED",
+        "RETURNED",
+        "INVALID"
+      ],
+      "type": "string"
+    },
+    "BazaarCustodyStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "admitted_generation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "asset_kind": {
+          "$ref": "#/$defs/BazaarAssetKind"
+        },
+        "custody_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "custody_revision": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "custody_state": {
+          "$ref": "#/$defs/BazaarCustodyState"
+        },
+        "custody_step": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BazaarCommittedStep"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "funding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BazaarFundingStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "listing_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "sale_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "listing_id",
+        "asset_kind",
+        "custody_id",
+        "custody_revision",
+        "custody_state"
+      ],
+      "type": "object"
+    },
+    "BazaarFundingStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "currency": {
+          "$ref": "#/$defs/BazaarGameCurrency"
+        },
+        "delivery_step": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BazaarCommittedStep"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hold_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "hold_revision": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "hold_state": {
+          "$ref": "#/$defs/BazaarHoldState"
+        },
+        "payout_step": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BazaarCommittedStep"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "hold_id",
+        "currency",
+        "hold_revision",
+        "hold_state"
+      ],
+      "type": "object"
+    },
+    "BazaarGameCurrency": {
+      "enum": [
+        "GOLD"
+      ],
+      "type": "string"
+    },
+    "BazaarHoldState": {
+      "enum": [
+        "ACTIVE",
+        "RELEASED",
+        "DISPOSITION_PENDING",
+        "AWAITING_PAYOUT",
+        "PAID"
+      ],
+      "type": "string"
+    },
+    "BroadcastPreview": {
+      "additionalProperties": false,
+      "properties": {
+        "locale": {
+          "type": "string"
+        },
+        "message_digest": {
+          "type": "string"
+        },
+        "rendered_message": {
+          "type": "string"
+        },
+        "schedule": {
+          "$ref": "#/$defs/BroadcastSchedule"
+        },
+        "scope": {
+          "$ref": "#/$defs/BroadcastScope"
+        },
+        "template": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BroadcastTemplateRevision"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "scope",
+        "schedule",
+        "locale",
+        "rendered_message",
+        "message_digest"
+      ],
+      "type": "object"
+    },
+    "BroadcastPublishResult": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "preview",
+              "type": "string"
+            },
+            "preview": {
+              "$ref": "#/$defs/BroadcastPreview"
+            },
+            "preview_digest": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "preview",
+            "preview_digest"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "broadcast_id": {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            "kind": {
+              "const": "scheduled",
+              "type": "string"
+            },
+            "message_digest": {
+              "type": "string"
+            },
+            "schedule": {
+              "$ref": "#/$defs/BroadcastSchedule"
+            },
+            "scope": {
+              "$ref": "#/$defs/BroadcastScope"
+            }
+          },
+          "required": [
+            "kind",
+            "broadcast_id",
+            "scope",
+            "message_digest",
+            "schedule"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BroadcastResult": {
+      "additionalProperties": false,
+      "properties": {
+        "recipients": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "recipients"
+      ],
+      "type": "object"
+    },
+    "BroadcastRisk": {
+      "enum": [
+        "R3",
+        "R4"
+      ],
+      "type": "string"
+    },
+    "BroadcastSchedule": {
+      "additionalProperties": false,
+      "properties": {
+        "broadcast_expires_at": {
+          "type": "string"
+        },
+        "starts_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "starts_at",
+        "broadcast_expires_at"
+      ],
+      "type": "object"
+    },
+    "BroadcastScope": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_ids": {
+          "items": {
+            "$ref": "#/$defs/EnforcementId"
+          },
+          "type": "array"
+        },
+        "effective_risk": {
+          "$ref": "#/$defs/BroadcastRisk"
+        },
+        "reaches_whole_world": {
+          "type": "boolean"
+        },
+        "topology_revision": {
+          "type": "string"
+        },
+        "world_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "world_id",
+        "channel_ids",
+        "reaches_whole_world",
+        "effective_risk",
+        "topology_revision"
+      ],
+      "type": "object"
+    },
+    "BroadcastTemplateRevision": {
+      "additionalProperties": false,
+      "properties": {
+        "template_id": {
+          "type": "string"
+        },
+        "template_revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "template_id",
+        "template_revision"
+      ],
+      "type": "object"
+    },
+    "Character": {
+      "additionalProperties": false,
+      "properties": {
+        "bank_balance": {
+          "type": "string"
+        },
+        "character_id": {
+          "type": "string"
+        },
+        "guild": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "house": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "last_logins": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "level": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "online": {
+          "type": "boolean"
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        },
+        "premium": {
+          "type": "boolean"
+        },
+        "sanctions": {
+          "items": {
+            "$ref": "#/$defs/Sanction"
+          },
+          "type": "array"
+        },
+        "skills": {
+          "items": {
+            "$ref": "#/$defs/Skill"
+          },
+          "type": "array"
+        },
+        "vocation": {
+          "type": "string"
+        },
+        "world_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "character_id",
+        "name",
+        "world_id",
+        "level",
+        "vocation",
+        "skills",
+        "position",
+        "online",
+        "premium",
+        "bank_balance",
+        "sanctions",
+        "last_logins"
+      ],
+      "type": "object"
+    },
+    "CharacterDeletionStatus": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "character_revision": {
+              "type": "string"
+            },
+            "deletion_effective_at": {
+              "type": "string"
+            },
+            "lifecycle": {
+              "const": "DELETION_PENDING",
+              "type": "string"
+            },
+            "projection_epoch": {
+              "type": "string"
+            },
+            "projection_revision": {
+              "type": "string"
+            },
+            "source_observed_at": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "lifecycle",
+            "deletion_effective_at",
+            "character_revision",
+            "projection_epoch",
+            "projection_revision",
+            "source_observed_at"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "character_revision": {
+              "type": "string"
+            },
+            "deletion_effective_at": {
+              "type": "string"
+            },
+            "finalized_at": {
+              "type": "string"
+            },
+            "lifecycle": {
+              "const": "DELETED",
+              "type": "string"
+            },
+            "projection_epoch": {
+              "type": "string"
+            },
+            "projection_revision": {
+              "type": "string"
+            },
+            "source_observed_at": {
+              "type": "string"
+            },
+            "tombstone_ref": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "lifecycle",
+            "deletion_effective_at",
+            "character_revision",
+            "projection_epoch",
+            "projection_revision",
+            "source_observed_at",
+            "tombstone_ref",
+            "finalized_at"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CharacterDisconnectResult": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "end_state": {
+              "const": "already_offline",
+              "type": "string"
+            },
+            "session": {
+              "$ref": "#/$defs/DisconnectedSession"
+            }
+          },
+          "required": [
+            "end_state",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "end_event_ref": {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            "end_state": {
+              "const": "ended",
+              "type": "string"
+            },
+            "ended_at": {
+              "type": "string"
+            },
+            "session": {
+              "$ref": "#/$defs/DisconnectedSession"
+            }
+          },
+          "required": [
+            "end_state",
+            "session",
+            "ended_at",
+            "end_event_ref"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CharacterRescueResult": {
+      "additionalProperties": false,
+      "properties": {
+        "location_revision": {
+          "$ref": "#/$defs/LocationRevision"
+        },
+        "prior_location_ref": {
+          "type": "string"
+        },
+        "relocation_receipt": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "resolved_destination_id": {
+          "$ref": "#/$defs/SafeDestinationId"
+        }
+      },
+      "required": [
+        "prior_location_ref",
+        "resolved_destination_id",
+        "location_revision",
+        "relocation_receipt"
+      ],
+      "type": "object"
+    },
+    "CharacterRestoreResult": {
+      "additionalProperties": false,
+      "properties": {
+        "character_revision": {
+          "$ref": "#/$defs/RestoreNumber"
+        },
+        "provenance_digest": {
+          "$ref": "#/$defs/HostHash"
+        },
+        "reminted_items": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "character_revision",
+        "reminted_items",
+        "provenance_digest"
+      ],
+      "type": "object"
+    },
+    "CompensationCandidate": {
+      "additionalProperties": false,
+      "properties": {
+        "definition_revision": {
+          "type": "string"
+        },
+        "expected_inventory_revision": {
+          "type": "string"
+        },
+        "expected_loss_revision": {
+          "type": "string"
+        },
+        "item_definition_key": {
+          "type": "string"
+        },
+        "loss_id": {
+          "type": "string"
+        },
+        "provenance_ref": {
+          "type": "string"
+        },
+        "remaining_quantity": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "loss_id",
+        "item_definition_key",
+        "definition_revision",
+        "remaining_quantity",
+        "provenance_ref",
+        "expected_inventory_revision",
+        "expected_loss_revision"
+      ],
+      "type": "object"
+    },
+    "CompensationEffect": {
+      "additionalProperties": false,
+      "properties": {
+        "custody_revision": {
+          "type": "string"
+        },
+        "inventory_revision": {
+          "type": "string"
+        },
+        "item_instance_id": {
+          "type": "string"
+        },
+        "loss_revision": {
+          "type": "string"
+        },
+        "quantity": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "remaining_quantity": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "item_instance_id",
+        "quantity",
+        "inventory_revision",
+        "custody_revision",
+        "loss_revision",
+        "remaining_quantity"
+      ],
+      "type": "object"
+    },
+    "CompensationPreview": {
+      "additionalProperties": false,
+      "properties": {
+        "definition_key": {
+          "type": "string"
+        },
+        "definition_revision": {
+          "type": "string"
+        },
+        "inventory_revision": {
+          "type": "string"
+        },
+        "loss_id": {
+          "type": "string"
+        },
+        "loss_revision": {
+          "type": "string"
+        },
+        "preview": {
+          "$ref": "#/$defs/Preview"
+        },
+        "provenance_ref": {
+          "type": "string"
+        },
+        "quantity": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "remaining_quantity": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "loss_id",
+        "provenance_ref",
+        "definition_key",
+        "definition_revision",
+        "quantity",
+        "remaining_quantity",
+        "inventory_revision",
+        "loss_revision",
+        "preview"
+      ],
+      "type": "object"
+    },
+    "CompensationResult": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CompensationEffect"
+        },
+        {
+          "$ref": "#/$defs/CompensationPreview"
+        }
+      ]
+    },
+    "Completeness": {
+      "enum": [
+        "PROVEN_COMPLETE_FOR_DECLARED_DURABLE_SCOPE",
+        "NO_KNOWN_GAP_BEST_EFFORT",
+        "PARTIAL",
+        "UNKNOWN"
+      ],
+      "type": "string"
+    },
+    "ConfiscationCandidate": {
+      "additionalProperties": false,
+      "properties": {
+        "custody_location": {
+          "$ref": "#/$defs/ConfiscationSource"
+        },
+        "definition_revision": {
+          "type": "string"
+        },
+        "expected_custody_revision": {
+          "type": "string"
+        },
+        "expected_inventory_revision": {
+          "type": "string"
+        },
+        "item_definition_key": {
+          "type": "string"
+        },
+        "item_instance_id": {
+          "type": "string"
+        },
+        "provenance_ref": {
+          "type": "string"
+        },
+        "quantity": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "item_instance_id",
+        "custody_location",
+        "item_definition_key",
+        "definition_revision",
+        "quantity",
+        "provenance_ref",
+        "expected_inventory_revision",
+        "expected_custody_revision"
+      ],
+      "type": "object"
+    },
+    "ConfiscationEffect": {
+      "additionalProperties": false,
+      "properties": {
+        "custody_revision": {
+          "type": "string"
+        },
+        "inventory_revision": {
+          "type": "string"
+        },
+        "item_instance_id": {
+          "type": "string"
+        },
+        "quantity": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "item_instance_id",
+        "quantity",
+        "inventory_revision",
+        "custody_revision"
+      ],
+      "type": "object"
+    },
+    "ConfiscationPreview": {
+      "additionalProperties": false,
+      "properties": {
+        "custody_location": {
+          "$ref": "#/$defs/ConfiscationSource"
+        },
+        "custody_revision": {
+          "type": "string"
+        },
+        "definition_revision": {
+          "type": "string"
+        },
+        "inventory_revision": {
+          "type": "string"
+        },
+        "item_definition_key": {
+          "type": "string"
+        },
+        "item_instance_id": {
+          "type": "string"
+        },
+        "line_id": {
+          "type": "string"
+        },
+        "parent_item_instance_id": {
+          "type": "string"
+        },
+        "placement_ordinal": {
+          "type": "string"
+        },
+        "preview": {
+          "$ref": "#/$defs/Preview"
+        },
+        "provenance_ref": {
+          "type": "string"
+        },
+        "quantity": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "item_instance_id",
+        "item_definition_key",
+        "definition_revision",
+        "quantity",
+        "provenance_ref",
+        "line_id",
+        "custody_location",
+        "parent_item_instance_id",
+        "placement_ordinal",
+        "inventory_revision",
+        "custody_revision",
+        "preview"
+      ],
+      "type": "object"
+    },
+    "ConfiscationResult": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConfiscationEffect"
+        },
+        {
+          "$ref": "#/$defs/ConfiscationPreview"
+        }
+      ]
+    },
+    "ConfiscationSource": {
+      "enum": [
+        "character_backpack"
+      ],
+      "type": "string"
+    },
+    "CreatureKillRow": {
+      "additionalProperties": false,
+      "properties": {
+        "boss": {
+          "type": "boolean"
+        },
+        "bucket_start": {
+          "type": "string"
+        },
+        "creature_type_id": {
+          "$ref": "#/$defs/CreatureTypeId"
+        },
+        "kills": {
+          "$ref": "#/$defs/Decimal"
+        }
+      },
+      "required": [
+        "bucket_start",
+        "creature_type_id",
+        "boss",
+        "kills"
+      ],
+      "type": "object"
+    },
+    "CreatureTypeId": {
+      "maxLength": 255,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9:._/-]+$",
+      "type": "string"
+    },
+    "DatabaseRestoreResult": {
+      "additionalProperties": false,
+      "properties": {
+        "new_recovery_generation": {
+          "$ref": "#/$defs/RestoreNumber"
+        },
+        "restore_event_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "restore_event_id",
+        "new_recovery_generation"
+      ],
+      "type": "object"
+    },
+    "DatabaseStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "bloat_estimate_bytes": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cache_hit_ratio": {
+          "format": "double",
+          "type": "number"
+        },
+        "connections": {
+          "items": {
+            "$ref": "#/$defs/RoleConnections"
+          },
+          "type": "array"
+        },
+        "locks_waiting": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "oldest_transaction_seconds": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "replication_lag_seconds": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tables": {
+          "items": {
+            "$ref": "#/$defs/TableSize"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "tables",
+        "connections",
+        "locks_waiting",
+        "cache_hit_ratio"
+      ],
+      "type": "object"
+    },
+    "DbQueryCharacter": {
+      "additionalProperties": false,
+      "properties": {
+        "character_id": {
+          "type": "string"
+        },
+        "level": {
+          "$ref": "#/$defs/DbQueryLevel"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "character_id",
+        "name",
+        "level"
+      ],
+      "type": "object"
+    },
+    "DbQueryLevel": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "DbQueryReadResult": {
+      "additionalProperties": false,
+      "properties": {
+        "records": {
+          "items": {
+            "$ref": "#/$defs/DbQueryCharacter"
+          },
+          "maxItems": 5000,
+          "type": "array"
+        }
+      },
+      "required": [
+        "records"
+      ],
+      "type": "object"
+    },
+    "Decimal": {
+      "description": "Exact nonnegative amount or count, including values outside JSON's safe integer range.",
+      "pattern": "^(0|[1-9][0-9]*)$",
+      "type": "string"
+    },
+    "DecisionRevision": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "DiagnosticLine": {
+      "additionalProperties": false,
+      "properties": {
+        "build": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiagnosticToken"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "channel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiagnosticToken"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "code": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiagnosticToken"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "event": {
+          "$ref": "#/$defs/DiagnosticToken"
+        },
+        "level": {
+          "$ref": "#/$defs/LogLevel"
+        },
+        "module": {
+          "$ref": "#/$defs/DiagnosticToken"
+        },
+        "process": {
+          "$ref": "#/$defs/DiagnosticToken"
+        },
+        "ts": {
+          "$ref": "#/$defs/UnixMillis"
+        },
+        "wire": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "world": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiagnosticToken"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "process",
+        "ts",
+        "level",
+        "module",
+        "event"
+      ],
+      "type": "object"
+    },
+    "DiagnosticToken": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._:/+-]+$",
+      "type": "string"
+    },
+    "DisconnectedSession": {
+      "additionalProperties": false,
+      "properties": {
+        "active_session_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "channel_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "character_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "session_generation": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "world_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "world_id",
+        "channel_id",
+        "character_id",
+        "active_session_id",
+        "session_generation"
+      ],
+      "type": "object"
+    },
+    "DrainResult": {
+      "additionalProperties": false,
+      "properties": {
+        "admission_closed": {
+          "type": "boolean"
+        },
+        "gameplay_sealed": {
+          "type": "boolean"
+        },
+        "sessions_remaining": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "admission_closed",
+        "gameplay_sealed",
+        "sessions_remaining"
+      ],
+      "type": "object"
+    },
+    "EconomyContext": {
+      "additionalProperties": false,
+      "properties": {
+        "active_characters": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "content_revision": {
+          "type": "string"
+        },
+        "ruleset_revision": {
+          "type": "string"
+        },
+        "world_age_days": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "world_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "world_id",
+        "world_age_days",
+        "ruleset_revision",
+        "content_revision"
+      ],
+      "type": "object"
+    },
+    "Effect": {
+      "additionalProperties": false,
+      "properties": {
+        "after_revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "aggregate": {
+          "type": "string"
+        },
+        "before_revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "aggregate",
+        "id"
+      ],
+      "type": "object"
+    },
+    "EnforcementId": {
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "type": "string"
+    },
+    "ErrorCode": {
+      "enum": [
+        "ADM_AGENT_SUPERSEDED",
+        "ADM_BAD_SIGNATURE",
+        "ADM_BUSY",
+        "ADM_CONTROL_MISSING",
+        "ADM_EXPIRED",
+        "ADM_FORBIDDEN",
+        "ADM_IDEMPOTENCY_CONFLICT",
+        "ADM_INTERNAL",
+        "ADM_INVALID_PARAMS",
+        "ADM_LIMIT_EXCEEDED",
+        "ADM_PRECONDITION_FAILED",
+        "ADM_PREVIEW_STALE",
+        "ADM_REPLAY",
+        "ADM_RISK_CLASS_MISMATCH",
+        "ADM_SIGNER_UNTRUSTED",
+        "ADM_TARGET_NOT_FOUND",
+        "ADM_TARGET_UNAVAILABLE",
+        "ADM_UNKNOWN_OPERATION",
+        "AUDIENCE_NOT_ALLOWED",
+        "BROADCAST_EXPIRED",
+        "BROADCAST_RATE_LIMITED",
+        "CASE_SCOPE_REQUIRED",
+        "CHAR_CMD_CHARACTER_IN_SESSION",
+        "CHAR_CMD_NAME_INVALID",
+        "CHAR_CMD_NAME_UNAVAILABLE",
+        "CHAR_CMD_OWNER_MISMATCH",
+        "CHAR_CMD_STALE_PRECONDITION",
+        "CORRECTION_ALREADY_APPLIED",
+        "CURSOR_STALE",
+        "DELETION_SCHEDULE_SUPERSEDED",
+        "DELETION_STATUS_UNAVAILABLE",
+        "EVENT_FAMILY_DENIED",
+        "EVIDENCE_CUT_INCOMPLETE",
+        "INVALID_ITEM_DEFINITION",
+        "INVENTORY_CAPACITY",
+        "ITEM_CUSTODY_MISMATCH",
+        "ITEM_HELD_IN_ESCROW",
+        "LOSS_ALLOWANCE_EXCEEDED",
+        "MESSAGE_INVALID",
+        "PROVENANCE_UNVERIFIED",
+        "QUANTITY_LIMIT",
+        "SCOPE_DENIED",
+        "SESSION_GENERATION_MISMATCH",
+        "SESSION_NOT_ACTIVE",
+        "SESSION_OWNER_SUPERSEDED",
+        "SESSION_TERMINATION_UNCONFIRMED",
+        "TEMPLATE_STALE",
+        "WINDOW_OUTSIDE_RETENTION"
+      ],
+      "type": "string"
+    },
+    "ErrorDetail": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "message": {
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object"
+    },
+    "GmGrantResult": {
+      "additionalProperties": false,
+      "properties": {
+        "activation": {
+          "$ref": "#/$defs/GrantActivation"
+        },
+        "grant_expires_at": {
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        },
+        "principal": {
+          "pattern": "^[A-Za-z0-9_.@-]{1,64}$",
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/GrantedRole"
+        }
+      },
+      "required": [
+        "principal",
+        "role",
+        "grant_expires_at",
+        "activation"
+      ],
+      "type": "object"
+    },
+    "GoldFlowRow": {
+      "additionalProperties": false,
+      "properties": {
+        "bucket_start": {
+          "type": "string"
+        },
+        "burned_gold": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "minted_gold": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bucket_start",
+        "source",
+        "minted_gold",
+        "burned_gold"
+      ],
+      "type": "object"
+    },
+    "GoldSourcesSinksFilters": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "GoldSourcesSinksId": {
+      "enum": [
+        "gold_sources_sinks"
+      ],
+      "type": "string"
+    },
+    "GoldSourcesSinksParams": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "grain": {
+          "$ref": "#/$defs/Grain"
+        },
+        "params": {
+          "$ref": "#/$defs/GoldSourcesSinksFilters"
+        },
+        "query_id": {
+          "$ref": "#/$defs/GoldSourcesSinksId"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query_id",
+        "params",
+        "from",
+        "to",
+        "grain"
+      ],
+      "type": "object"
+    },
+    "GoldSourcesSinksResult": {
+      "additionalProperties": false,
+      "properties": {
+        "completeness": {
+          "$ref": "#/$defs/Completeness"
+        },
+        "context": {
+          "$ref": "#/$defs/EconomyContext"
+        },
+        "filters": {
+          "$ref": "#/$defs/GoldSourcesSinksParams"
+        },
+        "metric_revision": {
+          "type": "string"
+        },
+        "query_id": {
+          "$ref": "#/$defs/GoldSourcesSinksId"
+        },
+        "rows": {
+          "$ref": "#/$defs/AnalyticsRows"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark"
+        }
+      },
+      "required": [
+        "query_id",
+        "filters",
+        "metric_revision",
+        "watermark",
+        "completeness",
+        "context",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "GoldSupplyFilters": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "GoldSupplyId": {
+      "enum": [
+        "gold_supply"
+      ],
+      "type": "string"
+    },
+    "GoldSupplyParams": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "grain": {
+          "$ref": "#/$defs/Grain"
+        },
+        "params": {
+          "$ref": "#/$defs/GoldSupplyFilters"
+        },
+        "query_id": {
+          "$ref": "#/$defs/GoldSupplyId"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query_id",
+        "params",
+        "from",
+        "to",
+        "grain"
+      ],
+      "type": "object"
+    },
+    "GoldSupplyResult": {
+      "additionalProperties": false,
+      "properties": {
+        "completeness": {
+          "$ref": "#/$defs/Completeness"
+        },
+        "context": {
+          "$ref": "#/$defs/EconomyContext"
+        },
+        "filters": {
+          "$ref": "#/$defs/GoldSupplyParams"
+        },
+        "metric_revision": {
+          "type": "string"
+        },
+        "query_id": {
+          "$ref": "#/$defs/GoldSupplyId"
+        },
+        "rows": {
+          "$ref": "#/$defs/AnalyticsRows2"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark"
+        }
+      },
+      "required": [
+        "query_id",
+        "filters",
+        "metric_revision",
+        "watermark",
+        "completeness",
+        "context",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "GoldSupplyRow": {
+      "additionalProperties": false,
+      "properties": {
+        "bucket_start": {
+          "type": "string"
+        },
+        "gold": {
+          "$ref": "#/$defs/Decimal"
+        }
+      },
+      "required": [
+        "bucket_start",
+        "gold"
+      ],
+      "type": "object"
+    },
+    "Grain": {
+      "enum": [
+        "minute",
+        "hour",
+        "day"
+      ],
+      "type": "string"
+    },
+    "GrantActivation": {
+      "enum": [
+        "pending_roster_reload"
+      ],
+      "type": "string"
+    },
+    "GrantedRole": {
+      "enum": [
+        "GM"
+      ],
+      "type": "string"
+    },
+    "HostHash": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+      "type": "string"
+    },
+    "HostId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])",
+      "type": "string"
+    },
+    "HostNumber": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "HouseGrain": {
+      "enum": [
+        "day"
+      ],
+      "type": "string"
+    },
+    "HouseOccupancyFilters": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "HouseOccupancyId": {
+      "enum": [
+        "house_occupancy"
+      ],
+      "type": "string"
+    },
+    "HouseOccupancyParams": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "grain": {
+          "$ref": "#/$defs/HouseGrain"
+        },
+        "params": {
+          "$ref": "#/$defs/HouseOccupancyFilters"
+        },
+        "query_id": {
+          "$ref": "#/$defs/HouseOccupancyId"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query_id",
+        "params",
+        "from",
+        "to",
+        "grain"
+      ],
+      "type": "object"
+    },
+    "HouseOccupancyResult": {
+      "additionalProperties": false,
+      "properties": {
+        "completeness": {
+          "$ref": "#/$defs/Completeness"
+        },
+        "context": {
+          "$ref": "#/$defs/EconomyContext"
+        },
+        "filters": {
+          "$ref": "#/$defs/HouseOccupancyParams"
+        },
+        "metric_revision": {
+          "type": "string"
+        },
+        "query_id": {
+          "$ref": "#/$defs/HouseOccupancyId"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/HouseOccupancyRow"
+          },
+          "maxItems": 1,
+          "minItems": 1,
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark"
+        }
+      },
+      "required": [
+        "query_id",
+        "filters",
+        "metric_revision",
+        "watermark",
+        "completeness",
+        "context",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "HouseOccupancyRow": {
+      "additionalProperties": false,
+      "properties": {
+        "bucket_start": {
+          "type": "string"
+        },
+        "occupied": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "total": {
+          "$ref": "#/$defs/Decimal"
+        }
+      },
+      "required": [
+        "bucket_start",
+        "occupied",
+        "total"
+      ],
+      "type": "object"
+    },
+    "IncidentCutState": {
+      "enum": [
+        "complete"
+      ],
+      "type": "string"
+    },
+    "IncidentEventFamily": {
+      "enum": [
+        "case_linked_game_receipt",
+        "sanction_transition",
+        "session_transition"
+      ],
+      "type": "string"
+    },
+    "IncidentEvidenceEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "type": "string"
+        },
+        "event_type": {
+          "$ref": "#/$defs/IncidentEventFamily"
+        },
+        "evidence_epoch": {
+          "type": "string"
+        },
+        "occurred_at": {
+          "type": "string"
+        },
+        "redaction": {
+          "$ref": "#/$defs/IncidentRedaction"
+        },
+        "restricted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IncidentRestrictedRefs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "event_id",
+        "event_type",
+        "occurred_at",
+        "redaction",
+        "evidence_epoch",
+        "source_revision"
+      ],
+      "type": "object"
+    },
+    "IncidentRedaction": {
+      "enum": [
+        "masked",
+        "revealed"
+      ],
+      "type": "string"
+    },
+    "IncidentRestrictedRefs": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_ref": {
+          "type": "string"
+        },
+        "source_event_ref": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_event_ref",
+        "evidence_ref"
+      ],
+      "type": "object"
+    },
+    "IncidentTimelinePage": {
+      "additionalProperties": false,
+      "properties": {
+        "cut_state": {
+          "$ref": "#/$defs/IncidentCutState"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/IncidentEvidenceEvent"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "watermark": {
+          "$ref": "#/$defs/IncidentWatermark"
+        }
+      },
+      "required": [
+        "events",
+        "watermark",
+        "cut_state"
+      ],
+      "type": "object"
+    },
+    "IncidentWatermark": {
+      "additionalProperties": false,
+      "properties": {
+        "covered_through": {
+          "type": "string"
+        },
+        "evidence_epoch": {
+          "type": "string"
+        },
+        "source_revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "evidence_epoch",
+        "source_revision",
+        "covered_through"
+      ],
+      "type": "object"
+    },
+    "Inventory": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/Item"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stash_balances": {
+          "items": {
+            "$ref": "#/$defs/StashBalance"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items",
+        "stash_balances"
+      ],
+      "type": "object"
+    },
+    "Item": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "type": "string"
+        },
+        "instance_id": {
+          "type": "string"
+        },
+        "location": {
+          "type": "string"
+        },
+        "parent_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type_id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "instance_id",
+        "type_id",
+        "count",
+        "location"
+      ],
+      "type": "object"
+    },
+    "ItemCorrectionCandidate": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "candidate": {
+              "$ref": "#/$defs/CompensationCandidate"
+            },
+            "kind": {
+              "const": "compensation",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "candidate"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "candidate": {
+              "$ref": "#/$defs/ConfiscationCandidate"
+            },
+            "kind": {
+              "const": "confiscation",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "candidate"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ItemSupplyByTypeFilters": {
+      "additionalProperties": false,
+      "properties": {
+        "item_type_id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ItemSupplyByTypeId": {
+      "enum": [
+        "item_supply_by_type"
+      ],
+      "type": "string"
+    },
+    "ItemSupplyByTypeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "grain": {
+          "$ref": "#/$defs/Grain"
+        },
+        "params": {
+          "$ref": "#/$defs/ItemSupplyByTypeFilters"
+        },
+        "query_id": {
+          "$ref": "#/$defs/ItemSupplyByTypeId"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query_id",
+        "params",
+        "from",
+        "to",
+        "grain"
+      ],
+      "type": "object"
+    },
+    "ItemSupplyByTypeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "completeness": {
+          "$ref": "#/$defs/Completeness"
+        },
+        "context": {
+          "$ref": "#/$defs/EconomyContext"
+        },
+        "filters": {
+          "$ref": "#/$defs/ItemSupplyByTypeParams"
+        },
+        "metric_revision": {
+          "type": "string"
+        },
+        "query_id": {
+          "$ref": "#/$defs/ItemSupplyByTypeId"
+        },
+        "rows": {
+          "$ref": "#/$defs/AnalyticsRows3"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark"
+        }
+      },
+      "required": [
+        "query_id",
+        "filters",
+        "metric_revision",
+        "watermark",
+        "completeness",
+        "context",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "ItemSupplyRow": {
+      "additionalProperties": false,
+      "properties": {
+        "bucket_start": {
+          "type": "string"
+        },
+        "item_type_id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "quantity": {
+          "$ref": "#/$defs/Decimal"
+        }
+      },
+      "required": [
+        "bucket_start",
+        "item_type_id",
+        "quantity"
+      ],
+      "type": "object"
+    },
+    "KickResult": {
+      "additionalProperties": false,
+      "properties": {
+        "fenced_session_generation": {
+          "$ref": "#/$defs/SessionGeneration"
+        }
+      },
+      "required": [
+        "fenced_session_generation"
+      ],
+      "type": "object"
+    },
+    "KillGrain": {
+      "enum": [
+        "day"
+      ],
+      "type": "string"
+    },
+    "KillRows": {
+      "items": {
+        "$ref": "#/$defs/CreatureKillRow"
+      },
+      "maxItems": 2000,
+      "type": "array"
+    },
+    "KillsByCreatureFilters": {
+      "additionalProperties": false,
+      "properties": {
+        "creature_type_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CreatureTypeId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "KillsByCreatureId": {
+      "enum": [
+        "kills_by_creature"
+      ],
+      "type": "string"
+    },
+    "KillsByCreatureParams": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "grain": {
+          "$ref": "#/$defs/KillGrain"
+        },
+        "params": {
+          "$ref": "#/$defs/KillsByCreatureFilters"
+        },
+        "query_id": {
+          "$ref": "#/$defs/KillsByCreatureId"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query_id",
+        "params",
+        "from",
+        "to",
+        "grain"
+      ],
+      "type": "object"
+    },
+    "KillsByCreatureResult": {
+      "additionalProperties": false,
+      "properties": {
+        "completeness": {
+          "$ref": "#/$defs/Completeness"
+        },
+        "context": {
+          "$ref": "#/$defs/EconomyContext"
+        },
+        "filters": {
+          "$ref": "#/$defs/KillsByCreatureParams"
+        },
+        "metric_revision": {
+          "type": "string"
+        },
+        "query_id": {
+          "$ref": "#/$defs/KillsByCreatureId"
+        },
+        "rows": {
+          "$ref": "#/$defs/KillRows"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark"
+        }
+      },
+      "required": [
+        "query_id",
+        "filters",
+        "metric_revision",
+        "watermark",
+        "completeness",
+        "context",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "LedgerEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "admin_id": {
+          "type": "string"
+        },
+        "admin_operation_id": {
+          "type": "string"
+        },
+        "error_code": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ErrorCode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "finished_at": {
+          "type": "string"
+        },
+        "ledger_id": {
+          "type": "string"
+        },
+        "operation": {
+          "type": "string"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "risk_class": {
+          "$ref": "#/$defs/RiskClass"
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/Status"
+        },
+        "target": {
+          "$ref": "#/$defs/Target"
+        }
+      },
+      "required": [
+        "ledger_id",
+        "request_id",
+        "admin_operation_id",
+        "operation",
+        "admin_id",
+        "risk_class",
+        "target",
+        "status",
+        "started_at",
+        "finished_at"
+      ],
+      "type": "object"
+    },
+    "LedgerPage": {
+      "additionalProperties": false,
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/LedgerEntry"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "entries"
+      ],
+      "type": "object"
+    },
+    "LocationRevision": {
+      "maxLength": 41,
+      "pattern": "^[1-9][0-9]{0,19}:[1-9][0-9]{0,19}$",
+      "type": "string"
+    },
+    "LogLevel": {
+      "enum": [
+        "error",
+        "warn",
+        "info",
+        "debug"
+      ],
+      "type": "string"
+    },
+    "LogLines": {
+      "items": {
+        "$ref": "#/$defs/DiagnosticLine"
+      },
+      "maxItems": 2000,
+      "type": "array"
+    },
+    "LogsResult": {
+      "additionalProperties": false,
+      "properties": {
+        "lines": {
+          "$ref": "#/$defs/LogLines"
+        }
+      },
+      "required": [
+        "lines"
+      ],
+      "type": "object"
+    },
+    "MarketPriceRow": {
+      "additionalProperties": false,
+      "properties": {
+        "bucket_start": {
+          "type": "string"
+        },
+        "item_type_id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_unit_price_gold": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "median_unit_price_gold": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "min_unit_price_gold": {
+          "$ref": "#/$defs/Decimal"
+        }
+      },
+      "required": [
+        "bucket_start",
+        "item_type_id",
+        "min_unit_price_gold",
+        "median_unit_price_gold",
+        "max_unit_price_gold"
+      ],
+      "type": "object"
+    },
+    "MarketPriceSeriesFilters": {
+      "additionalProperties": false,
+      "properties": {
+        "item_type_id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "item_type_id"
+      ],
+      "type": "object"
+    },
+    "MarketPriceSeriesId": {
+      "enum": [
+        "market_price_series"
+      ],
+      "type": "string"
+    },
+    "MarketPriceSeriesParams": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "grain": {
+          "$ref": "#/$defs/Grain"
+        },
+        "params": {
+          "$ref": "#/$defs/MarketPriceSeriesFilters"
+        },
+        "query_id": {
+          "$ref": "#/$defs/MarketPriceSeriesId"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query_id",
+        "params",
+        "from",
+        "to",
+        "grain"
+      ],
+      "type": "object"
+    },
+    "MarketPriceSeriesResult": {
+      "additionalProperties": false,
+      "properties": {
+        "completeness": {
+          "$ref": "#/$defs/Completeness"
+        },
+        "context": {
+          "$ref": "#/$defs/EconomyContext"
+        },
+        "filters": {
+          "$ref": "#/$defs/MarketPriceSeriesParams"
+        },
+        "metric_revision": {
+          "type": "string"
+        },
+        "query_id": {
+          "$ref": "#/$defs/MarketPriceSeriesId"
+        },
+        "rows": {
+          "$ref": "#/$defs/AnalyticsRows4"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark"
+        }
+      },
+      "required": [
+        "query_id",
+        "filters",
+        "metric_revision",
+        "watermark",
+        "completeness",
+        "context",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "MarketVolumeFilters": {
+      "additionalProperties": false,
+      "properties": {
+        "item_type_id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "MarketVolumeId": {
+      "enum": [
+        "market_volume"
+      ],
+      "type": "string"
+    },
+    "MarketVolumeParams": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "grain": {
+          "$ref": "#/$defs/Grain"
+        },
+        "params": {
+          "$ref": "#/$defs/MarketVolumeFilters"
+        },
+        "query_id": {
+          "$ref": "#/$defs/MarketVolumeId"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query_id",
+        "params",
+        "from",
+        "to",
+        "grain"
+      ],
+      "type": "object"
+    },
+    "MarketVolumeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "completeness": {
+          "$ref": "#/$defs/Completeness"
+        },
+        "context": {
+          "$ref": "#/$defs/EconomyContext"
+        },
+        "filters": {
+          "$ref": "#/$defs/MarketVolumeParams"
+        },
+        "metric_revision": {
+          "type": "string"
+        },
+        "query_id": {
+          "$ref": "#/$defs/MarketVolumeId"
+        },
+        "rows": {
+          "$ref": "#/$defs/AnalyticsRows5"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark"
+        }
+      },
+      "required": [
+        "query_id",
+        "filters",
+        "metric_revision",
+        "watermark",
+        "completeness",
+        "context",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "MarketVolumeRow": {
+      "additionalProperties": false,
+      "properties": {
+        "bucket_start": {
+          "type": "string"
+        },
+        "gold_volume": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "item_type_id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "quantity": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "trade_count": {
+          "$ref": "#/$defs/Decimal"
+        }
+      },
+      "required": [
+        "bucket_start",
+        "item_type_id",
+        "trade_count",
+        "quantity",
+        "gold_volume"
+      ],
+      "type": "object"
+    },
+    "MessageResult": {
+      "additionalProperties": false,
+      "properties": {
+        "delivered": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "delivered"
+      ],
+      "type": "object"
+    },
+    "Metric": {
+      "enum": [
+        "tick_time_ms",
+        "players_online",
+        "cpu_percent",
+        "memory_bytes",
+        "disk_used_bytes",
+        "pg_pool_wait_ms",
+        "queue_depth",
+        "error_rate_per_second"
+      ],
+      "type": "string"
+    },
+    "MetricPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "type": "string"
+        },
+        "value": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "at"
+      ],
+      "type": "object"
+    },
+    "MetricsResult": {
+      "additionalProperties": false,
+      "properties": {
+        "metric": {
+          "$ref": "#/$defs/Metric"
+        },
+        "points": {
+          "$ref": "#/$defs/AnalyticsRows8"
+        }
+      },
+      "required": [
+        "metric",
+        "points"
+      ],
+      "type": "object"
+    },
+    "Migration": {
+      "additionalProperties": false,
+      "properties": {
+        "applied": {
+          "type": "boolean"
+        },
+        "checksum_drift": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "description",
+        "applied",
+        "checksum_drift"
+      ],
+      "type": "object"
+    },
+    "MigrationPage": {
+      "additionalProperties": false,
+      "properties": {
+        "migrations": {
+          "items": {
+            "$ref": "#/$defs/Migration"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "migrations"
+      ],
+      "type": "object"
+    },
+    "MotdResult": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "$ref": "#/$defs/MotdText"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
+    "MotdText": {
+      "maxLength": 255,
+      "minLength": 0,
+      "type": "string"
+    },
+    "MuteProfile": {
+      "enum": [
+        "mute"
+      ],
+      "type": "string"
+    },
+    "Node": {
+      "additionalProperties": false,
+      "properties": {
+        "build": {
+          "type": "string"
+        },
+        "cpu_percent": {
+          "format": "double",
+          "type": "number"
+        },
+        "host": {
+          "type": "string"
+        },
+        "memory_bytes": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "uptime_seconds": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "worlds": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "node_id",
+        "host",
+        "build",
+        "uptime_seconds",
+        "worlds",
+        "ready",
+        "cpu_percent",
+        "memory_bytes"
+      ],
+      "type": "object"
+    },
+    "NodeEnrollResult": {
+      "additionalProperties": false,
+      "properties": {
+        "enrollment_id": {
+          "$ref": "#/$defs/HostId"
+        },
+        "token_expires_at": {
+          "$ref": "#/$defs/HostNumber"
+        }
+      },
+      "required": [
+        "enrollment_id",
+        "token_expires_at"
+      ],
+      "type": "object"
+    },
+    "NodePage": {
+      "additionalProperties": false,
+      "properties": {
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/$defs/Node"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "nodes"
+      ],
+      "type": "object"
+    },
+    "NodeRemoveResult": {
+      "additionalProperties": false,
+      "properties": {
+        "revocation_id": {
+          "$ref": "#/$defs/HostId"
+        }
+      },
+      "required": [
+        "revocation_id"
+      ],
+      "type": "object"
+    },
+    "NotationResult": {
+      "additionalProperties": false,
+      "properties": {
+        "notation_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "notation_id"
+      ],
+      "type": "object"
+    },
+    "NpcTradeFlowFilters": {
+      "additionalProperties": false,
+      "properties": {
+        "item_type_id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "npc_type_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "NpcTradeFlowId": {
+      "enum": [
+        "npc_trade_flow"
+      ],
+      "type": "string"
+    },
+    "NpcTradeFlowParams": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "grain": {
+          "$ref": "#/$defs/Grain"
+        },
+        "params": {
+          "$ref": "#/$defs/NpcTradeFlowFilters"
+        },
+        "query_id": {
+          "$ref": "#/$defs/NpcTradeFlowId"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query_id",
+        "params",
+        "from",
+        "to",
+        "grain"
+      ],
+      "type": "object"
+    },
+    "NpcTradeFlowResult": {
+      "additionalProperties": false,
+      "properties": {
+        "completeness": {
+          "$ref": "#/$defs/Completeness"
+        },
+        "context": {
+          "$ref": "#/$defs/EconomyContext"
+        },
+        "filters": {
+          "$ref": "#/$defs/NpcTradeFlowParams"
+        },
+        "metric_revision": {
+          "type": "string"
+        },
+        "query_id": {
+          "$ref": "#/$defs/NpcTradeFlowId"
+        },
+        "rows": {
+          "$ref": "#/$defs/AnalyticsRows6"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark"
+        }
+      },
+      "required": [
+        "query_id",
+        "filters",
+        "metric_revision",
+        "watermark",
+        "completeness",
+        "context",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "NpcTradeRow": {
+      "additionalProperties": false,
+      "properties": {
+        "bucket_start": {
+          "type": "string"
+        },
+        "gold_paid_to_npc": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "gold_received_from_npc": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "item_type_id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "items_bought_from_npc": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "items_sold_to_npc": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "npc_type_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bucket_start",
+        "npc_type_id",
+        "item_type_id",
+        "items_bought_from_npc",
+        "items_sold_to_npc",
+        "gold_paid_to_npc",
+        "gold_received_from_npc"
+      ],
+      "type": "object"
+    },
+    "OperationResult": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AgentPage"
+        },
+        {
+          "$ref": "#/$defs/AlertAckResult"
+        },
+        {
+          "$ref": "#/$defs/AlertsResult"
+        },
+        {
+          "$ref": "#/$defs/AnalyticsCatalog"
+        },
+        {
+          "$ref": "#/$defs/AnalyticsQueryResult"
+        },
+        {
+          "$ref": "#/$defs/ApplyMigrationsResult"
+        },
+        {
+          "$ref": "#/$defs/BackupListResult"
+        },
+        {
+          "$ref": "#/$defs/BazaarCustodyStatus"
+        },
+        {
+          "$ref": "#/$defs/BroadcastPublishResult"
+        },
+        {
+          "$ref": "#/$defs/BroadcastResult"
+        },
+        {
+          "$ref": "#/$defs/Character"
+        },
+        {
+          "$ref": "#/$defs/CharacterDeletionStatus"
+        },
+        {
+          "$ref": "#/$defs/CharacterDisconnectResult"
+        },
+        {
+          "$ref": "#/$defs/CharacterRescueResult"
+        },
+        {
+          "$ref": "#/$defs/CharacterRestoreResult"
+        },
+        {
+          "$ref": "#/$defs/CompensationResult"
+        },
+        {
+          "$ref": "#/$defs/ConfiscationResult"
+        },
+        {
+          "$ref": "#/$defs/DatabaseRestoreResult"
+        },
+        {
+          "$ref": "#/$defs/DatabaseStatus"
+        },
+        {
+          "$ref": "#/$defs/DbQueryReadResult"
+        },
+        {
+          "$ref": "#/$defs/DrainResult"
+        },
+        {
+          "$ref": "#/$defs/GmGrantResult"
+        },
+        {
+          "$ref": "#/$defs/IncidentTimelinePage"
+        },
+        {
+          "$ref": "#/$defs/Inventory"
+        },
+        {
+          "$ref": "#/$defs/ItemCorrectionCandidate"
+        },
+        {
+          "$ref": "#/$defs/KickResult"
+        },
+        {
+          "$ref": "#/$defs/LedgerPage"
+        },
+        {
+          "$ref": "#/$defs/LogsResult"
+        },
+        {
+          "$ref": "#/$defs/MessageResult"
+        },
+        {
+          "$ref": "#/$defs/MetricsResult"
+        },
+        {
+          "$ref": "#/$defs/MigrationPage"
+        },
+        {
+          "$ref": "#/$defs/MotdResult"
+        },
+        {
+          "$ref": "#/$defs/Node"
+        },
+        {
+          "$ref": "#/$defs/NodeEnrollResult"
+        },
+        {
+          "$ref": "#/$defs/NodePage"
+        },
+        {
+          "$ref": "#/$defs/NodeRemoveResult"
+        },
+        {
+          "$ref": "#/$defs/NotationResult"
+        },
+        {
+          "$ref": "#/$defs/Overview"
+        },
+        {
+          "$ref": "#/$defs/PlacementResult"
+        },
+        {
+          "$ref": "#/$defs/PlayerPage"
+        },
+        {
+          "$ref": "#/$defs/PolicyView"
+        },
+        {
+          "$ref": "#/$defs/RestartResult"
+        },
+        {
+          "$ref": "#/$defs/SanctionDecisionResult"
+        },
+        {
+          "$ref": "#/$defs/SanctionDecisionResult2"
+        },
+        {
+          "$ref": "#/$defs/SanctionDecisionResult3"
+        },
+        {
+          "$ref": "#/$defs/SanctionDecisionResult4"
+        },
+        {
+          "$ref": "#/$defs/SanctionDecisionResult5"
+        },
+        {
+          "$ref": "#/$defs/SanctionPage"
+        },
+        {
+          "$ref": "#/$defs/SaveReceipt"
+        },
+        {
+          "$ref": "#/$defs/StaffRenameResult"
+        },
+        {
+          "$ref": "#/$defs/StatsSetResult"
+        },
+        {
+          "$ref": "#/$defs/TeleportResult"
+        },
+        {
+          "$ref": "#/$defs/World"
+        },
+        {
+          "$ref": "#/$defs/WorldPage"
+        },
+        {
+          "$ref": "#/$defs/WorldStateResult"
+        }
+      ]
+    },
+    "Overview": {
+      "additionalProperties": false,
+      "properties": {
+        "agents": {
+          "items": {
+            "$ref": "#/$defs/Agent"
+          },
+          "type": "array"
+        },
+        "alerts": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "backup_age_seconds": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "db_available": {
+          "type": "boolean"
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/$defs/Node"
+          },
+          "type": "array"
+        },
+        "players_online": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "worlds": {
+          "items": {
+            "$ref": "#/$defs/World"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "agents",
+        "worlds",
+        "nodes",
+        "players_online",
+        "db_available",
+        "alerts"
+      ],
+      "type": "object"
+    },
+    "PageLimit": {
+      "format": "uint16",
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "PageRows": {
+      "items": {
+        "$ref": "#/$defs/Alert"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
+    "PlacementOutcome": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "channel_id": {
+              "type": "string"
+            },
+            "command": {
+              "const": "TransferCharacterChannel",
+              "type": "string"
+            },
+            "from_channel_id": {
+              "type": "string"
+            },
+            "world_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "command",
+            "world_id",
+            "from_channel_id",
+            "channel_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "TransferCharacterWorld",
+              "type": "string"
+            },
+            "from_world_id": {
+              "type": "string"
+            },
+            "world_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "command",
+            "from_world_id",
+            "world_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PlacementResult": {
+      "additionalProperties": false,
+      "properties": {
+        "account_id": {
+          "type": "string"
+        },
+        "character_id": {
+          "type": "string"
+        },
+        "character_revision": {
+          "type": "string"
+        },
+        "placement": {
+          "$ref": "#/$defs/PlacementOutcome"
+        },
+        "projection_epoch": {
+          "type": "string"
+        },
+        "projection_revision": {
+          "type": "string"
+        },
+        "recovery_generation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "account_id",
+        "character_id",
+        "character_revision",
+        "projection_epoch",
+        "projection_revision",
+        "recovery_generation",
+        "placement"
+      ],
+      "type": "object"
+    },
+    "PlayerPage": {
+      "additionalProperties": false,
+      "properties": {
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "players": {
+          "items": {
+            "$ref": "#/$defs/PlayerSummary"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "players"
+      ],
+      "type": "object"
+    },
+    "PlayerSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "character_id": {
+          "type": "string"
+        },
+        "level": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "online": {
+          "type": "boolean"
+        },
+        "world_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "character_id",
+        "name",
+        "world_id",
+        "level",
+        "online"
+      ],
+      "type": "object"
+    },
+    "PolicyOperation": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_permissions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "min_risk_class": {
+          "$ref": "#/$defs/RiskClass"
+        },
+        "operation": {
+          "type": "string"
+        },
+        "worlds": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "operation",
+        "min_risk_class",
+        "allowed_permissions",
+        "worlds"
+      ],
+      "type": "object"
+    },
+    "PolicyView": {
+      "additionalProperties": false,
+      "properties": {
+        "operations": {
+          "items": {
+            "$ref": "#/$defs/PolicyOperation"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "operations"
+      ],
+      "type": "object"
+    },
+    "Position": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "y": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "z": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "z"
+      ],
+      "type": "object"
+    },
+    "Preview": {
+      "additionalProperties": false,
+      "properties": {
+        "digest": {
+          "type": "string"
+        },
+        "effects": {
+          "items": {
+            "$ref": "#/$defs/Effect"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "effects",
+        "digest"
+      ],
+      "type": "object"
+    },
+    "Progress": {
+      "additionalProperties": false,
+      "properties": {
+        "of": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "step": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "step",
+        "of",
+        "text"
+      ],
+      "type": "object"
+    },
+    "RestartResult": {
+      "additionalProperties": false,
+      "properties": {
+        "restarted_node_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "save_receipt": {
+          "$ref": "#/$defs/SaveReceipt"
+        },
+        "state": {
+          "$ref": "#/$defs/WorldState"
+        }
+      },
+      "required": [
+        "restarted_node_ids",
+        "save_receipt",
+        "state"
+      ],
+      "type": "object"
+    },
+    "RestoreNumber": {
+      "description": "A positive u64 represented exactly on the JSON wire.",
+      "maxLength": 20,
+      "minLength": 1,
+      "pattern": "^(?:[1-9][0-9]{0,18}|18446744073709551615|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|1844674407370955[0-0][0-9]{3}|18446744073709551[0-5][0-9]{2}|184467440737095516[0-0][0-9]{1}|1844674407370955161[0-4][0-9]{0})(?![\\s\\S])",
+      "type": "string"
+    },
+    "RestrictionEffect": {
+      "enum": [
+        "online_applied",
+        "on_next_admission",
+        "none"
+      ],
+      "type": "string"
+    },
+    "RevokedState": {
+      "enum": [
+        "revoked"
+      ],
+      "type": "string"
+    },
+    "RiskClass": {
+      "enum": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "type": "string"
+    },
+    "RoleConnections": {
+      "additionalProperties": false,
+      "properties": {
+        "connections": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "role": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "connections"
+      ],
+      "type": "object"
+    },
+    "SafeDestinationId": {
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "type": "string"
+    },
+    "Sanction": {
+      "additionalProperties": false,
+      "properties": {
+        "account_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "character_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expires_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "sanction_id": {
+          "type": "string"
+        },
+        "starts_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sanction_id",
+        "kind",
+        "starts_at",
+        "active"
+      ],
+      "type": "object"
+    },
+    "SanctionDecisionResult": {
+      "additionalProperties": false,
+      "properties": {
+        "decision_revision": {
+          "$ref": "#/$defs/DecisionRevision"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "profile": {
+          "$ref": "#/$defs/BanAccountProfile"
+        },
+        "runtime_effect": {
+          "$ref": "#/$defs/RestrictionEffect"
+        },
+        "sanction_state": {
+          "$ref": "#/$defs/ActiveState"
+        },
+        "sanction_stream_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "operation_id",
+        "sanction_stream_id",
+        "decision_revision",
+        "profile",
+        "sanction_state",
+        "runtime_effect"
+      ],
+      "type": "object"
+    },
+    "SanctionDecisionResult2": {
+      "additionalProperties": false,
+      "properties": {
+        "decision_revision": {
+          "$ref": "#/$defs/DecisionRevision"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "profile": {
+          "$ref": "#/$defs/BanCharacterProfile"
+        },
+        "runtime_effect": {
+          "$ref": "#/$defs/RestrictionEffect"
+        },
+        "sanction_state": {
+          "$ref": "#/$defs/ActiveState"
+        },
+        "sanction_stream_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "operation_id",
+        "sanction_stream_id",
+        "decision_revision",
+        "profile",
+        "sanction_state",
+        "runtime_effect"
+      ],
+      "type": "object"
+    },
+    "SanctionDecisionResult3": {
+      "additionalProperties": false,
+      "properties": {
+        "decision_revision": {
+          "$ref": "#/$defs/DecisionRevision"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "profile": {
+          "$ref": "#/$defs/MuteProfile"
+        },
+        "runtime_effect": {
+          "$ref": "#/$defs/RestrictionEffect"
+        },
+        "sanction_state": {
+          "$ref": "#/$defs/ActiveState"
+        },
+        "sanction_stream_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "operation_id",
+        "sanction_stream_id",
+        "decision_revision",
+        "profile",
+        "sanction_state",
+        "runtime_effect"
+      ],
+      "type": "object"
+    },
+    "SanctionDecisionResult4": {
+      "additionalProperties": false,
+      "properties": {
+        "decision_revision": {
+          "$ref": "#/$defs/DecisionRevision"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "profile": {
+          "$ref": "#/$defs/BanProfile"
+        },
+        "runtime_effect": {
+          "$ref": "#/$defs/RestrictionEffect"
+        },
+        "sanction_state": {
+          "$ref": "#/$defs/RevokedState"
+        },
+        "sanction_stream_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "operation_id",
+        "sanction_stream_id",
+        "decision_revision",
+        "profile",
+        "sanction_state",
+        "runtime_effect"
+      ],
+      "type": "object"
+    },
+    "SanctionDecisionResult5": {
+      "additionalProperties": false,
+      "properties": {
+        "decision_revision": {
+          "$ref": "#/$defs/DecisionRevision"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "profile": {
+          "$ref": "#/$defs/MuteProfile"
+        },
+        "runtime_effect": {
+          "$ref": "#/$defs/RestrictionEffect"
+        },
+        "sanction_state": {
+          "$ref": "#/$defs/RevokedState"
+        },
+        "sanction_stream_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "operation_id",
+        "sanction_stream_id",
+        "decision_revision",
+        "profile",
+        "sanction_state",
+        "runtime_effect"
+      ],
+      "type": "object"
+    },
+    "SanctionPage": {
+      "additionalProperties": false,
+      "properties": {
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sanctions": {
+          "items": {
+            "$ref": "#/$defs/Sanction"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "sanctions"
+      ],
+      "type": "object"
+    },
+    "SaveReceipt": {
+      "additionalProperties": false,
+      "properties": {
+        "save_receipt_id": {
+          "type": "string"
+        },
+        "saved_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "save_receipt_id",
+        "saved_at"
+      ],
+      "type": "object"
+    },
+    "SessionGeneration": {
+      "description": "A positive session generation, represented as a string to cover the full u64 range.",
+      "maxLength": 20,
+      "pattern": "^[1-9][0-9]*$",
+      "type": "string"
+    },
+    "Skill": {
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "progress": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "level",
+        "progress"
+      ],
+      "type": "object"
+    },
+    "StaffRenameResult": {
+      "additionalProperties": false,
+      "properties": {
+        "character_revision": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "previous_name": {
+          "type": "string"
+        },
+        "projection_epoch": {
+          "type": "string"
+        },
+        "projection_revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "previous_name",
+        "name",
+        "character_revision",
+        "projection_epoch",
+        "projection_revision"
+      ],
+      "type": "object"
+    },
+    "StashBalance": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "type": "string"
+        },
+        "type_id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "type_id",
+        "count"
+      ],
+      "type": "object"
+    },
+    "StatChanges": {
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "blessings": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "capacity_centi_ounces": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "health": {
+          "format": "int32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "magic": {
+          "$ref": "#/$defs/StatMagic"
+        },
+        "mana": {
+          "format": "int32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "progression": {
+          "$ref": "#/$defs/StatProgression"
+        },
+        "skills": {
+          "$ref": "#/$defs/StatSkills"
+        },
+        "stamina_minutes": {
+          "format": "uint16",
+          "maximum": 2520,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "StatMagic": {
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "format": "uint16",
+          "maximum": 1000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mana_spent": {
+          "pattern": "^(0|[1-9][0-9]{0,18})$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "level",
+        "mana_spent"
+      ],
+      "type": "object"
+    },
+    "StatProgression": {
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "total_experience": {
+          "pattern": "^(0|[1-9][0-9]{0,18})$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "level",
+        "total_experience"
+      ],
+      "type": "object"
+    },
+    "StatSkill": {
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "format": "uint16",
+          "maximum": 1000,
+          "minimum": 10,
+          "type": "integer"
+        },
+        "tries": {
+          "pattern": "^(0|[1-9][0-9]{0,18})$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "level",
+        "tries"
+      ],
+      "type": "object"
+    },
+    "StatSkills": {
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "axe": {
+          "$ref": "#/$defs/StatSkill"
+        },
+        "club": {
+          "$ref": "#/$defs/StatSkill"
+        },
+        "distance": {
+          "$ref": "#/$defs/StatSkill"
+        },
+        "fishing": {
+          "$ref": "#/$defs/StatSkill"
+        },
+        "fist": {
+          "$ref": "#/$defs/StatSkill"
+        },
+        "shielding": {
+          "$ref": "#/$defs/StatSkill"
+        },
+        "sword": {
+          "$ref": "#/$defs/StatSkill"
+        }
+      },
+      "type": "object"
+    },
+    "StatsSetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "$ref": "#/$defs/StatChanges"
+        },
+        "before": {
+          "$ref": "#/$defs/StatChanges"
+        }
+      },
+      "required": [
+        "before",
+        "after"
+      ],
+      "type": "object"
+    },
+    "Status": {
+      "enum": [
+        "accepted",
+        "in_progress",
+        "succeeded",
+        "failed",
+        "rejected",
+        "expired",
+        "cancelled"
+      ],
+      "type": "string"
+    },
+    "TableSize": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "type": "string"
+        },
+        "schema": {
+          "type": "string"
+        },
+        "table": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "table",
+        "bytes"
+      ],
+      "type": "object"
+    },
+    "Target": {
+      "additionalProperties": false,
+      "properties": {
+        "account_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "character_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "node_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "world_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "TeleportResult": {
+      "additionalProperties": false,
+      "properties": {
+        "from_position": {
+          "$ref": "#/$defs/Position"
+        },
+        "to_position": {
+          "$ref": "#/$defs/Position"
+        }
+      },
+      "required": [
+        "from_position",
+        "to_position"
+      ],
+      "type": "object"
+    },
+    "TopWealthFilters": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "$ref": "#/$defs/PageLimit"
+        }
+      },
+      "required": [
+        "limit"
+      ],
+      "type": "object"
+    },
+    "TopWealthId": {
+      "enum": [
+        "top_wealth"
+      ],
+      "type": "string"
+    },
+    "TopWealthParams": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "grain": {
+          "$ref": "#/$defs/Grain"
+        },
+        "params": {
+          "$ref": "#/$defs/TopWealthFilters"
+        },
+        "query_id": {
+          "$ref": "#/$defs/TopWealthId"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query_id",
+        "params",
+        "from",
+        "to",
+        "grain"
+      ],
+      "type": "object"
+    },
+    "TopWealthResult": {
+      "additionalProperties": false,
+      "properties": {
+        "completeness": {
+          "$ref": "#/$defs/Completeness"
+        },
+        "context": {
+          "$ref": "#/$defs/EconomyContext"
+        },
+        "filters": {
+          "$ref": "#/$defs/TopWealthParams"
+        },
+        "metric_revision": {
+          "type": "string"
+        },
+        "query_id": {
+          "$ref": "#/$defs/TopWealthId"
+        },
+        "rows": {
+          "$ref": "#/$defs/AnalyticsRows7"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark"
+        }
+      },
+      "required": [
+        "query_id",
+        "filters",
+        "metric_revision",
+        "watermark",
+        "completeness",
+        "context",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "UnixMillis": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "Watermark": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "WealthRow": {
+      "additionalProperties": false,
+      "properties": {
+        "analytics_actor_id": {
+          "type": "string"
+        },
+        "gold": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "rank": {
+          "$ref": "#/$defs/PageLimit"
+        }
+      },
+      "required": [
+        "rank",
+        "analytics_actor_id",
+        "gold"
+      ],
+      "type": "object"
+    },
+    "World": {
+      "additionalProperties": false,
+      "properties": {
+        "channels": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "content_revision": {
+          "type": "string"
+        },
+        "map_revision": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "policy_revision": {
+          "type": "string"
+        },
+        "ruleset_revision": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "world_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "world_id",
+        "name",
+        "state",
+        "channels",
+        "ruleset_revision",
+        "content_revision",
+        "map_revision",
+        "policy_revision"
+      ],
+      "type": "object"
+    },
+    "WorldPage": {
+      "additionalProperties": false,
+      "properties": {
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "worlds": {
+          "items": {
+            "$ref": "#/$defs/World"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "worlds"
+      ],
+      "type": "object"
+    },
+    "WorldState": {
+      "enum": [
+        "open",
+        "closed",
+        "maintenance"
+      ],
+      "type": "string"
+    },
+    "WorldStateResult": {
+      "additionalProperties": false,
+      "properties": {
+        "previous_state": {
+          "$ref": "#/$defs/WorldState"
+        },
+        "sessions_kicked": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/WorldState"
+        }
+      },
+      "required": [
+        "previous_state",
+        "state",
+        "sessions_kicked"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "admin_operation_id": {
+      "type": "string"
+    },
+    "agent_build": {
+      "type": "string"
+    },
+    "agent_id": {
+      "type": "string"
+    },
+    "audit_event_ids": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "completed_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "dry_run_preview": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Preview"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "effective_revision": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ErrorDetail"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "game_ledger_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "progress": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Progress"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "request_id": {
+      "type": "string"
+    },
+    "result": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/OperationResult"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "result_schema_revision": {
+      "const": 2,
+      "type": "integer"
+    },
+    "signature": {
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/Status"
+    }
+  },
+  "required": [
+    "request_id",
+    "admin_operation_id",
+    "status",
+    "audit_event_ids",
+    "agent_id",
+    "agent_build",
+    "signature",
+    "result_schema_revision"
+  ],
+  "title": "Response",
+  "type": "object"
+}

@@ -63,6 +63,19 @@ class WheelGemProfilesTests(unittest.TestCase):
             wheel.admit(ROOT, generated, PROFILES, MANIFEST, order, encoded)
         self.assertEqual(generated, before_retry)
 
+    def test_client_weight_override_evidence_retains_the_raw_donor(self):
+        evidence = self.packet()['client_weight_override']
+        self.assertEqual((evidence['item_id'], evidence['primary_weight'], evidence['client_weight']),
+                         (46626, 500, 10))
+
+    def test_client_weight_override_is_closed_to_greater_fragment(self):
+        self.assertEqual(wheel.client_weight(46626, 500), 10)
+        self.assertEqual(wheel.client_weight(46625, 500), 500)
+
+    def test_client_weight_override_rejects_drifted_primary(self):
+        with self.assertRaisesRegex(ValueError, 'WHEEL_GEM_CLIENT_WEIGHT_PRIMARY:46626'):
+            wheel.client_weight(46626, 10)
+
     def test_wrong_source_identity_stack_weight_and_admission_refuse_before_outputs(self):
         for mutation in ('source', 'identity', 'stack', 'weight', 'admission',
                          'market_unknown', 'market_false', 'tradeable'):
@@ -71,7 +84,8 @@ class WheelGemProfilesTests(unittest.TestCase):
                 packet = self.packet()
                 first = packet['records'][0]
                 if mutation == 'source':
-                    packet['sources'][0]['revision'] = '0' * 40
+                    primary = next(row for row in packet['sources'] if row['path'] == 'data/items/items.xml')
+                    primary['revision'] = '0' * 40
                 elif mutation == 'identity':
                     first['production_definition']['production_key'] = 'oteryn:item.tibia.i46627'
                 elif mutation == 'stack':
@@ -95,7 +109,9 @@ class WheelGemProfilesTests(unittest.TestCase):
                 shutil.copytree(ROOT / CYCLOPEDIA, root / CYCLOPEDIA)
                 generated = self.base()
                 before = copy.deepcopy(generated)
-                with self.assertRaises(ValueError):
+                error = (self.assertRaisesRegex(ValueError, '^WHEEL_GEM_SOURCE_PIN$')
+                         if mutation == 'source' else self.assertRaises(ValueError))
+                with error:
                     wheel.admit(root, generated, PROFILES, MANIFEST, order, encoded)
                 self.assertEqual(generated, before)
 

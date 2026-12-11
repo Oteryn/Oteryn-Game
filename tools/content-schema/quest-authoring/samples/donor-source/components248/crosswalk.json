@@ -6038,11 +6038,11 @@
   "corpus_manifest_sha256": "9823fd5e25796d5cfcd88a586530a60c0d7a9ca8a4f1130df25afbc2fb21b693",
   "external_wiki_read": false,
   "input_sha256": {
-    "content/quests/definitions/quests-00000-00099.json": "87ca5578a026330840da16ea9dd917b7861ab4a2a68c3acfbcb3caf1d53287f3",
-    "content/quests/definitions/quests-00100-00199.json": "9bef0df86bcec7d46d69c038588a21cf51738845a67efbb480170b121d54788d",
-    "content/quests/definitions/quests-00200-00299.json": "b675572da1a7c6423676ef4fb9618069511beb726a652ed0e4d261b1794200df",
-    "content/quests/definitions/quests-00300-00351.json": "2651cbcf9f4e77cd7c35a1e970bcb0bcb5fc55618c21e9780942e73511e22fa5",
-    "tools/content-schema/quest-authoring/samples/binding_packets/source/crosswalk.json": "3e9fcb85693eca43bbb1478643e14825656833e888e7668da9b942ca2b5ed1f7",
+    "content/quests/definitions/quests-00000-00099.json": "1cc84613837566d7f2705524ef644e5084b0ed3f8da5539f135b538b6958668f",
+    "content/quests/definitions/quests-00100-00199.json": "91d13f489453b42077c51bc120c4dd95e7c652d9a1955027a3c21b658ec0d0e4",
+    "content/quests/definitions/quests-00200-00299.json": "3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+    "content/quests/definitions/quests-00300-00351.json": "d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7",
+    "tools/content-schema/quest-authoring/samples/binding_packets/source/crosswalk.json": "381a34afe6e0924898e49aef6eabe27b7f84967749e98a173c85b08eedfc3654",
     "tools/content-schema/quest-authoring/samples/source_migration/bundle.json": "5f9c5a6aa180e67f638adc7d234b84dcc2514ffb912495ee12fb0bf7cd81ed1e"
   },
   "quests": [
@@ -6055,16 +6055,6 @@
       "display_name": "25 Years of Tibia Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 3,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 7,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -6079,16 +6069,6 @@
       "display_name": "A Father's Burden Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 3,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -6111,16 +6091,6 @@
       "display_name": "A Piece of Cake",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 3,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 25,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -6177,16 +6147,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 2,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 5,
-          "field": "unresolved_items"
-        },
-        {
           "code": "requirement_unknown",
           "field": "premium"
         },
@@ -6216,16 +6176,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 8,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 18,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -6240,11 +6190,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -6254,21 +6199,10 @@
     {
       "accepted_component_ids": [],
       "candidate_component_ids": [],
-      "definition_readiness": "waiting_data",
+      "definition_readiness": "definition_ready",
       "display_name": "Alawar's Vault Quest",
       "native_admission": "NOT_ASSESSED",
-      "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 2,
-          "field": "unresolved_items"
-        }
-      ],
+      "original_missing_data": [],
       "quest_completeness": "NOT_ASSESSED",
       "quest_key": "oteryn:quest.alawar_s_vault_quest"
     },
@@ -6289,16 +6223,6 @@
       "display_name": "An Uneasy Alliance Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 2,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 3,
-          "field": "unresolved_items"
-        },
         {
           "code": "requirement_unknown",
           "field": "min_level"
@@ -6336,16 +6260,6 @@
       "display_name": "Assassin Outfits Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -7597,16 +7511,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 2,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 8,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -7630,11 +7534,6 @@
       "display_name": "Battle Mage Outfits Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "requirement_unknown",
           "field": "min_level"
@@ -7683,16 +7582,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
-        {
           "code": "claim_native_lowering_missing",
           "source_key": "canary:reward-claim/kv/behemothquest1"
         }
@@ -7737,16 +7626,6 @@
       "display_name": "Between the Lines Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 13,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -7872,16 +7751,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 3,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 24,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -7906,11 +7775,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -7925,16 +7789,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 3,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -7948,16 +7802,6 @@
       "display_name": "Children of the Revolution Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 6,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 27,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -8002,11 +7846,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -8032,16 +7871,6 @@
       "display_name": "The Cradle of Monsters Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 4,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 11,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -8076,11 +7905,6 @@
       "display_name": "Crystal Warlord Outfits Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -8183,16 +8007,6 @@
           "code": "source_kind_log_flag_conflict"
         },
         {
-          "code": "reported_source_gap",
-          "count": 5,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 19,
-          "field": "unresolved_items"
-        },
-        {
           "code": "claim_native_lowering_missing",
           "source_key": "canary:reward-claim/quest/u10_50/dark_trails/reward05_gloth_and_belongings"
         },
@@ -8215,16 +8029,6 @@
       "display_name": "Dawnport Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 7,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 19,
-          "field": "unresolved_items"
-        },
         {
           "code": "claim_native_lowering_missing",
           "source_key": "canary:reward-claim/quest/key/id0010"
@@ -8278,10 +8082,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "claim_item_semantics_missing",
-          "source_key": "canary:reward-claim/kv/deeperfibula4"
-        },
-        {
           "code": "claim_native_lowering_missing",
           "source_key": "canary:reward-claim/quest/key/id3980"
         }
@@ -8297,16 +8097,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 2,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 3,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -8316,21 +8106,10 @@
     {
       "accepted_component_ids": [],
       "candidate_component_ids": [],
-      "definition_readiness": "waiting_data",
+      "definition_readiness": "definition_ready",
       "display_name": "Demon Helmet Quest",
       "native_admission": "NOT_ASSESSED",
-      "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 3,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 12,
-          "field": "unresolved_items"
-        }
-      ],
+      "original_missing_data": [],
       "quest_completeness": "NOT_ASSESSED",
       "quest_key": "oteryn:quest.demon_helmet_quest"
     },
@@ -8348,16 +8127,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 6,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 25,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -8371,11 +8140,6 @@
       "display_name": "Demon Outfits Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -8401,21 +8165,7 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 4,
-          "field": "unresolved_items"
-        },
-        {
           "code": "claim_native_lowering_missing",
-          "source_key": "canary:reward-claim/kv/desert2"
-        },
-        {
-          "code": "claim_item_semantics_missing",
           "source_key": "canary:reward-claim/kv/desert2"
         },
         {
@@ -8432,16 +8182,6 @@
       "display_name": "Devil Helmet Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 2,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 4,
-          "field": "unresolved_items"
-        },
         {
           "code": "claim_native_lowering_missing",
           "source_key": "canary:reward-claim/quest/key/id3610"
@@ -8482,21 +8222,7 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 4,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 8,
-          "field": "unresolved_items"
-        },
-        {
           "code": "claim_native_lowering_missing",
-          "source_key": "canary:reward-claim/kv/draconia1"
-        },
-        {
-          "code": "claim_item_semantics_missing",
           "source_key": "canary:reward-claim/kv/draconia1"
         },
         {
@@ -8557,11 +8283,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -8617,10 +8338,6 @@
           "source_key": "canary:reward-claim/quest/u7_9/dreamers_challenge/chests_wine"
         },
         {
-          "code": "claim_item_semantics_missing",
-          "source_key": "canary:reward-claim/quest/u7_9/dreamers_challenge/chests_wine"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -8645,11 +8362,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -8659,15 +8371,10 @@
     {
       "accepted_component_ids": [],
       "candidate_component_ids": [],
-      "definition_readiness": "waiting_data",
+      "definition_readiness": "definition_ready",
       "display_name": "Edron Goblin Quest",
       "native_admission": "NOT_ASSESSED",
-      "original_missing_data": [
-        {
-          "code": "claim_item_semantics_missing",
-          "source_key": "canary:reward-claim/kv/edrongoblin1"
-        }
-      ],
+      "original_missing_data": [],
       "quest_completeness": "NOT_ASSESSED",
       "quest_key": "oteryn:quest.edron_goblin_quest"
     },
@@ -8678,16 +8385,6 @@
       "display_name": "Elemental Spheres Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 11,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 54,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -8702,11 +8399,6 @@
       "display_name": "Elementalist Outfits Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -8831,16 +8523,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 10,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 46,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -8902,11 +8584,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -8920,11 +8597,6 @@
       "display_name": "Fiend Slayer Outfits Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -8942,10 +8614,6 @@
         {
           "code": "claim_native_lowering_missing",
           "source_key": "canary:reward-claim/kv/fireaxe1"
-        },
-        {
-          "code": "claim_item_semantics_missing",
-          "source_key": "canary:reward-claim/kv/fireaxe1"
         }
       ],
       "quest_completeness": "NOT_ASSESSED",
@@ -8958,11 +8626,6 @@
       "display_name": "Fire-Fighter Outfits Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -9053,16 +8716,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 3,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -9114,11 +8767,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -9148,10 +8796,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "claim_item_semantics_missing",
-          "source_key": "canary:reward-claim/kv/ghoulroom1"
-        },
-        {
           "code": "claim_native_lowering_missing",
           "source_key": "canary:reward-claim/quest/key/id3600"
         }
@@ -9167,16 +8811,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 4,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -9190,11 +8824,6 @@
       "display_name": "Glooth Engineer Outfits Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -9235,10 +8864,6 @@
         {
           "code": "claim_native_lowering_missing",
           "source_key": "canary:reward-claim/kv/goblintemple2"
-        },
-        {
-          "code": "claim_item_semantics_missing",
-          "source_key": "canary:reward-claim/kv/goblintemple2"
         }
       ],
       "quest_completeness": "NOT_ASSESSED",
@@ -9251,11 +8876,6 @@
       "display_name": "Golden Outfits Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -9334,16 +8954,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 3,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -9384,11 +8994,6 @@
       "display_name": "Hand of the Inquisition Outfits Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -9512,21 +9117,10 @@
     {
       "accepted_component_ids": [],
       "candidate_component_ids": [],
-      "definition_readiness": "waiting_data",
+      "definition_readiness": "definition_ready",
       "display_name": "Hidden Threats Quest",
       "native_admission": "NOT_ASSESSED",
-      "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 4,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 19,
-          "field": "unresolved_items"
-        }
-      ],
+      "original_missing_data": [],
       "quest_completeness": "NOT_ASSESSED",
       "quest_key": "oteryn:quest.hidden_threats_quest"
     },
@@ -9537,11 +9131,6 @@
       "display_name": "Horse Station World Change",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -9557,16 +9146,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 2,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 4,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -9576,21 +9155,10 @@
     {
       "accepted_component_ids": [],
       "candidate_component_ids": [],
-      "definition_readiness": "waiting_data",
+      "definition_readiness": "definition_ready",
       "display_name": "Hunter Outfits Quest",
       "native_admission": "NOT_ASSESSED",
-      "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 2,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 7,
-          "field": "unresolved_items"
-        }
-      ],
+      "original_missing_data": [],
       "quest_completeness": "NOT_ASSESSED",
       "quest_key": "oteryn:quest.hunter_outfits_quest"
     },
@@ -9621,11 +9189,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -9639,11 +9202,6 @@
       "display_name": "Illuminator Outfit Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -9777,16 +9335,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 3,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 8,
-          "field": "unresolved_items"
-        },
-        {
           "code": "requirement_unknown",
           "field": "min_level"
         },
@@ -9837,21 +9385,10 @@
     {
       "accepted_component_ids": [],
       "candidate_component_ids": [],
-      "definition_readiness": "waiting_data",
+      "definition_readiness": "definition_ready",
       "display_name": "Koshei the Deathless Quest",
       "native_admission": "NOT_ASSESSED",
-      "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 3,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 11,
-          "field": "unresolved_items"
-        }
-      ],
+      "original_missing_data": [],
       "quest_completeness": "NOT_ASSESSED",
       "quest_key": "oteryn:quest.koshei_the_deathless_quest"
     },
@@ -9862,16 +9399,6 @@
       "display_name": "Krailos Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 2,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -9888,20 +9415,11 @@
       "original_missing_data": [
         {
           "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
           "count": 6,
           "field": "unresolved_items"
         },
         {
           "code": "claim_native_lowering_missing",
-          "source_key": "canary:reward-claim/kv/lifering"
-        },
-        {
-          "code": "claim_item_semantics_missing",
           "source_key": "canary:reward-claim/kv/lifering"
         },
         {
@@ -9934,16 +9452,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 4,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 13,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -9957,16 +9465,6 @@
       "display_name": "Liquid Black Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 2,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 6,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -10021,15 +9519,10 @@
     {
       "accepted_component_ids": [],
       "candidate_component_ids": [],
-      "definition_readiness": "waiting_data",
+      "definition_readiness": "definition_ready",
       "display_name": "Mad Mage Room Quest",
       "native_admission": "NOT_ASSESSED",
-      "original_missing_data": [
-        {
-          "code": "claim_item_semantics_missing",
-          "source_key": "canary:reward-claim/kv/madmageroom3"
-        }
-      ],
+      "original_missing_data": [],
       "quest_completeness": "NOT_ASSESSED",
       "quest_key": "oteryn:quest.mad_mage_room_quest"
     },
@@ -10063,11 +9556,6 @@
       "display_name": "Marlin Trophy Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -10162,16 +9650,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 3,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 9,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -10186,11 +9664,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -10204,16 +9677,6 @@
       "display_name": "Nightmare Outfits Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 12,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -10277,11 +9740,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -10295,11 +9753,6 @@
       "display_name": "Obsidian Knife Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -10333,16 +9786,6 @@
       "display_name": "Oramond Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 6,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 16,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -10384,11 +9827,6 @@
       "original_missing_data": [
         {
           "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
           "count": 3,
           "field": "unresolved_items"
         },
@@ -10406,11 +9844,6 @@
       "display_name": "Oriental Trader Mini World Change",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -10430,23 +9863,7 @@
           "source_key": "canary:reward-claim/kv/ornamentedshield"
         },
         {
-          "code": "claim_item_semantics_missing",
-          "source_key": "canary:reward-claim/kv/ornamentedshield"
-        },
-        {
-          "code": "claim_source_data_missing",
-          "source_key": "canary:reward-claim/kv/ornamentedshield"
-        },
-        {
           "code": "claim_native_lowering_missing",
-          "source_key": "canary:reward-claim/quest/pre_u6_0/ornamented_shield/rewards/ornamented_shield"
-        },
-        {
-          "code": "claim_item_semantics_missing",
-          "source_key": "canary:reward-claim/quest/pre_u6_0/ornamented_shield/rewards/ornamented_shield"
-        },
-        {
-          "code": "claim_source_data_missing",
           "source_key": "canary:reward-claim/quest/pre_u6_0/ornamented_shield/rewards/ornamented_shield"
         }
       ],
@@ -10538,11 +9955,6 @@
       "display_name": "Pick Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -10636,15 +10048,10 @@
     {
       "accepted_component_ids": [],
       "candidate_component_ids": [],
-      "definition_readiness": "waiting_data",
+      "definition_readiness": "definition_ready",
       "display_name": "Power Ring Quest",
       "native_admission": "NOT_ASSESSED",
-      "original_missing_data": [
-        {
-          "code": "claim_item_semantics_missing",
-          "source_key": "canary:reward-claim/kv/powerring2"
-        }
-      ],
+      "original_missing_data": [],
       "quest_completeness": "NOT_ASSESSED",
       "quest_key": "oteryn:quest.power_ring_quest"
     },
@@ -10657,10 +10064,6 @@
       "original_missing_data": [
         {
           "code": "claim_native_lowering_missing",
-          "source_key": "canary:reward-claim/kv/present_box"
-        },
-        {
-          "code": "claim_item_semantics_missing",
           "source_key": "canary:reward-claim/kv/present_box"
         }
       ],
@@ -10712,11 +10115,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -10730,11 +10128,6 @@
       "display_name": "Rascoohan Outfits Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "requirement_unknown",
           "field": "min_level"
@@ -10753,11 +10146,6 @@
       "display_name": "Revenant Outfits Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -10868,16 +10256,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 3,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 10,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -10891,11 +10269,6 @@
       "display_name": "Royal Costume Outfits Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -10959,16 +10332,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -10982,16 +10345,6 @@
       "display_name": "Secret Service Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 5,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 15,
-          "field": "unresolved_items"
-        },
         {
           "code": "claim_native_lowering_missing",
           "source_key": "canary:reward-claim/quest/u8_1/secret_service/lottery_ticket"
@@ -11010,11 +10363,6 @@
       "display_name": "Serpentine Tower Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 3,
-          "field": "interactions_with_gaps"
-        },
         {
           "code": "reported_source_gap",
           "count": 13,
@@ -11084,15 +10432,10 @@
     {
       "accepted_component_ids": [],
       "candidate_component_ids": [],
-      "definition_readiness": "waiting_data",
+      "definition_readiness": "definition_ready",
       "display_name": "Silver Amulet Quest",
       "native_admission": "NOT_ASSESSED",
-      "original_missing_data": [
-        {
-          "code": "claim_item_semantics_missing",
-          "source_key": "canary:reward-claim/kv/silveramulet"
-        }
-      ],
+      "original_missing_data": [],
       "quest_completeness": "NOT_ASSESSED",
       "quest_key": "oteryn:quest.silver_amulet_quest"
     },
@@ -11118,11 +10461,6 @@
       "display_name": "Sinatuki Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -11163,11 +10501,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -11182,11 +10515,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -11200,11 +10528,6 @@
       "display_name": "Soil Guardian Outfits Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -11283,10 +10606,6 @@
           "field": "premium"
         },
         {
-          "code": "requirement_unknown",
-          "field": "min_level"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -11325,11 +10644,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -11344,16 +10658,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 2,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -11363,15 +10667,10 @@
     {
       "accepted_component_ids": [],
       "candidate_component_ids": [],
-      "definition_readiness": "waiting_data",
+      "definition_readiness": "definition_ready",
       "display_name": "Stealth Ring Quest",
       "native_admission": "NOT_ASSESSED",
-      "original_missing_data": [
-        {
-          "code": "claim_item_semantics_missing",
-          "source_key": "canary:reward-claim/kv/stealhring1"
-        }
-      ],
+      "original_missing_data": [],
       "quest_completeness": "NOT_ASSESSED",
       "quest_key": "oteryn:quest.stealth_ring_quest"
     },
@@ -11473,20 +10772,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 12,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 36,
-          "field": "unresolved_items"
-        },
-        {
-          "code": "claim_item_semantics_missing",
-          "source_key": "crystalserver:reward-claim/quest/u15_24/targuna/silver_amulet_chest"
-        },
-        {
           "code": "requirement_unknown",
           "field": "min_level"
         },
@@ -11504,16 +10789,6 @@
       "display_name": "Thais Lighthouse Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 3,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 13,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -11572,16 +10847,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 2,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 9,
-          "field": "unresolved_items"
-        },
-        {
           "code": "claim_native_lowering_missing",
           "source_key": "canary:reward-claim/quest/u7_24/the_annihilator/reward"
         }
@@ -11596,16 +10861,6 @@
       "display_name": "The Ape City Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 3,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 14,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -11658,16 +10913,6 @@
       "display_name": "The Djinn War - Efreet Faction",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -11832,16 +11077,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 2,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 15,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -11855,16 +11090,6 @@
       "display_name": "The Ice Islands Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 8,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 23,
-          "field": "unresolved_items"
-        },
         {
           "code": "claim_native_lowering_missing",
           "source_key": "canary:reward-claim/quest/u8_0/the_ice_islands/formorgar_glacier_chest"
@@ -11920,16 +11145,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 4,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 11,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -11967,11 +11182,6 @@
       "display_name": "The Mummy's Curse World Change",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -12057,16 +11267,6 @@
       "display_name": "The Outlaw Camp Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 5,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 16,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -12174,11 +11374,11 @@
           "field": "unresolved_items"
         },
         {
-          "code": "claim_item_semantics_missing",
-          "source_key": "canary:reward-claim/quest/u7_2/the_queen_of_the_banshees/reward/stone_skin_amulet"
+          "code": "quest_native_lowering_missing"
         },
         {
-          "code": "quest_native_lowering_missing"
+          "code": "claim_native_lowering_missing",
+          "source_key": "canary:reward-claim/quest/u7_2/the_queen_of_the_banshees/reward/stone_skin_amulet"
         }
       ],
       "quest_completeness": "NOT_ASSESSED",
@@ -12379,16 +11579,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 4,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 6,
-          "field": "unresolved_items"
-        },
-        {
           "code": "claim_native_lowering_missing",
           "source_key": "canary:reward-claim/quest/u8_2/the_thieves_guild_quest/reward_book"
         },
@@ -12407,16 +11597,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -12433,16 +11613,6 @@
       "display_name": "The Ultimate Challenges",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 2,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 22,
-          "field": "unresolved_items"
-        },
         {
           "code": "requirement_unknown",
           "field": "premium"
@@ -12603,15 +11773,10 @@
     {
       "accepted_component_ids": [],
       "candidate_component_ids": [],
-      "definition_readiness": "waiting_data",
+      "definition_readiness": "definition_ready",
       "display_name": "Time Ring Quest",
       "native_admission": "NOT_ASSESSED",
-      "original_missing_data": [
-        {
-          "code": "claim_item_semantics_missing",
-          "source_key": "canary:reward-claim/kv/timering3"
-        }
-      ],
+      "original_missing_data": [],
       "quest_completeness": "NOT_ASSESSED",
       "quest_key": "oteryn:quest.time_ring_quest"
     },
@@ -12623,16 +11788,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 3,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 5,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -12642,21 +11797,10 @@
     {
       "accepted_component_ids": [],
       "candidate_component_ids": [],
-      "definition_readiness": "waiting_data",
+      "definition_readiness": "definition_ready",
       "display_name": "To Blind the Enemy Quest",
       "native_admission": "NOT_ASSESSED",
-      "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        }
-      ],
+      "original_missing_data": [],
       "quest_completeness": "NOT_ASSESSED",
       "quest_key": "oteryn:quest.to_blind_the_enemy_quest"
     },
@@ -12701,16 +11845,6 @@
       "display_name": "Tower Defence Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -12768,21 +11902,7 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 2,
-          "field": "unresolved_items"
-        },
-        {
           "code": "claim_native_lowering_missing",
-          "source_key": "canary:reward-claim/kv/triangletower"
-        },
-        {
-          "code": "claim_item_semantics_missing",
           "source_key": "canary:reward-claim/kv/triangletower"
         }
       ],
@@ -12792,15 +11912,10 @@
     {
       "accepted_component_ids": [],
       "candidate_component_ids": [],
-      "definition_readiness": "waiting_data",
+      "definition_readiness": "definition_ready",
       "display_name": "Troll Cave Quest",
       "native_admission": "NOT_ASSESSED",
-      "original_missing_data": [
-        {
-          "code": "claim_item_semantics_missing",
-          "source_key": "canary:reward-claim/kv/trollcave1"
-        }
-      ],
+      "original_missing_data": [],
       "quest_completeness": "NOT_ASSESSED",
       "quest_key": "oteryn:quest.troll_cave_quest"
     },
@@ -12811,16 +11926,6 @@
       "display_name": "Troll Sabotage Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 6,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }
@@ -12874,16 +11979,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 2,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 6,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -12923,11 +12018,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -12941,16 +12031,6 @@
       "display_name": "Waterfall Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 6,
-          "field": "unresolved_items"
-        },
         {
           "code": "claim_native_lowering_missing",
           "source_key": "canary:reward-claim/quest/u8_1/waterfall_quest"
@@ -12967,11 +12047,6 @@
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
         {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
-        {
           "code": "quest_native_lowering_missing"
         }
       ],
@@ -12981,15 +12056,10 @@
     {
       "accepted_component_ids": [],
       "candidate_component_ids": [],
-      "definition_readiness": "waiting_data",
+      "definition_readiness": "definition_ready",
       "display_name": "Wedding Ring Quest",
       "native_admission": "NOT_ASSESSED",
-      "original_missing_data": [
-        {
-          "code": "claim_item_semantics_missing",
-          "source_key": "canary:reward-claim/kv/weddingring1"
-        }
-      ],
+      "original_missing_data": [],
       "quest_completeness": "NOT_ASSESSED",
       "quest_key": "oteryn:quest.wedding_ring_quest"
     },
@@ -13000,16 +12070,6 @@
       "display_name": "What a Foolish Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 3,
-          "field": "interactions_with_gaps"
-        },
-        {
-          "code": "reported_source_gap",
-          "count": 7,
-          "field": "unresolved_items"
-        },
         {
           "code": "claim_native_lowering_missing",
           "source_key": "canary:reward-claim/quest/u8_1/what_afoolish_quest/bag_book_knife"
@@ -13120,11 +12180,6 @@
       "display_name": "Yalaharian Outfits Quest",
       "native_admission": "NOT_ASSESSED",
       "original_missing_data": [
-        {
-          "code": "reported_source_gap",
-          "count": 1,
-          "field": "unresolved_items"
-        },
         {
           "code": "quest_native_lowering_missing"
         }

@@ -10,12 +10,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let fence = super::death_protection::query_fence(admitted)?;
         let death = self
             .root
-            .read_latest_character_death(self.character, self.holder, fence)
+            .read_latest_character_death(self.character, self.holder, fence, false)
             .await
             .ok()?;
-        DeathOccurrenceReply(death.map(|(death, _, final_blow)| DeathOccurrence {
-            occurrence: *death.occurrence.as_bytes(),
-            final_blow,
+        DeathOccurrenceReply(death.map(|death| DeathOccurrence {
+            occurrence: *death.receipt.occurrence.as_bytes(),
+            final_blow: death.final_blow,
         }))
         .encode()
     }

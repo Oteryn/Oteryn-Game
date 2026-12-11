@@ -86,7 +86,7 @@ pub(super) async fn qualify(
             .freeze_corpse_loot_mint(owner.character, &h.node, request(ordinal))
             .await
             .map_err(debug)?;
-        let permit = owner.spell_lane_permit().await.ok_or("item lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
         let outcome = h
             .root
             .commit_corpse_loot_mint(&permit, owner.character, &h.node, &mut candidate)

@@ -1,4 +1,6 @@
 use super::*;
+use crate::GameplayEntryError;
+use oteryn_platform_client::native_login::PublicClass;
 use std::path::Path;
 use std::time::Duration;
 
@@ -10,6 +12,11 @@ fn refuses_further_sign_in_and_displays_manual_download_without_update_trust() {
         manual_download_url: url.to_owned(),
         updater_started: false,
     }));
+    #[cfg(target_os = "linux")]
+    assert_eq!(
+        form.message(),
+        format!("Update the Oteryn Linux package at {url}, then sign in again.")
+    );
     assert!(form.message().contains(url));
     assert!(!form.can_submit());
     assert!(form.submit().is_err());
@@ -87,10 +94,11 @@ fn legacy_update_refusal_keeps_its_update_instruction() {
         PublicClass::ClientUpdateRequired,
     )));
     form.feedback("generic offline message".into());
-    assert_eq!(
-        form.message(),
-        "Install the current Oteryn client, then sign in again."
-    );
+    #[cfg(target_os = "linux")]
+    let expected = "Update the Oteryn Linux package, then sign in again.";
+    #[cfg(not(target_os = "linux"))]
+    let expected = "Install the current Oteryn client, then sign in again.";
+    assert_eq!(form.message(), expected);
     assert!(!form.can_submit());
 }
 

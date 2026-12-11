@@ -7,28 +7,122 @@ use oteryn_client_runtime::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Browser {
     pub page: Option<b::Page>,
+    pub recent: bool,
     pub category: String,
     pub search: String,
     pub sort: u8,
     pub selected: usize,
     pub cursors: Vec<String>,
+    pending: Option<PendingBrowse>,
+    page_query: Option<(bool, b::Query)>,
     pub gender: usize,
     pub direction: u8,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PendingBrowse {
+    recent: bool,
+    query: b::Query,
+    cursors: Vec<String>,
+}
+
+impl Browser {
+    /// The filter that issued the displayed page's opaque cursors.
+    pub fn page_filter(&self) -> (bool, &str, &str, u8) {
+        if let Some((recent, query)) = &self.page_query {
+            (*recent, &query.category, &query.search, query.sort)
+        } else {
+            (self.recent, &self.category, &self.search, self.sort)
+        }
+    }
+}
+
+impl StorePanel {
+    pub fn abandon_browse(&mut self) {
+        self.browser.pending = None;
+        self.home_banners_pending = false;
+        self.pending = false;
+    }
+}
+
 impl Default for Browser {
     fn default() -> Self {
         Self {
             page: None,
+            recent: false,
             category: "featured".into(),
             search: String::new(),
             sort: 0,
             selected: 0,
             cursors: vec![String::new()],
+            pending: None,
+            page_query: None,
             gender: 0,
             direction: 2,
         }
     }
 }
+pub(super) const BLESSINGS_CATEGORY: &str = "consumables.blessings";
+
+pub fn open_blessings(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
+    if !panel.selected
+        || panel.pending
+        || panel.confirmed_purchase.is_some()
+        || panel.gift.confirmed.is_some()
+        || panel.gift.pending.is_some()
+    {
+        return None;
+    }
+    panel.category = BLESSINGS_CATEGORY.into();
+    panel.catalogue = None;
+    let command = if panel.browser.page.is_none() || panel.browser.page_filter().0 {
+        browse_products(panel, BLESSINGS_CATEGORY, "", 0)?
+    } else {
+        super::protocol::catalogue(panel)?
+    };
+    panel.page = super::StorePage::Catalogue;
+    panel.open = true;
+    panel.product_navigation = panel.product_navigation.wrapping_add(1);
+
+    let browser = &mut panel.browser;
+    browser.category = BLESSINGS_CATEGORY.into();
+    browser.search.clear();
+    browser.recent = false;
+    browser.sort = 0;
+    browser.selected = 0;
+    browser.cursors = vec![String::new()];
+    browser.page_query = None;
+    if let Some(page) = &mut browser.page {
+        page.products.clear();
+        page.next.clear();
+    }
+    Some(command)
+}
+
+pub(super) fn apply_blessings(panel: &mut StorePanel, catalogue: store::StoreCataloguePage) {
+    let Some(page) = &mut panel.browser.page else {
+        panel.selected_offer = 0;
+        panel.catalogue = Some(catalogue);
+        return;
+    };
+    page.products = catalogue
+        .offers
+        .into_iter()
+        .map(|offer| b::Product {
+            category: BLESSINGS_CATEGORY.into(),
+            revision: catalogue.catalog_revision.clone(),
+            offer,
+            artwork: b::Artwork::default(),
+        })
+        .collect();
+    // The catalogue cursor cannot be used by the Store browser.
+    page.next.clear();
+    page.total = catalogue.total_coins;
+    page.transferable = catalogue.transferable_coins;
+    page.transferable_known = true;
+    select_product(panel, 0);
+}
+
 pub fn browse(
     panel: &mut StorePanel,
     category: &str,
@@ -36,33 +130,86 @@ pub fn browse(
     sort: u8,
     step: i8,
 ) -> Option<ServerMechanicCommand> {
+    browse_page(panel, category, search, sort, step, false)
+}
+
+/// Explicit Products navigation retains the existing view-switch behavior.
+pub fn browse_products(
+    panel: &mut StorePanel,
+    category: &str,
+    search: &str,
+    sort: u8,
+) -> Option<ServerMechanicCommand> {
+    browse(panel, category, search, sort, 0)
+}
+
+/// Open the first Products page for a shortcut's filter.
+pub fn browse_shortcut(
+    panel: &mut StorePanel,
+    category: &str,
+    search: &str,
+) -> Option<ServerMechanicCommand> {
+    browse(panel, category, search, 0, 0)
+}
+
+fn switch_view(panel: &mut StorePanel, recent: bool) {
+    let browser = &mut panel.browser;
+    if browser.page_filter().0 != recent {
+        browser.page = None;
+        browser.page_query = None;
+        browser.selected = 0;
+        browser.cursors = vec![String::new()];
+        panel.catalogue = None;
+    }
+}
+
+pub fn browse_recent(
+    panel: &mut StorePanel,
+    search: &str,
+    sort: u8,
+    step: i8,
+) -> Option<ServerMechanicCommand> {
+    if !panel.home_supported || panel.confirmed_purchase.is_some() {
+        return None;
+    }
+    browse_page(panel, "featured", search, sort, step, true)
+}
+
+fn browse_page(
+    panel: &mut StorePanel,
+    category: &str,
+    search: &str,
+    sort: u8,
+    step: i8,
+    recent: bool,
+) -> Option<ServerMechanicCommand> {
     if !panel.selected || panel.pending {
         return None;
     }
-    let browser = &mut panel.browser;
-    let changed = browser.category != category || browser.search != search || browser.sort != sort;
-    if changed || step == 0 {
-        browser.cursors = vec![String::new()];
-    } else if step > 0 {
-        if browser.cursors.len() >= 32 {
-            return None;
-        }
-        let next = &browser.page.as_ref()?.next;
-        if next.is_empty() {
-            return None;
-        }
-        browser.cursors.push(next.clone());
+    let browser = &panel.browser;
+    let reset = step == 0 || browser.page_filter() != (recent, category, search, sort);
+    let mut cursors = if reset {
+        vec![String::new()]
     } else {
-        if browser.cursors.len() < 2 {
+        browser.cursors.clone()
+    };
+    if !reset && step > 0 {
+        let next = &browser.page.as_ref()?.next;
+        if cursors.len() >= 32 || next.is_empty() {
             return None;
         }
-        browser.cursors.pop();
+        cursors.push(next.clone());
+    } else if !reset {
+        if cursors.len() < 2 {
+            return None;
+        }
+        cursors.pop();
     }
     let query = b::Query {
         category: category.into(),
         search: search.into(),
         sort,
-        cursor: browser.cursors.last()?.clone(),
+        cursor: cursors.last()?.clone(),
     };
     let payload = match query.encode() {
         Ok(payload) => payload,
@@ -71,17 +218,36 @@ pub fn browse(
             return None;
         }
     };
-    browser.category = category.into();
-    browser.search = search.into();
-    browser.sort = sort;
-    super::protocol::request(
+    let command = super::protocol::request(
         panel,
         ServerMechanicCommand {
-            capability: 154,
-            command_type: b::COMMAND_TYPE,
+            capability: if recent {
+                b::CAPABILITY_HOME_V1
+            } else {
+                store::CAPABILITY_STORE_V1
+            },
+            command_type: if recent {
+                b::COMMAND_TYPE_RECENT
+            } else {
+                b::COMMAND_TYPE
+            },
             payload,
         },
-    )
+    )?;
+    if reset {
+        switch_view(panel, recent);
+        let browser = &mut panel.browser;
+        browser.recent = recent;
+        browser.category.clone_from(&query.category);
+        browser.search.clone_from(&query.search);
+        browser.sort = sort;
+    }
+    panel.browser.pending = Some(PendingBrowse {
+        recent,
+        query,
+        cursors,
+    });
+    Some(command)
 }
 pub fn select_product(panel: &mut StorePanel, index: usize) -> bool {
     if panel.pending || panel.confirmed_purchase.is_some() {
@@ -93,6 +259,7 @@ pub fn select_product(panel: &mut StorePanel, index: usize) -> bool {
     let Some(product) = page.products.get(index) else {
         return false;
     };
+    panel.name_input = None;
     panel.browser.selected = index;
     panel.selected_offer = 0;
     panel.purchase_confirmed = false;
@@ -111,6 +278,29 @@ pub fn select_product(panel: &mut StorePanel, index: usize) -> bool {
 }
 pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     panel.pending = false;
+    let pending = panel.browser.pending.take();
+    use oteryn_client_runtime::cui3::refusal_detail::RefusalDetail;
+    if let Some(reason) = super::protocol::store_refusal(result) {
+        panel.feedback = Some(
+            match reason {
+                RefusalDetail::InvalidCursor => {
+                    panel.browser.cursors = vec![String::new()];
+                    if let Some(page) = &mut panel.browser.page {
+                        page.next.clear();
+                    }
+                    "The Store page changed. Reopen the first page."
+                }
+                RefusalDetail::CatalogueUnavailable => {
+                    "The Store catalogue is currently unavailable"
+                }
+                RefusalDetail::AuthorityChanged => "You no longer have control for Store browsing",
+                RefusalDetail::InvalidRequest => "The Store browse request was invalid",
+                _ => "Store browsing is currently unavailable",
+            }
+            .into(),
+        );
+        return;
+    }
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
@@ -122,6 +312,16 @@ pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
         Ok(page) => {
             if panel.confirmed_purchase.is_none() {
                 panel.catalogue = None;
+            }
+            if let Some(PendingBrowse {
+                recent,
+                query,
+                cursors,
+            }) = pending
+            {
+                let browser = &mut panel.browser;
+                browser.cursors = cursors;
+                browser.page_query = Some((recent, query));
             }
             panel.browser.page = Some(page);
             panel.browser.selected = 0;

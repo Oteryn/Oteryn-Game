@@ -23,6 +23,7 @@ fn nbeof_logout_storage_and_unknown_commit_fail_without_retry()
             let budget = super::AdmissionRetryBudget {
                 deadline: tokio::time::Instant::now() + super::COMMAND_HOLDER_WINDOW,
                 backoff: super::RECONCILE_BACKOFF,
+                retry_holder: true,
                 stale_rounds: super::FRESH_ADMISSION_ROUNDS,
                 root: None,
                 _foreground: None,
@@ -63,6 +64,7 @@ fn nbeof_holder_reads_share_one_absolute_retry_deadline() -> Result<(), Box<dyn 
         let budget = super::AdmissionRetryBudget {
             deadline: started + super::COMMAND_HOLDER_WINDOW,
             backoff: super::RECONCILE_BACKOFF,
+            retry_holder: true,
             stale_rounds: super::FRESH_ADMISSION_ROUNDS,
             root: None,
             _foreground: None,
@@ -73,7 +75,7 @@ fn nbeof_holder_reads_share_one_absolute_retry_deadline() -> Result<(), Box<dyn 
             .retry_durability("first_read", || {
                 attempts += 1;
                 std::future::ready(if attempts < 3 {
-                    Err(DurabilityError::RootUnavailable)
+                    Err(DurabilityError::RootNotReady)
                 } else {
                     Ok(7)
                 })
@@ -86,10 +88,10 @@ fn nbeof_holder_reads_share_one_absolute_retry_deadline() -> Result<(), Box<dyn 
         let second = budget
             .retry_durability("later_read", || {
                 attempts += 1;
-                std::future::ready(Err::<(), _>(DurabilityError::RootUnavailable))
+                std::future::ready(Err::<(), _>(DurabilityError::RootNotReady))
             })
             .await;
-        assert!(matches!(second, Err(DurabilityError::RootUnavailable)));
+        assert!(matches!(second, Err(DurabilityError::RootNotReady)));
         assert_eq!(attempts, 2, "later reads keep the original deadline");
         assert_eq!(started.elapsed(), Duration::from_millis(950));
     });

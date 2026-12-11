@@ -200,7 +200,7 @@ fn admission_refusal_writes_no_acceptance() -> Result<(), Box<dyn Error>> {
         for refusal in [
             AdmissionRefusal::Rejected,
             AdmissionRefusal::Unavailable,
-            AdmissionRefusal::PremiumRequired,
+            AdmissionRefusal::PremiumRequired(PremiumTriggerKind::PremiumOnlyChannel),
         ] {
             let authority = Authority::new(Err(refusal));
             let (end, frames) = drive(&authority, &[bootstrap(1, 1, b"grant")]).await?;
@@ -586,31 +586,173 @@ fn authenticated_queue_refusal_crosses_the_real_connection_driver() -> Result<()
 }
 
 #[test]
-fn operator_publication_reloads_through_the_authenticated_connection_writer() -> Result<(), Box<dyn Error>> {
+fn operator_publication_reloads_through_the_authenticated_connection_writer()
+-> Result<(), Box<dyn Error>> {
     run(async {
         use crate::gameplay_transport::bulletin::BulletinSource;
-        struct Published { inner: Authority, source: std::sync::Arc<BulletinSource>, reads: Cell<u32> }
-        impl FreshAdmissionAuthority for Published {
-            async fn admit(&self, attempt: FreshAdmissionAttempt<'_>) -> Result<AdmittedSession, AdmissionRefusal> { self.inner.admit(attempt).await }
-            async fn client_bulletin(&self) -> Option<String> { self.reads.set(self.reads.get() + 1); self.source.load().await }
+        use crate::gameplay_transport::tests::BulletinFixture;
+        struct Published {
+            inner: Authority,
+            source: std::sync::Arc<BulletinSource>,
+            reads: Cell<u32>,
         }
-        let path = std::env::temp_dir().join(format!("oteryn-wire-bulletin-{}.json", std::process::id()));
-        let source = std::sync::Arc::new(BulletinSource::new(path.clone()));
-        let authority = Published { inner: Authority::new(Ok(())), source: source.clone(), reads: Cell::new(0) };
+        impl FreshAdmissionAuthority for Published {
+            async fn admit(
+                &self,
+                attempt: FreshAdmissionAttempt<'_>,
+            ) -> Result<AdmittedSession, AdmissionRefusal> {
+                self.inner.admit(attempt).await
+            }
+            async fn client_bulletin(&self) -> Option<String> {
+                self.reads.set(self.reads.get() + 1);
+                self.source.load().await
+            }
+        }
+        let fixture = BulletinFixture::new()?;
+        let path = fixture.path().join("bulletin.json");
+        let source = std::sync::Arc::new(
+            BulletinSource::new(path.clone())
+                .map_err(|error| std::io::Error::other(format!("{error:?}")))?,
+        );
+        let authority = Published {
+            inner: Authority::new(Ok(())),
+            source: source.clone(),
+            reads: Cell::new(0),
+        };
         for title in ["First publication", "Operator replacement"] {
-            let document = format!(r#"{{"news":[{{"title":"{title}","body":"Live notice"}}],"events":[{{"year":2027,"month":1,"day":12,"title":"Gathering","body":"Town square"}}]}}"#);
-            std::fs::write(&path, &document)?;
+            let document = format!(
+                r#"{{"news":[{{"title":"{title}","body":"Live notice"}}],"events":[{{"year":2027,"month":1,"day":12,"title":"Gathering","body":"Town square"}}]}}"#
+            );
+            BulletinFixture::write(&path, &document)?;
             let (_, frames) = drive(&authority, &[bootstrap(1, 1, b"grant")]).await?;
             let envelope = decode_wire_envelope(frames.first().ok_or("missing acceptance")?)?;
             assert_eq!(envelope.message_type(), MessageType::ServerAccepted);
-            assert_eq!(oteryn_protocol_oteryn::bulletin::document_from_acceptance(envelope.payload())?, Some(document.as_str()));
+            assert_eq!(
+                oteryn_protocol_oteryn::bulletin::document_from_acceptance(envelope.payload())?,
+                Some(document.as_str())
+            );
         }
         assert_eq!(authority.reads.get(), 2);
-        let refused = Published { inner: Authority::new(Err(AdmissionRefusal::Rejected)), source, reads: Cell::new(0) };
+        let refused = Published {
+            inner: Authority::new(Err(AdmissionRefusal::Rejected)),
+            source,
+            reads: Cell::new(0),
+        };
         let (_, frames) = drive(&refused, &[bootstrap(1, 1, b"invalid")]).await?;
         assert!(frames.is_empty());
         assert_eq!(refused.reads.get(), 0);
-        std::fs::remove_file(path)?;
         Ok(())
     })
+}
+
+#[test]
+fn fast_reconnect_refuses_after_listener_caps_prepare_deadline() -> Result<(), Box<dyn Error>> {
+    run_capped_fast_reconnect(Some(false), 1120)
+}
+
+#[test]
+fn fast_reconnect_reports_unresolved_commit_at_listener_deadline() -> Result<(), Box<dyn Error>> {
+    run_capped_fast_reconnect(Some(true), 1124)
+}
+
+#[test]
+fn fast_reconnect_reports_lookup_timeout_at_listener_deadline() -> Result<(), Box<dyn Error>> {
+    run_capped_fast_reconnect(None, 1124)
+}
+
+fn run_capped_fast_reconnect(confirm: Option<bool>, expected: u32) -> Result<(), Box<dyn Error>> {
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_protocol_oteryn::recovery::{
+        ClientResumeValue, decode_resume_prepared, encode_client_resume,
+    };
+
+    struct CappedResume {
+        deadline: tokio::time::Instant,
+        prepare: bool,
+    }
+    impl FreshAdmissionAuthority for CappedResume {
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+
+        async fn resume(&self, _: ResumeAttempt<'_>) -> Result<AdmittedSession, AdmissionRefusal> {
+            if self.prepare {
+                let _ = fast_reconnect_exchange::prepare(
+                    1,
+                    2,
+                    b"test successor".to_vec(),
+                    self.deadline,
+                )
+                .await;
+            }
+            // The authority is still waiting on durability when the listener's deadline expires;
+            // like the real owner, its leaf wait ends at the pass floor as `Unavailable`.
+            let _ = crate::gameplay_transport::connection::join_leaf_wait(
+                crate::durability::DB_PASS_DEADLINE,
+                std::future::pending::<()>(),
+            )
+            .await;
+            Err(AdmissionRefusal::Unavailable)
+        }
+    }
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            run(async move {
+                tokio::time::pause();
+                let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(50);
+                let authority = CappedResume {
+                    deadline,
+                    prepare: confirm.is_some(),
+                };
+                let request = ClientResumeValue {
+                    game_session_id: Identifiers.game_session_id().ok_or("fixture session")?,
+                    reconnect_material: b"eyJ0eXAiOiJvdGVyeW4tZ2FtZS1yZWNvbm5lY3Qrand0In0.e30.AA",
+                    last_applied_server_sequence: 0,
+                    schema_revision: 1,
+                    client_build_id: "deadline-fixture",
+                    supported_capabilities: &[],
+                };
+                let frame = encode_client_resume(&request)?;
+                let (mut server, mut client) = tokio::io::duplex(4096);
+                let serve = async move {
+                    admit_frame_by(&mut server, &frame, &authority, &Identifiers, deadline).await
+                };
+                let peer = async {
+                    if let Some(confirm) = confirm {
+                        let candidate = read_frame(&mut client).await?;
+                        let candidate = decode_wire_envelope(&candidate)?;
+                        assert_eq!(candidate.message_type(), MessageType::ServerResumePrepared);
+                        if confirm {
+                            let prepared = decode_resume_prepared(candidate.payload())?;
+                            let echo = encode_client_resume(&ClientResumeValue {
+                                reconnect_material: prepared.reconnect_material,
+                                ..request
+                            })?;
+                            write_frame(&mut client, &echo).await?;
+                        }
+                    }
+                    let refusal = read_frame(&mut client).await?;
+                    let message = decode_wire_envelope(&refusal)?;
+                    assert_eq!(message.message_type(), MessageType::ProtocolError);
+                    let refusal = oteryn_protocol_oteryn::decode_protocol_error(message.payload())?;
+                    assert_eq!(refusal.error_code, expected);
+                    Ok::<_, Box<dyn Error>>(())
+                };
+                let (result, peer) = tokio::join!(serve, peer);
+                peer?;
+                assert!(matches!(result, Err(ConnectionEnd::AdmissionRefused(
+                AdmissionRefusal::Classified(code)
+            )) if code.code() == expected));
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "capped PREPARE test thread panicked")?
+        .map_err(Into::into)
 }

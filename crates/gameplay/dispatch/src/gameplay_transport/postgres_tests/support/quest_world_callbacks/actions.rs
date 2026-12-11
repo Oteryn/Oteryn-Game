@@ -264,7 +264,7 @@ pub(in super::super) async fn exercise(
         .await?;
         let proof: serde_json::Value = serde_json::from_slice(&bytes)?;
         let context = serde_json::from_value(proof["context"].clone())?;
-        let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
         let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
         assert!(matches!(
             slot.commit_world_callback(
@@ -333,7 +333,7 @@ pub(in super::super) async fn nest_key(
     };
     let item = find(key.into()).await?;
     let bag = find("oteryn:item.tibia.i2854".into()).await?;
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let native = owner
         .active_generation
         .and_then(|g| g.native_gameplay())

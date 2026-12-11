@@ -6,21 +6,24 @@ use super::super::{DurabilityError, DurabilityRoot};
 use super::enforcement_wire::*;
 use crate::durability::db::commit_semantic_read;
 use sqlx::Row;
+
+mod admin;
+pub use admin::{AdminDecision, AdminDecisionError, AdminProfile, decide_admin_enforcement};
 type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
 
 struct Stream {
     revision: i64,
-    profile: Profile,
+    profile: String,
     account: String,
-    character: String,
+    character: Option<String>,
     state: StreamState,
     start: i64,
-    end: i64,
+    end: Option<i64>,
 }
 impl Stream {
     fn view(&self, now: i64) -> StreamState {
         if matches!(self.state, StreamState::Active | StreamState::Pending) {
-            if now >= self.end {
+            if self.end.is_some_and(|end| now >= end) {
                 StreamState::Expired
             } else if now < self.start {
                 StreamState::Pending
@@ -37,11 +40,7 @@ async fn stream(tx: &mut Tx<'_>, id: &str) -> Result<Option<Stream>, DurabilityE
     row.map(|r| {
         Ok(Stream {
             revision: r.try_get("decision_revision")?,
-            profile: match r.try_get::<&str, _>("profile")? {
-                "MUTE" => Profile::Mute,
-                "JAIL" => Profile::Jail,
-                _ => return Err(DurabilityError::InvalidStoredState),
-            },
+            profile: r.try_get("profile")?,
             account: r.try_get("account_id")?,
             character: r.try_get("character_id")?,
             state: match r.try_get::<&str, _>("state")? {
@@ -57,6 +56,11 @@ async fn stream(tx: &mut Tx<'_>, id: &str) -> Result<Option<Stream>, DurabilityE
     })
     .transpose()
 }
+// ADM-only profiles share identifiers with A1 without extending its result wire.
+fn platform_view(current: Option<&Stream>) -> Option<&Stream> {
+    current.filter(|s| matches!(s.profile.as_str(), "MUTE" | "JAIL"))
+}
+
 fn result(
     id: &CommandIdentity,
     hash: &str,
@@ -78,7 +82,7 @@ fn result(
         stream_state: state,
         effective_until_ms: current
             .filter(|_| matches!(state, StreamState::Pending | StreamState::Active))
-            .map(|s| s.end),
+            .and_then(|s| s.end),
         runtime_effect: RuntimeEffect::None,
         capability_revision: CAPABILITY.into(),
         recovery_generation: generation,
@@ -113,14 +117,159 @@ async fn persist(
     id: &CommandIdentity,
     command: &[u8],
     r: &EnforcementResult,
+    admin: bool,
 ) -> Result<Vec<u8>, DurabilityError> {
     let raw = r.encode().ok_or(DurabilityError::InvalidStoredState)?;
     let pending_due = pending_retry_at(command, r)?;
-    sqlx::query("INSERT INTO game_platform_enforcement_receipts(operation_id,sanction_stream_id,command_bytes,command_digest,receipt_revision,result_bytes,pending_retry_at_ms) VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7) ON CONFLICT(operation_id) DO UPDATE SET receipt_revision=EXCLUDED.receipt_revision,result_bytes=EXCLUDED.result_bytes,pending_retry_at_ms=EXCLUDED.pending_retry_at_ms WHERE game_platform_enforcement_receipts.command_bytes=EXCLUDED.command_bytes AND game_platform_enforcement_receipts.command_digest=EXCLUDED.command_digest")
-  .bind(&id.operation_id).bind(&id.sanction_stream_id).bind(command).bind(&r.command_digest).bind(i32::from(r.receipt_revision)).bind(&raw).bind(pending_due).execute(&mut **tx).await?;
-    outbox(tx, r, &raw).await?;
+    sqlx::query("INSERT INTO game_platform_enforcement_receipts(operation_id,sanction_stream_id,command_bytes,command_digest,receipt_revision,result_bytes,pending_retry_at_ms,publication_stopped) VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8) ON CONFLICT(operation_id) DO UPDATE SET receipt_revision=EXCLUDED.receipt_revision,result_bytes=EXCLUDED.result_bytes,pending_retry_at_ms=EXCLUDED.pending_retry_at_ms WHERE game_platform_enforcement_receipts.command_bytes=EXCLUDED.command_bytes AND game_platform_enforcement_receipts.command_digest=EXCLUDED.command_digest")
+  .bind(&id.operation_id).bind(&id.sanction_stream_id).bind(command).bind(&r.command_digest).bind(i32::from(r.receipt_revision)).bind(&raw).bind(pending_due).bind(admin).execute(&mut **tx).await?;
+    if admin {
+        sqlx::query("INSERT INTO game_platform_enforcement_result_outbox(operation_id,command_digest,receipt_revision,result_bytes,acknowledged) VALUES($1::uuid,$2,$3,$4,true)")
+            .bind(&r.operation_id).bind(&r.command_digest).bind(i32::from(r.receipt_revision)).bind(&raw).execute(&mut **tx).await?;
+    } else {
+        outbox(tx, r, &raw).await?;
+    }
     Ok(raw)
 }
+async fn lock_decision(
+    tx: &mut Tx<'_>,
+    id: &CommandIdentity,
+    immediate: bool,
+) -> Result<bool, sqlx::Error> {
+    for (namespace, key) in [
+        ("operation", &id.operation_id),
+        ("stream", &id.sanction_stream_id),
+    ] {
+        let locked: bool = sqlx::query_scalar(if immediate {
+            "SELECT pg_try_advisory_xact_lock(hashtextextended('oteryn:platform-enforcement:'||$1||':'||$2,0))"
+        } else {
+            "SELECT true FROM pg_advisory_xact_lock(hashtextextended('oteryn:platform-enforcement:'||$1||':'||$2,0))"
+        })
+        .bind(namespace).bind(key).fetch_one(&mut **tx).await?;
+        if !locked {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+async fn receipt(
+    tx: &mut Tx<'_>,
+    id: &CommandIdentity,
+) -> Result<Option<sqlx::postgres::PgRow>, sqlx::Error> {
+    sqlx::query("SELECT command_bytes,command_digest,result_bytes FROM game_platform_enforcement_receipts WHERE operation_id=$1::uuid FOR UPDATE")
+        .bind(&id.operation_id).fetch_optional(&mut **tx).await
+}
+
+struct Decision<'a> {
+    stream: &'a str,
+    intent: Intent,
+    profile: &'a str,
+    account: &'a str,
+    character: Option<&'a str>,
+    revision: i64,
+    prior: Option<i64>,
+    start: Option<i64>,
+    end: Option<i64>,
+    reason: Option<u16>,
+    policy: Option<i64>,
+    admin: bool,
+}
+
+impl Command {
+    fn as_decision(&self) -> Decision<'_> {
+        Decision {
+            stream: &self.sanction_stream_id,
+            intent: self.intent,
+            profile: self.profile.wire(),
+            account: &self.account_id,
+            character: Some(&self.character_id),
+            revision: self.decision_revision,
+            prior: self.prior_decision_revision,
+            start: self.effective_at_ms,
+            end: self.expires_at_ms,
+            reason: self.reason_code,
+            policy: Some(self.policy_revision),
+            admin: false,
+        }
+    }
+}
+
+fn stale(c: &Decision<'_>, current: Option<&Stream>, resuming: bool) -> bool {
+    match c.intent {
+        Intent::Apply => current.is_some() && !resuming,
+        Intent::Replace | Intent::Revoke => {
+            !resuming
+                && current.is_none_or(|s| s.revision >= c.revision || Some(s.revision) != c.prior)
+        }
+        Intent::Expire => current.is_none_or(|s| s.revision != c.revision),
+    }
+}
+
+async fn apply(
+    tx: &mut Tx<'_>,
+    c: &Decision<'_>,
+    current: Option<&Stream>,
+    r: &mut EnforcementResult,
+) -> Result<(), DurabilityError> {
+    let now = r.decided_at_ms;
+    let state = match c.intent {
+        Intent::Apply | Intent::Replace => {
+            let (start, end) = (c.start.ok_or(DurabilityError::InvalidStoredState)?, c.end);
+            let s = if now < start {
+                StreamState::Pending
+            } else if end.is_some_and(|end| now >= end) {
+                StreamState::Expired
+            } else {
+                StreamState::Active
+            };
+            sqlx::query("INSERT INTO game_platform_enforcement_streams(sanction_stream_id,decision_revision,profile,account_id,character_id,state,effective_at_ms,expires_at_ms,reason_code,policy_revision,admin_origin) VALUES($1::uuid,$2,$3,$4::uuid,$5::uuid,$6,$7,$8,$9,$10,$11) ON CONFLICT(sanction_stream_id) DO UPDATE SET decision_revision=EXCLUDED.decision_revision,state=EXCLUDED.state,effective_at_ms=EXCLUDED.effective_at_ms,expires_at_ms=EXCLUDED.expires_at_ms,reason_code=EXCLUDED.reason_code,policy_revision=EXCLUDED.policy_revision,admin_origin=EXCLUDED.admin_origin")
+       .bind(c.stream).bind(c.revision).bind(c.profile).bind(c.account).bind(c.character).bind(s.wire()).bind(start).bind(end).bind(c.reason.map(i32::from)).bind(c.policy).bind(c.admin).execute(&mut **tx).await?;
+            r.state = if c.intent == Intent::Apply {
+                State::Applied
+            } else {
+                State::Replaced
+            };
+            s
+        }
+        Intent::Revoke => {
+            sqlx::query("UPDATE game_platform_enforcement_streams SET decision_revision=$2,state='REVOKED' WHERE sanction_stream_id=$1::uuid").bind(c.stream).bind(c.revision).execute(&mut **tx).await?;
+            r.state = State::Revoked;
+            StreamState::Revoked
+        }
+        Intent::Expire => {
+            let s = current.ok_or(DurabilityError::InvalidStoredState)?;
+            if matches!(s.state, StreamState::Revoked | StreamState::Expired)
+                || s.end.is_some_and(|end| now >= end)
+            {
+                // An expiry reconciliation must never revive or erase a newer revocation.
+                if s.state != StreamState::Revoked {
+                    sqlx::query("UPDATE game_platform_enforcement_streams SET state='EXPIRED' WHERE sanction_stream_id=$1::uuid").bind(c.stream).execute(&mut **tx).await?;
+                }
+                r.state = State::Expired;
+                if s.state == StreamState::Revoked {
+                    StreamState::Revoked
+                } else {
+                    StreamState::Expired
+                }
+            } else {
+                r.state = State::AcceptedPending;
+                r.result_code = Code::PendingExpiry;
+                r.runtime_effect = RuntimeEffect::None;
+                s.view(now)
+            }
+        }
+    };
+    r.accepted_decision_revision = c.revision;
+    r.stream_state = state;
+    r.effective_until_ms = if matches!(state, StreamState::Active | StreamState::Pending) {
+        c.end.or_else(|| current.and_then(|s| s.end))
+    } else {
+        None
+    };
+    Ok(())
+}
+
 impl DurabilityRoot {
     pub async fn decide_platform_enforcement(
         &self,
@@ -142,10 +291,8 @@ impl DurabilityRoot {
    let mut tx=begin_semantic_transaction(holder,deadline).await?;
    assert_recovery_fence(&mut tx,&recovery).await?;
    if !prove_current_incarnation(&mut tx,&node).await? {return Err(DurabilityError::Unavailable);}
-   for (namespace,key) in [("operation",&id.operation_id),("stream",&id.sanction_stream_id)] {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:platform-enforcement:'||$1||':'||$2,0))").bind(namespace).bind(key).execute(&mut *tx).await?;
-   }
-   let previous=sqlx::query("SELECT command_bytes,command_digest,result_bytes FROM game_platform_enforcement_receipts WHERE operation_id=$1::uuid FOR UPDATE").bind(&id.operation_id).fetch_optional(&mut *tx).await?;
+   lock_decision(&mut tx,&id,false).await?;
+   let previous=receipt(&mut tx,&id).await?;
    let mut revision=1;
    if let Some(row)=&previous {
     let previous_raw:Vec<u8>=row.try_get("result_bytes")?;
@@ -174,8 +321,8 @@ impl DurabilityRoot {
    let Some(c)=parsed else {
     // These exact immutable bytes can never execute. A terminal refusal leaves
     // the attempt reconciliable rather than pending forever on a parser error.
-    let r=result(&id,&hash,generation,now,current.as_ref(),Code::InternalNonRetryable);
-    let bytes=persist(&mut tx,&id,&raw,&r).await?;
+    let r=result(&id,&hash,generation,now,platform_view(current.as_ref()),Code::InternalNonRetryable);
+    let bytes=persist(&mut tx,&id,&raw,&r,false).await?;
     commit_semantic_transaction(tx,deadline).await?;return Ok(bytes);
    };
    let root=sqlx::query("SELECT account_id::text,lifecycle FROM game_character_roots WHERE character_id=$1::uuid")
@@ -183,19 +330,14 @@ impl DurabilityRoot {
    // An identical pending operation already accepted at this high-water may finish;
    // a newer stream decision still wins and produces STALE_REVISION.
    let resuming=previous.is_some() && current.as_ref().is_some_and(|s|s.revision==c.decision_revision);
-   let stale=match c.intent {
-    Intent::Apply=>current.is_some() && !resuming,
-    Intent::Replace|Intent::Revoke=>!resuming && current.as_ref().is_none_or(|s|s.revision>=c.decision_revision || Some(s.revision)!=c.prior_decision_revision),
-    Intent::Expire=>current.as_ref().is_none_or(|s|s.revision!=c.decision_revision),
-   };
    let mut rejection=if c.command_version!=1 || c.profile==Profile::Jail {Some(Code::Unsupported)}
-   else if policy.is_some_and(|supported|c.policy_revision>supported) || current.as_ref().is_some_and(|s|s.profile!=c.profile) {Some(Code::CapabilityConflict)}
-   else if stale {Some(Code::StaleRevision)}
+   else if policy.is_some_and(|supported|c.policy_revision>supported) || current.as_ref().is_some_and(|s|s.profile!=c.profile.wire()) {Some(Code::CapabilityConflict)}
+   else if stale(&c.as_decision(), current.as_ref(), resuming) {Some(Code::StaleRevision)}
    else if root.is_none() {Some(Code::TargetNotApplicable)}
    else if root.as_ref().map(|r|r.try_get::<String,_>("account_id")).transpose()?.as_deref()!=Some(c.account_id.as_str()) {Some(Code::TargetMismatch)}
    else if root.as_ref().map(|r|r.try_get::<i16,_>("lifecycle")).transpose()?!=Some(1) {Some(Code::LifecycleConflict)}
    else {None};
-   if rejection.is_none() && current.as_ref().is_some_and(|s|s.account!=c.account_id || s.character!=c.character_id) {
+   if rejection.is_none() && current.as_ref().is_some_and(|s|s.account!=c.account_id || s.character.as_deref()!=Some(c.character_id.as_str())) {
     rejection=Some(Code::TargetMismatch);
    }
    if rejection.is_none() {
@@ -209,33 +351,12 @@ impl DurabilityRoot {
      else if root.as_ref().map(|r|r.try_get::<String,_>("account_id")).transpose()?.as_deref()!=Some(c.account_id.as_str()) {Some(Code::TargetMismatch)}
      else if root.as_ref().map(|r|r.try_get::<i16,_>("lifecycle")).transpose()?!=Some(1) {Some(Code::LifecycleConflict)} else {None};
    }
-   let mut r=result(&id,&hash,generation,now,current.as_ref(),rejection.unwrap_or(Code::Ok));
+   let mut r=result(&id,&hash,generation,now,platform_view(current.as_ref()),rejection.unwrap_or(Code::Ok));
    r.receipt_revision=revision;
    if rejection.is_none() {
     let live:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions WHERE character_id=$1::uuid AND account_id=$2::uuid AND session_state IN(1,2))").bind(&c.character_id).bind(&c.account_id).fetch_one(&mut *tx).await?;
     r.runtime_effect=if live {RuntimeEffect::OnlineApplied} else {RuntimeEffect::OnNextAdmission};
-    let state=match c.intent {
-     Intent::Apply|Intent::Replace=>{
-      let(start,end)=(c.effective_at_ms.ok_or(DurabilityError::InvalidStoredState)?,c.expires_at_ms.ok_or(DurabilityError::InvalidStoredState)?);
-      let s=if now<start {StreamState::Pending} else if now>=end {StreamState::Expired} else {StreamState::Active};
-      sqlx::query("INSERT INTO game_platform_enforcement_streams(sanction_stream_id,decision_revision,profile,account_id,character_id,state,effective_at_ms,expires_at_ms,reason_code,policy_revision) VALUES($1::uuid,$2,$3,$4::uuid,$5::uuid,$6,$7,$8,$9,$10) ON CONFLICT(sanction_stream_id) DO UPDATE SET decision_revision=EXCLUDED.decision_revision,state=EXCLUDED.state,effective_at_ms=EXCLUDED.effective_at_ms,expires_at_ms=EXCLUDED.expires_at_ms,reason_code=EXCLUDED.reason_code,policy_revision=EXCLUDED.policy_revision")
-       .bind(&c.sanction_stream_id).bind(c.decision_revision).bind(c.profile.wire()).bind(&c.account_id).bind(&c.character_id).bind(s.wire()).bind(start).bind(end).bind(i32::from(c.reason_code.ok_or(DurabilityError::InvalidStoredState)?)).bind(c.policy_revision).execute(&mut *tx).await?;
-      r.state=if c.intent==Intent::Apply {State::Applied} else {State::Replaced};s
-     },
-     Intent::Revoke=>{
-      sqlx::query("UPDATE game_platform_enforcement_streams SET decision_revision=$2,state='REVOKED' WHERE sanction_stream_id=$1::uuid").bind(&c.sanction_stream_id).bind(c.decision_revision).execute(&mut *tx).await?;r.state=State::Revoked;StreamState::Revoked
-     },
-     Intent::Expire=>{
-      let s=current.as_ref().ok_or(DurabilityError::InvalidStoredState)?;
-      if matches!(s.state,StreamState::Revoked|StreamState::Expired) || now>=s.end {
-       // An expiry reconciliation must never revive or erase a newer revocation.
-       if s.state!=StreamState::Revoked {sqlx::query("UPDATE game_platform_enforcement_streams SET state='EXPIRED' WHERE sanction_stream_id=$1::uuid").bind(&c.sanction_stream_id).execute(&mut *tx).await?;}
-       r.state=State::Expired;if s.state==StreamState::Revoked {StreamState::Revoked} else {StreamState::Expired}
-      } else {r.state=State::AcceptedPending;r.result_code=Code::PendingExpiry;r.runtime_effect=RuntimeEffect::None;s.view(now)}
-     },
-    };
-    r.accepted_decision_revision=c.decision_revision;r.stream_state=state;
-    r.effective_until_ms=if matches!(state,StreamState::Active|StreamState::Pending) {c.expires_at_ms.or(current.as_ref().map(|s|s.end))} else {None};
+    apply(&mut tx, &c.as_decision(), current.as_ref(), &mut r).await?;
    }
    if let Some(previous)=previous {
     let bytes:Vec<u8>=previous.try_get("result_bytes")?;let old=EnforcementResult::parse(&bytes).ok_or(DurabilityError::InvalidStoredState)?;
@@ -246,7 +367,7 @@ impl DurabilityRoot {
      outbox(&mut tx,&old,&bytes).await?;commit_semantic_transaction(tx,deadline).await?;return Ok(bytes);
     }
    }
-   let bytes=persist(&mut tx,&id,&raw,&r).await?;commit_semantic_transaction(tx,deadline).await?;Ok(bytes)
+   let bytes=persist(&mut tx,&id,&raw,&r,false).await?;commit_semantic_transaction(tx,deadline).await?;Ok(bytes)
   })).await
     }
     pub async fn platform_mute_for_session(

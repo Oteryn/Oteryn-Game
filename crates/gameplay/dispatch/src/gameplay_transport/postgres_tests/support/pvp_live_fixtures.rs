@@ -26,6 +26,9 @@ use crate::gameplay_transport::connection::{
 };
 
 use crate::gameplay_transport::item_fence_of;
+use crate::gameplay_transport::tcp_tls::{FrameReader, write_frame};
+
+use oteryn_gameplay_combat_rules::resolution::MeleeSkill;
 
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
@@ -40,6 +43,14 @@ mod bundle_fixture;
 mod expert_cases;
 
 use tokio::io::{AsyncWriteExt, DuplexStream};
+
+pub(super) const GEARED_OPEN: i16 = 22;
+pub(super) const GEARED_OPTIONAL: i16 = 23;
+
+const MELEE_FAULT_TIMEOUT: Duration = Duration::from_secs(45);
+const DURABILITY_RETRY_TIMEOUT: Duration = Duration::from_secs(30);
+const READINESS_POLL: Duration = Duration::from_millis(25);
+const HELD_ATTACK_RECEIPT_TIMEOUT: Duration = Duration::from_secs(30);
 
 const SPLASH_SECOND_MEMBER: u8 = 2;
 const SPLASH_SECOND_SHOOTER: u8 = 100 + SPLASH_SECOND_MEMBER;
@@ -76,17 +87,50 @@ async fn admit_splash_shooter(h: &Harness) -> TestResult {
     .await
 }
 
+struct LiveClient {
+    stream: DuplexStream,
+    frames: FrameReader,
+}
+
+impl LiveClient {
+    fn new(stream: DuplexStream) -> Self {
+        Self {
+            stream,
+            frames: FrameReader::default(),
+        }
+    }
+
+    async fn read_frame(&mut self) -> TestResult<Vec<u8>> {
+        Ok(self.frames.next(&mut self.stream).await?)
+    }
+
+    async fn wait_for<T>(&mut self, condition: impl Future<Output = TestResult<T>>) -> TestResult<T> {
+        let mut condition = std::pin::pin!(condition);
+        loop {
+            // Keep frame progress across wakeups. Once a probe is read, finish its ACK
+            // before polling the condition again.
+            let frame = tokio::select! {
+                biased;
+                result = &mut condition => return result,
+                frame = self.read_frame() => frame?,
+            };
+            let env = decode_wire_envelope(&frame).map_err(debug)?;
+            if env.message_type() == MessageType::LivenessProbe {
+                ack(self, env.payload()).await?;
+            }
+        }
+    }
+}
+
 async fn command(
-    client: &mut DuplexStream,
+    client: &mut LiveClient,
     id: u64,
     kind: u32,
     payload: &[u8],
 ) -> TestResult<Vec<u8>> {
-    let frame = test_command(id, kind, payload);
-    client.write_u32(u32::try_from(frame.len())?).await?;
-    client.write_all(&frame).await?;
+    write_frame(&mut client.stream, &test_command(id, kind, payload)).await?;
     loop {
-        let frame = super::item_look_fixtures::read_frame(client).await?;
+        let frame = client.read_frame().await?;
         let env = decode_wire_envelope(&frame).map_err(debug)?;
         if env.message_type() == MessageType::LivenessProbe {
             ack(client, env.payload()).await?;
@@ -99,28 +143,20 @@ async fn command(
     }
 }
 
-async fn ack(client: &mut DuplexStream, payload: &[u8]) -> TestResult {
+async fn ack(client: &mut LiveClient, payload: &[u8]) -> TestResult {
     let id = oteryn_protocol_oteryn::decode_liveness_probe(payload).map_err(debug)?;
     let frame = oteryn_protocol_oteryn::encode_liveness_ack(1, id, 0).map_err(debug)?;
-    client.write_u32(u32::try_from(frame.len())?).await?;
-    client.write_all(&frame).await?;
+    write_frame(&mut client.stream, &frame).await?;
     Ok(())
 }
 
-async fn wait_live(client: &mut DuplexStream, duration: Duration) -> TestResult {
-    let deadline = tokio::time::Instant::now() + duration;
-    loop {
-        match tokio::time::timeout_at(deadline, super::item_look_fixtures::read_frame(client)).await {
-            Ok(Ok(frame)) => {
-                let env = decode_wire_envelope(&frame).map_err(debug)?;
-                if env.message_type() == MessageType::LivenessProbe {
-                    ack(client, env.payload()).await?;
-                }
-            }
-            Ok(Err(error)) => return Err(error),
-            Err(_) => return Ok(()),
-        }
-    }
+async fn wait_live(client: &mut LiveClient, duration: Duration) -> TestResult {
+    client
+        .wait_for(async {
+            tokio::time::sleep(duration).await;
+            Ok(())
+        })
+        .await
 }
 
 async fn health(
@@ -150,7 +186,7 @@ async fn settle_death_when_ready(
     death: crate::gameplay_transport::actor_spell::PlayerDeath,
 ) -> TestResult<crate::gameplay_transport::SessionDeath> {
     use crate::gameplay_transport::SessionDeath;
-    Ok(tokio::time::timeout(Duration::from_secs(5), async {
+    Ok(tokio::time::timeout(DURABILITY_RETRY_TIMEOUT, async {
         loop {
             let settled = owner.settle_death(actor, session, death, false).await.0;
             if settled != SessionDeath::Retry {
@@ -264,10 +300,36 @@ async fn paid_splash(
 ) -> TestResult {
     use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
 
+    let splash_ammo = if matches!(case, SplashCase::FullLedger) {
+        // Isolate the capped victim. The peer must still be able to aim at the
+        // rat after the paid splash, but must stand beyond Diamond's blast.
+        let mut runtime = owner.runtime.lock().await;
+        for y in 12..=15 {
+            let before = runtime.read_actor_position(second_shooter).map_err(debug)?;
+            runtime
+                .borrow_movement_position()
+                .commit_cardinal(before, MovementLocalPosition { y, ..before.position() })
+                .map_err(debug)?;
+        }
+        // Diamond's level-based minimum keeps the unarmoured victim's hit
+        // positive so it reaches the contributor ledger.
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .get_mut(&runtime, actor, session)
+            .ok_or("splash shooter state")?
+            .facts
+            .level = 150;
+        35901
+    } else {
+        3449
+    };
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
     for (character, weapon, projectile, ammo) in
-        [(41, 70, 71, 3449), (SPLASH_SECOND_SHOOTER, 72, 73, 3447)]
+        [(41, 70, 71, splash_ammo), (SPLASH_SECOND_SHOOTER, 72, 73, 3447)]
     {
         for (seed, item, count, slot) in [(weapon, 3350, 1, 6_i16), (projectile, ammo, 10, 10)] {
             sqlx::raw_sql(sqlx::AssertSqlSafe(
@@ -429,19 +491,19 @@ async fn late_commit_keeps_target(
 }
 
 async fn melee_fault(
-    client: &mut DuplexStream,
+    client: &mut LiveClient,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     command_id: u64,
     payload: &[u8],
     point: crate::gameplay_transport::pvp_live::faults::Point,
 ) -> TestResult {
     use crate::gameplay_transport::pvp_live::faults::{Point, arm};
-    let mut pending = if point == Point::AfterCommit {
+    let first = if point == Point::AfterCommit {
         Point::SwingHolderBusy
     } else {
         point
     };
-    let mut consumed = arm(pending);
+    let mut consumed = arm(first);
     let result = command(
         client,
         command_id,
@@ -453,37 +515,75 @@ async fn melee_fault(
         attack::decode_attack_intent_result(&result).map_err(debug)?,
         attack::AttackIntentDisposition::Ok
     );
-    // The serving loop alone drives combat and reconciliation. An explicit owner
-    // drain here would change the cadence and contend for the harness's single
-    // database holder. Observe the real fault and lane instead.
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            match consumed.try_recv() {
-                Ok(()) if pending != point => {
-                    // The accepted target must still swing after a busy checkout.
-                    pending = point;
-                    consumed = arm(point);
-                }
-                Ok(()) => break,
-                Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {
-                    wait_live(client, Duration::from_millis(25)).await?;
-                }
-                Err(error) => return Err(error.into()),
+    // Only the serving cadence drives swings and reconciliation. Keep handling probes
+    // while it retries the durable holder and resolves any parked commit.
+    let deadline = tokio::time::Instant::now() + MELEE_FAULT_TIMEOUT;
+    client
+        .wait_for(async {
+            if first != point {
+                tokio::time::timeout_at(deadline, consumed)
+                    .await
+                    .map_err(|_| "live melee did not reach SwingHolderBusy")??;
+                consumed = arm(point);
             }
-        }
-        loop {
-            match owner.spell_lane.acquire().await {
-                Ok(permit) => {
-                    drop(permit);
-                    return Ok::<_, Box<dyn std::error::Error>>(());
+            tokio::time::timeout_at(deadline, consumed)
+                .await
+                .map_err(|_| format!("live melee did not reach {point:?}"))??;
+            tokio::time::timeout_at(deadline, async {
+                // Observe the lane without queueing a competing writer or taking over
+                // the cadence's parked receipt.
+                while owner.spell_lane.try_observe_read_fence().is_none() {
+                    tokio::time::sleep(READINESS_POLL).await;
                 }
-                Err(unresolved) => drop(unresolved),
-            }
-            wait_live(client, Duration::from_millis(25)).await?;
-        }
-    })
-    .await
-    .map_err(|_| format!("live melee did not reach and reconcile {point:?}"))??;
+            })
+            .await
+            .map_err(|_| {
+                format!("live melee reached {point:?} but the spell lane did not reconcile")
+            })?;
+            Ok(())
+        })
+        .await
+}
+
+async fn seed_pvp_gear(
+    h: &Harness,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    for (character, item, slot, source) in [(41, 184, 5_i16, 3264), (101, 187, 2, 3361)] {
+        let policy = native.item_policy_for_source_id(source).ok_or("geared PvP item")?;
+        let definition = &policy.record().production_definition;
+        sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,$4,1,1,encode($5,'hex')::uuid)")
+            .bind(id(item).as_slice()).bind(id(42).as_slice()).bind(&definition.production_key).bind(&definition.revision_ref).bind(id(item+1).as_slice()).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,encode($4,'hex')::uuid,encode($5,'hex')::uuid)")
+            .bind(id(character).as_slice()).bind(slot).bind(id(item).as_slice()).bind(id(42).as_slice()).bind(id(item+2).as_slice()).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn assert_ordinary_locks(h: &Harness) -> TestResult {
+    // Deadline writes precede the receipt in the same transaction. Allow for that
+    // statement time while distinguishing the 60 s duration from the old 70 s one.
+    let (unjustified, attacker_logout, pz, white_skull, defender_logout, retaliation):
+        (bool, bool, bool, bool, bool, bool) = sqlx::query_as(
+        "SELECT hit.unjustified,
+                a.logout_block_until - hit.created_at BETWEEN interval '59 seconds' AND interval '60 seconds',
+                a.pz_block_until - hit.created_at BETWEEN interval '59 seconds' AND interval '60 seconds',
+                a.white_skull_until - hit.created_at BETWEEN interval '59 seconds' AND interval '60 seconds',
+                v.logout_block_until - hit.created_at BETWEEN interval '59 seconds' AND interval '60 seconds',
+                ag.until_at - hit.created_at BETWEEN interval '59 seconds' AND interval '60 seconds'
+         FROM game_character_pvp_harm hit
+         JOIN game_character_pvp_state a ON a.character_id=hit.attacker
+         JOIN game_character_pvp_state v ON v.character_id=hit.victim
+         JOIN game_character_pvp_aggression ag ON ag.attacker=hit.attacker AND ag.target=hit.victim
+         WHERE hit.command_id=5
+         ORDER BY hit.ordinal DESC LIMIT 1",
+    ).fetch_one(&h.pool).await?;
+    assert!(unjustified, "ordinary Open PvP aggression is unjustified");
+    assert!(attacker_logout && defender_logout, "both logout locks last 60 s");
+    assert!(pz && white_skull && retaliation, "the initiator's PZ lock, white skull and retaliation window last 60 s");
     Ok(())
 }
 
@@ -512,6 +612,9 @@ async fn protective_charges(h: &Harness) -> TestResult<Vec<(i16, i32, bool)>> {
         "SELECT i.lifecycle,t.charges,EXISTS(SELECT 1 FROM game_character_equipment_slots s WHERE s.item_instance_id=i.item_instance_id) FROM game_item_instances i JOIN game_item_timed_states t USING(item_instance_id) WHERE item_instance_id IN(encode($1,'hex')::uuid,encode($2,'hex')::uuid) ORDER BY item_instance_id",
     ).bind(id(180).as_slice()).bind(id(183).as_slice()).fetch_all(&h.pool).await?)
 }
+
+pub(super) const RETRO_OPEN_CASE: i16 = 24;
+pub(super) const RETRO_HARDCORE_CASE: i16 = 25;
 
 pub(super) fn scenario(mode: i16) -> TestResult {
     // One mechanic uses one database bootstrap at a time on the owner's shared cluster.
@@ -545,7 +648,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         let source = include_bytes!(
             "../../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
         );
-        let bundle_fixture = matches!(mode, 5 | 6 | 15);
+        let bundle_fixture = matches!(mode, 5 | 6 | 10 | 15);
         let (controller, pin) = production_generation_with_source(
             world,
             "content-1",
@@ -663,6 +766,31 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             )
             .await
             .map_err(debug)?;
+        let build = if mode == GEARED_OPEN {
+            let mut skills = druid.skills();
+            skills[MeleeSkill::Sword.index()] = (40, 0);
+            let trained =
+                DurableBuildState::new(druid.vocation(), druid.magic(), skills).map_err(debug)?;
+            h.root
+                .commit_character_build(
+                    &authority,
+                    &h.node,
+                    current_fence(&owner, session).await?,
+                    BuildChangeRequest {
+                        occurrence: BuildOccurrence::from_bytes(id(92)).map_err(debug)?,
+                        cause: BuildCause::Training,
+                        before: druid,
+                        after: trained.clone(),
+                        pruned_stance: None,
+                    },
+                    formula,
+                )
+                .await
+                .map_err(debug)?;
+            trained
+        } else {
+            druid
+        };
         h.root
             .commit_character_experience(
                 &authority,
@@ -711,11 +839,11 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                     )
                     .is_some()
             );
-            assert!(states.load_owned_build(&runtime, actor, session, &druid));
+            assert!(states.load_owned_build(&runtime, actor, session, &build));
             states
                 .get_mut(&runtime, actor, session)
                 .ok_or("caster")?
-                .enable_owned_training(&druid, formula)
+                .enable_owned_training(&build, formula)
                 .map_err(debug)?;
         }
         let target = observer::initialize(&deps, &owner).await?;
@@ -743,7 +871,15 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
         sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,'policy-1')").bind(id(42).as_slice()).execute(&h.pool).await?;
-        sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',$2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'pvp-live-fixture')").bind(id(42).as_slice()).bind(if mode==1 || mode==12 {1_i16}else if mode==8 {3_i16}else{2_i16}).execute(&h.pool).await?;
+        let world_type: i16 = match mode {
+            1 | 12 | GEARED_OPTIONAL => 1,
+            8 => 3,
+            RETRO_OPEN_CASE => 4,
+            RETRO_HARDCORE_CASE => 5,
+            _ => 2,
+        };
+        let retro = matches!(mode, RETRO_OPEN_CASE | RETRO_HARDCORE_CASE);
+        sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,'policy-1',$2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'pvp-live-fixture')").bind(id(42).as_slice()).bind(world_type).execute(&h.pool).await?;
         let current =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
                 .current_session_at(session)
@@ -755,6 +891,11 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             owner.offered_capabilities(),
             if mode == 9 {
                 &[6, 17, 21][..]
+            } else if mode == 10 {
+                use oteryn_protocol_oteryn::refusal_detail::{
+                    CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1,
+                };
+                &[6, 17, 21, CAPABILITY_REFUSAL_DETAIL_V1, 87, CAPABILITY_COMMAND_REFUSAL_DETAIL_V1][..]
             } else if mode == 15 {
                 &[4, 6, 11, 15, 17, 18, 21, 30, 87][..]
             } else {
@@ -775,7 +916,20 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 generation: p.generation,
             }
         };
-        if matches!(mode, 15 | 19) || splash.is_some() {
+        if retro {
+            // Seed starting holdings as a fixture. The death transaction below
+            // still runs with the purchase and consumption guards enabled.
+            let mut seed = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *seed)
+                .await?;
+            sqlx::query("INSERT INTO game_character_blessings(character_id, blessing_key, provenance)
+                VALUES (encode($1,'hex')::uuid, 'oteryn:blessing.spiritual_shielding', 'fixture'),
+                       (encode($1,'hex')::uuid, 'oteryn:blessing.twist_of_fate', 'fixture')")
+                .bind(id(101).as_slice()).execute(&mut *seed).await?;
+            seed.commit().await?;
+        }
+        if retro || matches!(mode, 14 | 15 | 19) || splash.is_some() {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
         }
         if let Some(case) = splash {
@@ -810,16 +964,33 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             h.cleanup().await?;
             return Ok(());
         }
+        if matches!(mode, GEARED_OPEN | GEARED_OPTIONAL) {
+            seed_pvp_gear(&h, native).await?;
+            let effects = owner.read_admission_effects(target_session).await
+                .map_err(|()| "read defender equipment effects")?
+                .ok_or("defender equipment effects")?;
+            let runtime = owner.runtime.lock().await;
+            owner.install_admission_suppressions(&runtime, target, target_session, Some(effects))
+                .await.ok_or("install defender equipment effects")?;
+            let states = owner.states.spell_states.lock().await;
+            assert!(states.get(&runtime, target, target_session).ok_or("defender")?.equipped_armor() > 0);
+        }
         if mode == 17 {
             seed_protective_charges(&h, native).await?;
         }
+        if mode == 10 {
+            assert!(admitted.continuity.selected_capabilities.contains(
+                oteryn_protocol_oteryn::refusal_detail::CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+            ));
+        }
         let original_health = health(&owner, target).await?;
-        let (mut server, mut client) = tokio::io::duplex(1 << 20);
+        let (mut server, client_stream) = tokio::io::duplex(1 << 20);
         let serving = async { serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await };
         let driving = async {
+            let mut client = LiveClient::new(client_stream);
             let mut snapshot_body = Vec::new();
             loop {
-                let f = super::item_look_fixtures::read_frame(&mut client).await?;
+                let f = client.read_frame().await?;
                 let env = decode_wire_envelope(&f).map_err(debug)?;
                 if env.message_type() == MessageType::SnapshotChunk {
                     let (_, bytes) =
@@ -873,10 +1044,86 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                     mode,
                 )
                 .await?;
-                client.shutdown().await?;
+                client.stream.shutdown().await?;
                 return Ok::<_, Box<dyn std::error::Error>>(());
             }
-            let target_command = if !matches!(mode, 2 | 6 | 17) {
+            if retro {
+                let payload = attack::encode_attack_target_intent(Some(&entity)).map_err(debug)?;
+                let swing = if mode == RETRO_OPEN_CASE {
+                    let result = command(
+                        &mut client,
+                        1,
+                        attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+                        &payload,
+                    )
+                    .await?;
+                    assert_eq!(
+                        attack::decode_attack_intent_result(&result).map_err(debug)?,
+                        attack::AttackIntentDisposition::Rejected
+                    );
+                    let result = command(
+                        &mut client,
+                        2,
+                        attack::COMMAND_TYPE_FIGHT_MODES_INTENT,
+                        &attack::encode_fight_modes_intent(&attack::FightModes {
+                            secure: false,
+                            ..attack::FightModes::DEFAULT
+                        }),
+                    )
+                    .await?;
+                    assert_eq!(
+                        attack::decode_attack_intent_result(&result).map_err(debug)?,
+                        attack::AttackIntentDisposition::Ok
+                    );
+                    3
+                } else {
+                    1
+                };
+                {
+                    let mut states = owner.states.spell_states.lock().await;
+                    crate::gameplay_transport::actor_spell::tests::wound(
+                        &mut states,
+                        target,
+                        target_session,
+                        1,
+                    );
+                }
+                let result = command(
+                    &mut client,
+                    swing,
+                    attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+                    &payload,
+                )
+                .await?;
+                assert_eq!(
+                    attack::decode_attack_intent_result(&result).map_err(debug)?,
+                    attack::AttackIntentDisposition::Ok
+                );
+                let death = tokio::time::timeout(Duration::from_secs(10), async {
+                    loop {
+                        let death = {
+                            let runtime = owner.runtime.lock().await;
+                            let states = owner.states.spell_states.lock().await;
+                            states.player_death(&runtime, target, target_session)
+                        };
+                        if let Some(death) = death {
+                            return Ok::<_, Box<dyn std::error::Error>>(death);
+                        }
+                        wait_live(&mut client, Duration::from_millis(25)).await?;
+                    }
+                })
+                .await
+                .map_err(|_| "live Retro melee did not kill the wounded target")??;
+                assert_eq!(
+                    client
+                        .wait_for(settle_death_when_ready(&owner, target, target_session, death))
+                        .await?,
+                    crate::gameplay_transport::SessionDeath::Durable
+                );
+                client.stream.shutdown().await?;
+                return Ok(());
+            }
+            let target_command = if !matches!(mode, 2 | 6 | 17 | GEARED_OPEN) {
                 let result = command(
                     &mut client,
                     1,
@@ -891,7 +1138,9 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                     attack::decode_attack_intent_result(&result).map_err(debug)?,
                     attack::AttackIntentDisposition::Ok
                 );
-                wait_live(&mut client, Duration::from_secs(10)).await?;
+                client
+                    .wait_for(wait_for_login_protection_to_expire(&h.pool, session))
+                    .await?;
                 2
             } else {
                 1
@@ -909,8 +1158,8 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 attack::decode_attack_intent_result(&result).map_err(debug)?,
                 attack::AttackIntentDisposition::Rejected
             );
-            if !matches!(mode, 2 | 6 | 17) {
-                client.shutdown().await?;
+            if !matches!(mode, 2 | 6 | 17 | GEARED_OPEN) {
+                client.stream.shutdown().await?;
                 return Ok::<_, Box<dyn std::error::Error>>(());
             }
             let modes = attack::FightModes {
@@ -933,7 +1182,9 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 attack::decode_attack_intent_result(&result).map_err(debug)?,
                 attack::AttackIntentDisposition::Ok
             );
-            wait_live(&mut client, Duration::from_secs(10)).await?;
+            client
+                .wait_for(wait_for_login_protection_to_expire(&h.pool, session))
+                .await?;
             use crate::gameplay_transport::pvp_live::faults::Point;
             melee_fault(&mut client, &owner, 3, &payload, Point::BeforeCommit).await?;
             assert_eq!(health(&owner, target).await?, original_health);
@@ -973,14 +1224,16 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 assert!(!published, "the public equipment capture observes both slot removals");
                 melee_fault(&mut client, &owner, 6, &payload, Point::AfterCommit).await?;
                 assert!(health(&owner, target).await? < original_health, "a subsequent swing no longer sees the spent protection");
-                client.shutdown().await?;
+                client.stream.shutdown().await?;
                 return Ok::<_, Box<dyn std::error::Error>>(());
             }
             melee_fault(&mut client, &owner, 4, &payload, Point::AfterCommit).await?;
-            assert!(
-                health(&owner, target).await? < original_health,
-                "live melee changes player HP"
-            );
+            if mode != GEARED_OPEN {
+                assert!(
+                    health(&owner, target).await? < original_health,
+                    "live melee changes player HP"
+                );
+            }
             let forfeiture: (bool, bool) = sqlx::query_as("SELECT (SELECT adventurer_forfeited FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid), (SELECT adventurer_forfeited FROM game_character_pvp_state WHERE character_id=encode($2,'hex')::uuid)")
                 .bind(id(41).as_slice()).bind(id(101).as_slice()).fetch_one(&h.pool).await?;
             assert_eq!(
@@ -1000,21 +1253,27 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 attack::decode_attack_intent_result(&result).map_err(debug)?,
                 attack::AttackIntentDisposition::Ok
             );
-            tokio::time::timeout(Duration::from_secs(6), async {
-                loop {
-                    let hits: i64 = sqlx::query_scalar(
-                        "SELECT count(DISTINCT ordinal) FROM game_character_pvp_harm WHERE command_id=5 AND damage>0",
-                    )
-                    .fetch_one(&h.pool)
-                    .await?;
-                    if hits >= 2 {
-                        return Ok::<_, Box<dyn std::error::Error>>(());
-                    }
-                    wait_live(&mut client, Duration::from_millis(25)).await?;
-                }
-            })
-            .await
-            .map_err(|_| "held ATTACK did not commit two distinct melee swings")??;
+            // Target selection preserves the swing clock. Each swing runs on a
+            // later combat turn and can be deferred by durability contention.
+            client
+                .wait_for(async {
+                    tokio::time::timeout(HELD_ATTACK_RECEIPT_TIMEOUT, async {
+                        loop {
+                            let hits: i64 = sqlx::query_scalar(
+                                "SELECT count(DISTINCT ordinal) FROM game_character_pvp_harm WHERE command_id=5 AND damage>0",
+                            )
+                            .fetch_one(&h.pool)
+                            .await?;
+                            if hits >= 2 {
+                                return Ok(());
+                            }
+                            tokio::time::sleep(READINESS_POLL).await;
+                        }
+                    })
+                    .await
+                    .map_err(|_| "held ATTACK did not commit two distinct melee swings")?
+                })
+                .await?;
             assert!(health(&owner, target).await? < before_hold);
             let result = command(
                 &mut client,
@@ -1027,6 +1286,10 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 attack::decode_attack_intent_result(&result).map_err(debug)?,
                 attack::AttackIntentDisposition::Ok
             );
+            if mode == GEARED_OPEN {
+                assert!(health(&owner, target).await? < original_health);
+                assert_ordinary_locks(&h).await?;
+            }
             let spell = (1..=deps.spells.source_len())
                 .find_map(|i| {
                     std::num::NonZeroU32::new(u32::try_from(i).ok()?).filter(|i| {
@@ -1061,14 +1324,29 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 health(&owner, target).await? < before,
                 "real spell dispatch damages the player"
             );
-            // The real root has one holder. Wait for the cadence's current pass to return it.
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-            while !owner.refresh_pvp_locks(actor, session).await {
-                if tokio::time::Instant::now() >= deadline {
-                    return Err("PvP lock refresh did not obtain the durability holder".into());
-                }
-                wait_live(&mut client, Duration::from_millis(25)).await?;
-            }
+            // The real root has one holder. Retry a busy checkout while keeping the peer live.
+            client
+                .wait_for(async {
+                    let deadline = tokio::time::Instant::now() + DURABILITY_RETRY_TIMEOUT;
+                    tokio::time::timeout_at(deadline, async {
+                        loop {
+                            match owner.refresh_pvp_locks_result(actor, session, None).await {
+                                Ok(()) => return Ok(()),
+                                Err(error) if error.is_holder_unavailable() => {
+                                    let now = tokio::time::Instant::now();
+                                    owner
+                                        .root
+                                        .wait_holder_retry(now, (now + READINESS_POLL).min(deadline))
+                                        .await;
+                                }
+                                Err(error) => return Err(error.into()),
+                            }
+                        }
+                    })
+                    .await
+                    .map_err(|_| "PvP lock refresh did not obtain the durability holder")?
+                })
+                .await?;
             let result = command(
                 &mut client,
                 8,
@@ -1093,7 +1371,27 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                     1,
                 );
             }
-            wait_live(&mut client, Duration::from_secs(2)).await?;
+            client
+                .wait_for(async {
+                    let ready_at = {
+                        let runtime = owner.runtime.lock().await;
+                        let states = owner.states.spell_states.lock().await;
+                        states
+                            .get(&runtime, actor, session)
+                            .ok_or("caster cooldown state")?
+                            .source_cooldown_deadlines()
+                            .into_iter()
+                            .map(|(_, deadline)| deadline)
+                            .max()
+                            .ok_or("first Flame Strike did not arm a cooldown")?
+                    };
+                    tokio::time::sleep(Duration::from_micros(
+                        ready_at.saturating_sub(owner.owner_now().get()),
+                    ))
+                    .await;
+                    Ok(())
+                })
+                .await?;
             let result = command(
                 &mut client,
                 9,
@@ -1119,11 +1417,15 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                     .ok_or("PvP lethal hit records death")?
             };
             assert_eq!(
-                settle_death_when_ready(&owner, target, target_session, death).await?,
+                client
+                    .wait_for(settle_death_when_ready(&owner, target, target_session, death))
+                    .await?,
                 crate::gameplay_transport::SessionDeath::Durable
             );
             assert_eq!(
-                settle_death_when_ready(&owner, target, target_session, death).await?,
+                client
+                    .wait_for(settle_death_when_ready(&owner, target, target_session, death))
+                    .await?,
                 crate::gameplay_transport::SessionDeath::Durable
             );
             // SESSION-INGRESS-1 replays the latest retained CommandId from its durable
@@ -1137,10 +1439,9 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
                 &actor_spell::encode_spell_cast_intent(&cast),
             );
-            client.write_u32(u32::try_from(frame.len())?).await?;
-            client.write_all(&frame).await?;
+            write_frame(&mut client.stream, &frame).await?;
             loop {
-                let f = super::item_look_fixtures::read_frame(&mut client).await?;
+                let f = client.read_frame().await?;
                 let env = decode_wire_envelope(&f).map_err(debug)?;
                 if env.message_type() == MessageType::LivenessProbe {
                     ack(&mut client, env.payload()).await?;
@@ -1164,23 +1465,61 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 harm_after, harm_before,
                 "a replayed cast writes no new harm"
             );
-            client.shutdown().await?;
+            client.stream.shutdown().await?;
             Ok(())
         };
-        let (_, result) =
-            tokio::time::timeout(Duration::from_secs(45), join_two(serving, driving)).await?;
+        // Reserve the condition deadlines separately from join, casts, logout and replay.
+        let wire_timeout = Duration::from_secs(45) + match mode {
+            2 | 6 | GEARED_OPEN => MELEE_FAULT_TIMEOUT * 2 + HELD_ATTACK_RECEIPT_TIMEOUT,
+            // Three peaceful projections, Red Fist, then the return to Dove.
+            7 => expert_cases::MODE_DELTA_TIMEOUT * 5 + expert_cases::SWING_TIMEOUT,
+            17 => MELEE_FAULT_TIMEOUT * 4,
+            14 => HELD_ATTACK_RECEIPT_TIMEOUT,
+            _ => Duration::ZERO,
+        };
+        let (_, result) = tokio::time::timeout(wire_timeout, join_two(serving, driving)).await?;
         result?;
+        if mode == 15 {
+            // The wire phase proved hit reconciliation and cleared the attack.
+            // Its cadence must stop before the victim snapshots a lane predecessor
+            // and releases the lane for the periodic tick's SQL read.
+            expert_cases::qualify_poison_tick(&owner, actor, target, target_session).await?;
+        }
         let receipt_count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm")
             .fetch_one(&h.pool)
             .await?;
-        if mode == 17 {
+        if retro {
+            assert!(receipt_count > 0);
+            let points: Vec<i32> = sqlx::query_scalar("SELECT points_milli FROM game_character_unjustified_points WHERE character_id=encode($1,'hex')::uuid")
+                .bind(id(41).as_slice()).fetch_all(&h.pool).await?;
+            let white: bool = sqlx::query_scalar("SELECT COALESCE(white_skull_until > clock_timestamp(), false) FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid")
+                .bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+            let victim_pz_locked: bool = sqlx::query_scalar("SELECT COALESCE(pz_block_until > clock_timestamp(), false) FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid")
+                .bind(id(101).as_slice()).fetch_one(&h.pool).await?;
+            assert_eq!(victim_pz_locked, mode == RETRO_OPEN_CASE);
+            if mode == RETRO_OPEN_CASE {
+                assert_eq!(points, [1_000]);
+                assert!(white);
+            } else {
+                assert!(points.is_empty());
+                assert!(!white);
+            }
+            let blessings: Vec<String> = sqlx::query_scalar("SELECT blessing_key FROM game_character_blessings WHERE character_id=encode($1,'hex')::uuid ORDER BY blessing_key")
+                .bind(id(101).as_slice()).fetch_all(&h.pool).await?;
+            assert_eq!(blessings, ["oteryn:blessing.twist_of_fate"]);
+        } else if mode == 17 {
             assert!(receipt_count >= 2);
         } else if matches!(mode, 7 | 11 | 13..=15) {
             assert!(receipt_count > 0);
             assert!(health(&owner, target).await? < original_health);
-        } else if mode != 2 && mode != 6 {
+        } else if !matches!(mode, 2 | 6 | GEARED_OPEN) {
             assert_eq!(receipt_count, 0);
             assert_eq!(health(&owner, target).await?, original_health);
+            if mode == GEARED_OPTIONAL {
+                let locks: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_state WHERE logout_block_until > clock_timestamp() OR pz_block_until > clock_timestamp() OR white_skull_until > clock_timestamp()")
+                    .fetch_one(&h.pool).await?;
+                assert_eq!(locks, 0);
+            }
         } else {
             assert!(receipt_count >= 2);
             let points:i64=sqlx::query_scalar("SELECT count(*) FROM game_character_unjustified_points WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
@@ -1204,7 +1543,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         drop(owner);
         drop(authority);
         drop(seal);
-        if mode == 2 || mode == 6 {
+        if matches!(mode, 2 | 6 | GEARED_OPEN) {
             h.restart_appearance_root().await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
             let a = h

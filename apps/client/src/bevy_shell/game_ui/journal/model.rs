@@ -20,6 +20,7 @@ pub(super) struct Projection {
     pub tracker: String,
     pub status: String,
     pub selected_spell: Option<u32>,
+    pub quest_page: Option<(usize, usize)>,
 }
 pub(super) fn project(
     tab: Tab,
@@ -35,34 +36,23 @@ pub(super) fn project(
     if !book.selected {
         return catalogue_rows(catalogue);
     }
-    let current = book.page.as_ref().and_then(|page| {
-        selected
-            .and_then(|id| {
-                page.entries
-                    .iter()
-                    .position(|entry| entry.spell.cast_index == id)
-            })
-            .or_else(|| (!page.entries.is_empty()).then_some(0))
-    });
-    let selected_spell = book
-        .page
-        .as_ref()
-        .and_then(|page| current.and_then(|row| page.entries.get(row)))
-        .map(|entry| entry.spell.cast_index);
-    let rows = book
-        .page
-        .as_ref()
-        .map(|page| {
-            page.entries
-                .iter()
-                .map(|entry| Row {
-                    id: RowId::Spell(entry.spell.cast_index),
-                    label: format!("{}\n{}", entry.spell.name, entry.spell.words),
-                    selected: Some(entry.spell.cast_index) == selected_spell,
-                })
-                .collect()
+    let mut entries = book.visible_entries();
+    let current = selected
+        .and_then(|id| {
+            entries
+                .clone()
+                .find(|(_, entry)| entry.spell.cast_index == id)
         })
-        .unwrap_or_default();
+        .or_else(|| entries.next());
+    let selected_spell = current.map(|(_, entry)| entry.spell.cast_index);
+    let rows = book
+        .visible_entries()
+        .map(|(_, entry)| Row {
+            id: RowId::Spell(entry.spell.cast_index),
+            label: format!("{}\n{}", entry.spell.name, entry.spell.words),
+            selected: Some(entry.spell.cast_index) == selected_spell,
+        })
+        .collect();
     let status = if book.pending.is_some() {
         "Loading spells; the last confirmed page is retained.".into()
     } else if !book.feedback.is_empty() {
@@ -71,6 +61,9 @@ pub(super) fn project(
         book.page.as_ref().map_or_else(
             || "No spellbook page received.".into(),
             |page| {
+                if book.learned_only {
+                    return book.learned_page_caption(page);
+                }
                 format!(
                     "{} matching spells · Page {} / {}",
                     page.total,
@@ -83,30 +76,33 @@ pub(super) fn project(
     Projection {
         rows,
         missions: Vec::new(),
-        detail: book.text(current.unwrap_or(0)),
+        detail: book.text(current.map_or(0, |(row, _)| row)),
         tracker: String::new(),
         status,
         selected_spell,
+        quest_page: None,
     }
 }
-pub(super) fn quest_rows(
+pub(super) const QUEST_PAGE_SIZE: usize = 32;
+
+pub(super) fn visible_quests(
     panel: &QuestPanel,
     hide_completed: bool,
-) -> Vec<&quest_log::QuestListEntry> {
+) -> impl Iterator<Item = &quest_log::QuestListEntry> {
     quest_log::quest_rows(panel)
         .into_iter()
-        .filter(|entry| !hide_completed || !entry.completed)
-        .collect()
+        .filter(move |entry| !hide_completed || !entry.completed)
 }
+
 pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> Projection {
-    let visible = quest_rows(panel, hide_completed);
-    let pages = visible.len().div_ceil(32).max(1);
+    let visible: Vec<_> = visible_quests(panel, hide_completed).collect();
+    let pages = visible.len().div_ceil(QUEST_PAGE_SIZE).max(1);
     let page = page.min(pages - 1);
     let line = panel.journal_line();
     let rows = visible
         .iter()
-        .skip(page * 32)
-        .take(32)
+        .skip(page * QUEST_PAGE_SIZE)
+        .take(QUEST_PAGE_SIZE)
         .map(|entry| Row {
             id: RowId::Quest(entry.quest_index),
             label: format!(
@@ -124,9 +120,19 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
                 .map(|mission| Row {
                     id: RowId::Mission(line.quest_index, mission.mission_index),
                     label: format!(
-                        "{}{}",
+                        "{}{}{}",
                         mission.name,
-                        if mission.done { " (completed)" } else { "" }
+                        if mission.done { " (completed)" } else { "" },
+                        if panel.state.mission_tracking
+                            && panel.confirmed_missions().any(|pair| {
+                                pair.quest_index == line.quest_index
+                                    && pair.mission_index == mission.mission_index
+                            })
+                        {
+                            " (tracked)"
+                        } else {
+                            ""
+                        }
                     ),
                     selected: panel.mission == Some(mission.mission_index),
                 })
@@ -152,17 +158,22 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
     } else {
         "Select a quest to read its missions.".into()
     };
-    let status = if panel.pending_query.is_some() {
-        "Waiting for server confirmation…".into()
-    } else if panel.state.refusal.is_some() {
+    let status = if panel.request_busy || panel.state.refusal.is_some() {
         quest_log::panel_text(panel)
             .lines()
             .nth(1)
             .unwrap_or("Quest request refused; refresh the list.")
             .to_owned()
+    } else if panel.pending_query.is_some() || panel.pending_missions.is_some() {
+        "Waiting for server confirmation…".into()
     } else {
+        let tracked = if panel.state.mission_tracking {
+            format!("{} missions tracked", panel.state.log.tracked.len())
+        } else {
+            format!("{} tracked / 10", panel.state.log.tracked.len())
+        };
         format!(
-            "{} quests · {} completed · {} hidden · {} tracked / 10 · Page {} / {}",
+            "{} quests · {} completed · {} hidden · {} · Page {} / {}",
             visible.len(),
             panel.state.list.iter().filter(|q| q.completed).count(),
             panel
@@ -171,7 +182,7 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
                 .iter()
                 .filter(|q| panel.hidden.contains(&q.quest_index))
                 .count(),
-            panel.state.log.tracked.len(),
+            tracked,
             page + 1,
             pages
         )
@@ -183,6 +194,7 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
         tracker: quest_log::tracker_text(panel),
         status,
         selected_spell: None,
+        quest_page: Some((page, pages)),
     }
 }
 fn catalogue_rows(panel: &oteryn_client_ui::spell_catalog::Panel) -> Projection {
@@ -238,5 +250,6 @@ fn catalogue_rows(panel: &oteryn_client_ui::spell_catalog::Panel) -> Projection 
         tracker: String::new(),
         status,
         selected_spell,
+        quest_page: None,
     }
 }

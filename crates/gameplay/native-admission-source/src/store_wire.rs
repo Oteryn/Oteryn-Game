@@ -232,7 +232,7 @@ pub(super) fn encode(shape: &str, v: &Value) -> Result<String, ProtocolError> {
         parts.push(format!("\"{k}\":{encoded}"));
     }
     if shape == "intent" && v["operation_kind"] != "DELIVER" {
-        check(v["unit_kind"] == "ITEM")?;
+        check(v["unit_kind"] == "ITEM" && v["delivery_operation_id"] != v["operation_id"])?;
     }
     if shape == "state-entry" {
         let pending = v["state"] == "PENDING" || v["state"] == "REOPENED";

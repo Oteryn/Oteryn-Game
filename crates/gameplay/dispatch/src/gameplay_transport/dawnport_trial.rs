@@ -41,6 +41,11 @@ fn trial_vocation(action: u16) -> Option<&'static str> {
         .map(|(_, vocation)| *vocation)
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static TRIAL_TRAINING_UNRESOLVED: std::cell::Cell<bool>;
+}
+
 /// Releases the last-position hold however the trial ends.
 struct TrialHold<'a>(
     &'a std::sync::Mutex<std::collections::HashSet<GameSessionId>>,
@@ -57,31 +62,41 @@ impl Drop for TrialHold<'_> {
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// The ordinary step already committed onto `entered`; a refusal leaves the actor there.
-    /// `true` once the converted build is installed on the live actor.
+    /// Returns `None` while the training flush remains unresolved.
     pub(super) async fn dawnport_trial_step(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
         entered: MovementPositionSnapshot,
-    ) -> bool {
+    ) -> Option<()> {
         let Some(vocation) = self.entered_trial(entered) else {
-            return false;
+            return Some(());
         };
         let Some(formula) = self
             .active_generation
             .and_then(|active| active.native_gameplay())
             .and_then(|native| native.training_formula())
         else {
-            return false;
+            return Some(());
         };
-        if !matches!(
-            self.save_spell_training(actor, session, true).await,
-            TrainingSave::Saved | TrainingSave::NotApplicable
-        ) {
-            return false;
+        let training = async {
+            #[cfg(test)]
+            if TRIAL_TRAINING_UNRESOLVED
+                .try_with(|pending| pending.replace(false))
+                .unwrap_or(false)
+            {
+                return TrainingSave::Unknown;
+            }
+            self.save_spell_training(actor, session, true).await
+        }
+        .await;
+        match training {
+            TrainingSave::Saved | TrainingSave::NotApplicable => {}
+            TrainingSave::Unknown => return None,
+            TrainingSave::FencedOut => return Some(()),
         }
         let Some(fence) = self.npc_vocation_fence(session).await else {
-            return false;
+            return Some(());
         };
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
         let Ok(before) = self
@@ -89,17 +104,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .read_character_build_state(self.character, fence.character_id)
             .await
         else {
-            return false;
+            return Some(());
         };
         let Ok(Some(progress)) = self
             .root
             .read_character_progression(self.character, fence.character_id)
             .await
         else {
-            return false;
+            return Some(());
         };
         let Some(current) = self.npc_vocation_fence(session).await else {
-            return false;
+            return Some(());
         };
         if !same_authority(&fence, &current)
             || current.expected_character_revision != fence.expected_character_revision
@@ -107,7 +122,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || progress.level >= TRIAL_LEVEL_LIMIT
             || before.vocation() == vocation
         {
-            return false;
+            return Some(());
         }
         {
             let runtime = self.runtime.lock().await;
@@ -121,7 +136,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             != crate::spell::Vocation::from_key(before.vocation())
                 })
             {
-                return false;
+                return Some(());
             }
         }
         let Some(occurrence) = super::SecureIdentifiers::random::<16>().and_then(|mut bytes| {
@@ -129,10 +144,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             bytes[8] = (bytes[8] & 63) | 0x80;
             BuildOccurrence::from_bytes(bytes).ok()
         }) else {
-            return false;
+            return Some(());
         };
         let Ok(after) = convert_vocation(formula, &before, vocation) else {
-            return false;
+            return Some(());
         };
         let retained = RetainedNpcVocation {
             fence: current,
@@ -151,27 +166,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .lock()
             .is_ok_and(|mut held| held.insert(session))
         {
-            return false;
+            return Some(());
         }
         let _hold = TrialHold(&self.states.dawnport_trials, session);
         if !self
             .save_first_vocation_vitals(actor, session, current, &retained.request.before)
             .await
         {
-            return false;
+            return Some(());
         }
         if !self
             .commit_dawnport_trial(actor, &mut slot, &retained, formula, progress.level)
             .await
         {
-            return false;
+            return Some(());
         }
         let CastFactsLoad::Ready {
             facts,
             character_revision,
         } = load_character_cast_facts(self.root, self.character, current.character_id).await
         else {
-            return false;
+            return Some(());
         };
         let (Ok(build), Ok(stance)) = (
             self.root
@@ -181,21 +196,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .read_character_stance(self.character, current.character_id)
                 .await,
         ) else {
-            return false;
+            return Some(());
         };
         let Some(latest) = self.npc_vocation_fence(session).await else {
-            return false;
+            return Some(());
         };
         if !same_authority(&current, &latest)
             || latest.expected_character_revision != character_revision
             || build != retained.request.after
         {
-            return false;
+            return Some(());
         }
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if states.has_pending_spell_commit(actor, session) {
-            return false;
+            return Some(());
         }
         let Some(next) = states.get(&runtime, actor, session).and_then(|state| {
             state.after_vocation_trial(
@@ -206,10 +221,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.owner_now(),
             )
         }) else {
-            return false;
+            return Some(());
         };
         let Some(state) = states.get_mut(&runtime, actor, session) else {
-            return false;
+            return Some(());
         };
         *state = next;
         // A refused install leaves the committed build for the next admission to load.
@@ -221,7 +236,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if installed {
             self.set_trial_refill(session, actor, None);
         }
-        installed
+        Some(())
     }
 
     pub(super) async fn commit_dawnport_trial(
@@ -278,7 +293,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

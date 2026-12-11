@@ -73,7 +73,13 @@ impl PlayLink {
         submit(&mut lock(&self.mailbox), &self.commands, intent);
     }
     pub fn appearance_open(&self) {
-        lock(&self.mailbox).properties.appearance.open = true;
+        let mut mailbox = lock(&self.mailbox);
+        #[cfg(bevy_shell)]
+        if !mailbox.properties.appearance.open {
+            use crate::play::feature_0199_cyclopedia_character::input::Window;
+            mailbox.cyclopedia_openings.begin(Window::Outfit);
+        }
+        mailbox.properties.appearance.open = true;
     }
     pub fn appearance_close(&self) {
         lock(&self.mailbox).properties.appearance.open = false;

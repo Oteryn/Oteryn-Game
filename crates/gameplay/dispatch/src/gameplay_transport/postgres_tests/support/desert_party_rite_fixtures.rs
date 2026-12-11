@@ -791,7 +791,7 @@ async fn durable_refusals(
             party: party.clone(),
         }
     };
-    let permit = owner.spell_lane_permit().await.ok_or("permit")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("permit")?;
     for change in 0..4 {
         context.party = party.clone();
         match change {

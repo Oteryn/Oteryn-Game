@@ -58,6 +58,7 @@ fn tracker(expected: &str, now: u64, elapsed: u64) -> Result<String, Error> {
     }
     for entry in listed.split(',').filter(|entry| !entry.is_empty()) {
         let (key, deadline) = entry.rsplit_once('=').ok_or("cooldown entry")?;
+        let key = format!("Catalogue name for {key}");
         let remaining = deadline
             .parse::<u64>()?
             .saturating_sub(now)
@@ -99,6 +100,12 @@ fn e2e_n07b_replays_cooldown_snapshots_into_the_tracker() -> Result<(), Error> {
         .collect();
     assert_eq!(listed.join(","), value(&expected, "cooldowns")?);
     assert!(panel.cooldown_received_at.is_some());
+    panel.boss_names.extend(
+        snapshot
+            .cooldowns
+            .iter()
+            .map(|(key, _)| (key.clone(), format!("Catalogue name for {key}"))),
+    );
     assert_eq!(cooldown_text(&panel, 0), tracker(&expected, now, 0)?);
     assert_eq!(cooldown_text(&panel, 5), tracker(&expected, now, 5)?);
     assert_eq!(

@@ -223,9 +223,13 @@ fn e2e_s16b_changed_vocation_statistics_replay() -> TestResult {
         );
         assert!(text.contains(&line), "skill panel lacks {line:?}");
     }
-    let snapshot = trained.snapshot;
     skill_progress::request(&mut trained).ok_or("second skill request")?;
     assert!(!trained.finish(true, &[0]));
-    assert_eq!(trained.snapshot, snapshot);
+    assert_eq!(trained.snapshot, None);
+    assert!(trained.gauges().is_empty());
+    assert_eq!(
+        skill_progress::panel_text(&trained),
+        "Skill progress could not be refreshed. Try Refresh."
+    );
     Ok(())
 }

@@ -1,5 +1,8 @@
 //! Targeting consumes primary clicks before walking or attacking.
-use crate::play::{PlayLink, PlayView, mailbox::lock};
+use crate::play::{
+    PlayLink, PlayView,
+    mailbox::{Mailbox, lock},
+};
 use oteryn_client_runtime::world_interaction::{Action, Command, Selection, Target};
 use oteryn_input_actions::{ButtonState, NormalizedInputEvent};
 use oteryn_renderer::TileCoord;
@@ -28,7 +31,7 @@ impl PlayLink {
         rune: bool,
     ) -> bool {
         let mut mailbox = lock(shared);
-        if mailbox.inventory_shutdown || mailbox.world_context.pending {
+        if mailbox.inventory_shutdown || mailbox.logout_pending() || mailbox.world_context.pending {
             return false;
         }
         if !mailbox.world_context.use_with {
@@ -53,31 +56,50 @@ impl PlayLink {
                 );
                 return false;
             }
-            mailbox.world_context.clear_targeting();
-            let command = Command {
-                target: Target::Item(source),
+            return Self::submit_use_with(
+                &mut mailbox,
+                commands,
                 action,
-                selection: None,
-            };
-            if commands
-                .send(crate::combat_input::PlayCommand::WorldContext(command))
-                .is_err()
-            {
-                mailbox
-                    .world_context
-                    .set_feedback(tr!("Session unavailable").into(), std::time::Instant::now());
-                return false;
-            }
-            mailbox.world_context.pending = true;
-            mailbox.use_with_pending = true;
-            mailbox.world_context.set_feedback(
-                tr!("Use with: waiting for server").into(),
-                std::time::Instant::now(),
+                Target::Item(source),
+                None,
             );
-            return true;
         }
         mailbox.world_context.begin_targeting(source);
         mailbox.world_context.rune_targeting = rune;
+        true
+    }
+
+    pub(in crate::play) fn submit_use_with(
+        mailbox: &mut Mailbox,
+        commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
+        action: Action,
+        target: Target,
+        selection: Option<Selection>,
+    ) -> bool {
+        if mailbox.logout_pending() {
+            return false;
+        }
+        mailbox.world_context.clear_targeting();
+        let command = Command {
+            target,
+            action,
+            selection,
+        };
+        if commands
+            .send(crate::combat_input::PlayCommand::WorldContext(command))
+            .is_err()
+        {
+            mailbox
+                .world_context
+                .set_feedback(tr!("Session unavailable").into(), std::time::Instant::now());
+            return false;
+        }
+        mailbox.world_context.pending = true;
+        mailbox.use_with_pending = true;
+        mailbox.world_context.set_feedback(
+            tr!("Use with: waiting for server").into(),
+            std::time::Instant::now(),
+        );
         true
     }
 
@@ -112,6 +134,38 @@ impl PlayView {
             self.click(tile)?;
         }
         Ok(())
+    }
+
+    /// Consume a Battle List activation while item targeting is armed or awaiting its reply.
+    #[cfg(bevy_shell)]
+    pub(crate) fn battle_row_use_with(
+        &self,
+        link: &PlayLink,
+        target: oteryn_session::EntityRef,
+    ) -> bool {
+        let mut mailbox = lock(&link.mailbox);
+        if mailbox.world_context.pending
+            && (mailbox.use_with_pending || mailbox.world_context.targeting_action().is_some())
+        {
+            return true;
+        }
+        let Some(action) = mailbox.world_context.targeting_action() else {
+            return false;
+        };
+        if self.context_creature_position(target).is_some() {
+            PlayLink::submit_use_with(
+                &mut mailbox,
+                &link.commands,
+                action,
+                Target::Creature(target),
+                None,
+            );
+        } else {
+            mailbox
+                .world_context
+                .set_feedback(tr!("Target changed").into(), std::time::Instant::now());
+        }
+        true
     }
 
     pub fn use_with_click(&self, tile: TileCoord, link: &PlayLink) -> bool {
@@ -169,7 +223,6 @@ impl PlayView {
             );
             return true;
         }
-        mailbox.world_context.clear_targeting();
         let binding_item = if prefer_item {
             selected_item
         } else {
@@ -183,27 +236,13 @@ impl PlayView {
             )),
             _ => None,
         };
-        let command = Command {
-            target,
+        PlayLink::submit_use_with(
+            &mut mailbox,
+            &link.commands,
             action,
-            selection: Some(Selection { position, binding }),
-        };
-        if link
-            .commands
-            .send(crate::combat_input::PlayCommand::WorldContext(command))
-            .is_ok()
-        {
-            mailbox.world_context.pending = true;
-            mailbox.use_with_pending = true;
-            mailbox.world_context.set_feedback(
-                tr!("Use with: waiting for server").into(),
-                std::time::Instant::now(),
-            );
-        } else {
-            mailbox
-                .world_context
-                .set_feedback(tr!("Session unavailable").into(), std::time::Instant::now());
-        }
+            target,
+            Some(Selection { position, binding }),
+        );
         true
     }
 }

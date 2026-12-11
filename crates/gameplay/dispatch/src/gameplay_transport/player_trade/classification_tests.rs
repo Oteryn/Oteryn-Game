@@ -4,7 +4,7 @@ use crate::durability::{DurabilityError, SqlxFailureClass};
 #[test]
 fn player_trade_read_contention_is_unavailable() {
     for error in [
-        DurabilityError::RootUnavailable,
+        DurabilityError::RootNotReady,
         DurabilityError::Database(SqlxFailureClass::RetryableStatement),
     ] {
         assert!(matches!(CheckError::from(error), CheckError::Unavailable));

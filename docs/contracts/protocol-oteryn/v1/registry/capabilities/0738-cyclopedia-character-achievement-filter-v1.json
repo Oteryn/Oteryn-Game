@@ -1,0 +1,15 @@
+{
+  "id": 738,
+  "name": "CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1",
+  "owner_decision": "L06-0199",
+  "owner": "Game Cyclopedia Character",
+  "requires": [
+    199
+  ],
+  "command_types": [
+    6478
+  ],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES only"
+}

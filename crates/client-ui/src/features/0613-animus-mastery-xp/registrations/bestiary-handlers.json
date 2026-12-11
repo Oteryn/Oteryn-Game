@@ -1,0 +1,20 @@
+{
+  "mechanic": "0613-animus-mastery-xp",
+  "kind": "handlers",
+  "id": "0613-animus-mastery-xp-bestiary-query",
+  "status": "supported",
+  "commands": [
+    6389
+  ],
+  "direction": "client_to_server",
+  "capability": 613,
+  "entry": "gated_command.rs::gated_command",
+  "entry_owner": "session",
+  "not_applicable": {
+    "state": "The Animus and Bestiary panels own the confirmed XP bonuses.",
+    "protocol": "The existing Animus Mastery and Bestiary codecs decode the XP pages.",
+    "view": "The Animus and Bestiary panels show the server XP bonus.",
+    "input": "The existing Animus and Bestiary controls request the XP pages.",
+    "settings": "Mastery has no client setting."
+  }
+}

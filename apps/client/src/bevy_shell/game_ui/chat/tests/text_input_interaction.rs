@@ -11,9 +11,10 @@ fn sent_chat_history_recall_restores_the_unsent_draft() -> TestResult {
     app.update();
     key(&mut app, KeyCode::Enter, Key::Enter, None);
     app.update();
-    assert!(
-        matches!(sent(&mut commands), Some(ChatIntent::Say { text, .. }) if text == "sent message")
-    );
+    let sent = composer_sent(&mut commands).ok_or("composer send")?;
+    assert!(matches!(&sent.0, ChatIntent::Say { text, .. } if text == "sent message"));
+    super::answer_composer(&app, &sent, oteryn_session::ChatDisposition::Ok)?;
+    app.update();
     super::super::set_text(
         app.world_mut()
             .get_mut::<EditableText>(editor)
@@ -154,7 +155,9 @@ fn sent_history_shift_arrows_restore_the_unsent_draft() -> TestResult {
     let (mut app, editor, mut commands) = app()?;
     key(&mut app, KeyCode::Enter, Key::Enter, None);
     app.update();
-    assert!(sent(&mut commands).is_some());
+    let sent = composer_sent(&mut commands).ok_or("composer send")?;
+    super::answer_composer(&app, &sent, oteryn_session::ChatDisposition::Ok)?;
+    app.update();
     app.world_mut()
         .get_mut::<EditableText>(editor)
         .ok_or("editor")?
@@ -422,13 +425,22 @@ fn chat_auto_click_outside_the_input_releases_the_keyboard() -> TestResult {
 
 #[test]
 fn focused_tab_cycles_once_across_bevy_and_native_input() -> TestResult {
-    use oteryn_input_actions::{ButtonState, KeyCode as NativeKey, Modifiers, NormalizedInputEvent};
+    use oteryn_input_actions::{
+        ButtonState, KeyCode as NativeKey, Modifiers, NormalizedInputEvent,
+    };
     let (mut app, editor, _) = app()?;
     app.world_mut()
         .entity_mut(editor)
         .observe(widgets::tab_cycle);
     let tab_index = |owner: &HostOwner| -> Result<usize, Box<dyn std::error::Error>> {
-        Ok(owner.play.as_ref().ok_or("play")?.link.chat_panel().console.tab_index())
+        Ok(owner
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .chat_panel()
+            .console
+            .tab_index())
     };
     let before = {
         let owner = app.world().non_send::<HostOwner>();

@@ -1,0 +1,28 @@
+{
+  "schema": "OTERYN_QUEST_NATIVE_WITNESS/v1",
+  "quest_key": "oteryn:quest.treasure_island_quest",
+  "quest_revision": "quest-r1",
+  "witnesses": [
+    {
+      "subject": {
+        "kind": "quest",
+        "key": "oteryn:quest.treasure_island_quest",
+        "revision": "quest-r1"
+      },
+      "hold": {
+        "code": "quest_native_lowering_missing"
+      },
+      "recipe_digest": "sha256:9f9a680d93b9fe1259f080977b284b14d4373f5d043c89b022535e38921abf6a",
+      "native": {
+        "path": "content/quests/authored-world-callbacks.json",
+        "entry": "oteryn:quest-callback/authored-treasure-complete"
+      },
+      "admitted": {
+        "kind": "event",
+        "id": "oteryn:quest-callback/authored-treasure-complete"
+      },
+      "pg_case": "questpc8_remaining_treasure_island_paid_ship_tools_cave_return",
+      "commit": "PENDING_PG"
+    }
+  ]
+}

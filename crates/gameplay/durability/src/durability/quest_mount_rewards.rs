@@ -60,15 +60,41 @@ pub(super) async fn earn(
     if !matches!(request.cause, QuestCause::Use(_)) {
         return Ok(false);
     }
-    let key = reward.grant_key();
-    let Some(cosmetics) = native.cosmetics() else {
+    let Some(digest) =
+        grant_mount(tx, fence, request, &callback.key, &reward.mount, native).await?
+    else {
         return Ok(false);
     };
-    if !cosmetics.mount_exists(&reward.mount)
-        || cosmetics.earned_unlock(&key, PROVENANCE, EarnedCosmetic::Mount(&reward.mount))
+    if let Some(achievement) = achievement {
+        let mut grant = achievement.clone();
+        grant.source.event_id = digest.to_vec();
+        let granter = FencedGrantingCharacter::in_transaction(tx, fence.character_id).await?;
+        record_achievement_grant(tx, granter, &grant)
+            .await?
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+    }
+    Ok(true)
+}
+
+/// Called inside the fenced reward transaction. An existing account unlock
+/// refuses a fresh hand-in; the command replay is resolved by the quest owner.
+pub(super) async fn grant_mount(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: CurrentCharacterGameplayFence,
+    request: &QuestTransitionRequest,
+    callback_key: &str,
+    mount: &String,
+    native: &NativeGameplayState,
+) -> Result<Option<[u8; 32]>, DurabilityError> {
+    let key = oteryn_gameplay_quests::quest::reward_callbacks::mount_grant_key(mount);
+    let Some(cosmetics) = native.cosmetics() else {
+        return Ok(None);
+    };
+    if cosmetics.mount_metadata(mount).is_none()
+        || cosmetics.earned_unlock(&key, PROVENANCE, EarnedCosmetic::Mount(mount))
             != UnlockFact::Compatible
     {
-        return Ok(false);
+        return Ok(None);
     }
     let account: sqlx::types::Uuid = sqlx::query_scalar(
         "SELECT account_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
@@ -80,7 +106,7 @@ pub(super) async fn earn(
     let owned: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_account_appearance_unlocks WHERE account_id=$1 AND unlock_key=$2)")
         .bind(account).bind(&key).fetch_one(&mut **tx).await?;
     if owned {
-        return Ok(false);
+        return Ok(None);
     }
     let account_id = crate::domain::AccountId::from_bytes(*account.as_bytes())
         .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -105,17 +131,17 @@ pub(super) async fn earn(
         content: cosmetics,
         facts: &facts,
     })
-    .mount(&reward.mount)
+    .mount(mount)
         == UnlockFact::Compatible
     {
-        return Ok(false);
+        return Ok(None);
     }
     let (cause, ordinal) = request.cause.key();
     let event = serde_json::to_vec(&(
         fence.character_id.as_bytes(),
         cause,
         ordinal,
-        &callback.key,
+        callback_key,
         &key,
     ))
     .map_err(|_| DurabilityError::InvalidStoredState)?;
@@ -131,13 +157,5 @@ pub(super) async fn earn(
         .bind(id.as_slice()).bind(account).bind(&key).bind(PROVENANCE).bind(fence.character_id.as_bytes().as_slice()).bind(event.clone()).execute(&mut **tx).await?;
     sqlx::query("INSERT INTO game_account_appearance_unlocks(account_id,unlock_key,grant_occurrence_id) VALUES($1,$2,encode($3,'hex')::uuid)")
         .bind(account).bind(key).bind(id.as_slice()).execute(&mut **tx).await?;
-    if let Some(achievement) = achievement {
-        let mut grant = achievement.clone();
-        grant.source.event_id = digest.to_vec();
-        let granter = FencedGrantingCharacter::in_transaction(tx, fence.character_id).await?;
-        record_achievement_grant(tx, granter, &grant)
-            .await?
-            .map_err(|_| DurabilityError::InvalidStoredState)?;
-    }
-    Ok(true)
+    Ok(Some(digest.into()))
 }

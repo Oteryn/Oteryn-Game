@@ -571,6 +571,7 @@ impl DurabilityRoot {
                 .bind(fence.connection_generation.get().to_string()).bind(fence.character_lease_generation.to_string())
                 .bind(node.fact().node_id().as_bytes().as_slice()).bind(node.fact().registration_revision().to_string())
                 .execute(&mut *tx).await?;
+            super::db::house_command_commit_issued(source.command);
             commit_semantic_transaction(tx, deadline).await?;
             Ok(Ok(()))
         })).await?
@@ -587,6 +588,42 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         command: CommandRef,
     ) -> Result<Option<BankNpcCompletion>> {
+        self.resume_npc_bank_inner(authority, node, fence, command, None, None).await
+    }
+
+    pub async fn resume_house_npc_bank(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        epoch: crate::foundation::ControlLossEpochRefV1,
+    ) -> Result<Option<BankNpcCompletion>> {
+        self.resume_npc_bank_inner(authority, node, fence, command, Some(epoch), None).await
+    }
+
+    /// Recover the frozen request of an original talk reservation. Check the
+    /// original NPC identity before attempting to settle the Bank operation.
+    pub async fn resume_bound_npc_bank(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        original_npc: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    ) -> Result<Option<BankNpcCompletion>> {
+        self.resume_npc_bank_inner(authority, node, fence, command, None, original_npc).await
+    }
+
+    async fn resume_npc_bank_inner(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        loss_epoch: Option<crate::foundation::ControlLossEpochRefV1>,
+        original_npc: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    ) -> Result<Option<BankNpcCompletion>> {
         if command.game_session_id() != fence.game_session_id {
             return Err(BankError::AuthorityRejected);
         }
@@ -599,7 +636,15 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
             lock_npc_bank_command(&mut tx, command).await?;
+            if let Some(epoch) = loss_epoch
+                && !super::house_hireling::fence::assert_house_loss_fence(&mut tx, &node, &fence, epoch).await?
+            {
+                return Ok(Err(BankError::AuthorityRejected));
+            }
             let Some(stored) = read_npc_bank_command(&mut tx, &fence, command).await? else { return Ok(Ok(None)); };
+            if original_npc.is_some_and(|npc| npc.identity != stored.npc_identity || npc.generation != stored.npc_generation) {
+                return Ok(Err(BankError::ConflictingOccurrence));
+            }
             let suspended_confirmation = || BankError::SuspendedConfirmation {
                 npc_key: stored.npc_key.clone(),
                 npc_identity: stored.npc_identity,
@@ -702,6 +747,7 @@ fn starter_island_fact(_character: CharacterId) -> StarterIslandFact {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BankNpcPreview {
     pub balance: u64,
+    pub house_reserved: u64,
     pub eligible_coins: u64,
     pub junior: bool,
     /// Only a live Character in the acting Character's actual World can be returned.
@@ -787,11 +833,18 @@ impl DurabilityRoot {
                         |total, (stack, _, _)| total.checked_add(u64::from(stack.quantity) * stack.coin.worth())
                     )).ok_or(DurabilityError::InvalidStoredState)?
                 } else { 0 };
-                let balance: Option<i64> = sqlx::query_scalar(
-                    "SELECT balance FROM game_account_bank_balances WHERE account_id = encode($1,'hex')::uuid AND world_id = encode($2,'hex')::uuid"
+                // Both values come from one snapshot. The sole held personal bid is indexed
+                // by Account and World, and its escrow has already been debited from balance.
+                let (balance, house_reserved): (i64, i64) = sqlx::query_as(
+                    "SELECT COALESCE((SELECT balance FROM game_account_bank_balances
+                       WHERE account_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid),0),
+                            COALESCE((SELECT escrow_gold FROM game_house_bids
+                       WHERE account_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+                         AND state=1 AND guild_id IS NULL),0)"
                 ).bind(acting.account_id.as_slice()).bind(acting.world_id.as_bytes().as_slice())
-                    .fetch_optional(&mut *tx).await?;
-                let balance = u64::try_from(balance.unwrap_or(0)).map_err(|_| DurabilityError::InvalidStoredState)?;
+                    .fetch_one(&mut *tx).await?;
+                let balance = u64::try_from(balance).map_err(|_| DurabilityError::InvalidStoredState)?;
+                let house_reserved = u64::try_from(house_reserved).map_err(|_| DurabilityError::InvalidStoredState)?;
                 let junior = is_junior(starter_island_fact(acting.character_id));
                 let mut recipient = None;
                 let mut recipient_refusal = None;
@@ -819,7 +872,7 @@ impl DurabilityRoot {
                     }
                 }
                 // Read-only: dropping the transaction releases all current-fact locks.
-                Ok(Ok(BankNpcPreview { balance, eligible_coins, junior, recipient, recipient_refusal }))
+                Ok(Ok(BankNpcPreview { balance, house_reserved, eligible_coins, junior, recipient, recipient_refusal }))
             })
         }).await?
     }

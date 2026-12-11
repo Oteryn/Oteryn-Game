@@ -41,8 +41,6 @@ SOURCE_SHA256 = {
 # Literal primary XML weights. Regular guardian/marksman/spiritualist gems use 20
 # (legacy reference shards use 50); greater fragment uses 500 (legacy 10).
 # Keep every entry explicit: profession-specific source values are not inferred.
-# These are the donor's captured weights; the committed overlay carries the Global
-# client weight, applied in capture() and checked by validate() (ITEMGLOB).
 WEIGHTS = {
     44602: 20, 44603: 20, 44604: 120,
     44605: 20, 44606: 20, 44607: 120,
@@ -52,6 +50,15 @@ WEIGHTS = {
     49371: 20, 49372: 20, 49373: 120,
 }
 IDS = tuple(sorted(WEIGHTS))
+CLIENT_WEIGHT_OVERRIDE = {
+    'item_id': 46626,
+    'primary_source': 'data/items/items.xml',
+    'primary_weight': 500,
+    'client_weight': 10,
+    'client_read': '0.10 oz (native Tibia client)',
+    'decision': 'Owner decision 2026-12-04 (Oteryn #3165 and #3164)',
+}
+CLIENT_WEIGHT_KEY = f"oteryn:item.tibia.i{CLIENT_WEIGHT_OVERRIDE['item_id']}"
 KEYS = frozenset(f'oteryn:item.tibia.i{item}' for item in IDS)
 # Exact primary appearance metadata: category 15 for the fifteen gems, 9 for
 # both fragments. Crystal items.cpp:215-216,228 reads category/wareId from
@@ -76,6 +83,15 @@ MARKETABILITY = KNOWN({
     'account_binding_policy': {'state': 'UNKNOWN'},
     'character_binding_policy': {'state': 'UNKNOWN'},
 })
+
+
+def client_weight(item: int, primary: int) -> int:
+    override = CLIENT_WEIGHT_OVERRIDE
+    if item != override['item_id']:
+        return primary
+    if primary != override['primary_weight']:
+        raise ValueError(f'WHEEL_GEM_CLIENT_WEIGHT_PRIMARY:{item}')
+    return override['client_weight']
 
 
 def source_marketability(item: int, flags: dict) -> dict:
@@ -112,6 +128,8 @@ def validate(overlay: dict, root: Path = ROOT) -> list[dict]:
                 or row.get('git_blob_sha1') != SOURCE_BLOBS[row['path']]
                 or row.get('sha256') != SOURCE_SHA256[row['path']]):
             raise ValueError('WHEEL_GEM_SOURCE_PIN')
+    if overlay.get('client_weight_override') != CLIENT_WEIGHT_OVERRIDE:
+        raise ValueError('WHEEL_GEM_CLIENT_WEIGHT_EVIDENCE')
     records = overlay.get('records', [])
     keys = [record.get('production_definition', {}).get('production_key') for record in records]
     if len(records) != len(IDS) or set(keys) != KEYS:
@@ -120,7 +138,8 @@ def validate(overlay: dict, root: Path = ROOT) -> list[dict]:
     for record, key in zip(records, keys, strict=True):
         item = int(key.rsplit('i', 1)[1])
         definition = {'family': 'Item', 'production_key': key, 'revision_ref': 'definition-r1'}
-        physical = KNOWN({'weight': KNOWN(client[item]),
+        weight = client_weight(item, WEIGHTS[item]) if key == CLIENT_WEIGHT_KEY else client[item]
+        physical = KNOWN({'weight': KNOWN(weight),
                           'movable': KNOWN(True), 'pickupable': KNOWN(True)})
         semantics = record.get('semantics', {})
         if (record['production_definition'] != definition
@@ -160,6 +179,8 @@ def capture(crystal: Path) -> dict:
                 or int(attrs['weight']) != WEIGHTS[item]):
             raise ValueError(f'WHEEL_GEM_PHYSICAL_SOURCE:{item}')
         record = source.profile(item, node, appearance, physical[item], bindings, None)
+        weight = record['semantics']['physical']['value']['weight']
+        weight['value'] = client_weight(item, weight['value'])
         # The generic physical profile leaves this independent field UNKNOWN.
         # Promote only affirmative, exactly bound primary Market evidence; never
         # overwrite a future conflicting or independently qualified trade group.
@@ -169,12 +190,14 @@ def capture(crystal: Path) -> dict:
         records.append(record)
     bound = bind_profiles({'schema': 'OTERYN_NATIVE_ITEM_PROFILES/v1', 'records': records},
                           bindings, set(IDS))
-    # The donor weight stays in the capture; the Global client weight wins (ITEMGLOB).
-    apply_profile_weights(bound['records'], ROOT)
+    apply_profile_weights(
+        [record for record in bound['records']
+         if record['production_definition']['production_key'] != CLIENT_WEIGHT_KEY], ROOT)
     overlay = {
         'schema': SCHEMA,
         'producer': PRODUCER,
         'weight_unit': 'CENTI_OUNCE',
+        'client_weight_override': CLIENT_WEIGHT_OVERRIDE,
         'sources': [{'reference': 'crystal', 'revision': PIN, 'path': path,
                      'git_blob_sha1': SOURCE_BLOBS[path],
                      'sha256': hashlib.sha256(raw).hexdigest()}

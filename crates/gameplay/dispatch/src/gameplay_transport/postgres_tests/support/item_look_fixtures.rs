@@ -333,14 +333,18 @@ pub(super) fn scenario() -> TestResult {
 }
 
 pub(super) fn scenario_with_inspection(inspection: Option<bool>) -> TestResult {
-    scenario_inner(inspection, false)
+    scenario_inner(inspection, false, false)
 }
 
 pub(super) fn scenario_with_goblets() -> TestResult {
-    scenario_inner(None, true)
+    scenario_inner(None, true, false)
 }
 
-fn scenario_inner(inspection: Option<bool>, goblets: bool) -> TestResult {
+pub(super) fn scenario_inspection_overlap() -> TestResult {
+    scenario_inner(Some(true), false, true)
+}
+
+fn scenario_inner(inspection: Option<bool>, goblets: bool, overlap: bool) -> TestResult {
     run(async |admin| {
         reset();
         let harness = Harness::create_with_admission_seed(admin, "item_look", true, false).await?;
@@ -536,6 +540,8 @@ fn scenario_inner(inspection: Option<bool>, goblets: bool) -> TestResult {
             .current_session_at(admitted.game_session_id)
             .await?;
         admitted.item_fence = item_fence_of(current);
+        super::bind_admitted_lease(&runtime, actor, admitted.item_fence.ok_or("item fence")?)
+            .await?;
 
         if goblets {
             super::arena_goblet_look_fixtures::seed_goblets(&harness).await?;
@@ -562,7 +568,10 @@ fn scenario_inner(inspection: Option<bool>, goblets: bool) -> TestResult {
                 .await
                 .map_err(debug)?;
         }
-        if let Some(enabled) = inspection {
+        if overlap {
+            super::inspection_holder_fixtures::channel_overlap(&harness, &owner, admitted, index)
+                .await?;
+        } else if let Some(enabled) = inspection {
             super::inspection_fixtures::serve_inspections(&owner, admitted, own, enabled).await?;
         } else {
             tokio::time::timeout(

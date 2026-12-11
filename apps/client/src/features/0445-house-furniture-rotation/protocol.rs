@@ -36,6 +36,10 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
                 .ok_or(tr!("Refresh and choose furniture from the list"))?
         }
     };
+    encode_request(&request)
+}
+
+pub(in crate::play) fn encode_request(request: &wire::Request) -> Result<FeatureCommand, String> {
     Ok(FeatureCommand {
         capability: wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1,
         kind: wire::COMMAND,
@@ -52,14 +56,20 @@ pub(in crate::play) fn apply(
     }
     panel.pending = false;
     panel.pending_payload.clear();
+    use wire::UseDisposition;
+
     let accepted = matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     );
-    match (
-        wire::Request::decode(&command.payload),
-        wire::Reply::decode(&result.payload),
-    ) {
+    let request = wire::Request::decode(&command.payload);
+    let reply = wire::Reply::decode(&result.payload);
+    if matches!(request, Some(wire::Request::Rotate(wire::Target::Base(_))))
+        && !(accepted && matches!(reply, Some(wire::Reply::Applied(UseDisposition::Committed))))
+    {
+        panel.open = true;
+    }
+    match (request, reply) {
         (Some(wire::Request::Query(page)), Some(wire::Reply::Catalogue(catalogue)))
             if accepted && page == catalogue.page =>
         {
@@ -67,15 +77,28 @@ pub(in crate::play) fn apply(
             panel.choice.clear();
             panel.feedback = tr!("Choose furniture from the list").into();
         }
-        (Some(wire::Request::Rotate(_)), Some(wire::Reply::Applied(disposition))) => {
+        (Some(request), Some(wire::Reply::Applied(disposition)))
+            if matches!(request, wire::Request::Rotate(_))
+                || (accepted && disposition != UseDisposition::Committed) =>
+        {
             // Crystal src/game/game.cpp:3054-3057: missing transform targets can leave the item unchanged.
             // Always obtain fresh authoritative revisions instead of predicting a revision increment.
             panel.catalogue = None;
             panel.choice.clear();
             panel.feedback = match disposition {
-                wire::UseDisposition::Committed if accepted => {
+                UseDisposition::Committed if accepted => {
                     tr!("Furniture rotated. Refresh the list")
                 }
+                UseDisposition::Rejected => tr!("The server refused the action"),
+                UseDisposition::StaleState => {
+                    tr!("Furniture or house access changed. Refresh the list")
+                }
+                UseDisposition::NothingToUse => {
+                    tr!("That item is no longer available; choose again")
+                }
+                UseDisposition::TooFar => tr!("Too far away."),
+                UseDisposition::NotPossible => tr!("Sorry, not possible."),
+                UseDisposition::Exhausted => "You are exhausted",
                 _ => tr!("Furniture or house access changed. Refresh the list"),
             }
             .into();

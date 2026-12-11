@@ -1,4 +1,4 @@
-use crate::play::PlayLink;
+use crate::play::{PlayLink, mailbox::lock, activity_scope::PanelRead};
 use oteryn_input_actions::NormalizedInputEvent;
 impl PlayLink {
     pub fn spell_catalog_input(&self, events: &[NormalizedInputEvent]) -> bool {
@@ -33,11 +33,19 @@ impl PlayLink {
         self.spell_catalog_open();
     }
     pub fn spell_catalog_open(&self) {
-        self.server_info_catalog();
-        if self.spellbook_open() {
-            return;
-        }
-        crate::play::mailbox::lock(&self.mailbox).spell_catalog.open = true;
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.spell_catalog.open = !mailbox.spellbook_details.selected;
+        mailbox.spellbook_details.open |= mailbox.spellbook_details.selected;
+        mailbox.request_panel_read(
+            PanelRead::SpellCatalogue,
+            &self.commands,
+            |mailbox, commands| {
+                crate::play::feature_0500_server_info::protocol::request_catalog(mailbox, commands);
+                if super::view::open_book(mailbox, commands) {
+                    mailbox.spell_catalog.open = false;
+                }
+            },
+        );
     }
 }
 

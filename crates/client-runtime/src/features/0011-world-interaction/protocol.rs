@@ -43,7 +43,11 @@ pub struct Command {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Response {
     Feedback(String),
+    FishingRefusal(oteryn_session::refusal_detail::RefusalDetail),
     Imbuement(ImbueResponse),
+    PotionUtterance(world_object::PotionUtterance),
+    RewardGranted([u8; 16]),
+    MultiOfflineTraining,
 }
 
 pub fn look_payload(target: &Target) -> Result<Vec<u8>, SessionError> {
@@ -106,9 +110,50 @@ pub async fn send_framed<S: SessionStream>(
     Ok(
         match send_framed_response(session, command, raw_wire).await? {
             Response::Feedback(text) => text,
+            Response::FishingRefusal(reason) => reason.reference_message().into(),
             Response::Imbuement(_) => "Imbuement shrine opened".into(),
+            Response::PotionUtterance(utterance) => utterance.text().into(),
+            Response::MultiOfflineTraining => "Choose characters for offline training".into(),
+            Response::RewardGranted(_) => "You found a reward.".into(),
         },
     )
+}
+
+// Names for the shared USE result come from the dispatched source, since its
+// handle can disappear from the inventory when the result commits.
+fn item_use_feedback<S: SessionStream>(
+    session: &Session<S>,
+    command: &Command,
+) -> Option<(&'static str, &'static str)> {
+    match (&command.target, command.action) {
+        (Target::Object(_) | Target::Item(_), Action::UseOn(handle))
+            if command.selection.is_some()
+                && session
+                    .is_selected(oteryn_session::world_context::fishing::CAPABILITY_FISHING_V1)
+                && matches!(
+                    state::carried_item(session, handle)?.appearance_id,
+                    3483 | 9306
+                ) =>
+        {
+            Some(("Fishing", "you caught a fish"))
+        }
+        (Target::Item(handle), Action::Use)
+            if session.is_selected(
+                oteryn_session::world_context::coin_conversion::CAPABILITY_COIN_CONVERSION_V1,
+            ) =>
+        {
+            let item = state::carried_item(session, *handle)?;
+            let converted = match (item.appearance_id, item.count.get()) {
+                (3031, _) => "100 gold coins became 1 platinum coin",
+                (3035, 100) => "100 platinum coins became 1 crystal coin",
+                (3035, _) => "1 platinum coin became 100 gold coins",
+                (3043, _) => "1 crystal coin became 100 platinum coins",
+                _ => return None,
+            };
+            Some(("Coin conversion", converted))
+        }
+        _ => None,
+    }
 }
 
 /// Send a context action and retain any view data returned with its response.
@@ -127,6 +172,7 @@ pub async fn send_framed_response<S: SessionStream>(
     if !state::current(session, command, raw_wire) {
         return Ok(Response::Feedback("Target changed".into()));
     }
+    let item_feedback = item_use_feedback(session, command);
     let label = match command.action {
         Action::UseWith | Action::UseRune | Action::UseOn(_) | Action::UseDefinitionOn(_) => {
             "Use with"
@@ -136,6 +182,7 @@ pub async fn send_framed_response<S: SessionStream>(
         Action::Open => "Open",
         Action::BedInteract | Action::Bed(_) => "Bed",
     };
+    let label = item_feedback.map_or(label, |(label, _)| label);
     let result = match (&command.target, command.action) {
         (_, Action::UseOn(_) | Action::UseDefinitionOn(_)) => {
             if !session.is_selected(15)
@@ -195,11 +242,25 @@ pub async fn send_framed_response<S: SessionStream>(
         }
         _ => return Ok(Response::Feedback(format!("{label} unavailable"))),
     };
+    // The exchange discards delayed replays for earlier command IDs. Present only
+    // optional fields on this command's own accepted USE result.
+    if !matches!(command.action, Action::Look | Action::Bed(_))
+        && result.status == CommandStatus::Accepted
+        && let Ok(receipt) = session.decode_use_receipt(&result.payload)
+    {
+        if let Some(utterance) = receipt.utterance {
+            return Ok(Response::PotionUtterance(utterance));
+        }
+        if let Some(reward) = receipt.reward {
+            return Ok(Response::RewardGranted(reward));
+        }
+    }
     Ok(decode_response(
         command,
         label,
         &result,
         session.selected_capabilities(),
+        item_feedback.map(|(_, committed)| committed),
     ))
 }
 
@@ -208,20 +269,34 @@ fn decode_response(
     label: &str,
     result: &GatedCommandResult,
     selected_capabilities: &[u32],
+    item_committed: Option<&str>,
 ) -> Response {
     if command.action != Action::Look
         && matches!(
             result.status,
             CommandStatus::Accepted | CommandStatus::Rejected | CommandStatus::DuplicateReplay
         )
-        && let Some(message) = refusal_message(&result.payload, selected_capabilities.contains(&66))
+        && let Some(detail) = use_refusal(&result.payload, selected_capabilities)
     {
-        return Response::Feedback(message.into());
+        use oteryn_session::refusal_detail::RefusalDetail;
+        return match detail {
+            RefusalDetail::FishingNoCatch | RefusalDetail::FishingMissingBait => {
+                Response::FishingRefusal(detail)
+            }
+            _ => Response::Feedback(detail.reference_message().into()),
+        };
     }
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
+        if item_committed.is_some()
+            && result.status == CommandStatus::Rejected
+            && world_object::decode_use_result(&result.payload)
+                == Ok(world_object::UseDisposition::Rejected)
+        {
+            return Response::Feedback(format!("{label}: refused"));
+        }
         return Response::Feedback(format!("{label} refused"));
     }
     if command.action == Action::Look {
@@ -231,7 +306,15 @@ fn decode_response(
                 ItemLookSelection { extended: true },
             ) {
                 Ok(item_look::ItemLookResult::Text(text)) => text,
-                Ok(item_look::ItemLookResult::Refused(_)) => "Look refused".into(),
+                Ok(item_look::ItemLookResult::Refused(reason)) => match reason {
+                    item_look::ItemLookRefusal::NotAvailable => "Look: target unavailable",
+                    item_look::ItemLookRefusal::NotVisible => "Look: target is not visible",
+                    item_look::ItemLookRefusal::NotReachable => "Look: target is out of reach",
+                    item_look::ItemLookRefusal::RateLimited => {
+                        "Look: please wait before looking again"
+                    }
+                }
+                .into(),
                 Err(_) => "Look: unknown result".into(),
             },
         );
@@ -264,14 +347,24 @@ fn decode_response(
         }
         return Response::Feedback(format!("{label}: unknown result"));
     };
+    if disposition == UseDisposition::MultiOfflineTraining
+        && result.status == CommandStatus::Accepted
+        && matches!(command.action, Action::Use | Action::Open)
+        && matches!(command.target, Target::Object(_))
+        && selected_capabilities.contains(&world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1)
+    {
+        return Response::MultiOfflineTraining;
+    }
     let text = match disposition {
-        UseDisposition::Committed => "completed",
+        UseDisposition::MultiOfflineTraining => "unknown result",
+        UseDisposition::Committed => item_committed.unwrap_or("completed"),
         UseDisposition::BedChooseSkill => "choose an offline training skill in the server dialog",
         UseDisposition::BedOccupied => "this bed is occupied",
         UseDisposition::BedWoken => "sleeper woke",
         UseDisposition::OfflineTraining => "offline training started",
         UseDisposition::TooFar => "move closer",
         UseDisposition::StaleState => "target changed",
+        UseDisposition::NothingToUse if label == "Fishing" => "nothing caught",
         UseDisposition::NothingToUse => "nothing to use here",
         UseDisposition::RequirementNotMet => "requirements not met",
         UseDisposition::Exhausted => "exhausted",
@@ -306,6 +399,43 @@ mod shrine_use_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn multi_training_offer_requires_negotiated_accepted_world_use() -> Result<(), SessionError> {
+        let command = Command {
+            target: Target::Object(WorldObjectTarget {
+                placement: vec![1; 40],
+                expected_revision: 1,
+            }),
+            action: Action::Use,
+            selection: None,
+        };
+        let mut result = GatedCommandResult {
+            command_id: 1,
+            status: CommandStatus::Accepted,
+            server_sequence: 1,
+            payload: world_object::encode_use_result(
+                world_object::UseDisposition::MultiOfflineTraining,
+            )?,
+        };
+        let capability = world_object::CAPABILITY_MULTI_OFFLINE_TRAINING_V1;
+        assert_eq!(
+            decode_response(&command, "Use", &result, &[capability], None),
+            Response::MultiOfflineTraining
+        );
+        assert_ne!(
+            decode_response(&command, "Use", &result, &[], None),
+            Response::MultiOfflineTraining
+        );
+        for status in [CommandStatus::Rejected, CommandStatus::DuplicateReplay] {
+            result.status = status;
+            assert_ne!(
+                decode_response(&command, "Use", &result, &[capability], None),
+                Response::MultiOfflineTraining
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn bed_payload_keeps_handle_and_all_six_existing_skills() -> Result<(), SessionError> {
         for skill in 1..=6 {
@@ -353,39 +483,163 @@ mod tests {
     }
 }
 
-fn refusal_message(payload: &[u8], selected: bool) -> Option<&'static str> {
-    if !selected {
+fn use_refusal(
+    payload: &[u8],
+    selected_capabilities: &[u32],
+) -> Option<oteryn_session::refusal_detail::RefusalDetail> {
+    use oteryn_session::refusal_detail as wire;
+    let (payload, detail) = if wire::command_refusal_detail_selected(selected_capabilities) {
+        wire::split_command_refusal_detail(payload)
+    } else if selected_capabilities.contains(&wire::CAPABILITY_REFUSAL_DETAIL_V1) {
+        wire::split_refusal_detail(payload)
+    } else {
         return None;
     }
-    let (payload, detail) = oteryn_session::refusal_detail::split_refusal_detail(payload).ok()?;
+    .ok()?;
     let (disposition, _) = world_object::decode_use_result_with_gate(payload).ok()?;
-    if matches!(
-        disposition,
-        world_object::UseDisposition::Committed
-            | world_object::UseDisposition::BedWoken
-            | world_object::UseDisposition::OfflineTraining
-    ) {
+    if !wire::use_can_carry_refusal_detail(disposition) {
         return None;
     }
-    detail.map(|detail| detail.reference_message())
+    detail.filter(|detail| {
+        !matches!(
+            detail,
+            wire::RefusalDetail::FishingNoCatch | wire::RefusalDetail::FishingMissingBait
+        ) || disposition == world_object::UseDisposition::NothingToUse
+    })
 }
 #[cfg(test)]
 mod refusal_tests {
     use super::*;
     #[test]
+    fn look_response_presents_each_server_refusal() -> Result<(), SessionError> {
+        use item_look::ItemLookRefusal;
+        let command = Command {
+            target: Target::Item(ItemHandle::MIN),
+            action: Action::Look,
+            selection: None,
+        };
+        for (reason, message) in [
+            (ItemLookRefusal::NotAvailable, "Look: target unavailable"),
+            (ItemLookRefusal::NotVisible, "Look: target is not visible"),
+            (
+                ItemLookRefusal::NotReachable,
+                "Look: target is out of reach",
+            ),
+            (
+                ItemLookRefusal::RateLimited,
+                "Look: please wait before looking again",
+            ),
+        ] {
+            let payload = item_look::encode_item_look_result_for(
+                &item_look::ItemLookResult::Refused(reason),
+                ItemLookSelection { extended: true },
+            )
+            .map_err(|_| SessionError::SessionUnusable)?;
+            let result = GatedCommandResult {
+                command_id: 1,
+                status: CommandStatus::Accepted,
+                server_sequence: 1,
+                payload,
+            };
+            assert_eq!(
+                decode_response(&command, "Look", &result, &[28], None),
+                Response::Feedback(message.into())
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn use_flow_rejects_house_move_detail() {
+        let command = Command {
+            target: Target::Item(ItemHandle::MIN),
+            action: Action::Use,
+            selection: None,
+        };
+        let result = GatedCommandResult {
+            command_id: 1,
+            status: CommandStatus::Rejected,
+            server_sequence: 1,
+            payload: vec![8, 5, 120, 9],
+        };
+        for selected in [&[66][..], &[66, 740]] {
+            assert_eq!(
+                decode_response(&command, "Use", &result, selected, None),
+                Response::Feedback("Use refused".into())
+            );
+        }
+    }
+
+    #[test]
+    fn fishing_refusals_preserve_the_negotiated_reason() {
+        use oteryn_session::refusal_detail::RefusalDetail;
+        let command = Command {
+            target: Target::Item(ItemHandle::MIN),
+            action: Action::Use,
+            selection: None,
+        };
+        for detail in [
+            RefusalDetail::FishingNoCatch,
+            RefusalDetail::FishingMissingBait,
+        ] {
+            let result = GatedCommandResult {
+                command_id: 1,
+                status: CommandStatus::Accepted,
+                server_sequence: 1,
+                payload: vec![
+                    8,
+                    world_object::UseDisposition::NothingToUse as u8,
+                    120,
+                    detail as u8,
+                ],
+            };
+            assert_eq!(
+                decode_response(&command, "Fishing", &result, &[66, 744], None),
+                Response::FishingRefusal(detail)
+            );
+            let legacy = GatedCommandResult {
+                payload: result.payload[..2].to_vec(),
+                ..result
+            };
+            assert_eq!(
+                decode_response(&command, "Fishing", &legacy, &[66], None),
+                Response::Feedback("Fishing: nothing caught".into())
+            );
+        }
+    }
+
+    #[test]
     fn use_flow_presents_every_negotiated_refusal_detail() {
-        for detail in oteryn_session::refusal_detail::RefusalDetail::ALL {
+        use oteryn_session::refusal_detail::{
+            CAPABILITY_COMMAND_REFUSAL_DETAIL_V1, CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail,
+        };
+        let legacy = [CAPABILITY_REFUSAL_DETAIL_V1];
+        for detail in RefusalDetail::ALL {
+            let expected = if detail == RefusalDetail::HouseItemMoveDenied {
+                RefusalDetail::NotPossible
+            } else {
+                detail
+            };
             let mut payload = vec![8, 5];
             oteryn_session::refusal_detail::append_refusal_detail(
                 &mut payload,
-                &[66],
+                &legacy,
                 Some(detail),
             );
-            assert_eq!(
-                refusal_message(&payload, true),
-                Some(detail.reference_message())
-            );
-            assert_eq!(refusal_message(&payload, false), None);
+            assert_eq!(use_refusal(&payload, &legacy), Some(expected));
+            assert_eq!(use_refusal(&payload, &[]), None);
         }
+        let selected = [
+            CAPABILITY_REFUSAL_DETAIL_V1,
+            CAPABILITY_COMMAND_REFUSAL_DETAIL_V1,
+        ];
+        let busy = [
+            8,
+            world_object::UseDisposition::Rejected as u8,
+            120,
+            RefusalDetail::Busy as u8,
+        ];
+        assert_eq!(use_refusal(&busy, &legacy), None);
+        assert_eq!(use_refusal(&busy, &selected), Some(RefusalDetail::Busy));
     }
 }

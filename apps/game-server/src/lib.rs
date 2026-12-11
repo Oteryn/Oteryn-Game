@@ -84,6 +84,9 @@ use oteryn_gameplay_social::interaction_chest_use;
 #[allow(unused_imports, reason = "preserve the former server module path")]
 use oteryn_gameplay_social::achievement_catalogue;
 
+pub mod admin_item_compensation;
+pub mod admin_item_confiscation;
+
 pub use oteryn_gameplay_character_recovery_fence as character_recovery_fence;
 pub use oteryn_gameplay_content::content;
 use oteryn_gameplay_dispatch::gameplay_transport;
@@ -105,6 +108,7 @@ pub use oteryn_gameplay_world::map;
 )]
 #[allow(unused_imports, reason = "preserve the former server module path")]
 use oteryn_gameplay_world::movement;
+pub mod adm_g18_staging;
 pub mod node;
 pub use oteryn_gameplay_progression::wheel_gem_data;
 pub use oteryn_gameplay_social::premium;
@@ -114,6 +118,8 @@ pub use oteryn_gameplay_social::premium;
 )]
 #[allow(unused_imports, reason = "preserve the former server module path")]
 use oteryn_gameplay_spell::spell;
+
+pub mod world_broadcast;
 
 pub use gameplay_transport::{
     FreshEvidenceSource, GameplayListenerConfig, GameplaySeamOwners, GameplayServeError,

@@ -39,15 +39,21 @@
   },
   {
     "item_key": "oteryn:item.tibia.i12305",
-    "target_item_key": "oteryn:item.tibia.i12305",
+    "target_item_key": "oteryn:item.tibia.i12319",
     "creature_key": "",
     "mount_key": "oteryn:content.mount.tin_lizzard",
     "grant_key": "oteryn:taming.tin_lizzard",
-    "chance": 100,
-    "break_item": false,
-    "failures": [],
-    "success_text": "You have tamed the tin lizzard.",
-    "source": "crystal:data-global/scripts/actions/mounts/mounts.lua:16"
+    "chance": 61,
+    "break_item": true,
+    "failures": [
+      {
+        "action": 2,
+        "text": "The key broke inside."
+      }
+    ],
+    "success_text": "You wind up the tin lizzard.",
+    "achievement_key": "oteryn:achievement/knock_on_wood",
+    "source": "crystal:data-global/scripts/actions/mounts/mounts.lua:40"
   },
   {
     "item_key": "oteryn:item.tibia.i12306",
@@ -320,15 +326,25 @@
   },
   {
     "item_key": "oteryn:item.tibia.i12801",
-    "target_item_key": "oteryn:item.tibia.i12801",
+    "target_item_key": "oteryn:item.tibia.i12800",
     "creature_key": "",
     "mount_key": "oteryn:content.mount.uniwheel",
     "grant_key": "oteryn:taming.uniwheel",
-    "chance": 100,
-    "break_item": false,
-    "failures": [],
-    "success_text": "You have assembled the uniwheel.",
-    "source": "crystal:data-global/scripts/actions/mounts/mounts.lua:31"
+    "chance": 61,
+    "break_item": true,
+    "failures": [
+      {
+        "action": 3,
+        "text": "The oil have no effect."
+      },
+      {
+        "action": 2,
+        "text": "Splosh! It looks like most of the special oil this can was holding was spilt without any effect."
+      }
+    ],
+    "success_text": "Vroooomratatatatatatat. The strange wheel seems to vibrate and slowly starts turning continuously.",
+    "achievement_key": "oteryn:achievement/stuntman",
+    "source": "crystal:data-global/scripts/actions/mounts/mounts.lua:41"
   },
   {
     "item_key": "oteryn:item.tibia.i12802",

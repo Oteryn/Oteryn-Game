@@ -73,6 +73,16 @@ impl ReferencePreferences {
             return Err(PreferenceError);
         }
         self.validate_bindings()?;
+        if [
+            &self.stash_filters.search,
+            &self.stash_filters.category,
+            &self.stash_filters.trader,
+        ]
+        .into_iter()
+        .any(|value| value.len() > 128 || value.chars().any(char::is_control))
+        {
+            return Err(PreferenceError);
+        }
         if self.boss_area_opacity > 100 {
             return Err(PreferenceError);
         }

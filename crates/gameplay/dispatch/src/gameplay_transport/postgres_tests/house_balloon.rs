@@ -1,6 +1,6 @@
 //! W19: ordinary framed USE in actual House custody, including a real guest ACL.
-use super::house_balloon_fixtures::{Case, run_case};
 use super::TestResult;
+use super::house_balloon_fixtures::{Case, MoveCheck, run_case};
 
 #[test]
 fn w19_house_balloon_guest_uses_real_map_handle_and_replays() -> TestResult {
@@ -33,8 +33,113 @@ fn w18_house_container_opens_nested_moves_replay_and_fences_actual_owner() -> Te
 }
 
 #[test]
+fn house_tile_acl_denial_preserves_legacy_move_bytes_and_requires_negotiation() -> TestResult {
+    use oteryn_protocol_oteryn::refusal_detail::{
+        CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1, CAPABILITY_REFUSAL_DETAIL_V1,
+    };
+
+    run_case(Case::ContainerAccess(
+        &[4, 6, 11, 12, 14, 15, 18, 49, 86],
+        &[0x08, 0x09],
+    ))?;
+    run_case(Case::ContainerAccess(
+        &[
+            4,
+            6,
+            11,
+            12,
+            14,
+            15,
+            18,
+            49,
+            CAPABILITY_REFUSAL_DETAIL_V1,
+            86,
+        ],
+        &[0x08, 0x09, 0x78, 0x01],
+    ))?;
+    run_case(Case::ContainerAccess(
+        &[
+            4,
+            6,
+            11,
+            12,
+            14,
+            15,
+            18,
+            49,
+            CAPABILITY_REFUSAL_DETAIL_V1,
+            86,
+            CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1,
+        ],
+        &[0x08, 0x09, 0x78, 0x09],
+    ))
+}
+
+#[test]
 fn house_container_slotted_move_over_connection_postgres() -> TestResult {
-    run_case(Case::ContainerMove)
+    run_case(Case::ContainerMove(None, MoveCheck::Standard))
+}
+
+#[test]
+fn house_container_move_awaits_acknowledgement_past_issuance_deadline_postgres() -> TestResult {
+    use crate::gameplay_transport::loop_move::HouseMoveCommitFault;
+    run_case(Case::ContainerMove(
+        Some(HouseMoveCommitFault::DelayedResponse),
+        MoveCheck::Standard,
+    ))
+}
+
+#[test]
+fn house_container_committed_move_recovers_from_lost_response_postgres() -> TestResult {
+    use crate::gameplay_transport::loop_move::HouseMoveCommitFault;
+    run_case(Case::ContainerMove(Some(
+        HouseMoveCommitFault::LostResponse,
+    ), MoveCheck::Standard))
+}
+
+#[test]
+fn house_container_rolled_back_move_releases_original_reservation_postgres() -> TestResult {
+    use crate::gameplay_transport::loop_move::HouseMoveCommitFault;
+    run_case(Case::ContainerMove(Some(HouseMoveCommitFault::Rollback), MoveCheck::Standard))
+}
+
+#[test]
+fn house_container_committed_move_recovers_after_acl_revocation_postgres() -> TestResult {
+    use crate::gameplay_transport::loop_move::HouseMoveCommitFault;
+    run_case(Case::ContainerMove(
+        Some(HouseMoveCommitFault::LostResponse),
+        MoveCheck::Revoked,
+    ))
+}
+
+#[test]
+fn house_container_move_rejects_stale_observed_parent_postgres() -> TestResult {
+    run_case(Case::ContainerMove(None, MoveCheck::StaleSource))
+}
+
+#[test]
+fn house_container_receipt_read_failure_waits_for_recovery_postgres() -> TestResult {
+    run_case(Case::ContainerMove(None, MoveCheck::ReceiptReadFailed))
+}
+
+#[test]
+fn house_container_keeps_pending_move_when_equipment_receipt_read_fails_postgres() -> TestResult {
+    run_case(Case::ContainerMove(None, MoveCheck::EquipmentReceiptReadFailed))
+}
+
+#[test]
+fn house_container_sequences_rejection_after_commit_rollback_postgres() -> TestResult {
+    run_case(Case::ContainerMove(None, MoveCheck::CommitRejected))
+}
+
+#[test]
+fn house_guard_parked_move_resumes_after_wake_probe_failure_postgres() -> TestResult {
+    run_case(Case::ContainerMove(None, MoveCheck::GuardParkedReceiptReadFailed))
+}
+
+#[test]
+fn house_container_probe_busy_eof_resumes_postgres() -> TestResult {
+    run_case(Case::ContainerMove(None, MoveCheck::ProbeBusyEof))
 }
 
 #[test]
@@ -165,12 +270,24 @@ fn w18_house_container_capacity_v2_retains_legacy_bound_and_preserves_graph() ->
 }
 
 #[test]
+fn house_lantern_lost_ack_preserves_wire_and_pending_receipt() -> TestResult {
+    run_case(Case::Lantern {
+        equipped: false,
+        lost_ack: true,
+        placed: false,
+        definition: true,
+        source: 23734,
+    })
+}
+
+#[test]
 fn house_lantern_uses_all_three_sources() -> TestResult {
     let modes = [(false, false), (false, true), (true, false)];
     for source in [23734, 23738] {
         for (placed, definition) in modes {
             run_case(Case::Lantern {
                 equipped: false,
+                lost_ack: false,
                 placed,
                 definition,
                 source,
@@ -185,6 +302,7 @@ fn house_equipped_lantern_preserves_extra_slot() -> TestResult {
     for (source, definition) in [(23734, true), (23738, false)] {
         run_case(Case::Lantern {
             equipped: true,
+            lost_ack: false,
             placed: false,
             definition,
             source,

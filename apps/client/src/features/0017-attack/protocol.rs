@@ -47,6 +47,7 @@ impl crate::play::Outbox {
         Ok(matches!(
             report,
             CombatReport::Cast(oteryn_session::SpellCastDisposition::CoolingDown)
+                | CombatReport::CastRefused(oteryn_session::SpellCastDisposition::CoolingDown, _)
         )
         .then_some(fallback))
     }
@@ -60,6 +61,9 @@ impl crate::play::Outbox {
         let wire = crate::play::mailbox::lock(&self.0).wire_combat(command);
         let report = session.combat(wire).await?;
         self.battle_result(report, session.battle_state(), panel_command);
+        if report == CombatReport::Cast(oteryn_session::SpellCastDisposition::Cast) {
+            self.refresh_shield_after_cast(session).await?;
+        }
         Ok(report)
     }
 
@@ -98,7 +102,7 @@ impl crate::play::mailbox::Mailbox {
         if self.battle.combat.is_some_and(|previous| previous.in_fight)
             && state.is_some_and(|current| !current.in_fight)
         {
-            self.capture_attackers.clear();
+            self.capture_player_hits.close_engagements();
         }
     }
     /// Cursor-aimed casts name their tile in the wire frame.
@@ -138,7 +142,7 @@ impl crate::play::mailbox::Mailbox {
         report: CombatReport,
         panel_command: Option<CombatCommand>,
     ) {
-        if matches!(report, CombatReport::Cast(_)) {
+        if report.spell_feedback().is_some() {
             return;
         }
         let matching_kind = matches!(
@@ -146,6 +150,10 @@ impl crate::play::mailbox::Mailbox {
             (Some(CombatCommand::Attack(_)), CombatReport::Attack(_))
                 | (Some(CombatCommand::Stop), CombatReport::Stop(_))
                 | (Some(CombatCommand::Modes(_)), CombatReport::Modes(_))
+                | (
+                    Some(CombatCommand::Attack(_) | CombatCommand::Stop | CombatCommand::Modes(_)),
+                    CombatReport::Refused(_)
+                )
         );
         if matching_kind && self.battle.pending_command == panel_command {
             self.battle.pending = false;

@@ -150,7 +150,7 @@ class SelectionTests(unittest.TestCase):
     def test_consumed_docs_proof_wiring(self):
         workflow = Path('.github/workflows/merge-gate.yml').read_text()
         self.assertIn('doc_packages: ${{ steps.classify.outputs.doc_packages }}', workflow)
-        self.assertIn('TRUSTED_DOC_PACKAGES: ${{ needs.lanes.outputs.doc_packages }}', workflow)
+        self.assertIn('TRUSTED_DOC_PACKAGES: ${{ needs.scope.outputs.doc_packages }}', workflow)
 
     def test_workflow_commands_with_subset_workspace_and_empty_selection(self):
         workflow = Path('.github/workflows/merge-gate.yml').read_text()

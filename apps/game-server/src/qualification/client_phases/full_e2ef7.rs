@@ -1542,7 +1542,7 @@ mod hunt_corpse_tests;
 
 #[cfg(test)]
 #[path = "full_e2ef7_logout_cleanup_tests.rs"]
-mod logout_cleanup_tests;
+pub(super) mod logout_cleanup_tests;
 
 // Continuation rows keep their own action sets and cleanup outside timed futures.
 use native::world_spatial_entities as spatial;
@@ -3183,9 +3183,11 @@ mod continuation_tests {
             soul: 100,
             harmony: 0,
             serene: false,
+            death_occurrence_id: None,
         };
         let after = casts::ActorVitals { mana: 84, ..before };
         let mut outcome = oteryn_dev_client::CastOutcome {
+            refusal_detail: None,
             command_id: 1,
             status: CommandStatus::Accepted,
             disposition: casts::SpellCastDisposition::Cast,
@@ -3213,8 +3215,10 @@ mod continuation_tests {
             soul: 100,
             harmony: 0,
             serene: false,
+            death_occurrence_id: None,
         };
         let mut outcome = oteryn_dev_client::CastOutcome {
+            refusal_detail: None,
             command_id: 1,
             status: CommandStatus::Accepted,
             disposition: casts::SpellCastDisposition::Rejected,
@@ -4652,7 +4656,10 @@ async fn acquire_inner(
                 }
                 continue;
             }
-            let window = npc::decode_npc_trade_window(&delta.payload)
+            let window = qualification_npc_trade_window(
+                &delta.payload,
+                client.selected_capabilities(),
+            )
                 .map_err(|e| format!("trade window:{e:?}"))?;
             let (index, offer) = window
                 .offers

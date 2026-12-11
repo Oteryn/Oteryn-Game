@@ -17,8 +17,7 @@ pub(in crate::gameplay_transport) struct CombatCharges {
 }
 
 impl CombatCharges {
-    /// The PvP configuration only admits the newly supported charge-based protection.
-    /// An unrelated equipped item still needs the separate PvP equipment qualification.
+    /// Collect supported charge-based protection alongside the ordinary worn effects.
     pub(in crate::gameplay_transport) fn qualify(
         equipment: &EquipmentSnapshot,
         content: &NativeGameplayState,
@@ -35,7 +34,7 @@ impl CombatCharges {
         }
         for item in equipped {
             let (slot, semantic_slot) = canonical_slot(item.slot)?;
-            if !matches!(item.slot, 7 | 8) || item.tier != 0 || item.definition.family != "Item" {
+            if item.definition.family != "Item" {
                 return None;
             }
             let policy = content.item_policy(
@@ -43,14 +42,22 @@ impl CombatCharges {
                 &item.definition.revision_ref,
             )?;
             let semantics = &policy.record().semantics;
-            let (definition, target) =
-                crate::gameplay_transport::timed_item_content::facts(content, &item.definition)?;
+            if !matches!(item.slot, 7 | 8)
+                || item.tier != 0
+                || !in_own_slot(semantics, semantic_slot)
+            {
+                continue;
+            }
+            let Some((definition, target)) =
+                crate::gameplay_transport::timed_item_content::facts(content, &item.definition)
+            else {
+                continue;
+            };
             if definition.full.charges().is_none()
                 || definition.full.remaining_ms().is_some()
                 || target.is_some()
-                || !in_own_slot(semantics, semantic_slot)
             {
-                return None;
+                continue;
             }
             let mut profile = item_ability_profile(semantics).ok()?;
             if profile
@@ -58,7 +65,7 @@ impl CombatCharges {
                 .iter()
                 .any(|ability| !matches!(ability, ItemAbility::Protection { .. }))
             {
-                return None;
+                continue;
             }
             profile.timed = false;
             let mut effects = derive_equipment_effects(vec![EquipmentEffectInput {
@@ -73,9 +80,10 @@ impl CombatCharges {
             effects
                 .protections
                 .retain(|_, percent| percent.numerator != 0);
-            if effects.protections.is_empty()
-                || items.insert(item.item_instance_id, definition).is_some()
-            {
+            if effects.protections.is_empty() {
+                continue;
+            }
+            if items.insert(item.item_instance_id, definition).is_some() {
                 return None;
             }
             protections.push((item.item_instance_id, effects.protections));
@@ -167,7 +175,7 @@ impl CombatCharges {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod tests {
     use super::*;
 

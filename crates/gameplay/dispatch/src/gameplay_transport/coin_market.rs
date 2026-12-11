@@ -27,7 +27,7 @@ pub async fn reconcile_coin_market(owner:&CoinOwner,coins:&mut CoinClient)->bool
 fn reply(v:Value)->Option<Vec<u8>>{wire::encode_reply(&v.to_string()).ok()}
 async fn admitted_at_depot(owner:&ComposedFreshAdmission<'_, '_, '_>,admitted:AdmittedSession)->bool {
  let Some(actor)=admitted.runtime_actor else{return false;};
- let Some(_permit)=owner.spell_lane_permit().await else{return false;};
+ let Some(_permit)=owner.optional_spell_lane_permit().await else{return false;};
  let mut runtime=owner.runtime.lock().await;let states=owner.states.spell_states.lock().await;
  if super::equipment_move::native_for_move(&runtime,owner.active_generation,states.is_dead(actor),states.has_pending_spell_commit(actor,admitted.game_session_id)).is_none(){return false;}
  super::bundle_map_position(&mut runtime,owner.movement_cells(),actor).as_ref().and_then(super::depot::locker).is_some()

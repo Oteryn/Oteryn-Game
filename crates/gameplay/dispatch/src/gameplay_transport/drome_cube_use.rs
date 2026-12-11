@@ -9,7 +9,7 @@ use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_use::drome_cube::DromeCubeError;
 use crate::durability::item_use::{ItemUseError, ItemUseFlaskPlan, ItemUseKind, ItemUseRequest};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
-use crate::gameplay_transport::connection::{UseCommand, UseOutcome};
+use crate::gameplay_transport::connection::{UseCommand, UseOutcome, reject_unavailable_use};
 use crate::gameplay_transport::item_craft::retry_item_use_holder;
 use crate::gameplay_transport::item_ref_admission::{NativeItemWeights, pinned_index};
 use crate::gameplay_transport::item_view::ItemKey;
@@ -42,13 +42,15 @@ fn refusal(error: &DromeCubeError) -> UseDisposition {
     }
 }
 
-fn item_use_commit_unknown(error: &ItemUseError) -> bool {
+pub(super) fn item_use_commit_unknown(error: &ItemUseError) -> bool {
+    // The holder return can fail after the transaction has acknowledged COMMIT.
     matches!(
         error,
         ItemUseError::Unavailable(
             DurabilityError::CommitOutcomeUnknown
                 | DurabilityError::RootPassDeadlineExceeded
                 | DurabilityError::RootTaskFailed
+                | DurabilityError::InvalidStoredState
         )
     )
 }
@@ -97,15 +99,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .item_uses
             .gate(&runtime, actor, command.game_session_id)
             .ok_or(())?;
-        if gate
-            .cube_pending
-            .as_ref()
-            .is_some_and(|pending| pending.request.command_id == command.command_id)
-            || gate.last.is_some_and(|(id, _)| id >= command.command_id)
+        if let Some(pending) = &gate.cube_pending
+            && pending.request.command_id == command.command_id
         {
             return Err(());
         }
-        Ok(Some(UseOutcome::rejected()))
+        if gate.last.is_some_and(|(id, _)| id >= command.command_id) {
+            return Err(());
+        }
+        Ok(Some(reject_unavailable_use()))
+    }
+
+    /// The same retained request still needs its live settlement after the
+    /// shared probe has proven the durable Kooldown Aid activation.
+    pub(in crate::gameplay_transport) async fn pending_kooldown_aid(
+        &self,
+        actor: ExactActorRef,
+        reference: CommandRef,
+    ) -> bool {
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
+        states
+            .item_uses
+            .gate(&runtime, actor, reference.game_session_id())
+            .and_then(|gate| gate.cube_pending.as_ref())
+            .is_some_and(|pending| {
+                pending.request.command_id == reference.command_id().get()
+                    && pending.concoction_wire.is_some()
+            })
     }
 
     /// None delegates an ordinary item. Errors leave the command open for receipt replay.
@@ -135,31 +156,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         let binding: [u8; 32] =
             Sha256::digest(encode_item_use_intent(&intent).map_err(|_| ())?).into();
-        let Some(_permit) = self.spell_lane_permit().await else {
-            return self.drome_preflight_unavailable(actor, command).await;
-        };
         let budget = AdmissionRetryBudget::for_command(self.root);
-        match retry_cube_read(&budget, "drome_cube_receipt", || async {
-            self.root
+        // Keep the receipt read and its settlement in one lane turn. A busy
+        // read drops the permit before the retry budget waits for the holder.
+        let (receipt, _permit) = match retry_cube_read(&budget, "drome_cube_receipt", || async {
+            let permit = self.queued_spell_lane().await?;
+            let receipt = self
+                .root
                 .read_drome_cube_receipt(self.character, fence, command_ref, binding)
-                .await
+                .await?;
+            Ok((receipt, permit))
         })
         .await
         {
-            Ok(Some(receipt)) => {
-                if self
-                    .finish_cube(actor, command, UseDisposition::Committed)
-                    .await
-                {
-                    self.cube_notice(command.game_session_id, receipt.reward_index);
-                }
-                return Ok(Some(outcome(UseDisposition::Committed)));
-            }
-            Ok(None) => {}
+            Ok(read) => read,
             Err(ItemUseError::Unavailable(_)) => {
                 return self.drome_preflight_unavailable(actor, command).await;
             }
             Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
+        };
+        if let Some(receipt) = receipt {
+            if self
+                .finish_cube(actor, command, UseDisposition::Committed)
+                .await
+            {
+                self.cube_notice(command.game_session_id, receipt.reward_index);
+            }
+            return Ok(Some(outcome(UseDisposition::Committed)));
         }
         let pending = {
             let runtime = self.runtime.lock().await;
@@ -175,7 +198,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return if pending.is_some() { Err(()) } else { Ok(None) };
         };
-        let content = NativeItemWeights(native);
+        let content = NativeItemWeights(native).with_suspended_imbuements(self, None);
         if let Some(pending) = pending.as_ref()
             && pending.request.command_id == command.command_id
         {
@@ -357,32 +380,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
         reference: CommandRef,
         wire: &[u8],
+        canonical_cube_wire: &[u8],
     ) -> Option<UseDisposition> {
         let command = UseCommand {
             game_session_id: reference.game_session_id(),
             command_id: reference.command_id().get(),
             item_fence: Some(fence),
         };
-        let binding = Sha256::digest(wire).into();
+        let binding = Sha256::digest(canonical_cube_wire).into();
         if self
             .root
-            .read_kooldown_aid_receipt(self.character, fence, reference, binding)
+            .read_kooldown_aid_receipt(self.character, fence, reference, wire.to_vec())
             .await
             .ok()?
         {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
-            if let Some(pending) = states
+            if let Some(gate) = states
                 .item_uses
                 .gate(&runtime, actor, command.game_session_id)
-                .and_then(|gate| gate.cube_pending.as_mut())
-                && pending.request.command_id == command.command_id
-                && pending.request.kind == ItemUseKind::Concoction
-                && pending.binding() == Some(binding)
             {
-                // The durable effect is proven. Apply its live cooldown reset only
-                // after reconnect restores this actor, including on a later attempt.
-                pending.recovered_concoction = true;
+                gate.recover_kooldown_aid(command.command_id, wire);
             }
             return Some(UseDisposition::Committed);
         }
@@ -423,7 +441,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: UseCommand,
         request: &ItemUseRequest,
-        content: &NativeItemWeights<'_>,
+        content: &dyn ItemLoopContent,
         budget: &AdmissionRetryBudget<'_>,
     ) -> Result<UseDisposition, ()> {
         let fence = command.item_fence.ok_or(())?;

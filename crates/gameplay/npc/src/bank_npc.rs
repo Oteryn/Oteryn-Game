@@ -28,10 +28,17 @@ pub enum BankNpcError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BankNpcIntent {
     Balance,
+    AskAmount(BankAmountKind),
     Deposit(u64),
     DepositAll,
     Withdraw(u64),
     Transfer { amount: u64, name: CharacterName },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BankAmountKind {
+    Deposit,
+    Withdraw,
 }
 
 impl BankNpcIntent {
@@ -155,11 +162,13 @@ pub fn parse(
     let is = |word: &str, expected: &str| word.eq_ignore_ascii_case(expected);
     match words.as_slice() {
         [word] if is(word, "balance") => Ok(BankNpcIntent::Balance),
+        [word] if is(word, "deposit") => Ok(BankNpcIntent::AskAmount(BankAmountKind::Deposit)),
+        [word] if is(word, "withdraw") => Ok(BankNpcIntent::AskAmount(BankAmountKind::Withdraw)),
         [verb, all] if is(verb, "deposit") && is(all, "all") => Ok(BankNpcIntent::DepositAll),
-        [verb, value, gold] if is(verb, "deposit") && is(gold, "gold") => {
+        [verb, value, unit @ ..] if is(verb, "deposit") && gold_unit(unit) => {
             amount(value, deposit_max).map(BankNpcIntent::Deposit)
         }
-        [verb, value, gold] if is(verb, "withdraw") && is(gold, "gold") => {
+        [verb, value, unit @ ..] if is(verb, "withdraw") && gold_unit(unit) => {
             amount(value, withdraw_max).map(BankNpcIntent::Withdraw)
         }
         [verb, value, gold, to, name]
@@ -172,6 +181,10 @@ pub fn parse(
         }
         _ => Err(BankNpcError::InvalidInput),
     }
+}
+
+fn gold_unit(unit: &[&str]) -> bool {
+    matches!(unit, []) || matches!(unit, [word] if word.eq_ignore_ascii_case("gold"))
 }
 
 /// Only a terminal BankResult of this operation, returned by the native writer, belongs

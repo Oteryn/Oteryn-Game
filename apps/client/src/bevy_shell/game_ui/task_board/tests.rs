@@ -39,6 +39,7 @@ fn panel() -> TaskBoardPanel {
                 current: 10,
                 rerolls: 2,
                 daily_reroll_at: 0,
+                daily_bounty_claimed_for_committed_reset: false,
                 offers: (0..3)
                     .map(|grade| BountyOffer {
                         elite: false,
@@ -122,14 +123,40 @@ fn taskboard_claim_completed() -> Result<(), &'static str> {
 #[test]
 fn taskboard_daily_claim_cap() -> Result<(), &'static str> {
     let mut p = panel();
-    p.weekly.as_mut().ok_or("reply")?.bounty.rerolls = 10;
+    p.daily_bounty_selected = true;
+    p.daily_bounty_claimed_selected = true;
+    p.weekly.as_mut().ok_or("reply")?.bounty.rerolls = model::REROLL_TOKEN_CAP;
     let rows = entries(&p, Tab::Bounty, false);
     assert!(rows.iter().any(|r| r.text.contains("10 / 10")));
     assert!(
         rows.iter()
-            .any(|r| r.text.contains("Daily Reward Wall") && r.action.is_none())
+            .any(|r| r.text.contains("Daily token claim unavailable") && r.action.is_none())
     );
     Ok(())
+}
+#[test]
+fn taskboard_daily_claim_before_refresh() {
+    let mut p = panel();
+    p.weekly = None;
+    for supported in [false, true] {
+        p.daily_bounty_selected = supported;
+        p.daily_bounty_claimed_selected = supported;
+        let rows = entries(&p, Tab::Bounty, false);
+        assert!(
+            !rows
+                .iter()
+                .any(|row| matches!(row.action, Some(Kind::ClaimDailyBountyToken)))
+        );
+        let status = if supported {
+            "Daily token claim status is unknown; refresh the Task Board"
+        } else {
+            "Daily token claim unavailable in this session"
+        };
+        assert!(
+            rows.iter()
+                .any(|row| row.text == status && row.action.is_none())
+        );
+    }
 }
 #[test]
 fn taskboard_weekly_tab() {
@@ -290,6 +317,17 @@ fn extra_fixture(mut value: TaskBoardPanel) -> Result<ExtraFixture, Box<dyn std:
     let (link, commands, outbox) = crate::play::play_channel();
     link.use_shared_frontend();
     outbox.bevy_task_board_fixture(value);
+    Ok((task_board_app(link)?, commands, outbox))
+}
+
+fn task_board_app(link: crate::play::PlayLink) -> Result<App, Box<dyn std::error::Error>> {
+    task_board_app_with(link, |_| {})
+}
+
+fn task_board_app_with(
+    link: crate::play::PlayLink,
+    configure: impl FnOnce(&mut App),
+) -> Result<App, Box<dyn std::error::Error>> {
     let mut owner = HostOwner::new(None)?;
     owner.play = Some(crate::bevy_shell::owner::ActivePlay {
         link,
@@ -304,8 +342,9 @@ fn extra_fixture(mut value: TaskBoardPanel) -> Result<ExtraFixture, Box<dyn std:
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     super::super::modal::install(&mut app);
     install(&mut app);
+    configure(&mut app);
     app.update();
-    Ok((app, commands, outbox))
+    Ok(app)
 }
 fn extra_click(
     app: &mut App,
@@ -321,6 +360,9 @@ fn extra_click(
     app.update();
     Ok(())
 }
+
+mod elite;
+
 #[test]
 fn taskboard_preference_panels_confirm_both_assignments_through_owner()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -455,6 +497,47 @@ fn taskboard_talisman_confirmation_survives_a_pending_board()
     );
     Ok(())
 }
+
+#[test]
+fn task_shop_reconnect_clears_committed_reward_confirmation()
+-> Result<(), Box<dyn std::error::Error>> {
+    // audit row L12-211
+    let (mut app, mut commands, outbox) = extra_fixture(panel())?;
+    extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Talisman)))?;
+    extra_click(&mut app, |kind| matches!(kind, Kind::BuyTalisman))?;
+    let prompt = |app: &mut App| {
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|t| t.0 == "Buy a Bounty Talisman for 5000 gold?")
+    };
+    assert!(prompt(&mut app));
+    let mut pending = panel();
+    pending.open = true;
+    pending.pending = true;
+    outbox.bevy_task_board_fixture(pending);
+    app.update();
+    assert!(prompt(&mut app), "a board update closed the confirmation");
+    extra_click(&mut app, |kind| matches!(kind, Kind::ConfirmTalisman))?;
+    assert!(
+        commands.try_recv().is_err(),
+        "nothing is sent while the board waits"
+    );
+    assert!(
+        prompt(&mut app),
+        "the pending board dropped the confirmation"
+    );
+    let mut settled = panel();
+    settled.open = true;
+    outbox.bevy_task_board_fixture(settled);
+    app.update();
+    extra_click(&mut app, |kind| matches!(kind, Kind::ConfirmTalisman))?;
+    assert!(
+        commands.try_recv().is_ok(),
+        "the confirmed purchase is sent once settled"
+    );
+    Ok(())
+}
 #[test]
 fn taskboard_talisman_tab_buys_and_upgrades_through_owner_and_shows_reply()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -524,6 +607,7 @@ fn taskboard_talisman_tab_buys_and_upgrades_through_owner_and_shows_reply()
             current: 0,
             rerolls: 0,
             daily_reroll_at: 0,
+            daily_bounty_claimed_for_committed_reset: false,
             offers: vec![],
             active: None,
             lists: vec![],
@@ -766,3 +850,138 @@ fn soulseal_search_follows_the_server_cursor_past_nonmatching_entries()
     );
     Ok(())
 }
+
+mod daily_bounty;
+
+pub(super) mod delivery_market;
+
+#[test]
+fn task_board_markers_are_rendered_on_their_own_rows() -> Result<(), &'static str> {
+    let mut panel = panel();
+    panel.markers_selected = true;
+    let reply = panel.weekly.as_mut().ok_or("fixture reply")?;
+    let mut active = reply
+        .bounty
+        .offers
+        .first()
+        .cloned()
+        .ok_or("fixture offer")?;
+    active.race = "dragon".into();
+    reply.bounty.active = Some(active);
+    reply.weekly.kills.push(KillTask {
+        race: String::new(),
+        required: 100,
+        current: 0,
+    });
+    panel.markers = Markers {
+        weekly_bestiary: 1,
+        bounty_bestiary: 1,
+        bounty_rarity_bonus: ACTIVE_BOUNTY_MARKER,
+    };
+    let weekly = entries(&panel, Tab::Weekly, false);
+    assert_eq!(
+        weekly
+            .iter()
+            .filter(|row| row.text.contains("Bestiary complete"))
+            .count(),
+        1
+    );
+    assert!(
+        weekly
+            .iter()
+            .any(|row| row.text.contains("Any creature") && !row.text.contains("Bestiary"))
+    );
+    let bounty = entries(&panel, Tab::Bounty, false);
+    assert!(bounty.iter().any(|row| row.text.contains("Bestiary complete") && !row.text.contains("Rarity bonus")));
+    assert!(
+        bounty
+            .iter()
+            .any(|row| row.text.starts_with("Active:") && row.text.contains("Rarity bonus"))
+    );
+    Ok(())
+}
+
+#[test]
+fn weekly_results_dialog_opens_once_without_opening_the_board()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, mut commands, outbox) = crate::play::play_channel();
+    link.use_shared_frontend();
+    outbox.bevy_task_board_fixture(TaskBoardPanel {
+        selected: true,
+        weekly_results_selected: true,
+        ..default()
+    });
+    let mut app = task_board_app(link)?;
+    let mut reply = panel().weekly.ok_or("weekly reply")?;
+    reply.weekly.started = false;
+    reply.weekly.kills.clear();
+    reply.bounty.state = 0;
+    reply.bounty.selected = 0;
+    reply.bounty.current = 0;
+    reply.bounty.offers.clear();
+    let result = oteryn_client_runtime::raw_feature::GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: oteryn_session::CommandStatus::Accepted,
+        payload: encode_reply(&reply).map_err(|e| format!("{e:?}"))?,
+    };
+    let tick = |app: &mut App| -> Result<(), &'static str> {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let play = owner.play.as_mut().ok_or("active session")?;
+        play.view.tick(&play.link).map_err(|_| "play ended")
+    };
+    let visible = |app: &mut App, label: &str| {
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == label)
+    };
+
+    tick(&mut app)?;
+    assert!(matches!(
+        commands.try_recv()?,
+        crate::combat_input::PlayCommand::Feature(command)
+            if decode_request(&command.payload) == Ok(Request::query())
+    ));
+    assert!(!visible(&mut app, "Weekly Results"));
+    outbox.bevy_task_board_full_result(&result);
+    tick(&mut app)?;
+    app.update();
+    let owner = app.world().non_send::<HostOwner>();
+    let play = owner.play.as_ref().ok_or("active session")?;
+    let board = play.link.task_board_panel();
+    assert!(board.weekly_results_open);
+    assert!(!board.open);
+    assert!(visible(&mut app, "Weekly Results"));
+    assert!(visible(
+        &mut app,
+        "Week 41 rewards already paid: 8 points, 2 soulseals"
+    ));
+    assert!(
+        app.world_mut()
+            .query_filtered::<Entity, With<Root>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+    );
+
+    let close = app
+        .world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find_map(|(text, parent)| (text.0 == "Close").then_some(parent.parent()))
+        .ok_or("results close button")?;
+    app.world_mut().trigger(Activate { entity: close });
+    app.update();
+    assert!(!visible(&mut app, "Weekly Results"));
+
+    outbox.bevy_task_board_full_result(&result);
+    tick(&mut app)?;
+    app.update();
+    assert!(!visible(&mut app, "Weekly Results"));
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[path = "tests/refusals.rs"]
+mod refusal_tests;
