@@ -1,5 +1,40 @@
 # Game Character Authority rename v1
 
+## ADM5 paid rename amendment
+
+Candidate coordination revision 2, paid rename profile revision 3. The revision-2 baseline below remains the reference for legacy bytes and historical behavior. Its shared authority, name, replay and projection rules apply to the paid profile with the following amendments. The existing v2 transport, routes, bounds, TTL and ACK stay in force.
+
+### Issuance and bytes
+
+Platform uses its versioned rename price configuration, independent of the in-game Store. Only a positive Coin price is eligible. There is no free rename or new restore entitlement in this slice. Under issuer, account, character and restore serialization, Platform verifies the quote, owner-confirmed name/revision, fresh Game World and cooldown. It debits the Wallet reversibly and retains refund capacity, original payer, capture and refund keys in the same transaction as the immutable order and listable intent. Exact submission replay uses the original charge and operation. Only success makes the charge final. A terminal refusal, including a taken name, leaves no net charge.
+
+Keep `contract_version:2`, `RenameCharacter` and `PLATFORM_USER_RENAME`. After `requested_name`, insert these required members in order:
+
+1. `rename_revision`, JSON integer `3`.
+2. `purchase_id`, canonical UUIDv7 string for the Wallet capture.
+3. `price_coins`, canonical decimal string in `1..=999999999999`.
+4. `expected_world_id`, canonical UUIDv7 string for the confirmed World.
+
+The original account, character, operation, expected revision and display name fields complete the binding. The closed paid profile uses the existing purpose-bound mTLS issuer and audience. In both paid terminal receipt shapes insert only `purchase_id` immediately after `result_code`. All other member order and facts follow the existing shape. An invalid intent without a validated binding can receive only the legacy invalid-intent receipt, which carries no release authority.
+
+### Reserve, decide and settle
+
+Use the existing `game_store_character_service_reservations` row and pending indexes. Bind the original canonical intent and operation to the purchase key with distinct portal provenance. Preserve the native Store journal FK for Store-origin rows. Portal rows use the paid v2 terminal receipt as proof and are excluded from native checkout and Store recovery. Operation, source-revision and purchase claims span pending rows and terminal receipts.
+
+Reserve and decide in separate transactions under the recovery/process fences, operation and purchase serialization, authority locks and global CHAR-NAME-1 name lock. Prove the current offline state and session/lease generation under admission/reconnect serialization. At apply recheck that generation, owner, World, character revision, ACTIVE state, security and custody. Verify the exact reservation and ignore only its own name hold. Keep admin World placement blocked by any pending ADM5 hold.
+
+COMMITTED promotes the exact row to FULFILLED before assigning the name under the same lock. Atomically write the rename, D183 global 30-day old-name hold, revision history, projections and receipt. The character must relog to play under the new name. A definite REJECTED releases its pending row with the matching receipt. A refusal before reservation seals the operation and purchase in the receipt ledger. Changed bindings, unsafe clocks, unknown eligibility and contradictory evidence never authorize release. Enforce both terminal paths with deferred proof.
+
+Platform matches authenticated source, command, operation, purchase and current recovery generation to the original order and intent. A commit must also match subject, old and new name and resulting revision. In one receipt transaction, COMMITTED settles the existing debit and starts cooldown once. A terminal REJECTED returns the original Coins once through Wallet using the retained refund key and provenance. ACK after commit. Timeouts and conflict receipts leave the financial disposition held.
+
+### Gate and recovery
+
+The shared v2 switch plus default-off `platform.portal_rename_adm5_enabled` (strict boolean override `OTERYN_CHARACTER_COMMANDS_PORTAL_RENAME_ADM5_ENABLED`) enable fresh paid execution in the node and durable `character_service_command_enabled` gates. Paused paid work defers. Fresh valid revision 2 remains unsupported. Exact retained bytes replay before the fresh gate under existing fences. Platform requires the shared controls, `OTERYN_CHARACTER_SERVICES_RENAME_ENABLED` and `OTERYN_WALLET_ENABLED`.
+
+Retry the original binding after lost acknowledgement. A durable pending row keeps character and name custody. Generation-1 expiry can refuse only after proving no commit under the original binding. From recovery generation 2 onward preserve surviving receipt bytes and defer missing outcomes. Keep unresolved charges and holds for fenced reconciliation. A stale receipt or missing row authorizes no new debit, refund or entitlement. Stop submissions first for drain and retain Game execution, Wallet, exchange and projection delivery.
+
+## Revision-2 baseline and shared rules
+
 Coordination ID `GAME-CHAR-RENAME-V1`. Platform issue [#319](https://github.com/Oteryn/oteryn-platform/issues/319). This is a producer contract draft for owner-initiated rename using [Character Authority services v2](OTERYN_GAME_CHARACTER_AUTHORITY_COMMANDS_V2.md). The coordination revision is 1 and the wire `contract_version` is 2. Paid portal activation remains off pending reuse of the existing paid character-service reservation, an accepted commerce integration and joint qualification.
 
 ## Authority, eligibility and cooldown
