@@ -5,6 +5,9 @@ use super::TestResult;
 
 #[test]
 fn rune_3165_dispatch_paralyzes_monster_and_replaces_haste() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::item_look_fixtures::large_stack(|| {
         run(async |admin| run_case(admin, Case::ParalyzeMonster).await)
     })
@@ -12,5 +15,8 @@ fn rune_3165_dispatch_paralyzes_monster_and_replaces_haste() -> TestResult {
 
 #[test]
 fn rune_3165_dispatch_paralyzes_player_and_replaces_haste() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::item_look_fixtures::large_stack(|| run(async |admin| run_case(admin, Case::ParalyzePlayer).await))
 }
