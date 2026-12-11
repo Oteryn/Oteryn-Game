@@ -15,6 +15,7 @@ from pathlib import Path
 from world_region_codec import decode_region, region_name
 
 WORLD = Path(__file__).resolve().parents[3] / "content/world"
+CREATURES = Path(__file__).resolve().parents[3] / "content/creatures/definitions"
 FLOORS = {
     2: (
         "Radiant Ascendancy",
@@ -49,6 +50,13 @@ class RadiantHuntFloors(unittest.TestCase):
                     "creature_names", []
                 )
 
+        defined_creatures = set()
+        for path in CREATURES.glob("creatures-*.json"):
+            for record in json.loads(path.read_bytes())["records"]:
+                defined_creatures.add(
+                    record["authoring"]["profile"]["details"]["display_name"]
+                )
+
         floors = defaultdict(list)
         for path in (WORLD / "spawns").glob("spawns-*.json"):
             for record in json.loads(path.read_bytes())["records"]:
@@ -76,6 +84,21 @@ class RadiantHuntFloors(unittest.TestCase):
                     n.lower() for n in names_by_area[area] if n.startswith("Radiant ")
                 }
                 self.assertEqual({name for _, _, _, name in spawns}, regular_names)
+                devoted_names = {
+                    n
+                    for n in names_by_area[area]
+                    if n.startswith("Devoted Radiant ")
+                }
+                self.assertEqual(
+                    {f"Devoted {name.title()}" for name in regular_names},
+                    devoted_names,
+                    f"floor {z} regular-to-Devoted catalogue pairing",
+                )
+                self.assertLessEqual(
+                    {name.title() for name in regular_names} | devoted_names,
+                    defined_creatures,
+                    f"floor {z} catalogue creatures must have definitions",
+                )
 
                 path = WORLD / "placements" / region_name(z, 132, 127)
                 _, _, _, sectors = decode_region(path.read_bytes())
