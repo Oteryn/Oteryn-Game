@@ -198,13 +198,13 @@ impl FreshAdmissionAuthority for Owners {
         _fence: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
         views: &SessionItemView,
         target: oteryn_protocol_oteryn::item_view::ItemHandle,
-    ) -> ItemLookResult {
+    ) -> LookReply {
         let key = views.resolve(target);
         self.item_looks.borrow_mut().push(key);
-        match key {
+        LookReply::plain(match key {
             Some(ItemKey::Instance(BACKPACK)) => ItemLookResult::Text(BACKPACK_TEXT.to_owned()),
             _ => ItemLookResult::Refused(ItemLookRefusal::NotAvailable),
-        }
+        })
     }
 }
 

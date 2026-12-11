@@ -22,12 +22,70 @@ use oteryn_protocol_oteryn::item_look::{
 };
 use oteryn_protocol_oteryn::item_view::ItemHandle;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+use sha2::{Digest, Sha256};
 use std::num::NonZeroU32;
 use tokio::time::{Duration, Instant};
 
 // The examine text is mounted here, not in `interaction/mod.rs`: the test targets that recompile
 // `interaction/mod.rs` carry no `crate::content` (the `item_view::corpse_open` pattern).
 
+/// Internal authorization accompanying a LOOK result. Only `result` goes on the wire.
+#[derive(Debug, PartialEq, Eq)]
+pub struct LookReply {
+    pub result: ItemLookResult,
+    pub(super) grants: LookGrants,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) struct LookGrants {
+    pub(super) near_description: Option<[u8; 32]>,
+    pub(super) private_text: Option<[u8; 32]>,
+}
+
+impl LookGrants {
+    pub(super) fn allows(self, retained: Self) -> bool {
+        retained
+            .near_description
+            .is_none_or(|old| self.near_description == Some(old))
+            && retained
+                .private_text
+                .is_none_or(|old| self.private_text == Some(old))
+    }
+}
+
+impl LookReply {
+    pub fn plain(result: ItemLookResult) -> Self {
+        Self {
+            result,
+            grants: LookGrants::default(),
+        }
+    }
+
+    fn described(description: oteryn_gameplay_items::look::LookDescription<'_>) -> Self {
+        Self {
+            result: ItemLookResult::Text(bounded_text(description.text)),
+            grants: LookGrants {
+                near_description: description.near_description.map(look_text_digest),
+                private_text: description.reading.map(look_text_digest),
+            },
+        }
+    }
+
+    pub(super) fn append_private_text(&mut self, private_text: &str) {
+        if let ItemLookResult::Text(text) = &mut self.result {
+            self.grants.private_text = Some(look_text_digest(private_text));
+            text.push('\n');
+            text.push_str(private_text);
+            *text = bounded_text(std::mem::take(text));
+        }
+    }
+}
+
+fn look_text_digest(text: &str) -> [u8; 32] {
+    Sha256::digest(text.as_bytes()).into()
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ItemLookOutcome {
     Text(String),
@@ -44,36 +102,45 @@ pub struct ObservedLookItem<'a> {
     pub look_distance: i32,
 }
 
-pub fn examine_observed_item(
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+fn examine_observed_item(
     runtime: &ChannelRuntimeV1,
     generation: Option<&ActiveGeneration>,
     views: &SessionItemView,
     target: ItemHandle,
     observed: Option<ObservedLookItem<'_>>,
 ) -> ItemLookOutcome {
+    match describe_observed_item(runtime, generation, views, target, observed) {
+        Some(LookReply {
+            result: ItemLookResult::Text(text),
+            ..
+        }) => ItemLookOutcome::Text(text),
+        _ => ItemLookOutcome::Unavailable,
+    }
+}
+
+fn describe_observed_item(
+    runtime: &ChannelRuntimeV1,
+    generation: Option<&ActiveGeneration>,
+    views: &SessionItemView,
+    target: ItemHandle,
+    observed: Option<ObservedLookItem<'_>>,
+) -> Option<LookReply> {
     // A surviving content pin does not override locally known owner retirement.
     // This denial is not proof of current DB/session authority or fresh visibility.
     if runtime.owner_fence().is_err() {
-        return ItemLookOutcome::Unavailable;
+        return None;
     }
-    let Some(key) = views.resolve(target) else {
-        return ItemLookOutcome::Unavailable;
-    };
-    let Some(observed) = observed.filter(|observed| observed.item.key == key) else {
-        return ItemLookOutcome::Unavailable;
-    };
-    let Some(generation) = generation else {
-        return ItemLookOutcome::Unavailable;
-    };
+    let key = views.resolve(target)?;
+    let observed = observed.filter(|observed| observed.item.key == key)?;
+    let generation = generation?;
     let pin = runtime.content_pin();
     if pin.world_id() != generation.identity().world_id()
         || pin.activation_sequence() != generation.activation_sequence()
     {
-        return ItemLookOutcome::Unavailable;
+        return None;
     }
-    let Some(index) = pinned_index(runtime, Some(generation)) else {
-        return ItemLookOutcome::Unavailable;
-    };
+    let index = pinned_index(runtime, Some(generation))?;
     let definition = observed.definition;
     if index.definition_ref(
         &definition.family,
@@ -81,20 +148,18 @@ pub fn examine_observed_item(
         &definition.revision_ref,
     ) != Some(observed.item.item_definition_ref)
     {
-        return ItemLookOutcome::Unavailable;
+        return None;
     }
-    let Some(policy) = generation.native_gameplay().and_then(|native| {
-        native.item_policy(&definition.production_key, &definition.revision_ref)
-    }) else {
-        return ItemLookOutcome::Unavailable;
-    };
+    let policy = generation
+        .native_gameplay()?
+        .item_policy(&definition.production_key, &definition.revision_ref)?;
     examine_qualified_item(policy, observed)
 }
 
 fn examine_qualified_item(
     policy: QualifiedItemPolicy<'_>,
     observed: ObservedLookItem<'_>,
-) -> ItemLookOutcome {
+) -> Option<LookReply> {
     let record = policy.record();
     let expected = observed.definition;
     let actual = &record.production_definition;
@@ -103,15 +168,14 @@ fn examine_qualified_item(
         || actual.production_key != expected.production_key
         || actual.revision_ref != expected.revision_ref
     {
-        return ItemLookOutcome::Unavailable;
+        return None;
     }
-    oteryn_gameplay_items::look::item_text(
+    oteryn_gameplay_items::look::describe_item(
         &record.semantics,
         observed.item.count,
         observed.look_distance,
     )
-    .map(|text| ItemLookOutcome::Text(bounded_text(text)))
-    .unwrap_or(ItemLookOutcome::Unavailable)
+    .map(LookReply::described)
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
@@ -271,7 +335,7 @@ fn actor_position(runtime: &mut ChannelRuntimeV1, actor: ExactActorRef) -> Optio
 fn corpse_for_look(
     runtime: &mut ChannelRuntimeV1,
     actor: ExactActorRef,
-    identity: [u8; 16],
+    corpse_key: ItemKey,
     entry: bool,
 ) -> Result<VisibleRuntimeCorpse, ItemLookRefusal> {
     let position = actor_position(runtime, actor).ok_or(ItemLookRefusal::NotAvailable)?;
@@ -280,7 +344,8 @@ fn corpse_for_look(
     } else {
         ItemLookRefusal::NotVisible
     };
-    let corpse = runtime.bound_corpse(identity).ok_or(refusal)?;
+    let corpse =
+        super::item_ref_admission::bound_corpse_for_key(runtime, corpse_key).ok_or(refusal)?;
     let target = ActorPosition {
         x: corpse.position.x,
         y: corpse.position.y,
@@ -303,10 +368,10 @@ pub(super) async fn look_item(
     fence: Option<CurrentCharacterItemFence>,
     views: &SessionItemView,
     target: ItemHandle,
-) -> ItemLookResult {
+) -> LookReply {
     match observe_look_item(admission, actor, session, fence, views, target).await {
         Ok(result) => result,
-        Err(refusal) => ItemLookResult::Refused(refusal),
+        Err(refusal) => LookReply::plain(ItemLookResult::Refused(refusal)),
     }
 }
 #[derive(Debug)]
@@ -365,15 +430,15 @@ pub(super) async fn observe_item(
     let corpse_key = views
         .open_corpse_of(&key)
         .or_else(|| matches!(key, ItemKey::Entity(_)).then_some(key));
-    let corpse = if let Some(ItemKey::Entity(identity)) = corpse_key {
+    let corpse = if let Some(corpse_key) = corpse_key {
         Some(corpse_for_look(
             &mut *admission
                 .root
                 .without_holder_reservation(admission.runtime.lock())
                 .await,
             actor,
-            identity,
-            key != ItemKey::Entity(identity),
+            corpse_key,
+            key != corpse_key,
         )?)
     } else {
         None
@@ -450,13 +515,8 @@ pub(super) async fn observe_item(
         return Err(unavailable.into());
     }
     let position = actor_position(&mut runtime, actor).ok_or(unavailable)?;
-    if let (Some(ItemKey::Entity(identity)), Some(previous)) = (corpse_key, corpse) {
-        let current = corpse_for_look(
-            &mut runtime,
-            actor,
-            identity,
-            key != ItemKey::Entity(identity),
-        )?;
+    if let (Some(corpse_key), Some(previous)) = (corpse_key, corpse) {
+        let current = corpse_for_look(&mut runtime, actor, corpse_key, key != corpse_key)?;
         if current.item != previous.item {
             return Err(unavailable.into());
         }
@@ -478,7 +538,7 @@ async fn observe_look_item(
     fence: Option<CurrentCharacterItemFence>,
     views: &SessionItemView,
     target: ItemHandle,
-) -> Result<ItemLookResult, ItemLookRefusal> {
+) -> Result<LookReply, ItemLookRefusal> {
     use super::item_ref_admission::definition_ref;
     let unavailable = ItemLookRefusal::NotAvailable;
     let key = views.resolve(target).ok_or(unavailable)?;
@@ -500,16 +560,14 @@ async fn observe_look_item(
         definition: &definition,
         look_distance: distance,
     };
-    let ordinary = match examine_observed_item(
+    let mut ordinary = describe_observed_item(
         &runtime,
         admission.active_generation,
         views,
         target,
         Some(observed),
-    ) {
-        ItemLookOutcome::Text(text) => ItemLookResult::Text(text),
-        ItemLookOutcome::Unavailable => return Err(unavailable),
-    };
+    )
+    .ok_or(unavailable)?;
     // Crystal svargrond_arena.lua:175-190 and item.cpp:3265-3269.
     let arena_difficulty = match definition.production_key.as_str() {
         "oteryn:item.tibia.i5805" => Some("warlord"),
@@ -566,24 +624,22 @@ async fn observe_look_item(
         {
             return Err(unavailable);
         }
-        return Ok(match (ordinary, inscription) {
-            (ItemLookResult::Text(text), Some(inscription)) => {
-                let description = if let Some(difficulty) = arena_difficulty
-                    && let Some(name) = inscription
-                        .strip_prefix("Awarded to ")
-                        .and_then(|name| name.strip_suffix('.'))
-                {
-                    let period = if difficulty == "greenhorn" { "" } else { "." };
-                    format!(
-                        "It is given to the courageous victor of the barbarian arena in {difficulty} difficulty. Awarded to {name}{period}"
-                    )
-                } else {
-                    inscription
-                };
-                ItemLookResult::Text(bounded_text(format!("{text}\n{description}")))
-            }
-            (ordinary, _) => ordinary,
-        });
+        if let Some(inscription) = inscription {
+            let description = if let Some(difficulty) = arena_difficulty
+                && let Some(name) = inscription
+                    .strip_prefix("Awarded to ")
+                    .and_then(|name| name.strip_suffix('.'))
+            {
+                let period = if difficulty == "greenhorn" { "" } else { "." };
+                format!(
+                    "It is given to the courageous victor of the barbarian arena in {difficulty} difficulty. Awarded to {name}{period}"
+                )
+            } else {
+                inscription
+            };
+            ordinary.append_private_text(&description);
+        }
+        return Ok(ordinary);
     }
     if definition.production_key == "oteryn:item.tibia.i9585"
         && distance <= 4
@@ -605,11 +661,7 @@ async fn observe_look_item(
             if current != definition || current_distance > 4 {
                 return Err(unavailable);
             }
-            if let ItemLookResult::Text(text) = ordinary {
-                return Ok(ItemLookResult::Text(bounded_text(format!(
-                    "{text}\n{inscription}"
-                ))));
-            }
+            ordinary.append_private_text(&inscription);
         }
         return Ok(ordinary);
     }
@@ -620,7 +672,13 @@ async fn observe_look_item(
         let states = admission.states.spell_states.lock().await;
         let state = states.get(&runtime, actor, session).ok_or(unavailable)?;
         return spellbook_text(admission.spells, state.character_facts().vocation)
-            .map(ItemLookResult::Text)
+            .map(|text| LookReply {
+                grants: LookGrants {
+                    private_text: Some(look_text_digest(&text)),
+                    ..LookGrants::default()
+                },
+                result: ItemLookResult::Text(text),
+            })
             .ok_or(unavailable);
     }
     Ok(ordinary)
@@ -677,7 +735,7 @@ fn examine_world_object<F: MapFacts>(
     target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
     generation: &ActiveGeneration,
     index: &ItemDefinitionIndex,
-) -> Result<ItemLookResult, ItemLookRefusal> {
+) -> Result<LookReply, ItemLookRefusal> {
     use oteryn_protocol_oteryn::world_map::MapDefinition;
     let unavailable = ItemLookRefusal::NotAvailable;
     let resolved = super::world_map::resolve_map_target(source, target, |_| None::<()>)
@@ -730,7 +788,7 @@ fn examine_world_object<F: MapFacts>(
         .production_key
         .strip_prefix("oteryn:item.tibia.i")
         .and_then(|id| id.parse().ok());
-    let text = oteryn_gameplay_items::look::item_text_with_reading(
+    let text = oteryn_gameplay_items::look::describe_item_with_reading(
         &record.semantics,
         NonZeroU32::new(entry.facts.count).ok_or(unavailable)?,
         look_distance(at, position),
@@ -739,7 +797,7 @@ fn examine_world_object<F: MapFacts>(
         MAX_ITEM_LOOK_TEXT_BYTES,
     )
     .ok_or(unavailable)?;
-    Ok(ItemLookResult::Text(bounded_text(text)))
+    Ok(LookReply::described(text))
 }
 
 pub(super) async fn look_world_object(
@@ -747,7 +805,7 @@ pub(super) async fn look_world_object(
     actor: ExactActorRef,
     session: GameSessionId,
     target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
-) -> ItemLookResult {
+) -> LookReply {
     let refused = ItemLookResult::Refused(ItemLookRefusal::NotAvailable);
     let mut runtime = admission.runtime.lock().await;
     if runtime.owner_fence().is_err()
@@ -755,23 +813,23 @@ pub(super) async fn look_world_object(
             .player_control_facts(actor, session)
             .is_ok_and(|facts| facts.control_loss.is_none())
     {
-        return refused;
+        return LookReply::plain(refused);
     }
     let Some(position) =
         super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)
     else {
-        return refused;
+        return LookReply::plain(refused);
     };
     let Some(index) = pinned_index(&runtime, admission.active_generation) else {
-        return refused;
+        return LookReply::plain(refused);
     };
     let Some(generation) = admission.active_generation else {
-        return refused;
+        return LookReply::plain(refused);
     };
     if runtime.content_pin().world_id() != generation.identity().world_id()
         || runtime.content_pin().activation_sequence() != generation.activation_sequence()
     {
-        return refused;
+        return LookReply::plain(refused);
     }
     let facts = position.map.facts.pinned();
     let source = super::world_map::MapViewSource {
@@ -781,7 +839,7 @@ pub(super) async fn look_world_object(
         reset_epoch: admission.reset_epoch,
     };
     examine_world_object(&source, position.at, target, generation, index)
-        .unwrap_or_else(ItemLookResult::Refused)
+        .unwrap_or_else(|refusal| LookReply::plain(ItemLookResult::Refused(refusal)))
 }
 
 /// Resolve a current map entry using native floors for both observer and target.

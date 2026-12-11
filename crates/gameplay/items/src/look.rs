@@ -6,6 +6,13 @@ use oteryn_gameplay_content::content::{
 };
 use std::num::NonZeroU32;
 
+/// The displayed text and the sensitive segments disclosed by its renderer.
+pub struct LookDescription<'a> {
+    pub text: String,
+    pub near_description: Option<&'a str>,
+    pub reading: Option<&'a str>,
+}
+
 /// Only qualified active-generation content supplies these facts in production.
 /// Canary 47dfd51, item.cpp:3322-3347: weight and the definition description are near-only;
 /// weapon statistics, requirements and charges are not distance gated.
@@ -15,6 +22,14 @@ pub fn item_text(
     count: NonZeroU32,
     look_distance: i32,
 ) -> Option<String> {
+    describe_item(semantics, count, look_distance).map(|description| description.text)
+}
+
+pub fn describe_item(
+    semantics: &ReferenceItemSemantics,
+    count: NonZeroU32,
+    look_distance: i32,
+) -> Option<LookDescription<'_>> {
     item_text_inner(semantics, count, look_distance, None)
 }
 
@@ -28,6 +43,25 @@ pub fn item_text_with_reading(
     instance_text: &str,
     max_text_bytes: usize,
 ) -> Option<String> {
+    describe_item_with_reading(
+        semantics,
+        count,
+        look_distance,
+        item_id,
+        instance_text,
+        max_text_bytes,
+    )
+    .map(|description| description.text)
+}
+
+pub fn describe_item_with_reading<'a>(
+    semantics: &'a ReferenceItemSemantics,
+    count: NonZeroU32,
+    look_distance: i32,
+    item_id: Option<u16>,
+    instance_text: &'a str,
+    max_text_bytes: usize,
+) -> Option<LookDescription<'a>> {
     let mut end = instance_text.len().min(max_text_bytes);
     while !instance_text.is_char_boundary(end) {
         end -= 1;
@@ -40,12 +74,12 @@ pub fn item_text_with_reading(
     )
 }
 
-fn item_text_inner(
-    semantics: &ReferenceItemSemantics,
+fn item_text_inner<'a>(
+    semantics: &'a ReferenceItemSemantics,
     count: NonZeroU32,
     look_distance: i32,
-    reading: Option<(Option<u16>, &str)>,
-) -> Option<String> {
+    reading: Option<(Option<u16>, &'a str)>,
+) -> Option<LookDescription<'a>> {
     use ReferenceItemField::Known;
     let Known(presentation) = &semantics.presentation else {
         return None;
@@ -241,6 +275,7 @@ fn item_text_inner(
     let distance_read =
         matches!(&semantics.readable_writeable, Known(facts) if facts.distance_read == Known(true));
     let raw_text = reading.filter(|(id, _)| distance_read && matches!(id, Some(7369..=7371)));
+    let mut disclosed_reading = None;
     if let Some((_, instance)) = reading.filter(|_| distance_read && raw_text.is_none()) {
         text.push('\n');
         if look_distance <= 4 {
@@ -249,6 +284,7 @@ fn item_text_inner(
             } else {
                 text.push_str("You read: ");
                 text.push_str(instance);
+                disclosed_reading = Some(instance);
             }
         } else {
             text.push_str("You are too far away to read it");
@@ -300,6 +336,7 @@ fn item_text_inner(
     {
         text.push_str(&format!("\nImbuement slots: {slots}."));
     }
+    let mut near_description = None;
     if look_distance <= 1 {
         if let Known(physical) = &semantics.physical
             && physical.pickupable == Known(true)
@@ -319,13 +356,19 @@ fn item_text_inner(
         {
             text.push('\n');
             text.push_str(description);
+            near_description = Some(description.as_str());
         }
     }
     if let Some((_, instance)) = raw_text.filter(|(_, instance)| !instance.is_empty()) {
         text.push('\n');
         text.push_str(instance);
+        disclosed_reading = Some(instance);
     }
-    Some(text)
+    Some(LookDescription {
+        text,
+        near_description,
+        reading: disclosed_reading,
+    })
 }
 
 fn element_name(element: oteryn_gameplay_content::content::ReferenceWeaponElement) -> &'static str {
@@ -656,6 +699,38 @@ mod reading_tests {
     fn read(facts: &ReferenceItemSemantics, distance: i32, text: &str) -> String {
         item_text_with_reading(facts, NonZeroU32::MIN, distance, Some(2012), text, 512).unwrap()
     }
+
+    #[test]
+    fn description_and_reading_disclosures_follow_their_own_distance_limits() {
+        let mut facts = sign();
+        if let F::Known(presentation) = &mut facts.presentation {
+            presentation.description = F::Known("A brass plaque.".into());
+        }
+        for (distance, description, reading) in [
+            (1, Some("A brass plaque."), Some("North")),
+            (2, None, Some("North")),
+            (4, None, Some("North")),
+            (5, None, None),
+        ] {
+            let result = describe_item_with_reading(
+                &facts,
+                NonZeroU32::MIN,
+                distance,
+                Some(2012),
+                "North",
+                512,
+            )
+            .unwrap();
+            assert_eq!(result.near_description, description);
+            assert_eq!(result.reading, reading);
+            assert_eq!(
+                result.text.contains("A brass plaque."),
+                description.is_some()
+            );
+            assert_eq!(result.text.contains("North"), reading.is_some());
+        }
+    }
+
     #[test]
     fn reading_near_zero_through_four_including_exactly_four() {
         for distance in 0..=4 {
