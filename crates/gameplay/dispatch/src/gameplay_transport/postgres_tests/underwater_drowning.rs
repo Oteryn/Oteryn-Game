@@ -50,6 +50,9 @@ fn ghost_mode_denies_swimming_entry() -> TestResult {
 
 #[test]
 fn fixm10_swimming_quest_relocation_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     on_thread(|| {
         scenario(Some((0, 5, false)), false)?;
         scenario(Some((7, 4, false)), false)?;
@@ -259,7 +262,7 @@ async fn drowning(
         .any(|instance| is_environment_drown(instance.provenance())))
 }
 
-/// One production paced step, then the owner clock moves past its pacing window.
+/// One production paced step and its callbacks, then advance past the pacing window.
 async fn step(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     mover: (
@@ -277,6 +280,16 @@ async fn step(
     )
     .await?;
     assert_eq!(step.disposition, StepDisposition::Moved, "step to x {x}");
+    // STEP can acknowledge the trigger tile while a relocation is still pending.
+    let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+    assert!(
+        crate::gameplay_transport::within_operation(
+            deadline,
+            owner.settle_step_publications(actor, session),
+        )
+        .await?,
+        "committed STEP publication settles at x {x}"
+    );
     assert_eq!(
         owner
             .runtime

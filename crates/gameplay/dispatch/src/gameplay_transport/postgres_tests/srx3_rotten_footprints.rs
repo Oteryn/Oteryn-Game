@@ -5,6 +5,9 @@ use crate::foundation::MovementLocalPosition;
 
 #[test]
 fn srx3_vemiath_actual_source_movement_footprint_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     super::srx3_rotten_advanced_fixtures::footprints(
         Room::Vemiath,
         MovementLocalPosition {
