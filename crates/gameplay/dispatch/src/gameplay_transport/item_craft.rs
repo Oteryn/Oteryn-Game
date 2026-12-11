@@ -555,7 +555,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         oteryn_gameplay_items::fishing::is_sculpture(tool, target)
                     })
                 {
-                    return None;
+                    return disposition(UseDisposition::NothingToUse);
                 }
                 let actor_cell = crate::durability::spell_items_abi::decode_ground_cell(
                     &placement.spatial_position,
@@ -700,8 +700,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(rod) = rod else {
                 return disposition(UseDisposition::NothingToUse);
             };
+            let use_sewer_nail =
+                mechanical_sewer && rod.item.definition.production_key == "oteryn:item.tibia.i9306";
             let rod = rod.item.item_instance_id;
-            let bait = if mechanical_sewer {
+            let bait = if use_sewer_nail {
                 oteryn_gameplay_items::fishing::NAIL
             } else {
                 oteryn_gameplay_items::fishing::WORM

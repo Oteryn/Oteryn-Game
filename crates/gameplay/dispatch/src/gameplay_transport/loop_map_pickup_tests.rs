@@ -909,7 +909,8 @@ fn scenario_after_mint(
                     &items,
                     handle,
                 )
-                .await,
+                .await
+                .result,
                 oteryn_protocol_oteryn::item_look::ItemLookResult::Text(_)
             ));
         }
@@ -1027,7 +1028,8 @@ fn scenario_after_mint(
                             &items,
                             handle,
                         )
-                        .await,
+                        .await
+                        .result,
                         oteryn_protocol_oteryn::item_look::ItemLookResult::Refused(
                             oteryn_protocol_oteryn::item_look::ItemLookRefusal::NotAvailable
                         )
