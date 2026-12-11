@@ -5,7 +5,10 @@ use crate::content::bosses::activity_template::PinnedActivitySourceRoom as Room;
 
 use crate::foundation::RuntimeScopeRefV1;
 
-use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
+use crate::gameplay_transport::{
+    COMMAND_HOLDER_WINDOW, ComposedFreshAdmission, connection::AdmittedSession, operation_deadline,
+    within_operation,
+};
 
 use oteryn_protocol_oteryn::world_spatial::{StepDirection as D, StepDisposition};
 
@@ -44,14 +47,26 @@ pub(super) async fn exercise(
             .checked_sub(std::time::Duration::from_secs(1))
             .ok_or("actual footprint pace clock")?;
         let view = owner.runtime_view(&registered);
-        let (result, _) = view
-            .ordinary_paced_step(actor, admitted.game_session_id, *direction, None, None)
-            .await;
-        assert_eq!(
-            result.disposition,
-            StepDisposition::Moved,
-            "real observed Player movement"
-        );
+        let session = admitted.game_session_id;
+        let deadline = operation_deadline(COMMAND_HOLDER_WINDOW);
+        within_operation(deadline, async {
+            let (result, _) = view
+                .ordinary_paced_step(actor, session, *direction, None, None)
+                .await;
+            assert_eq!(
+                result.disposition,
+                StepDisposition::Moved,
+                "real observed Player movement"
+            );
+            // The physical STEP can complete while its onMove Item write is
+            // still queued. Drive the retained publication without replaying STEP.
+            assert!(
+                view.settle_step_publications(actor, session).await,
+                "footprint STEP publication must settle"
+            );
+        })
+        .await
+        .map_err(|_| "footprint STEP publication exceeded its command deadline")?;
     }
     let view = owner.runtime_view(&registered);
     {

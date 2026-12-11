@@ -309,11 +309,23 @@ use crate::gameplay_transport::listener::{
 };
 use oteryn_protocol_oteryn::{decode_server_accepted, decode_state_delta};
 
+#[derive(Debug)]
+pub(super) struct MissingInitialProof;
+
+impl std::fmt::Display for MissingInitialProof {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ServerAccepted omitted optional reconnect proof during framed-write setup")
+    }
+}
+
+impl std::error::Error for MissingInitialProof {}
+
 pub(super) async fn reconnect_overlap(
     harness: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     bootstrap: &[u8],
     overlap: Overlap,
+    overlap_deadline: &mut Option<Instant>,
 ) -> TestResult {
     let points: &[At] = match overlap {
         Overlap::BeforeEnd(_)
@@ -376,7 +388,15 @@ pub(super) async fn reconnect_overlap(
         let bytes = read_frame(&mut original).await?;
         let accepted = decode_wire_envelope(&bytes)?;
         assert_eq!(accepted.message_type(), MessageType::ServerAccepted);
-        let proof = accepted.reconnect_material()?.ok_or("reconnect proof")?;
+        let proof = match accepted.reconnect_material()? {
+            Some(proof) => proof,
+            // Admission can omit the proof if its optional issuance runs out of time.
+            // Retry setup before driving the overlap, using a fresh database.
+            None if overlap == Overlap::BeforeEnd(Failure::Write) => {
+                return Err(MissingInitialProof.into());
+            }
+            None => return Err("reconnect proof".into()),
+        };
         let accepted = decode_server_accepted(accepted.payload())?;
         let required = match overlap {
             Overlap::Hotkey => {
@@ -545,8 +565,9 @@ pub(super) async fn reconnect_overlap(
     } else {
         Duration::from_secs(14)
     };
+    let deadline = *overlap_deadline.get_or_insert_with(|| Instant::now() + scenario_bound);
     tokio::select! {
-        result = timeout(scenario_bound, drive) => result?,
+        result = tokio::time::timeout_at(deadline, drive) => result?,
         () = serve => Err("listener stopped before driving overlap".into()),
     }
 }
