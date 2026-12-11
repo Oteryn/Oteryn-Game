@@ -535,7 +535,7 @@ fn pending_market_ordinal_replays_its_recorded_receipt_exactly_once()
         return Err("the settled Market ordinal must replay its recorded receipt".into());
     };
     drop(resumed);
-    assert_eq!(retained.command_type, COMMAND_TYPE_MARKET);
+    assert_eq!(retained.command.command_type, COMMAND_TYPE_MARKET);
     let envelope = decode_wire_envelope(&frame)?;
     assert_eq!(envelope.server_sequence(), sequence + 1);
     let result = decode_command_result(envelope.payload())?;

@@ -1380,8 +1380,8 @@ pub trait FreshAdmissionAuthority {
         _fence: Option<CurrentCharacterItemFence>,
         _views: &SessionItemView,
         _target: oteryn_protocol_oteryn::item_view::ItemHandle,
-    ) -> impl Future<Output = ItemLookResult> {
-        async { ItemLookResult::Refused(ItemLookRefusal::NotAvailable) }
+    ) -> impl Future<Output = LookReply> {
+        async { LookReply::plain(ItemLookResult::Refused(ItemLookRefusal::NotAvailable)) }
     }
 
     fn look_world_object(
@@ -1389,8 +1389,8 @@ pub trait FreshAdmissionAuthority {
         _actor: ExactActorRef,
         _game_session_id: GameSessionId,
         _target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
-    ) -> impl Future<Output = ItemLookResult> {
-        async { ItemLookResult::Refused(ItemLookRefusal::NotAvailable) }
+    ) -> impl Future<Output = LookReply> {
+        async { LookReply::plain(ItemLookResult::Refused(ItemLookRefusal::NotAvailable)) }
     }
 
     fn look_creature(

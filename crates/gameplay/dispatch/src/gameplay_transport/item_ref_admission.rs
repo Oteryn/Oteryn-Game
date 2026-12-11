@@ -171,8 +171,11 @@ pub(super) fn visible_corpses(
         .collect()
 }
 
-/// Domain 1 handles name the corpse entity. Domain 17 handles name its durable Ground item.
-fn resolve_bound_corpse(runtime: &ChannelRuntimeV1, key: ItemKey) -> Option<VisibleRuntimeCorpse> {
+/// Resolve either the spatial entity key or the world-map instance key against live custody.
+pub(super) fn bound_corpse_for_key(
+    runtime: &ChannelRuntimeV1,
+    key: ItemKey,
+) -> Option<VisibleRuntimeCorpse> {
     match key {
         ItemKey::Entity(identity) => runtime.bound_corpse(identity),
         ItemKey::Instance(item_id) => runtime
@@ -183,8 +186,8 @@ fn resolve_bound_corpse(runtime: &ChannelRuntimeV1, key: ItemKey) -> Option<Visi
     }
 }
 
-/// MAP-ITEM-REF-1 Part B: `USE` on a corpse's spatial or map handle (ITEM-MOVE-WIRE-0 §4.3).
-/// An unbound or vanished corpse is `Gone`, so no corpse Item id is ever made up.
+/// MAP-ITEM-REF-1 Part B: `USE` on a corpse projected by the spatial or world-map view.
+/// A vanished spatial corpse is `Gone`; an instance outside the corpse bindings is unrecognized.
 /// Its contents are the durable corpse entries, each named by the pinned index; any it does not
 /// name, or a failed read, is `None` (`STALE`).
 pub(super) async fn observe_item_target(
@@ -203,7 +206,7 @@ pub(super) async fn observe_item_target(
             .read(actor)
             .ok()?
             .position();
-        (position, resolve_bound_corpse(&runtime, target), index)
+        (position, bound_corpse_for_key(&runtime, target), index)
     };
     let actor_position = ActorPosition {
         x: position.x,
@@ -211,7 +214,7 @@ pub(super) async fn observe_item_target(
         floor: position.floor,
     };
     let Some(corpse) = corpse else {
-        return Some(ItemTargetObservation {
+        return matches!(target, ItemKey::Entity(_)).then_some(ItemTargetObservation {
             actor: actor_position,
             target: UseItemTarget::Gone,
         });
@@ -338,8 +341,8 @@ impl ItemWeightLookup for NativeInboxItemWeights<'_> {
     }
 }
 
-/// The Channel half of a corpse take, decided before any durable call: the handle names a bound
-/// corpse, the entry is an Item instance, and a dead actor takes nothing. Gives the corpse's
+/// The Channel half of a corpse take, decided before any durable call: the corpse is a live
+/// binding and the entry an Item instance, and a dead actor takes nothing. Gives the corpse's
 /// bound Item id and the entry id. An unbound corpse is refused as `AuthorityRejected`; no Item
 /// id is ever derived for it.
 fn corpse_for_take(
@@ -355,7 +358,7 @@ fn corpse_for_take(
     if dead {
         return Err(rejected());
     }
-    let corpse = resolve_bound_corpse(runtime, corpse).ok_or_else(rejected)?;
+    let corpse = bound_corpse_for_key(runtime, corpse).ok_or_else(rejected)?;
     Ok((corpse.item.item_instance_id, entry_id))
 }
 
@@ -454,7 +457,7 @@ pub(super) async fn take_corpse_entry(
         {
             return Err(rejected());
         }
-        let target = resolve_bound_corpse(runtime, corpse)
+        let target = bound_corpse_for_key(runtime, corpse)
             .ok_or_else(rejected)?
             .position;
         let snapshot = runtime.read_actor_position(actor).map_err(|_| rejected())?;

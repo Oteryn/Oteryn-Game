@@ -118,14 +118,14 @@ pub(super) async fn seed_goblets(harness: &Harness) -> TestResult {
     views.snapshot(inventory, None).map_err(debug)?;
     let handle = views.table().handle(&key).ok_or("greenhorn handle")?;
     let inspect = || owner.look_item(deps.actor, session, admitted.item_fence, &views, handle);
-    assert!(matches!(inspect().await, ItemLookResult::Text(text) if text.contains("Awarded to")));
+    assert!(matches!(inspect().await.result, ItemLookResult::Text(text) if text.contains("Awarded to")));
     let advance_generation = |step| sqlx::query(
         "UPDATE game_durability_reconnect_sessions
          SET current_generation=current_generation+$2
          WHERE game_session_id=encode($1,'hex')::uuid"
     ).bind(session.as_bytes().as_slice()).bind(step).execute(&harness.pool);
     assert_eq!(advance_generation(1_i64).await?.rows_affected(), 1);
-    let stale = inspect().await;
+    let stale = inspect().await.result;
     assert_eq!(advance_generation(-1_i64).await?.rows_affected(), 1);
     assert_eq!(stale, ItemLookResult::Refused(ItemLookRefusal::NotAvailable));
     Ok(())
