@@ -1,5 +1,6 @@
 use super::recovery_locator_postgres::{assert_row, bind_assignment, run};
 use crate::bestiary_postgres_harness::{self as fixture, Harness, TestResult, debug, id};
+use crate::durability::content_activation::ContentActivationRequest;
 use crate::durability::native_admission_source::{DescriptorRegistration, FreshStoreProvenance};
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1, AdmissionAuthorityPublicationV1,
@@ -72,6 +73,28 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
         oteryn_gameplay_content::content::native_gameplay::test_support::activated_with_loot_tables(
             world, None,
         );
+    sqlx::query(
+        "INSERT INTO game_control_scope_grants (control_role, world_id, channel_id, operation)
+         VALUES (session_user, encode($1, 'hex')::uuid, encode($2, 'hex')::uuid, 4)",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(channel.as_bytes().as_slice())
+    .execute(&h.pool)
+    .await?;
+    assert!(
+        h.root
+            .record_content_activation(&ContentActivationRequest {
+                world_id: world,
+                channel_id: channel,
+                activation_sequence: pin.activation_sequence(),
+                previous_sequence: None,
+                server_artifact_digest: pin.identity().server_artifact_digest(),
+                client_artifact_digest: pin.identity().client_artifact_digest(),
+                frame_binding_digest: pin.frame_binding().digest(),
+            })
+            .await?,
+        "the fixture's native content activation must commit before admission"
+    );
     let room = pin.qualified_room();
     let start = room.entry_start();
     let assignment = h
@@ -177,8 +200,6 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
         &stop,
     );
     let scenario = async {
-        // This fixture runs the listener without the node's holder maintenance.
-        h.root.await_ready().await?;
         let mut client = connector
             .connect(
                 ServerName::try_from("source.test")?,
@@ -239,8 +260,6 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
         }
         let transport =
             crate::foundation::AuthenticatedTransportRefV1::decode(&[92; 16]).map_err(debug)?;
-        // The loss row can be visible before its pass returns the holder.
-        h.root.await_ready().await?;
         let bad = token(true, true)?;
         let attempt = |recovery_material| ResumeAttempt {
             game_session_id: session,
@@ -251,7 +270,6 @@ async fn exercise(h: &Harness, evidence: &FreshEvidenceSource) -> TestResult {
         };
         assert!(owner.resume(attempt(bad.as_bytes())).await.is_err());
         assert_row(h, Some((true, 1))).await?;
-        h.root.await_ready().await?;
         let credential = token(true, false)?;
         let resumed = owner
             .resume(attempt(credential.as_bytes()))
