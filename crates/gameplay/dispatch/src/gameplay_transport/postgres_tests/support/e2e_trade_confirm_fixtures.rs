@@ -236,6 +236,10 @@ async fn scenario(h: &Harness, after_commit: bool) -> TestResult {
         end = &mut serve_b => return Err(format!("partner ended ahead of durable writer: {end:?}").into()),
         pid = blocked_writer(&h.pool, blocker) => pid?,
     };
+    // The partner's first confirm is settled, and the second confirm holds the
+    // runtime mutex in the blocked write. Cancel the partner's refresh now: a
+    // queued mutex waiter that we stop polling would block the confirmer's teardown.
+    drop(serve_b);
     assert_eq!(
         ledger(&h.pool).await?,
         baseline,
@@ -284,9 +288,6 @@ async fn scenario(h: &Harness, after_commit: bool) -> TestResult {
             .pending_reconciliation(original)
     );
     client_b.shutdown().await?;
-    // The partner has received its first-confirm result. End its transport
-    // before loss publication so an unrelated refresh cannot hold the root.
-    drop(serve_b);
     drop(server_b);
     maintain_ready(&h.root).await?;
     eprintln!("trade confirm stream ended; recording control loss");
