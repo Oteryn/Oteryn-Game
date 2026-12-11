@@ -164,6 +164,12 @@ macro_rules! logging_pinned_off {
 /// The pool of the relay: every connection it opens pins logging off first, and a refused pin
 /// marks the relay `refused` for good.
 fn relay_pool(options: PgConnectOptions, refused: Arc<AtomicBool>) -> PgPool {
+    // PostgreSQL can keep a lock wait queued after the client disconnects.
+    let timeout_ms = TICK_TIMEOUT.as_millis();
+    let options = options.options([
+        ("lock_timeout", timeout_ms),
+        ("statement_timeout", timeout_ms),
+    ]);
     PgPoolOptions::new()
         .max_connections(POOL_CONNECTIONS)
         .min_connections(0)
@@ -393,7 +399,10 @@ impl ChatRelay {
             reconnect = true;
             self.not_ready();
             if self.pin_refused() {
-                let _ = tokio::time::timeout(TICK_TIMEOUT, self.pool.close()).await;
+                let pool = self.pool.clone();
+                // The drain continues if the join handle times out.
+                let drain = tokio::spawn(async move { pool.close().await });
+                let _ = tokio::time::timeout(TICK_TIMEOUT, drain).await;
                 operator_event("chat_relay_disabled reason=log_pin_refused");
                 break;
             }

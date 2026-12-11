@@ -22,20 +22,20 @@ pub(in crate::gameplay_transport) async fn stalled_listener_releases_its_pool_sl
         .execute(&mut *blocker)
         .await?;
 
+    let waiting = async || {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity \
+             WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid)))",
+        )
+        .bind(blocker_pid)
+        .fetch_one(database)
+        .await
+    };
     let blocked = async {
-        loop {
-            let waiting: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity \
-                 WHERE datname = current_database() AND $1 = ANY(pg_blocking_pids(pid)))",
-            )
-            .bind(blocker_pid)
-            .fetch_one(database)
-            .await?;
-            if waiting {
-                return Ok::<_, sqlx::Error>(());
-            }
+        while !waiting().await? {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
+        Ok::<_, sqlx::Error>(())
     };
     let mut window = None;
     let mut reported = Instant::now();
@@ -46,11 +46,16 @@ pub(in crate::gameplay_transport) async fn stalled_listener_releases_its_pool_sl
     }
     tokio::time::timeout(TICK_TIMEOUT, listener).await?;
     let replacement = relay.pool.acquire().await;
+    let unblocked = tokio::time::timeout(TICK_TIMEOUT, async {
+        while waiting().await? {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        Ok::<_, sqlx::Error>(())
+    })
+    .await;
     blocker.rollback().await?;
-    drop(other_slots);
-    assert!(
-        replacement.is_ok(),
-        "timed-out listener pinned the last pool slot"
-    );
+    let _replacement = replacement.map_err(|_| "timed-out listener pinned the last pool slot")?;
+    unblocked
+        .map_err(|_| "timed-out relay backend stayed blocked with the lease table locked")??;
     Ok(())
 }
