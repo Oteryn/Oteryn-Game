@@ -366,6 +366,9 @@ jobs:
             export OTERYN_DISPATCH_PG_SHARD="$shard/$PG_SHARDS"
             unset OTERYN_DISPATCH_PG_UNITS
             if (( PG_SHARDS >= 4 )); then export OTERYN_DISPATCH_PG_UNITS=separate; fi
+            # The units shard (lib-1) froze the hosted runner from memory pressure; cap the
+            # parallel rustc jobs as the full `lib` path does (owner approval, 2026-12-11).
+            export CARGO_BUILD_JOBS=2
             # Keep the existing watchdog for the local dispatch archive build.
             status=0
             timeout --kill-after=60s 32m cargo +1.100.1 nextest archive --locked \
