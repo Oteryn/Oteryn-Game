@@ -359,6 +359,10 @@ impl AdmissionAttempt for NativeAttempt<'_> {
                 refusal.code
             })
         })?;
+        #[cfg(all(bevy_shell, feature = "e2e-automation"))]
+        if let Some(trace) = &self.config.automation_trace {
+            trace.mark(crate::automation::trace::Milestone::Admitted);
+        }
         let endpoint = self.grant.endpoint.clone();
         let root = self.root.clone();
         let reconnect_traffic = std::sync::Arc::clone(&traffic);

@@ -99,7 +99,13 @@ pub(super) fn activate(
         if matches!(action, SelectionAction::Cancel) {
             owner.cancel_picker(target.request);
         } else {
-            owner.selection.respond(target.request, action);
+            #[cfg(feature = "e2e-automation")]
+            let play = matches!(action, SelectionAction::Play { .. });
+            let _accepted = owner.selection.respond(target.request, action);
+            #[cfg(feature = "e2e-automation")]
+            if play && _accepted {
+                owner.automation_mark(crate::automation::trace::Milestone::CharacterSelected);
+            }
         }
     }
     state.revision = state.revision.wrapping_add(1);

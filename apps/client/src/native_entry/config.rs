@@ -173,6 +173,8 @@ pub struct NativeLoginConfig {
     /// next entry takes this character into this Channel of the same World without the picker.
     pub channel_switch: Option<(String, String)>,
     pub(crate) require_character_picker: bool,
+    #[cfg(all(bevy_shell, feature = "e2e-automation"))]
+    pub(crate) automation_trace: Option<crate::automation::trace::Trace>,
 }
 
 impl Debug for NativeLoginConfig {
@@ -258,6 +260,8 @@ impl NativeLoginConfig {
             premium: Arc::new(crate::premium::present),
             channel_switch: None,
             require_character_picker: false,
+            #[cfg(all(bevy_shell, feature = "e2e-automation"))]
+            automation_trace: None,
         }))
     }
 }
@@ -276,6 +280,14 @@ fn deliver_system_url(
         BrowserPlatform::Unix
     };
     let mut command = browser_command(platform, url);
+    // Under Xvfb a desktop association can take precedence over $BROWSER in xdg-open.
+    #[cfg(all(unix, bevy_shell, feature = "e2e-automation"))]
+    if std::env::var_os("OTERYN_CLIENT_SCENARIO").is_some()
+        && let Some(browser) = std::env::var_os("BROWSER")
+    {
+        command = std::process::Command::new(browser);
+        command.arg(url);
+    }
     command
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
