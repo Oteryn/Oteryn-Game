@@ -17,6 +17,8 @@ Keep `contract_version:2`, `RenameCharacter` and `PLATFORM_USER_RENAME`. After `
 
 The original account, character, operation, expected revision and display name fields complete the binding. The closed paid profile uses the existing purpose-bound mTLS issuer and audience. In both paid terminal receipt shapes insert only `purchase_id` immediately after `result_code`. All other member order and facts follow the existing shape. An invalid intent without a validated binding can receive only the legacy invalid-intent receipt, which carries no release authority.
 
+Validate the paid binding independently of execution: authenticate the issuer, check the audience, canonical revision-3 shape and field encodings, match the listed command, operation and source revision, and rule out conflicting operation or purchase bindings. Once established, every terminal refusal carries that purchase ID, including `CHAR_CMD_INTENT_INVALID` when the issued time exceeds the allowed skew.
+
 ### Reserve, decide and settle
 
 Use the existing `game_store_character_service_reservations` row and pending indexes. Bind the original canonical intent and operation to the purchase key with distinct portal provenance. Preserve the native Store journal FK for Store-origin rows. Portal rows use the paid v2 terminal receipt as proof and are excluded from native checkout and Store recovery. Operation, source-revision and purchase claims span pending rows and terminal receipts.
@@ -27,11 +29,19 @@ COMMITTED promotes the exact row to FULFILLED before assigning the name under th
 
 Platform matches authenticated source, command, operation, purchase and current recovery generation to the original order and intent. A commit must also match subject, old and new name and resulting revision. In one receipt transaction, COMMITTED settles the existing debit and starts cooldown once. A terminal REJECTED returns the original Coins once through Wallet using the retained refund key and provenance. ACK after commit. Timeouts and conflict receipts leave the financial disposition held.
 
+For portal fulfilment, the paid v2 receipt replaces the native Store delivery receipt required by the baseline below. Record the rename history under the v2 `operation_id` authority and verify it against the bound ADM5 row.
+
+Under the Wallet lock, consume the exact refund-capacity reservation for the operation, original payer and amount before crediting the refund, in the same receipt transaction.
+
 ### Gate and recovery
 
 The shared v2 switch plus default-off `platform.portal_rename_adm5_enabled` (strict boolean override `OTERYN_CHARACTER_COMMANDS_PORTAL_RENAME_ADM5_ENABLED`) enable fresh paid execution in the node and durable `character_service_command_enabled` gates. Paused paid work defers. Fresh valid revision 2 remains unsupported. Exact retained bytes replay before the fresh gate under existing fences. Platform requires the shared controls, `OTERYN_CHARACTER_SERVICES_RENAME_ENABLED` and `OTERYN_WALLET_ENABLED`.
 
 Retry the original binding after lost acknowledgement. A durable pending row keeps character and name custody. Generation-1 expiry can refuse only after proving no commit under the original binding. From recovery generation 2 onward preserve surviving receipt bytes and defer missing outcomes. Keep unresolved charges and holds for fenced reconciliation. A stale receipt or missing row authorizes no new debit, refund or entitlement. Stop submissions first for drain and retain Game execution, Wallet, exchange and projection delivery.
+
+In the restore-notice transaction, Platform opens a recovery entry for each listable paid order awaiting its first receipt, alongside affected terminal and carried orders. Count each unresolved entry as outstanding.
+
+For a survivor, Game proves the retained decision under current recovery, incarnation and operation fences: a matching rename and fulfilled hold for a commit, or terminal no-effect and release of any bound hold for a rejection. Through authenticated restore reconciliation, Game attests the current event and generation, original intent digest and exact receipt bytes. Platform verifies the current event and generation, original order and any retained receipt. The evidence path accepts the original receipt generation. Under the restore and order locks it stores the evidence, reconciles the financial disposition once and answers the entry in one transaction. Exact evidence replay acknowledges the stored result. Missing or contradictory evidence leaves the entry outstanding. The notice returns `ACKNOWLEDGED` only at zero outstanding.
 
 ## Revision-2 baseline and shared rules
 
