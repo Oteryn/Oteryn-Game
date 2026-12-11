@@ -100,6 +100,8 @@ traffic. The probes use the Game node's Character bootstrap command. Recovery
 requires a fresh Portal sign-in, the existing character, and a new Game durable
 receipt. Each failure preserves redacted node logs and a Game-role
 `pg_stat_activity` snapshot in `FULL_STACK_ARTIFACTS`.
+S3 verifies removal of its tagged DROP rules before teardown. If removal
+cannot be verified, the run fails and reserves the disposable Game user ID.
 The [control command deadline](../../../apps/game-server/src/node/serve.rs#L130)
 is 30 seconds. Recovery has 36 seconds, based on the
 [five-second holder window](../../../crates/gameplay/durability/src/durability/db.rs#L42)

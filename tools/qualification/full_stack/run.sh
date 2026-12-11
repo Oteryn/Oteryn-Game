@@ -31,6 +31,16 @@ cleanup() {
   local status=$?
   trap - EXIT
   set +e
+  if [[ "${1:-}" == pg_chaos && "${2:-}" == S3 && -n "$game_pg_container" ]] &&
+    ! python3 "$here/pg_chaos/scenarios.py" cleanup-drop "$game_pg_container"; then
+    printf 'PG_CHAOS S3 FAIL firewall cleanup; reserving the disposable Game UID\n' >&2
+    status=1
+    if [[ -n "$game_node_user" ]]; then
+      sudo -n pkill -KILL -u "$game_node_user" 2>/dev/null
+      # Keep the account so a subsequent local run cannot reuse its numeric UID.
+      game_node_user=''
+    fi
+  fi
   game_node_cleanup
   game_platform_cleanup
   if [[ -n "$network_pid" ]]; then
@@ -59,7 +69,7 @@ cleanup() {
   exit "$status"
 }
 exec {report_fd}>&1
-trap 'cleanup >&"$report_fd"' EXIT
+trap 'cleanup "$@" >&"$report_fd"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 

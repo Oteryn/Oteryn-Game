@@ -3,12 +3,14 @@
 import json
 import os
 import re
+import shlex
 import signal
 import socket
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from itertools import pairwise
 from pathlib import Path
 from threading import Event
 from time import monotonic, sleep
@@ -25,6 +27,8 @@ RECOVERY_SECONDS = 6 * (ROOT_SECONDS + MAINTENANCE_SECONDS)
 STORM_ROUNDS = 5
 # Two serial requests on the single control listener, each with its own deadline.
 HALF_OPEN_SECONDS = 2 * CONTROL_WATCHDOG + 2
+DROP_CLEANUP_SECONDS = 4
+FIREWALL = ["sudo", "-n", "iptables", "-w", "2", "-t", "raw"]
 ANCHOR = "01934f10-7c04-7001-805b-3b1122334401"  # game_node_start bootstrap
 OUTAGE = (
     "01934f10-7c04-702a-805b-3b1122334401",
@@ -82,6 +86,59 @@ def run(command, limit, reason, *, sql=None):
     return result.stdout.strip()
 
 
+def drop_tag(container):
+    # The container name includes the run's private mktemp workspace suffix.
+    require(
+        re.fullmatch(r"full-stack-e2e-[a-z0-9-]+-game-postgres", container),
+        "not a disposable full-stack Game container",
+    )
+    return f"{container}-pg-chaos-s3"
+
+
+def remove_drop_rules(container):
+    """Remove this run's rules, including duplicate installs, before reusing its UID."""
+    tag = drop_tag(container)
+    deadline = monotonic() + DROP_CLEANUP_SECONDS
+
+    def firewall(*args):
+        return subprocess.run(
+            [*FIREWALL, *args],
+            capture_output=True,
+            text=True,
+            timeout=min(1, remaining(deadline)),
+            check=False,
+        )
+
+    while monotonic() < deadline:
+        try:
+            listing = firewall("-S", "OUTPUT")
+            require(listing.returncode == 0, "could not list raw OUTPUT rules")
+            rules = []
+            for line in listing.stdout.splitlines():
+                if line.startswith("-A OUTPUT ") and tag in line:
+                    tokens = shlex.split(line)
+                    if ("--comment", tag) in pairwise(tokens):
+                        rules.append(tokens[1:])
+            if not rules:
+                return
+            checked_absent = True
+            for rule in rules:
+                try:
+                    firewall("-D", *rule)
+                    if firewall("-C", *rule).returncode != 1:
+                        checked_absent = False
+                except (Failure, OSError, subprocess.TimeoutExpired):
+                    checked_absent = False
+            # Re-list even after -C exits 1. An iptables command error can also
+            # return 1, and a failed read is never evidence of absence.
+            if checked_absent:
+                continue
+        except (Failure, OSError, subprocess.TimeoutExpired):
+            pass
+        sleep(max(0, min(0.1, deadline - monotonic())))
+    raise Failure("could not verify removal of S3 packet DROP rules")
+
+
 def socket_reply(path, operation):
     """Mirror game-ops control_request without its independent operator PG pool."""
     require(re.fullmatch(r"[0-9a-f-]{36}", operation), "invalid probe operation")
@@ -122,10 +179,7 @@ class Stack:
             Path(work),
             control,
         )
-        require(
-            re.fullmatch(r"full-stack-e2e-[a-z0-9-]+-game-postgres", container),
-            "not a disposable full-stack Game container",
-        )
+        self.drop_tag = drop_tag(container)
         require(
             uid.isdecimal()
             and int(uid) > 0
@@ -133,7 +187,6 @@ class Stack:
             and 1024 <= int(port) <= 65535,
             "invalid fault target",
         )
-        self.firewall = ["sudo", "-n", "iptables", "-w", "2", "-t", "raw"]
         # The raw OUTPUT hook runs before Docker can DNAT the published loopback port.
         self.drop_rule = [
             "OUTPUT",
@@ -150,12 +203,13 @@ class Stack:
             "-m",
             "comment",
             "--comment",
-            container,
+            self.drop_tag,
             "-j",
             "DROP",
         ]
         identity = json.loads((self.work / "identity.json").read_text())
         self.account, self.writer = identity["accounts"][:2]
+        self.intent_names = {}
         report = json.loads((self.work / "portal-report.json").read_text())
         self.world = report["seed"]["route"]["worldId"]
         self.origin = json.loads((self.work / "portal-extra.json").read_text())[
@@ -232,6 +286,40 @@ class Stack:
         require(total == bound, "Game receipt has the wrong character scope")
         return total
 
+    def assert_character_state(self, account, expected, deadline):
+        """Read the whole account independently of whether each root has a receipt."""
+        require(re.fullmatch(r"[0-9a-f-]{36}", account), "invalid fixture account")
+        state = json.loads(
+            self.sql(
+                f"""
+                SELECT json_build_object(
+                    'roots', ARRAY(
+                        SELECT json_build_array(character_id, world_id, name, lifecycle)
+                        FROM game_character_roots WHERE account_id = '{account}'
+                    ),
+                    'receipts', ARRAY(
+                        SELECT json_build_array(operation_id, character_id, event_id, transaction_id)
+                        FROM game_character_operation_receipts WHERE account_id = '{account}'
+                    )
+                )
+                """,
+                min(3, remaining(deadline)),
+            )
+        )
+        receipts = {op: tuple(outcome) for op, *outcome in state["receipts"]}
+        require(
+            len(state["receipts"]) == len(expected)
+            and receipts.keys() == expected.keys(),
+            "unexpected Game character operation receipts",
+        )
+        roots = sorted(
+            [receipts[op][0], self.world, name, 1] for op, name in expected.items()
+        )
+        require(
+            sorted(state["roots"]) == roots, "unexpected persisted Game character roots"
+        )
+        return receipts
+
     def seed(self, operation, name):
         composition = (
             Path(__file__).resolve().parents[2] / "game_platform/composition.py"
@@ -255,6 +343,7 @@ class Stack:
             21,
             "Platform bootstrap intent",
         )
+        self.intent_names[operation] = name
 
     def log_since(self, offset):
         with self.log.open("rb") as stream:
@@ -340,27 +429,65 @@ class Stack:
 
     def recover(self, browser, outage=()):
         deadline = monotonic() + RECOVERY_SECONDS
-        # The retry is an idempotent read of the existing receipt. A new durable
-        # command is issued only once, after this readiness condition succeeds.
+        # Poll readiness with the existing receipt. Each write must receive a
+        # committed reply within this same recovery window.
         poll(deadline, lambda: self.probe(ANCHOR, deadline) == "committed")
         require(
             self.receipt(ANCHOR, self.account["accountId"], deadline) == 1,
             "original character and receipt missing after recovery",
         )
+        writer = self.writer["accountId"]
         for operation in (*outage, WRITE):
             require(
-                self.receipt(operation, self.writer["accountId"], deadline) == 0,
+                self.receipt(operation, writer, deadline) == 0,
                 "a command committed before recovery",
             )
+        self.assert_character_state(writer, {}, deadline)
         with self.signed_in(browser, deadline):
+            # Apply in source order. Committing WRITE first would move the
+            # bootstrap intent floor past the interrupted operations.
+            expected = {}
+            for operation in outage:
+                require(
+                    self.probe(operation, deadline, "outage_replay") == "committed",
+                    "interrupted write refused on replay",
+                )
+                expected[operation] = self.intent_names[operation]
+            replayed = (
+                self.assert_character_state(writer, expected, deadline)
+                if outage
+                else {}
+            )
+
             require(
                 self.probe(WRITE, deadline, "recovery_write") == "committed",
                 "fresh durable write refused after recovery",
             )
             require(
-                self.receipt(WRITE, self.writer["accountId"], deadline) == 1,
+                self.receipt(WRITE, writer, deadline) == 1,
                 "fresh write has no committed Game character receipt",
             )
+            expected[WRITE] = self.intent_names[WRITE]
+            committed = self.assert_character_state(writer, expected, deadline)
+            require(
+                all(
+                    committed[operation] == outcome
+                    for operation, outcome in replayed.items()
+                ),
+                "fresh write changed a replayed character outcome",
+            )
+            for operation in outage:
+                require(
+                    self.probe(operation, deadline, "outage_replay_check")
+                    == "committed",
+                    "committed replay was not idempotent",
+                )
+            if outage:
+                require(
+                    self.assert_character_state(writer, expected, deadline)
+                    == committed,
+                    "repeating an interrupted operation changed its committed outcome",
+                )
         remaining(deadline)
 
     def outage_probe(self, operation, deadline):
@@ -468,7 +595,7 @@ class Stack:
         )
         try:
             run(
-                [*self.firewall, "-I", *self.drop_rule],
+                [*FIREWALL, "-I", *self.drop_rule],
                 4,
                 "install Game PG packet drop",
             )
@@ -476,13 +603,13 @@ class Stack:
             for operation in OUTAGE:
                 self.outage_probe(operation, deadline)
             counters = run(
-                [*self.firewall, "-L", "OUTPUT", "-n", "-v", "-x"],
+                [*FIREWALL, "-L", "OUTPUT", "-n", "-v", "-x"],
                 4,
                 "read DROP counters",
             )
             require(
                 any(
-                    self.container in line and int(line.split()[0]) > 0
+                    f"/* {self.drop_tag} */" in line and int(line.split()[0]) > 0
                     for line in counters.splitlines()
                     if line.split() and line.split()[0].isdecimal()
                 ),
@@ -492,9 +619,7 @@ class Stack:
                 max(0, deadline - monotonic())
             )  # Hold the fault for its declared duration.
         finally:
-            run(
-                [*self.firewall, "-D", *self.drop_rule], 4, "remove Game PG packet drop"
-            )
+            remove_drop_rules(self.container)
         self.recover(browser, OUTAGE)
 
     def diagnostics(self, scenario):
@@ -540,6 +665,8 @@ if __name__ == "__main__":
     try:
         if sys.argv[1] == "socket":
             print(socket_reply(*sys.argv[2:]))
+        elif sys.argv[1] == "cleanup-drop":
+            remove_drop_rules(*sys.argv[2:])
         else:
             signal.signal(signal.SIGTERM, interrupted)
             signal.signal(signal.SIGINT, interrupted)
