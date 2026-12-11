@@ -13,6 +13,8 @@ export FULL_STACK_E2E=1 FULL_STACK_STORE=0 OTERYN_ENV=testing APP_ENV=testing PO
 
 # shellcheck source=../game_platform/lifecycle.sh
 source "$here/../game_platform/lifecycle.sh"
+# shellcheck source=game_node.sh
+source "$here/game_node.sh"
 
 WORK="$(mktemp -d)"
 export FULL_STACK_WORK="$WORK"
@@ -26,6 +28,7 @@ cleanup() {
   local status=$?
   trap - EXIT
   set +e
+  game_node_cleanup
   game_platform_cleanup
   if [[ -n "$network_pid" ]]; then
     kill "$network_pid" 2>/dev/null
@@ -52,7 +55,8 @@ cleanup() {
   rm -rf -- "$WORK"
   exit "$status"
 }
-trap cleanup EXIT
+exec {report_fd}>&1
+trap 'cleanup >&"$report_fd"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -113,7 +117,40 @@ from pathlib import Path
 print(json.dumps({
     "OTERYN_PUBLIC_ORIGIN": "https://localhost:18443",
     "OTERYN_ACCOUNT_OVERVIEW_ENABLED": "true",
+    "OTERYN_ACCOUNT_CREDENTIALS": "true",
     "OTERYN_CHARACTER_CREATE_WEB_ENABLED": "false",
+    "OTERYN_CHARACTER_SERVICES_ENABLED": "true",
+    "OTERYN_CHARACTER_SERVICES_SCHEDULE_ENABLED": "true",
+    "OTERYN_CHARACTER_SERVICES_CANCEL_ENABLED": "true",
+    "OTERYN_CHARACTER_SERVICES_RENAME_ENABLED": "true",
+    "OTERYN_CHARACTER_SERVICES_PROJECTION_ENABLED": "true",
+    "OTERYN_CHARACTER_SERVICES_EXCHANGE_ENABLED": "true",
+    "OTERYN_CHARACTER_COMMANDS_ENABLED": "true",
+    "PORTAL_CHARACTER_COMMANDS_ENABLED": "true",
+    "PORTAL_CHARACTER_SERVICES_EXCHANGE_ENABLED": "true",
+    "PORTAL_CHARACTER_SERVICES_PROJECTION_ENABLED": "true",
+    "PORTAL_GAME_RESTORE_NOTICE_ENABLED": "true",
+    "OTERYN_WALLET_ENABLED": "true",
+    "OTERYN_LCFA_ENABLED": "true",
+    "OTERYN_CHARACTER_SERVICES_COMMAND_AUTHORITY": "oteryn-game-e2e",
+    "OTERYN_CHARACTER_SERVICES_PROJECTION_AUTHORITY": "oteryn-game-e2e-services",
+    "PORTAL_CHARACTER_SERVICES_PROJECTION_AUTHORITY": "oteryn-game-e2e-services",
+    "OTERYN_CHARACTER_COMMAND_SOURCE_AUTHORITY": "oteryn-game-e2e",
+    "PORTAL_CHARACTER_COMMAND_SOURCE_AUTHORITY": "oteryn-game-e2e",
+    "PORTAL_GAME_RESTORE_NOTICE_SOURCE_AUTHORITY": "oteryn-game-e2e",
+    "OTERYN_LCFA_SOURCE_AUTHORITY": "oteryn-game-e2e",
+    "OTERYN_CHARACTER_SERVICES_CLOCK_UNCERTAINTY_SECONDS": "5",
+    "PORTAL_CHARACTER_SERVICES_CLOCK_UNCERTAINTY_SECONDS": "5",
+    "PORTAL_CHARACTER_SERVICES_FRESHNESS_SECONDS": "30",
+    "OTERYN_CHARACTER_RENAME_PRODUCT_ID": "full-stack-e2e.rename",
+    "OTERYN_CHARACTER_RENAME_PRODUCT_VERSION": "1",
+    "OTERYN_CHARACTER_RENAME_PRICE": "70",
+    "PRODUCTS_ENTITLEMENTS_STORE_DELIVERY_ENABLED": "false",
+    "OTERYN_SHOP_ENABLED": "false",
+    "OTERYN_SHOP_TOP_UPS_ENABLED": "false",
+    "OTERYN_SHOP_TEST_PAYMENTS_ENABLED": "false",
+    "OTERYN_PAYMENTS_ENABLED": "false",
+    "OTERYN_STRIPE_ENABLED": "false",
     "OTERYN_SMTP_HOST": "localhost",
     "OTERYN_SMTP_PORT": "18465",
     "OTERYN_SMTP_TLS_MODE": "implicit",
@@ -172,6 +209,11 @@ VALUES (:'prefix', ARRAY[]::text[], now() + interval '1 hour', true, pg_current_
 COMMIT;
 SQL
 
-python3 -m pytest -q --tb=short -p no:cacheprovider "$here/portal" >"$WORK/pytest.log" 2>&1
+export FULL_STACK_PORTAL_PG_CONTAINER="$GP_PG_CONTAINER"
+python3 -m pytest -q --tb=short -p no:cacheprovider "$here/portal" \
+  -k 'not test_character_services_rename_delete_restore' >"$WORK/pytest.log" 2>&1
+game_node_start >"$WORK/game-setup.log" 2>&1
+python3 -m pytest -q --tb=short -p no:cacheprovider "$here/portal/test_portal.py::test_character_services_rename_delete_restore" \
+  >>"$WORK/pytest.log" 2>&1
 python3 "$here/portal/evidence.py" "$WORK/pytest.log" "$WORK/pytest-clean.log" "$WORK"
 cat "$WORK/pytest-clean.log"

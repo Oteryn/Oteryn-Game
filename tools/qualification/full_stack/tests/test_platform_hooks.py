@@ -19,6 +19,7 @@ def test_store_toggle_is_opt_in(tmp_path, monkeypatch):
     monkeypatch.setenv("NODE_BOOT_GAME_PORT", "17181")
     monkeypatch.delenv("GAME_PLATFORM_PORTAL_ENV_FILE", raising=False)
     monkeypatch.delenv("FULL_STACK_STORE", raising=False)
+    monkeypatch.delenv("FULL_STACK_E2E", raising=False)
     monkeypatch.setattr(sys, "argv", [str(PREPARE), str(tmp_path), "a", "b", "world", "channel",
                                      "fresh", "recovery", "fresh-id", "recovery-id"])
     prepare.main()
@@ -29,7 +30,18 @@ def test_store_toggle_is_opt_in(tmp_path, monkeypatch):
     monkeypatch.setenv("FULL_STACK_STORE", "0")
     prepare.main()
     assert (tmp_path / "portal-exec").read_text() == on.replace("PURCHASE_ENABLED=true", "PURCHASE_ENABLED=false")
-    assert "store-catalog" not in (tmp_path / "seed-plan.json").read_text()
+    steps = json.loads((tmp_path / "seed-plan.json").read_text())["steps"]
+    assert all(step["entity"] not in {"store-catalog", "coin-credit"} for step in steps)
+
+    monkeypatch.setenv("FULL_STACK_E2E", "1")
+    prepare.main()
+    steps = json.loads((tmp_path / "seed-plan.json").read_text())["steps"]
+    assert all(step["entity"] != "store-catalog" for step in steps)
+    credits = [step for step in steps if step["entity"] == "coin-credit"]
+    assert len(credits) == 1
+    assert credits[0]["name"] == "characterServiceCredit"
+    assert credits[0]["args"]["accountId"] == "a"
+    assert credits[0]["args"]["amount"] > 0
 
 
 def test_launcher_exports_quote_values_and_reject_shell_names(tmp_path):
