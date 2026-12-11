@@ -1,4 +1,5 @@
 //! Lane qh: registered authored bindings driven by literal USE on an unmodified native map crop.
+use super::kill_reward_e2e_fixtures::scenario_thread;
 use super::qh_authored_cases_fixtures::{
     AMBUSH, BARE, DIG, DIRT, NO_PICK, SMALL_SAPPHIRE, TOP_OF_THE_CITY, TOP_OF_THE_CITY_CRATE,
     WRONG_TOOL,
@@ -85,10 +86,7 @@ fn qh_top_of_the_city_iriana_start_and_restart_postgres() -> TestResult {
 
 #[test]
 fn qh_top_of_the_city_jimmy_pursuit_postgres() -> TestResult {
-    run_city(
-        "jimmy-pursuit",
-        "qh_top_of_the_city_jimmy_pursuit_postgres",
-    )
+    run_city("jimmy-pursuit", "qh_top_of_the_city_jimmy_pursuit_postgres")
 }
 
 fn run_city(variant: &'static str, test: &'static str) -> TestResult {
@@ -100,7 +98,10 @@ fn run_city(variant: &'static str, test: &'static str) -> TestResult {
         let name = format!("{TOP_OF_THE_CITY}#{variant}");
         quest_world_callbacks_fixtures::scenario(&name, TOP_OF_THE_CITY_CRATE, false)
     })?;
-    eprintln!("POSTGRES_CASE_COMPLETED {test} duration={:?}", started.elapsed());
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED {test} duration={:?}",
+        started.elapsed()
+    );
     Ok(())
 }
 
@@ -110,7 +111,7 @@ fn qh_jimmy_greeting_requires_three_assassin_deaths_postgres() -> TestResult {
         return Ok(());
     }
     for suffix in ["", "#punctuated", "#plain"] {
-        super::kill_reward_e2e_fixtures::scenario_thread::run(AMBUSH, move || {
+        scenario_thread::run_with_stack(AMBUSH, scenario_thread::LARGE_STACK_BYTES, move || {
             let name = format!("{AMBUSH}{suffix}");
             quest_world_callbacks_fixtures::scenario(&name, TOP_OF_THE_CITY_CRATE, false)
         })?;

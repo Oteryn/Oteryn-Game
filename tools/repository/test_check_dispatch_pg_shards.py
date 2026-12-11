@@ -48,7 +48,7 @@ class CheckDispatchPgShardsTests(unittest.TestCase):
                 self.assertTrue(all(multiplicity == 1 for multiplicity in cases.values()))
 
     def test_repository_shards_cover_the_unsharded_inventory(self):
-        for count in (3, 4):
+        for count in (3, 4, 6):
             with self.subTest(count=count):
                 check(count)
 
@@ -56,12 +56,12 @@ class CheckDispatchPgShardsTests(unittest.TestCase):
         prefix = "gameplay_transport::monk_save::postgres_tests::"
         _, tests = inventory([checker.OWNER], True)
         static_case = next(name for name in tests if name[1] == "first_vocation_vitals")
-        for count in (4, 5):
+        for count in (4, 5, 7):
             with self.subTest(count=count):
                 exact = prefix + "::".join(static_case[1:])
                 self.assertEqual(check(count, units_separate=True, exact_test=exact), f"1/{count}")
 
-    def test_legacy_three_family_layout_keeps_partition_checks_without_budget(self):
+    def test_legacy_layouts_keep_partition_checks_without_budget(self):
         mounted = DISPATCH / "src/gameplay_transport/postgres_tests/boss_activity.rs"
         original_stat = Path.stat
 
@@ -71,10 +71,12 @@ class CheckDispatchPgShardsTests(unittest.TestCase):
                 return type(stat)([*stat[:6], 5_500_001, *stat[7:]])
             return stat
 
-        with patch.object(Path, "stat", oversized_stat):
-            check(3)
+        for count, separate in ((3, False), (4, False), (4, True), (5, True)):
+            with self.subTest(count=count, separate=separate):
+                with patch.object(Path, "stat", oversized_stat):
+                    check(count, units_separate=separate)
 
-    def test_four_family_shards_enforce_source_budget(self):
+    def test_six_family_shards_enforce_source_budget(self):
         mounted = DISPATCH / "src/gameplay_transport/postgres_tests/boss_activity.rs"
         original_stat = Path.stat
 
@@ -84,7 +86,7 @@ class CheckDispatchPgShardsTests(unittest.TestCase):
                 return type(stat)([*stat[:6], 5_500_001, *stat[7:]])
             return stat
 
-        for count, separate in ((4, False), (5, True)):
+        for count, separate in ((6, False), (7, True)):
             with self.subTest(count=count, separate=separate):
                 with patch.object(Path, "stat", oversized_stat):
                     with self.assertRaisesRegex(ValueError, "exceeds the 5.5 MB test source budget"):
@@ -124,16 +126,16 @@ class CheckDispatchPgShardsTests(unittest.TestCase):
         exact = ("gameplay_transport::monk_save::postgres_tests::boss_activity::"
                  "boss_activity_postgres_offline_native_death_deadline_retry_keeps_retained_trigger")
         result = subprocess.run(
-            [sys.executable, str(Path(checker.__file__)), "4", "--test", exact],
+            [sys.executable, str(Path(checker.__file__)), "6", "--test", exact],
             capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertRegex(result.stdout, r"^[1-4]/4\n$")
+        self.assertRegex(result.stdout, r"^[1-6]/6\n$")
         self.assertIn("zero duplicates", result.stderr)
 
     def test_resolver_cli_rejects_unknown_test_without_a_selection(self):
         result = subprocess.run(
-            [sys.executable, str(Path(checker.__file__)), "4", "--test",
+            [sys.executable, str(Path(checker.__file__)), "6", "--test",
              "gameplay_transport::monk_save::postgres_tests::missing::case"],
             capture_output=True, text=True,
         )

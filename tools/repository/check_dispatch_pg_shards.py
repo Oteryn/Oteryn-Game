@@ -15,7 +15,7 @@ DISPATCH = ROOT / "crates/gameplay/dispatch"
 OWNER = DISPATCH / "src/gameplay_transport/monk_save_postgres_tests.rs"
 SHARD_ENV = "OTERYN_DISPATCH_PG_SHARD"
 UNITS_ENV = "OTERYN_DISPATCH_PG_UNITS"
-DEFAULT_FAMILY_SHARDS = 4
+DEFAULT_FAMILY_SHARDS = 6
 MOUNT = re.compile(r'^#\[path\s*=\s*"([^"]+)"\s*\]([^\n]*)$', re.M)
 MOD = re.compile(r"^(?:pub(?:\(.+?\))? )?mod (\w+);$")
 INCLUDE = re.compile(r'^include!\("([^"]+)"\);$')

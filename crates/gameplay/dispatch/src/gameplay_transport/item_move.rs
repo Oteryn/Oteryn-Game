@@ -206,6 +206,8 @@ pub(super) enum ItemMoveStep {
     /// detail reaches only a session that selected capability 66.
     Refused(ItemMoveOutcome, RefusalDetail),
     HolderBusy(super::HolderBusy),
+    /// The receipt probe needs another holder turn before dispatch can continue.
+    ReceiptHolderBusy(super::HolderBusy),
     /// An earlier kill reward deferred this move before any equipment write.
     Deferred,
     /// Retry within the SQL budget; no item move was committed by this attempt.
@@ -397,7 +399,7 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
             | ReceiptReadFailure::RetainedOwner,
         )) => return ItemMoveStep::ReceiptUnavailable,
         Ok(ReceiptOutcome::IssuedUnknown(_)) => return ItemMoveStep::IssuedUnknown,
-        Err(busy) => return ItemMoveStep::HolderBusy(busy),
+        Err(busy) => return ItemMoveStep::ReceiptHolderBusy(busy),
     }
     execute_move(
         authority,

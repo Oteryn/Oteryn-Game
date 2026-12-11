@@ -71,6 +71,7 @@ enum Case {
     CoinFinalizationReadFailure,
     CrystalPackageRecovery,
     CoinNotApplied,
+    CoinAcceptanceAckLost,
     ScrollDefinitionCommitted,
     ScrollHandleCommitted,
     ScrollRuneCommitted,
@@ -193,6 +194,14 @@ fn s7c_resume_rejects_unapplied_coin_exchange_without_converting() -> TestResult
 }
 
 #[test]
+fn s7c_resume_finishes_accepted_plain_coin_exchange() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run(admin, Case::CoinAcceptanceAckLost)
+}
+
+#[test]
 fn crystal_package_sequences_rollback_then_recovers_after_commit_and_read_failure_postgres() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -291,6 +300,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         Case::CoinLookupReadAckLost => ("s7c_coin_lookup_rollback", &[(GOLD, 100)]),
         Case::CoinFinalizationReadFailure => ("coin_finalization_recovery", &[(GOLD, 100)]),
         Case::CoinNotApplied => ("s7c_coin_not_applied", &[(GOLD, 100)]),
+        Case::CoinAcceptanceAckLost => ("s7c_coin_acceptance_ack_lost", &[(GOLD, 100)]),
         Case::CrystalPackageRecovery => ("crystal_package_recovery", &[(CRYSTAL_PACKAGE, 1)]),
         Case::ScrollDefinitionCommitted => ("wheel_scroll_def_ack", &[(SCROLL, 1)]),
         Case::ScrollHandleCommitted => ("wheel_scroll_handle_ack", &[(SCROLL, 1)]),
@@ -335,17 +345,6 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             CREATE CONSTRAINT TRIGGER reject_crystal_package AFTER INSERT ON game_item_consume_transform_records
                 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_crystal_package()")
             .execute(&h.pool).await?;
-    }
-    if matches!(case, Case::CoinNotApplied) {
-        // Allow the accepted request to persist, then roll back its finalization.
-        sqlx::raw_sql(
-            "CREATE FUNCTION s7c_coin_no_commit() RETURNS trigger LANGUAGE plpgsql AS $$
-                BEGIN RAISE EXCEPTION 's7c coin finalization refused' USING ERRCODE='23514'; END $$;
-             CREATE TRIGGER s7c_coin_no_commit BEFORE UPDATE ON game_coin_exchange_receipts
-                FOR EACH ROW EXECUTE FUNCTION s7c_coin_no_commit()",
-        )
-        .execute(&h.pool)
-        .await?;
     }
     if matches!(case, Case::CoinDefinitiveRollback) {
         super::event_craft_recovery_fixtures::install_definitive_rollback(
@@ -439,7 +438,15 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
     }
     owner.active_generation = Some(active);
     owner.movement_cells = (&cells).into();
-    if matches!(case, Case::CoinFinalizationReadFailure | Case::CoinDefinitiveRollback | Case::CoinLookupReadAckLost | Case::CrystalPackageRecovery) {
+    if matches!(
+        case,
+        Case::CoinFinalizationReadFailure
+            | Case::CoinDefinitiveRollback
+            | Case::CoinLookupReadAckLost
+            | Case::CrystalPackageRecovery
+            | Case::CoinNotApplied
+            | Case::CoinAcceptanceAckLost
+    ) {
         super::initialize_positioned_actor_with_lease(&owner, &deps).await?;
     } else {
         deps.initialize(&owner).await;
@@ -669,7 +676,13 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
                     Case::ScrollDefinitionCommitted | Case::ScrollRolledBack
                 ) {
                     UseTarget::ItemByDefinition(definition(SCROLL)?)
-                } else if matches!(case, Case::CoinCommitted | Case::CoinNotApplied | Case::CoinFinalizationReadFailure) {
+                } else if matches!(
+                    case,
+                    Case::CoinCommitted
+                        | Case::CoinNotApplied
+                        | Case::CoinFinalizationReadFailure
+                        | Case::CoinAcceptanceAckLost
+                ) {
                     let gold = definition(GOLD)?;
                     let stack = inventory
                         .iter()
@@ -764,9 +777,13 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             count(h, "SELECT count(*) FROM game_item_consume_transform_records").await?, 1,
         ),
         Case::CoinNotApplied => assert_eq!(
+            count(h, "SELECT count(*) FROM game_coin_exchange_receipts").await?,
+            0
+        ),
+        Case::CoinAcceptanceAckLost => assert_eq!(
             count(
                 h,
-                "SELECT count(*) FROM game_coin_exchange_receipts WHERE result=0"
+                "SELECT count(*) FROM game_coin_exchange_receipts WHERE result=0 AND item_source IS NOT NULL AND converter_source IS NULL AND converter_kind IS NULL"
             )
             .await?,
             1
@@ -800,7 +817,13 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
         }
     }
     if let Some(target) = original_target {
-        if matches!(case, Case::CoinFinalizationReadFailure | Case::CrystalPackageRecovery) {
+        if matches!(
+            case,
+            Case::CoinFinalizationReadFailure
+                | Case::CrystalPackageRecovery
+                | Case::CoinNotApplied
+                | Case::CoinAcceptanceAckLost
+        ) {
             super::maintain_ready(owner.root).await?;
         }
         assert!(!owner.states.command_ingress.resumable(&retained));
@@ -852,12 +875,27 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             .map_err(|error| format!("pending USE resume: {error:?}"))?;
         assert!(owner.states.command_ingress.resumable(&resumed));
         assert_eq!(resumed.continuity.next_command_id, 2);
+        if matches!(case, Case::CoinAcceptanceAckLost) {
+            assert_eq!(
+                sqlx::query_scalar::<_, i16>("SELECT result FROM game_coin_exchange_receipts")
+                    .fetch_all(&h.pool)
+                    .await?,
+                vec![1],
+                "resume finalized the accepted exchange before replay"
+            );
+        }
         if case.scroll_lost_ack() || matches!(case, Case::ScrollRolledBack) {
             assert_scroll_handoff_prepares(&owner, resumed).await?;
         }
 
-        let committed =
-            case.scroll_lost_ack() || matches!(case, Case::CubeCommitted | Case::CoinCommitted | Case::CoinFinalizationReadFailure);
+        let committed = case.scroll_lost_ack()
+            || matches!(
+                case,
+                Case::CubeCommitted
+                    | Case::CoinCommitted
+                    | Case::CoinFinalizationReadFailure
+                    | Case::CoinAcceptanceAckLost
+            );
         let expected = if committed {
             UseDisposition::Committed
         } else {
@@ -878,15 +916,26 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
                 } else {
                     (GOLD, 100)
                 };
-                let definition = definition(key)?;
+                let item_definition = definition(key)?;
                 assert_eq!(
                     inventory
                         .iter()
-                        .filter(|item| item.item_definition_ref == definition)
+                        .filter(|item| item.item_definition_ref == item_definition)
                         .map(|item| item.count.get())
                         .sum::<u32>(),
                     if committed { 0 } else { quantity },
                 );
+                if matches!(case, Case::CoinNotApplied | Case::CoinAcceptanceAckLost) {
+                    let platinum = definition(PLATINUM)?;
+                    assert_eq!(
+                        inventory
+                            .iter()
+                            .filter(|item| item.item_definition_ref == platinum)
+                            .map(|item| item.count.get())
+                            .sum::<u32>(),
+                        u32::from(committed)
+                    );
+                }
             } else {
                 let item = definition(
                     if matches!(
@@ -1098,6 +1147,26 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         if matches!(self.case, Case::ScrollRuneCommitted) {
             crate::gameplay_transport::item_use::lose_next_promotion_scroll_ack();
         }
+        if matches!(self.case, Case::CoinNotApplied) {
+            let (result, interrupted) =
+                crate::durability::coin_exchange::with_interrupted_coin_acceptance(
+                    self.owner.use_rune(actor, command, intent, key, visible, field_runes),
+                )
+                .await;
+            assert!(interrupted, "coin acceptance reached COMMIT before rollback");
+            return result;
+        }
+        if matches!(self.case, Case::CoinAcceptanceAckLost) {
+            let (result, held) = crate::durability::coin_exchange::with_stalled_coin_acceptance(
+                self.owner.use_rune(actor, command, intent, key, visible, field_runes),
+            )
+            .await;
+            assert!(
+                held,
+                "coin acceptance committed before its response was withheld"
+            );
+            return result;
+        }
         if matches!(self.case, Case::CoinFinalizationReadFailure) {
             let (result, held) = crate::durability::coin_exchange::with_stalled_coin_finalization(
                 self.owner.use_rune(actor, command, intent, key, visible, field_runes),
@@ -1186,6 +1255,7 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
             | Case::CoinDefinitiveRollback
             | Case::CoinLookupReadAckLost
             | Case::CoinFinalizationReadFailure
+            | Case::CoinAcceptanceAckLost
             | Case::CrystalPackageRecovery
             | Case::CoinNotApplied
             | Case::ScrollDefinitionCommitted

@@ -466,7 +466,7 @@ pub(super) async fn committed_equipment_move(
     actor: crate::foundation::ExactActorRef,
     command: UseCommand,
 ) -> super::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome> {
-    match probe_equipment_move_receipt(admission, actor, command).await {
+    match equipment_move_receipt_with_wait(admission, actor, command, true).await {
         Ok(replay) => replay,
         Err(busy) => {
             #[cfg(test)]
@@ -487,6 +487,18 @@ pub(super) async fn probe_equipment_move_receipt(
     super::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>,
     super::HolderBusy,
 > {
+    equipment_move_receipt_with_wait(admission, actor, command, false).await
+}
+
+async fn equipment_move_receipt_with_wait(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    command: UseCommand,
+    wait_for_checkout: bool,
+) -> Result<
+    super::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>,
+    super::HolderBusy,
+> {
     let Some(fence) = command.item_fence else {
         return Ok(crate::gameplay_transport::ReceiptOutcome::not_issued());
     };
@@ -495,7 +507,7 @@ pub(super) async fn probe_equipment_move_receipt(
     };
     use super::{AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome};
     let budget = AdmissionRetryBudget::for_item_command(admission.root);
-    // The fixture holds the real checkout throughout the first probe's budget.
+    // Force a real busy checkout on the first probe.
     #[cfg(test)]
     let held = if EQUIPMENT_RECEIPT_BUSY
         .try_with(|(armed, _)| armed.get())
@@ -510,11 +522,6 @@ pub(super) async fn probe_equipment_move_receipt(
                 ));
             }
         };
-        EQUIPMENT_RECEIPT_BUSY.with(|(_, close)| {
-            if let Some(close) = close {
-                close.notify_one();
-            }
-        });
         Some(held)
     } else {
         None
@@ -546,14 +553,23 @@ pub(super) async fn probe_equipment_move_receipt(
                 ));
             }
             CheckoutOutcome::Busy(busy) => {
-                if !budget
-                    .retries_unavailable(AdmissionRefusal::Unavailable)
-                    .await
-                {
-                    #[cfg(test)]
-                    if held.is_some() {
-                        EQUIPMENT_RECEIPT_BUSY.with(|(armed, _)| armed.set(false));
+                #[cfg(test)]
+                if held.is_some() {
+                    let close = EQUIPMENT_RECEIPT_BUSY.with(|(armed, close)| {
+                        armed.set(false);
+                        close.clone()
+                    });
+                    if let Some((closing, closed)) = close.as_deref() {
+                        closing.notify_one();
+                        closed.notified().await;
                     }
+                    return Err(busy);
+                }
+                if !wait_for_checkout
+                    || !budget
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                {
                     return Err(busy);
                 }
             }
@@ -1273,7 +1289,7 @@ pub(in crate::gameplay_transport) enum HouseEquipmentFault {
 tokio::task_local! {
     pub(in crate::gameplay_transport) static EQUIPMENT_RECEIPT_BUSY: (
         std::cell::Cell<bool>,
-        Option<std::sync::Arc<tokio::sync::Notify>>,
+        Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>,
     );
     pub(in crate::gameplay_transport) static EQUIPMENT_ACK_LOSS: std::cell::Cell<bool>;
     pub(in crate::gameplay_transport) static EQUIPMENT_PUBLICATION_BUSY: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;

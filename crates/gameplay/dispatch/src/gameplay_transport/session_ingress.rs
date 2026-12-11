@@ -1130,6 +1130,14 @@ impl SessionCommandStream {
         let Ok(mut state) = entry.lock() else {
             return false;
         };
+        // A parked Move with a bound recovery receipt must survive socket loss.
+        if state.pending_use.as_ref().is_some_and(|pending| {
+            pending.command.command_id().get() == command.command_id
+                && matches!(&pending.receipt, Some(UseReceipt::ItemMutation(receipt))
+                    if matches!(receipt.as_ref(), ItemMutationReceipt::UnissuedMove))
+        }) {
+            return false;
+        }
         let Some(pending) = state.pending_delivery.as_mut() else {
             return false;
         };

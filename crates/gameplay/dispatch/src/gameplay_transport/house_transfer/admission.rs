@@ -425,7 +425,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             item_fence: Some(committed_fence),
         };
-        retain_house_stage(HouseJoinStage::Committed(Box::new(admitted)));
         let install = unpublished::SavedHousePlacement {
             source: attempt.game_session_id,
             source_lease: source.current_character_lease(),
@@ -444,6 +443,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             retain_house_stage(HouseJoinStage::PlacementRefused(committed_fence));
             return Err(Rejected);
         }
+        // Until placement succeeds, recovery must recheck the exact handoff and placement.
+        retain_house_stage(HouseJoinStage::Committed(Box::new(admitted)));
         #[cfg(test)]
         pause_saved_house_join(SavedHouseJoinPause::AfterPlacement).await;
         let (current, _) = retry

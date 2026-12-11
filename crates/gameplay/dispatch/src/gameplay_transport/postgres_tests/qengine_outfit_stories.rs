@@ -1,7 +1,6 @@
 //! Complete outfit reward stories: real conversations, exact custody and parent ownership.
 use super::TestResult;
 
-
 #[test]
 fn qengine_l2_battle_mage_whole_outfit_story() -> TestResult {
     super::qengine_rewards_fixtures::scenario_on_large_stack("qengine-rewards-l2-battle-mage-story")
@@ -50,7 +49,9 @@ fn qengine_l4_nobleman_paid_outfit_story() -> TestResult {
 
 #[test]
 fn qengine_l4_royal_costume_full_token_exchange_story() -> TestResult {
-    super::qengine_rewards_fixtures::scenario("qengine-rewards-l4-royal-costume-story")
+    super::qengine_rewards_fixtures::scenario_on_large_stack(
+        "qengine-rewards-l4-royal-costume-story",
+    )
 }
 
 #[test]

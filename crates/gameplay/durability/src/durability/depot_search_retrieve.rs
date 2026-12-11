@@ -495,19 +495,31 @@ impl DurabilityRoot {
                     tx.rollback().await?;
                     Ok(Ok((DepotSearchRetrieval::NotFound, None)))
                 }
-                Ok((found, 0)) if delivery.is_some() => {
+                Ok((true, 0)) if delivery.is_some() => {
                     // Registration and inventory are part of the same claim. A capacity
-                    // refusal rolls back both; a concurrent successful move can be replayed.
-                    let source = match (found, delivery) {
-                        (false, Some(delivery)) => claim_source_in_transaction(&mut tx, delivery).await?,
-                        _ => None,
-                    };
-                    if source.is_some() {
-                        super::super::db::commit_semantic_transaction(tx, deadline).await?;
-                    } else {
-                        tx.rollback().await?;
+                    // refusal rolls back both.
+                    tx.rollback().await?;
+                    Ok(Ok((DepotSearchRetrieval::Retrieved(0), None)))
+                }
+                Ok((false, 0)) if delivery.is_some() => {
+                    let claimed = delivery.ok_or(DurabilityError::InvalidStoredState)?;
+                    // A concurrent successful move can be replayed. A claim that finds
+                    // nothing and no source writes its NotFound receipt, so a lost COMMIT
+                    // acknowledgement replays the refusal (#3859 receipt contract).
+                    match claim_source_in_transaction(&mut tx, claimed).await? {
+                        Some(source) => {
+                            super::super::db::commit_semantic_transaction(tx, deadline).await?;
+                            Ok(Ok((DepotSearchRetrieval::Retrieved(0), Some(source))))
+                        }
+                        None => {
+                            sqlx::query("INSERT INTO game_depot_search_retrieve_receipts(game_session_id,command_id,character_id,request,found,retrieved,original_fence,wire_intent) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,$4,$5,$6,$7,$8)")
+                                .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(fence.character_id.as_bytes().as_slice())
+                                .bind(&request).bind(false).bind(0_i64)
+                                .bind(wire_retrieval.then(|| super::super::command_replay::encode_receipt_fence(fence)))
+                                .bind(wire.as_deref()).execute(&mut *tx).await?;
+                            finish_retrieval(tx, deadline, false, 0, delivery, command).await.map(Ok)
+                        }
                     }
-                    Ok(Ok((DepotSearchRetrieval::Retrieved(0), source)))
                 }
                 Ok((found, retrieved)) => {
                     sqlx::query("INSERT INTO game_depot_search_retrieve_receipts(game_session_id,command_id,character_id,request,found,retrieved,original_fence,wire_intent) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,$4,$5,$6,$7,$8)")

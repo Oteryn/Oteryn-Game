@@ -134,8 +134,8 @@ fn exercise() -> TestResult {
             use crate::gameplay_transport::use_receipt_recovery::MOVE_RECOVERY_TERMINAL_BUSY;
 
             let checkpoint = || async {
-                let _permit = owner.spell_lane_permit().await?;
                 owner.root.await_ready().await?;
+                let _permit = owner.spell_lane_permit().await?;
                 owner.checkpoint_equipment_clock(deps.actor, session, false).await
             };
             let recovering = || async {

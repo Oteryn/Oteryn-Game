@@ -44,17 +44,24 @@ pub(in super::super) async fn replay<A: FreshAdmissionAuthority>(
     let (selection, stack_count) = move_selection(admitted.continuity.selected_capabilities);
     // The named House probe needs a valid move wire. The shared receipt
     // probes use the original command reference, even if decoding fails.
-    let named_house = if command.command_type == oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
+    let named_house = if command.command_type
+        == oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
         && item_move::decode_move(command.payload, selection, stack_count).is_ok()
     {
         match probe_house_move(authority, actor, use_command, command.payload, original).await {
             Ok(HouseProbe::NotHouse) => false,
             Ok(HouseProbe::Absent) => true,
             Ok(HouseProbe::Moved) => {
-                return ReceiptOutcome::Committed(Dispatch::ItemMove(ItemMoveOutcome::Moved, Vec::new(), None));
+                return ReceiptOutcome::Committed(Dispatch::ItemMove(
+                    ItemMoveOutcome::Moved,
+                    Vec::new(),
+                    None,
+                ));
             }
             Ok(HouseProbe::Conflicting(pending)) => return ReceiptOutcome::IssuedUnknown(pending),
-            Ok(HouseProbe::ReadFailed) => return ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::RetainedOwner),
+            Ok(HouseProbe::ReadFailed) => {
+                return ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::RetainedOwner);
+            }
             Err(busy) => {
                 transport::park_command(busy);
                 return ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::RetainedOwner);
@@ -65,7 +72,15 @@ pub(in super::super) async fn replay<A: FreshAdmissionAuthority>(
     };
     let deadline = transport::item_command_retry_deadline();
     loop {
-        match Box::pin(item_move::replay(authority, actor, use_command, view, named_house)).await {
+        match Box::pin(item_move::replay(
+            authority,
+            actor,
+            use_command,
+            view,
+            named_house,
+        ))
+        .await
+        {
             Ok(ReceiptOutcome::NotIssued) => return ReceiptOutcome::not_issued(),
             Ok(ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::RetrySql))
                 if retry_item_move_until(deadline).await => {}
@@ -111,9 +126,8 @@ fn move_selection(selected_capabilities: SelectedCapabilities) -> (ItemMoveSelec
         equip_drop: selected_capabilities.contains(CAPABILITY_ITEM_EQUIP_DROP_V1),
         container_tree: selected_capabilities.contains(CAPABILITY_CONTAINER_TREE_V1),
         world_interaction: selected_capabilities.contains(CAPABILITY_WORLD_INTERACTION_V1),
-        manual_sort: selected_capabilities.contains(
-            oteryn_protocol_oteryn::item_view::CAPABILITY_CONTAINER_MANUAL_SORT_V1,
-        ),
+        manual_sort: selected_capabilities
+            .contains(oteryn_protocol_oteryn::item_view::CAPABILITY_CONTAINER_MANUAL_SORT_V1),
     };
     let stack_count = selected_capabilities
         .contains(oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_STACK_COUNT_V1);
@@ -136,22 +150,27 @@ async fn probe_house_move(
     original: PendingCommand,
 ) -> Result<HouseProbe, transport::HolderBusy> {
     use item_move::LoopMoveReplay;
-    Ok(match authority.committed_house_loop_move(actor, command, wire).await {
-        Ok(Some(LoopMoveReplay::Moved)) => {
-            transport::record_committed();
-            HouseProbe::Moved
-        }
-        Ok(Some(LoopMoveReplay::Conflicting)) => HouseProbe::Conflicting(original),
-        Ok(Some(LoopMoveReplay::Absent)) => HouseProbe::Absent,
-        Ok(None) => HouseProbe::NotHouse,
-        Err(error) => {
-            if let Some(busy) = transport::checkout_outcome(&error) {
-                return Err(busy);
+    Ok(
+        match authority
+            .committed_house_loop_move(actor, command, wire)
+            .await
+        {
+            Ok(Some(LoopMoveReplay::Moved)) => {
+                transport::record_committed();
+                HouseProbe::Moved
             }
-            transport::report_checkout_failure(&error);
-            HouseProbe::ReadFailed
-        }
-    })
+            Ok(Some(LoopMoveReplay::Conflicting)) => HouseProbe::Conflicting(original),
+            Ok(Some(LoopMoveReplay::Absent)) => HouseProbe::Absent,
+            Ok(None) => HouseProbe::NotHouse,
+            Err(error) => {
+                if let Some(busy) = transport::checkout_outcome(&error) {
+                    return Err(busy);
+                }
+                transport::report_checkout_failure(&error);
+                HouseProbe::ReadFailed
+            }
+        },
+    )
 }
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -179,20 +198,23 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         item_fence: admitted.item_fence,
     };
     // The exact durable House probe precedes handle resolution, trade and live ACL.
-    let named_house = match probe_house_move(authority, actor, use_command, command.payload, original).await {
-        Ok(HouseProbe::NotHouse) => false,
-        Ok(HouseProbe::Absent) => true,
-        Ok(HouseProbe::Moved) => {
-            return Dispatch::ItemMove(ItemMoveOutcome::Moved, Vec::new(), None);
-        }
-        Ok(HouseProbe::ReadFailed) => {
-            return Dispatch::Interrupted(WriteState::ReceiptReadFailed(ReceiptReadFailure::RetainedOwner));
-        }
-        Ok(HouseProbe::Conflicting(pending)) => {
-            return Dispatch::Interrupted(WriteState::IssuedUnknown(pending));
-        }
-        Err(busy) => return Dispatch::Retry(busy),
-    };
+    let named_house =
+        match probe_house_move(authority, actor, use_command, command.payload, original).await {
+            Ok(HouseProbe::NotHouse) => false,
+            Ok(HouseProbe::Absent) => true,
+            Ok(HouseProbe::Moved) => {
+                return Dispatch::ItemMove(ItemMoveOutcome::Moved, Vec::new(), None);
+            }
+            Ok(HouseProbe::ReadFailed) => {
+                return Dispatch::Interrupted(WriteState::ReceiptReadFailed(
+                    ReceiptReadFailure::RetainedOwner,
+                ));
+            }
+            Ok(HouseProbe::Conflicting(pending)) => {
+                return Dispatch::Interrupted(WriteState::IssuedUnknown(pending));
+            }
+            Err(busy) => return Dispatch::Retry(busy),
+        };
     {
         // ITEM-MOVE-1 (WIRE-0 §5): replay first, then an entry of the open corpse into the
         // main backpack. An unknown outcome ends the connection before the CommandId is
@@ -204,10 +226,17 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     .await
                 {
                     Some(true) => {}
-                    Some(false) => return Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None),
-                    None => return Dispatch::Interrupted(WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable)),
+                    Some(false) => {
+                        return Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None);
+                    }
+                    None => {
+                        return Dispatch::Interrupted(WriteState::ReceiptReadFailed(
+                            ReceiptReadFailure::Unavailable,
+                        ));
+                    }
                 }
-                let house_capacity_v2 = selected_capabilities.contains(CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2);
+                let house_capacity_v2 =
+                    selected_capabilities.contains(CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2);
                 let house_views = if named_house {
                     container_views.as_ref()
                 } else {
@@ -292,6 +321,8 @@ async fn finish<A: FreshAdmissionAuthority>(
             Dispatch::ItemMove(outcome, Vec::new(), Some(detail))
         }
         ItemMoveStep::HolderBusy(busy) => Dispatch::Retry(busy),
+        // Let the serve loop read the socket before starting another receipt probe.
+        ItemMoveStep::ReceiptHolderBusy(busy) => Dispatch::Retry(busy),
         ItemMoveStep::Deferred | ItemMoveStep::RetryPrecommitSql => {
             Dispatch::Interrupted(WriteState::not_issued())
         }

@@ -1088,7 +1088,7 @@ pub(super) async fn recover_equipment_move(
         CommandId::new(move_id).map_err(debug)?,
     );
     let barrier = Arc::new((Notify::new(), Notify::new()));
-    let close = Arc::new(Notify::new());
+    let close = Arc::new((Notify::new(), Notify::new()));
     let (mut server, client) = tokio::io::duplex(1 << 20);
     let serving = async {
         let serving = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
@@ -1111,7 +1111,7 @@ pub(super) async fn recover_equipment_move(
                         let end = serving.await;
                         assert!(
                             !EQUIPMENT_RECEIPT_BUSY.with(|(armed, _)| armed.get()),
-                            "receipt checkout budget did not expire"
+                            "the equipment receipt checkout must report holder contention"
                         );
                         end
                     },
@@ -1224,8 +1224,9 @@ pub(super) async fn recover_equipment_move(
             .await?;
             barrier.1.notify_one();
         } else if receipt_eof {
-            close.notified().await;
+            close.0.notified().await;
             client.shutdown().await?;
+            close.1.notify_one();
         }
         loop {
             match read_frame(&mut client).await {
@@ -1295,7 +1296,9 @@ pub(super) async fn recover_equipment_move(
             .get(&lost.game_session_id)
             .is_some_and(|clock| clock.equipment_move_refresh_pending)
     };
-    assert_eq!(refresh_pending().await, publication_busy);
+    // A lost commit acknowledgement leaves the equipment refresh pending, so the
+    // receipt replay rebuilds the clock and effects if the move committed (#3946).
+    assert_eq!(refresh_pending().await, publication_busy || ack_loss);
     assert_eq!(
         owner
             .lose_control_for_cause(lost, Duration::ZERO, None)
@@ -1303,11 +1306,13 @@ pub(super) async fn recover_equipment_move(
         ControlLossResult::Recorded,
     );
     let (resumed, reply) = resume_replay_move(owner, lost, reference, &payload, sequence).await?;
-    if publication_busy {
+    if publication_busy || ack_loss {
         assert!(
             !refresh_pending().await,
             "resume must publish and clear the pending equipment refresh"
         );
+    }
+    if publication_busy {
         sqlx::query("ALTER TABLE test_hidden_move_receipts RENAME TO game_item_loop_move_receipts")
             .execute(&h.pool)
             .await?;

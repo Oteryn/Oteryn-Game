@@ -860,6 +860,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             if recovering && replayed.is_none() && replay.is_none() {
                 drop(permit.take());
             }
+            // An original that entered its route keeps the recovery binding (the
+            // unissued Move receipt below) instead of a discardable guard.
+            let mut dispatch_entered = false;
             let mut effects = None;
             let mut replayed_stash = None;
             let mut second_logout = false;
@@ -875,6 +878,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     return Err(ServeEnd::Disconnected);
                 }
                 commands.mark_dispatch_entered(command.command_id);
+                dispatch_entered = true;
             }
             let (next, payload, status) = if let Some(dispatch) = replayed {
                 let dispatch = super::wake_exit::finish(
@@ -953,11 +957,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     command,
                     crate::durability::with_pass_issuance_deadline(
                         deadline,
-                        routing::house_wrap::route(
-                            authority,
-                            &admitted,
-                            command,
-                            services.item_handles(),
+                        crate::gameplay_transport::SQL_RETRY_UNTIL.scope(
+                            deadline,
+                            routing::house_wrap::route(
+                                authority,
+                                &admitted,
+                                command,
+                                services.item_handles(),
+                            ),
                         ),
                     ),
                 )
@@ -1091,6 +1098,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     match approach {
                         Ok(Approach::Ready) => {
                             commands.mark_dispatch_entered(command.command_id);
+                            dispatch_entered = true;
                             match crate::gameplay_transport::within_operation(
                                 deadline,
                                 Box::pin(services.route(authority, &mut admitted, command)),
@@ -1186,9 +1194,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     }
                 };
                 if let Dispatch::Retry(busy) = dispatch {
-                    let guard_buffered = is_item_move && write.is_not_issued()
-                        && commands.buffer_guard(command);
-                    if is_item_move && write.is_not_issued()
+                    if is_item_move && dispatch_entered && write.is_not_issued()
                         && let Some(ledger) = authority.session_commands()
                     {
                         use crate::gameplay_transport::session_ingress::{ItemMutationReceipt, UseReceipt};
@@ -1200,12 +1206,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             Some(UseReceipt::ItemMutation(std::sync::Arc::new(ItemMutationReceipt::UnissuedMove))),
                         );
                     }
-                    let mut buffered = super::command::park_retry(
+                    let buffered = super::command::park_retry(
                         &mut commands, frame, generation, received_at, retry_until,
                         admission,
                         holder_waiter, write, authority.item_move_holder_root(), busy,
                     )?;
-                    buffered.eof_recovery |= guard_buffered || is_item_move;
                     queue.park(buffered);
                     continue;
                 }

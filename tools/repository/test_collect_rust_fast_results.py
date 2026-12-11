@@ -173,6 +173,18 @@ class CollectRustFastResultsTests(unittest.TestCase):
     def test_fourth_dedicated_role_is_collected(self):
         self.assert_dispatch_role_is_collected("dispatch-4")
 
+    def test_sixth_library_role_is_collected(self):
+        self.assert_dispatch_role_is_collected("lib-6")
+
+    def test_seventh_library_role_is_collected(self):
+        self.assert_dispatch_role_is_collected("lib-7")
+
+    def test_fifth_dedicated_role_is_collected(self):
+        self.assert_dispatch_role_is_collected("dispatch-5")
+
+    def test_sixth_dedicated_role_is_collected(self):
+        self.assert_dispatch_role_is_collected("dispatch-6")
+
     def test_duplicate_unexpected_roles_and_symlinks_are_rejected(self):
         self.env["ARCHIVE_ROLES"] = '["lib", "lib"]'
         self.assert_rejected()

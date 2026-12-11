@@ -132,12 +132,16 @@ jobs:
         id: layout
         run: |
           checker=tools/repository/check_dispatch_pg_shards.py
-          if grep -qFx 'DEFAULT_FAMILY_SHARDS = 4' "$checker" 2>/dev/null; then
-            shards=5
-            current_planner_sha=57b0aee88cf8929966768f81b3579e2a38c44e021dafdd87cbd47cd21c040526
-            current_affinity_sha=ab63962fd45b64f18063d0400895f7d9c9106bcd275a5bbf96af02688b2fb24c
+          if grep -qFx 'DEFAULT_FAMILY_SHARDS = 6' "$checker" 2>/dev/null; then
+            shards=7
+            current_planner_sha=94c5e142fb56d4c267235f9004f74c9d7fa532d2c48819701924e601ee6dd26c
+            current_affinity_sha=0e1b7f8eb43046f1b2bb2fcb08372b7945494a6bedf9e70686d1d517cf37a813
             planner_sha="$current_planner_sha"
             affinity_sha="$current_affinity_sha"
+          elif grep -qFx 'DEFAULT_FAMILY_SHARDS = 4' "$checker" 2>/dev/null; then
+            shards=5
+            planner_sha=57b0aee88cf8929966768f81b3579e2a38c44e021dafdd87cbd47cd21c040526
+            affinity_sha=ab63962fd45b64f18063d0400895f7d9c9106bcd275a5bbf96af02688b2fb24c
           elif grep -q -- '--units-separate' "$checker" 2>/dev/null; then
             shards=4
             planner_sha=3883f4a5f031754cf9c1e4a7f25c17a2586baaa36e9d5f33c08d6544f8d5bc68
@@ -178,6 +182,7 @@ jobs:
             case "$PG_SHARDS" in
               3) planner_ref=c164aca68ab888803ff21fb238561bca5f796abb ;;
               4) planner_ref=43a8a6745bab34636d40e2e277ba282fba9277d0 ;;
+              5) planner_ref=6b1ab3d8ea7fcce052221075f289ea1d6731a564 ;;
             esac
             [[ "$planner_ref" =~ ^[0-9a-f]{40}$ ]]
             if ! git cat-file -e "$planner_ref^{commit}" 2>/dev/null; then
@@ -841,6 +846,8 @@ jobs:
           LIB_3_SHA256: ${{ needs.archive_lanes.outputs.lib_3_sha256 }}
           LIB_4_SHA256: ${{ needs.archive_lanes.outputs.lib_4_sha256 }}
           LIB_5_SHA256: ${{ needs.archive_lanes.outputs.lib_5_sha256 }}
+          LIB_6_SHA256: ${{ needs.archive_lanes.outputs.lib_6_sha256 }}
+          LIB_7_SHA256: ${{ needs.archive_lanes.outputs.lib_7_sha256 }}
         run: |
           set -euo pipefail
           planner="$RUNNER_TEMP/pg-planner/plan_pg_partitions.py"
