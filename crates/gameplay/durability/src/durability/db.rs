@@ -6,7 +6,7 @@ use sqlx::postgres::{
     BudgetError, PgAuthenticationPolicy, PgConnectOptions, PgPoolOptions, PgSslMode, Postgres,
     ResourceBudget,
 };
-use sqlx::{Acquire, PgPool, Transaction};
+use sqlx::{Acquire, PgConnection, PgPool, Transaction};
 use std::fmt::{self, Write as _};
 use std::future::Future;
 use std::net::IpAddr;
@@ -81,8 +81,8 @@ impl Drop for HolderCheckout {
         if let Ok(queue) = self.queue.lock() {
             queue.wake_oldest(TokioInstant::now());
         }
-        // SQLx drops this attachment after the connection is idle or has
-        // been retracted, including its asynchronous cancellation/close path.
+        // SQLx has finished local cleanup. Maintenance checks server-side
+        // retirement before it makes a replacement available to gameplay.
         if let Some(root) = &self.recover
             && root.pool.size() == 0
             && !root.pool.is_closed()
@@ -1459,6 +1459,23 @@ enum RootRuntime {
     },
 }
 
+// The start time in microseconds distinguishes PostgreSQL backends with reused PIDs.
+type HolderBackend = (i32, i64);
+
+async fn holder_backend(
+    connection: &mut PgConnection,
+    pid: Option<i32>,
+) -> Result<Option<HolderBackend>, DurabilityError> {
+    Ok(sqlx::query_as(
+        "SELECT pid, (EXTRACT(EPOCH FROM backend_start) * 1000000)::bigint \
+         FROM pg_catalog.pg_stat_activity \
+         WHERE pid = COALESCE($1, pg_catalog.pg_backend_pid()) AND backend_start IS NOT NULL",
+    )
+    .bind(pid)
+    .fetch_optional(connection)
+    .await?)
+}
+
 impl RootRuntime {
     fn handle(&self) -> Option<&tokio::runtime::Handle> {
         match self {
@@ -1479,7 +1496,8 @@ pub struct DurabilityRoot {
     retired_demand: Arc<AtomicU64>,
     /// Signalled each time the holder is observed back in the idle pool (NODEBOOT-1).
     holder_returned: Arc<Notify>,
-    maintenance: Arc<Mutex<()>>,
+    /// Serializes maintenance and remembers the backend of the last holder.
+    maintenance: Arc<Mutex<Option<HolderBackend>>>,
     holder_priority: Arc<HolderPriority>,
     /// Refused owners in arrival order; an idle holder is kept for the oldest waiting one.
     holder_queue: Arc<StdMutex<HolderQueue>>,
@@ -1654,7 +1672,7 @@ impl DurabilityRoot {
             retired_demand: Arc::default(),
             holder_owner: Arc::new(StdMutex::new(None)),
             holder_returned: Arc::new(Notify::new()),
-            maintenance: Arc::new(Mutex::new(())),
+            maintenance: Arc::default(),
             holder_priority: Arc::default(),
             holder_queue: Arc::default(),
             pass_deadline_millis: Arc::new(AtomicU64::new(DB_PASS_DEADLINE_MILLIS)),
@@ -1731,7 +1749,7 @@ impl DurabilityRoot {
             retired_demand: Arc::default(),
             holder_owner: Arc::new(StdMutex::new(None)),
             holder_returned: Arc::new(Notify::new()),
-            maintenance: Arc::new(Mutex::new(())),
+            maintenance: Arc::default(),
             holder_priority: Arc::default(),
             holder_queue: Arc::default(),
             pass_deadline_millis: Arc::new(AtomicU64::new(DB_PASS_DEADLINE_MILLIS)),
@@ -2157,12 +2175,12 @@ impl DurabilityRoot {
     }
 
     async fn maintain_ready_once_inner(&self) -> Result<bool, DurabilityError> {
-        let _maintenance = self.maintenance.lock().await;
+        let mut previous_backend = self.maintenance.lock().await;
         let retired = self.retired_demand.load(Ordering::Acquire);
         if !self.ready_demand.swap(false, Ordering::AcqRel) && retired == 0 {
             return Ok(self.pool.num_idle() > 0);
         }
-        let result = self.maintain_holder(retired != 0).await;
+        let result = self.maintain_holder(retired != 0, &mut previous_backend).await;
         if matches!(result, Ok(true)) {
             // A concurrent, later retraction must stay pending.
             let _ = self.retired_demand.compare_exchange(
@@ -2175,7 +2193,11 @@ impl DurabilityRoot {
         result
     }
 
-    async fn maintain_holder(&self, retired: bool) -> Result<bool, DurabilityError> {
+    async fn maintain_holder(
+        &self,
+        retired: bool,
+        previous_backend: &mut Option<HolderBackend>,
+    ) -> Result<bool, DurabilityError> {
         let ordinary = Instant::now() + ROOT_RECOVERY_WINDOW;
         let deadline = if retired {
             ordinary
@@ -2219,25 +2241,29 @@ impl DurabilityRoot {
             Ok(holder) => holder,
             Err(error) => return Err(DurabilityError::from(error)),
         };
+        // Cancellation before the explicit return must close the candidate.
+        holder.close_on_drop();
         holder.oteryn_track_checkout(checkout);
 
         let remaining = deadline.saturating_duration_since(Instant::now());
-        let compatibility =
-            match tokio::time::timeout(remaining, schema::inspect_connection(&mut holder)).await {
-                Ok(Ok(compatibility)) => compatibility,
-                Ok(Err(error)) => {
-                    holder.close_on_drop();
-                    return Err(error);
+        let prepared = tokio::time::timeout(remaining, async {
+            // A disconnected backend can still be running SQL and holding
+            // transaction locks. Keep its replacement out of the idle pool
+            // until PostgreSQL has finished cleaning up the old session.
+            if let Some(previous @ (pid, _)) = *previous_backend {
+                while holder_backend(&mut holder, Some(pid)).await? == Some(previous) {
+                    tokio::time::sleep(HOLDER_RETURN_POLL).await;
                 }
-                Err(_) => {
-                    holder.close_on_drop();
-                    return Err(DurabilityError::RootNotReady);
-                }
-            };
-        if compatibility != SchemaCompatibility::Compatible {
-            holder.close_on_drop();
-            return Err(DurabilityError::SchemaIncompatible(compatibility));
-        }
+            }
+            let compatibility = schema::inspect_connection(&mut holder).await?;
+            if compatibility != SchemaCompatibility::Compatible {
+                return Err(DurabilityError::SchemaIncompatible(compatibility));
+            }
+            holder_backend(&mut holder, None).await?.ok_or(DurabilityError::RootNotReady)
+        })
+        .await
+        .unwrap_or(Err(DurabilityError::RootNotReady));
+        *previous_backend = Some(prepared?);
 
         match holder.return_to_pool_observed_until(deadline).await {
             PoolConnectionReturnDisposition::ReturnedToIdle => {

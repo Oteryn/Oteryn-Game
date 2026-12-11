@@ -57,6 +57,120 @@ fn dropped_raw_checkout_replenishes_the_single_holder() -> TestResult {
 }
 
 #[test]
+fn retired_raw_checkout_does_not_expose_its_locks_to_the_next_pass() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run_postgres_test(retired_raw_checkout_lock_case()).map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "retired holder test thread panicked")?
+        .map_err(Into::into)
+}
+
+async fn retired_raw_checkout_lock_case() -> TestResult {
+    let (database, url) = migrated_database("retired_raw_holder_locks").await?;
+    let root = ready_root(&url).await?;
+    let mut blocker = PgConnection::connect(&url).await?;
+    sqlx::query("SELECT pg_advisory_lock(2)")
+        .execute(&mut blocker)
+        .await?;
+
+    let mut holder = root.try_acquire_ready()?;
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *holder)
+        .await?;
+    let mut tx = sqlx::Connection::begin(&mut *holder).await?;
+    sqlx::query("SET LOCAL client_connection_check_interval = 0")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(1)")
+        .execute(&mut *tx)
+        .await?;
+    let mut blocked = Box::pin(sqlx::query("SELECT pg_advisory_xact_lock(2)").execute(&mut *tx));
+    tokio::select! {
+        result = &mut blocked => return Err(format!("raw query finished early: {result:?}").into()),
+        observed = tokio::time::timeout(super::ROOT_RECOVERY_WINDOW, async {
+            loop {
+                if sqlx::query_scalar::<_, bool>("SELECT cardinality(pg_blocking_pids($1)) > 0")
+                    .bind(pid)
+                    .fetch_one(&mut blocker)
+                    .await?
+                {
+                    return Ok::<_, sqlx::Error>(());
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }) => observed??,
+    }
+    drop(blocked);
+    drop(tx);
+    let retired = root.holder_return_notification();
+    drop(holder);
+    // The raw drop first lets SQLx try its ping, which queues behind the blocked statement.
+    tokio::time::timeout(
+        super::ROOT_RECOVERY_WINDOW + super::DB_PASS_DEADLINE,
+        retired,
+    )
+    .await?;
+    assert!(
+        sqlx::query_scalar::<_, bool>("SELECT cardinality(pg_blocking_pids($1)) > 0")
+            .bind(pid)
+            .fetch_one(&mut blocker)
+            .await?,
+        "the predecessor must still be blocked after local pool retirement"
+    );
+
+    let wait_ready = || async {
+        loop {
+            let returned = root.holder_return_notification();
+            if root.is_ready() {
+                break;
+            }
+            returned.await;
+        }
+    };
+    let run_pass = || async {
+        root.try_issue_semantic_pass()?
+            .run(|holder, _| {
+                Box::pin(async move {
+                    sqlx::query("SELECT pg_advisory_xact_lock(1)")
+                        .execute(&mut **holder)
+                        .await?;
+                    Ok(())
+                })
+            })
+            .await
+    };
+    let premature_pass = if tokio::time::timeout(super::DB_PASS_DEADLINE, wait_ready())
+        .await
+        .is_ok()
+    {
+        Some(run_pass().await)
+    } else {
+        None
+    };
+
+    blocker.close().await?;
+    let recovered = tokio::time::timeout(super::ROOT_RECOVERY_WINDOW, wait_ready()).await;
+    let next_pass = if recovered.is_ok() {
+        Some(run_pass().await)
+    } else {
+        None
+    };
+    database.cleanup(&root.pool).await?;
+    assert!(
+        premature_pass.is_none(),
+        "recovery issued a pass while the predecessor still held its lock: {premature_pass:?}"
+    );
+    assert!(
+        matches!(next_pass, Some(Ok(()))),
+        "the next pass must succeed after recovery: {next_pass:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn postgres_transaction_timeout_classifies_as_retryable_statement() -> TestResult {
     run_postgres_test(async {
         let (database, url) = migrated_database("holder_transaction_timeout").await?;
