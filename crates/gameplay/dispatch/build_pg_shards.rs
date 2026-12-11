@@ -1,4 +1,5 @@
 use super::build_mechanics::emit_cargo_directive;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -51,6 +52,12 @@ pub fn configure(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
     let mounts = out.join("postgres_tests_mounts.rs");
     if separate_units && shard == 1 {
         fs::write(mounts, "")?;
+        let support_mounts = out.join("postgres_test_support_mounts.rs");
+        let support = fs::read_to_string(&support_mounts)?;
+        fs::write(
+            support_mounts,
+            primary_support_mounts(&static_owner, &support)?,
+        )?;
         return Ok(());
     }
     let first_family_shard = if separate_units { 2 } else { 1 };
@@ -109,6 +116,133 @@ pub fn configure(root: &Path, out: &Path) -> Result<(), Box<dyn Error>> {
         .map(|(path, module)| format!("{path}\n{module}\n"))
         .collect();
     fs::write(mounts, mounts_text)?;
+    Ok(())
+}
+
+/// Keep the transitive support closure of the static primary test owner.
+fn primary_support_mounts(owner: &Path, support: &str) -> Result<String, Box<dyn Error>> {
+    let mut modules = BTreeMap::new();
+    let mut lines = support.lines();
+    while let Some(attribute) = lines.next() {
+        let (path, _) = path_attribute(attribute).ok_or("expected a support mount path")?;
+        let module = lines
+            .next()
+            .ok_or("expected a support module after #[path]")?;
+        let name = module
+            .strip_prefix("mod ")
+            .and_then(|name| name.strip_suffix(';'))
+            .ok_or("expected a support module declaration")?;
+        modules.insert(name, (Path::new(path), attribute, module));
+    }
+
+    let mut scanned = BTreeSet::new();
+    let mut kept = BTreeSet::new();
+    let mut pending = vec![owner.to_owned()];
+    while let Some(path) = pending.pop() {
+        let path = path.canonicalize()?;
+        if !scanned.insert(path.clone()) {
+            continue;
+        }
+        let source = fs::read_to_string(&path)?;
+        let dir = path.parent().ok_or("test source must have a parent")?;
+        primary_children(&path, dir, &source, &mut pending)?;
+
+        for name in support_references(&source) {
+            if let Some((&name, &(path, _, _))) = modules.get_key_value(name)
+                && kept.insert(name)
+            {
+                pending.push(path.to_owned());
+            }
+        }
+    }
+    for path in scanned {
+        if path != owner {
+            emit_cargo_directive("rerun-if-changed", path.display());
+        }
+    }
+    Ok(modules
+        .into_iter()
+        .filter(|(name, _)| kept.contains(*name))
+        .map(|(_, (_, path, module))| format!("{path}\n{module}\n"))
+        .collect())
+}
+
+/// A module may be imported under an alias or at the end of a grouped use
+/// tree, so retain those references in addition to qualified paths.
+fn support_references(source: &str) -> impl Iterator<Item = &str> {
+    fn is_identifier(c: char) -> bool {
+        c.is_alphanumeric() || c == '_'
+    }
+    let qualified = source.split_inclusive("::").filter_map(|part| {
+        part.strip_suffix("::")?
+            .trim_end()
+            .rsplit(|c| !is_identifier(c))
+            .next()
+    });
+    let imports = source.match_indices("use").filter_map(|(offset, token)| {
+        let before = &source[..offset];
+        let after = &source[offset + token.len()..];
+        if before.ends_with(is_identifier) || !after.starts_with(char::is_whitespace) {
+            return None;
+        }
+        after.split_once(';').map(|(tree, _)| tree)
+    });
+    qualified.chain(imports.flat_map(|tree| tree.split(|c| !is_identifier(c))))
+}
+
+fn primary_children(
+    path: &Path,
+    dir: &Path,
+    source: &str,
+    pending: &mut Vec<PathBuf>,
+) -> Result<(), Box<dyn Error>> {
+    let mut override_path = None;
+    for line in source.lines().map(str::trim) {
+        let line = if let Some((child, rest)) = path_attribute(line) {
+            override_path = Some(child);
+            rest
+        } else {
+            line
+        };
+        if let Some(child) = line
+            .strip_prefix("include!(\"")
+            .and_then(|line| line.strip_suffix("\");"))
+        {
+            pending.push(dir.join(child));
+        } else if let Some(name) = line
+            .rsplit_once("mod ")
+            .and_then(|(_, end)| end.strip_suffix(';'))
+            .filter(|name| {
+                !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            })
+        {
+            if let Some(child) = override_path
+                .take()
+                .map(|child| dir.join(child))
+                .or_else(|| default_module_path(path, dir, name))
+            {
+                pending.push(child);
+            }
+        } else if !line.starts_with("#[") && !line.starts_with("//") && !line.is_empty() {
+            override_path = None;
+        }
+    }
+
+    let mut directories = vec![path.with_extension("")];
+    while let Some(directory) = directories.pop() {
+        if directory == path || !directory.is_dir() {
+            continue;
+        }
+        for entry in fs::read_dir(directory)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                directories.push(entry.path());
+            } else if entry.path().extension().is_some_and(|ext| ext == "rs") {
+                pending.push(entry.path());
+            }
+        }
+    }
     Ok(())
 }
 
