@@ -356,6 +356,31 @@ WORK=.
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(Path(work, 'world-compile.json').read_text().strip(), command)
 
+    def test_w11_profiles_include_regions_for_flickering_soul_teleports(self):
+        def regions(value):
+            return {tuple(map(int, entry.split(','))) for entry in value.split(';')}
+
+        profiles = {
+            'town': regions((HERE / 'town-regions.txt').read_text().strip()),
+            'quests': regions(re.search(
+                r"quests\) WORLD_REGIONS='([^']+)'", RUN_TEXT
+            ).group(1)),
+        }
+        w11 = regions((HERE / 'w11-regions.txt').read_text().strip())
+        transitions = set()
+        for path in (HERE.parents[2] / 'content/world/transitions').glob('teleports-*.json'):
+            for record in json.loads(path.read_text())['records']:
+                declaration = record['declaration']
+                source, destination = declaration['from'], declaration['to']
+                transitions.add(((source['x'] // 256, source['y'] // 256),
+                                 (destination['x'] // 256, destination['y'] // 256)))
+
+        route = ((126, 125), (130, 123), (131, 123), (131, 122))
+        self.assertTrue(all(edge in transitions for edge in zip(route, route[1:])))
+        for profile, selected in profiles.items():
+            with self.subTest(profile=profile):
+                self.assertLessEqual(set(route), selected | w11)
+
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')

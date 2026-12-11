@@ -151,15 +151,46 @@ async fn walk_to(
     goal: impl Fn(TilePos) -> bool,
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
-    let budget = std::cell::Cell::new(500_000_usize);
-    let path = find_route(from, goal, |at, direction| {
-        budget.set(budget.get().checked_sub(1)?);
-        destination(world, at, direction)
+    let path = journey_route(
+        from,
+        goal,
+        |at, direction| destination(world, at, direction),
+        500_000,
+    )
+    .map_err(|reason| format!("W11 route to {label} from {from:?}: {reason}"))?;
+    walk(client, world, &path).await
+}
+
+fn journey_route(
+    from: TilePos,
+    goal: impl Fn(TilePos) -> bool,
+    landing: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
+    max_cells: usize,
+) -> Result<Vec<StepDirection>, String> {
+    // The shared BFS requests edges once per expanded cell, including dead ends.
+    let remaining = std::cell::Cell::new(max_cells);
+    let landing = &landing;
+    find_route_with_edges(from, goal, |at| {
+        let steps = if let Some(left) = remaining.get().checked_sub(1) {
+            remaining.set(left);
+            &CARDINAL_STEPS[..]
+        } else {
+            &[]
+        };
+        steps
+            .iter()
+            .copied()
+            .filter_map(move |direction| landing(at, direction).map(|next| (next, direction)))
     })
     .map_err(|visited| {
-        format!("W11 route to {label} from {from:?} exhausted after {visited} cells")
-    })?;
-    walk(client, world, &path).await
+        // A goal on the last frontier still counts. Only a skipped expansion
+        // makes the failure inconclusive.
+        if visited > max_cells {
+            format!("budget exhausted (expanded={max_cells} visited={visited})")
+        } else {
+            format!("no path (visited={visited})")
+        }
+    })
 }
 
 async fn lever(
@@ -488,4 +519,38 @@ pub(super) async fn verify_rewards(
         .into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod route_tests {
+    use super::*;
+
+    #[test]
+    fn w11_budget_allows_every_direction_per_expanded_cell() {
+        let middle = TilePos {
+            x: TOWN.x - 1,
+            ..TOWN
+        };
+        let end = TilePos {
+            x: middle.x - 1,
+            ..middle
+        };
+        let landing = |at, direction| match (at, direction) {
+            (TOWN, StepDirection::West) => Some(middle),
+            (pos, StepDirection::West) if pos == middle => Some(end),
+            _ => None,
+        };
+        assert_eq!(
+            journey_route(TOWN, |at| at == end, landing, 2),
+            Ok(vec![StepDirection::West; 2])
+        );
+        assert_eq!(
+            journey_route(TOWN, |at| at == end, landing, 1),
+            Err("budget exhausted (expanded=1 visited=2)".into())
+        );
+        assert_eq!(
+            journey_route(TOWN, |_| false, landing, 3),
+            Err("no path (visited=3)".into())
+        );
+    }
 }
