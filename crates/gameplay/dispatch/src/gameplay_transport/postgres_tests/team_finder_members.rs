@@ -89,6 +89,43 @@ fn run_with_client(admin: String, case: Case, client: Option<TeamClientExercise>
 }
 
 #[test]
+fn team_finder_runtime_wait_leaves_the_durability_holder_ready() -> TestResult {
+    use crate::gameplay_transport::{
+        connection::FreshAdmissionAuthority, team_finder_members::SessionTeamFinderView,
+    };
+    use oteryn_protocol_oteryn::team_finder_members as wire;
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+
+    run_client(|_, owner, [admitted, ..]| {
+        Box::pin(async move {
+            let payload = wire::encode_query(wire::TeamFinderQuery::Browse { after: None })
+                .map_err(debug)?;
+            let mut view = SessionTeamFinderView::default();
+            let guard = owner.runtime.lock().await;
+            assert!(owner.root.is_ready());
+            let mut query = std::pin::pin!(owner.team_finder_members_command(
+                admitted,
+                admitted.continuity.next_command_id,
+                wire::COMMAND_TYPE_TEAM_FINDER_QUERY,
+                &payload,
+                &mut view,
+            ));
+            poll_fn(|cx| {
+                assert!(query.as_mut().poll(cx).is_pending());
+                Poll::Ready(())
+            })
+            .await;
+            assert!(owner.root.is_ready(), "Team Finder took the holder before it had the runtime");
+            drop(guard);
+            let reply = query.await.ok_or("Team Finder query returned no reply")?;
+            assert!(reply.0, "Team Finder query was refused");
+            Ok(())
+        })
+    })
+}
+
+#[test]
 fn team_finder_members_request_single_pending_and_durable_replay() -> TestResult {
     run_case(Case::Request)
 }

@@ -107,11 +107,17 @@ fn secondary_special_group_blocks_a_different_strike_after_attack_group_expires(
     )
 }
 
+#[test]
+fn native_combat_runtime_wait_leaves_the_durability_holder_ready() -> TestResult {
+    pg_case("native_combat_runtime_wait", Case::AttackLock)
+}
+
 #[derive(Clone, Copy)]
 enum Case {
     Client,
     ClientFocus,
     ClientChallenge,
+    AttackLock,
     Payment,
     Deadline,
     LostReply,
@@ -506,6 +512,22 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     }
     let exura = index(book, "exura")?;
     let exura_key = &book.indexed(exura).ok_or("indexed Exura")?.key;
+    if matches!(case, Case::AttackLock) {
+        use crate::gameplay_transport::actor_spell::native_combat_cast::check_cast_owner_lock_wait;
+        let guard = owner.states.attack.lock().await;
+        let intent = actor_spell::SpellCastIntent {
+            spell: exura,
+            target: actor_spell::SpellTarget::None,
+            aim_at_target: false,
+        };
+        let response = check_cast_owner_lock_wait(
+            owner.root,
+            guard,
+            owner.cast_native_combat(actor, session, 1, &intent, &NonPremiumAccess),
+        ).await?;
+        assert!(matches!(response, NativeCastDispatch::Outcome(_)));
+        return Ok(());
+    }
     if matches!(case, Case::Client) {
         let before = owner
             .observe_vitals(actor, session)
@@ -938,6 +960,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             Case::Client
             | Case::ClientFocus
             | Case::ClientChallenge
+            | Case::AttackLock
             | Case::LostReply
             | Case::Refusals
             | Case::Secondary => {

@@ -120,11 +120,8 @@ pub(in crate::gameplay_transport) async fn execute(
     let actor = admitted.runtime_actor?;
     let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
     let permit = crate::gameplay_transport::flag_lane_checkout(owner.try_spell_lane_permit().await.checkout_outcome())?;
-    let pass = crate::gameplay_transport::flag_lane_checkout(owner.root.checkout_semantic_pass().checkout_outcome())?;
     let runtime = owner.runtime.lock().await;
     if !actor_is_current(&runtime, admitted) {
-        drop(runtime);
-        let _ = pass.run(|_, _| Box::pin(async { Ok(()) })).await;
         return Some((false, Vec::new()));
     }
     let reserved = intent.accepts() && runtime.assert_actor_spell_unreserved(actor).is_err();
@@ -144,6 +141,7 @@ pub(in crate::gameplay_transport) async fn execute(
     hash.update(command_type.to_be_bytes());
     hash.update(payload);
     let binding = hash.finalize().into();
+    let pass = crate::gameplay_transport::flag_lane_checkout(owner.root.checkout_semantic_pass().checkout_outcome())?;
     let mut context = (owner, runtime.as_deref());
     let outcome = pass.run_with_context(&mut context, move |holder, deadline, context| {
         Box::pin(async move {

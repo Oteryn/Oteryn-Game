@@ -2840,6 +2840,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             UnresolvedSpellCommit::park_vacant(ParkedMarkerKind::Native, actor, session),
         );
         let objects = self.door.lock().await;
+        #[cfg(test)]
+        let _ = CAST_OWNER_LOCK_WAIT.try_with(|notify| notify.notify_one());
+        let mut attack = self.states.attack.lock().await;
         let Some(pass) = (match self.root.checkout_semantic_pass().checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
@@ -2851,6 +2854,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 None
             }
         }) else {
+            drop(attack);
             drop(objects);
             let (leftover, parked) = writer.finish();
             super::PendingSpellMarker::settle(
@@ -2867,7 +2871,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let intent = *intent;
         // SPELL-TARGET-1: the held attack target (ATTACK-0 §4), read last in the lock order.
         let (held_target, pvp_modes) = {
-            let mut attack = self.states.attack.lock().await;
             // Best-effort allocation before SQL/installation; failure grants no activity.
             attack.prepare_shared_experience_record(&runtime, actor, session);
             // ATTACK-0 §4 (as amended by #2106): a `pacified` caster holds no target.
@@ -2876,6 +2879,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let state = attack.combat_state(actor, session, self.owner_now());
             (state.target, attack.expert_modes(actor, session))
         };
+        drop(attack);
         let attack_target = legacy.as_ref().and_then(|r| r.creature).or(held_target);
         // The attempt lives in the external context before any committing await. Deadline
         // cancellation cannot discard the original normalized occurrence: before the commit
@@ -3618,4 +3622,38 @@ mod tests {
             );
         }
     }
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static CAST_OWNER_LOCK_WAIT: std::sync::Arc<tokio::sync::Notify>;
+}
+
+#[cfg(test)]
+pub(in crate::gameplay_transport) async fn check_cast_owner_lock_wait<T>(
+    root: &crate::durability::DurabilityRoot,
+    guard: tokio::sync::MutexGuard<'_, impl Sized>,
+    cast: impl std::future::Future<Output = T>,
+) -> Result<T, Box<dyn std::error::Error>> {
+    CAST_OWNER_LOCK_WAIT
+        .scope(std::sync::Arc::new(tokio::sync::Notify::new()), async {
+            let mut cast = std::pin::pin!(cast);
+            let wait =
+                CAST_OWNER_LOCK_WAIT.with(|notify| std::sync::Arc::clone(notify).notified_owned());
+            tokio::time::timeout(crate::durability::ROOT_RECOVERY_WINDOW, async {
+                tokio::select! {
+                    biased;
+                    _ = &mut cast => Err("cast ended before reaching its owner lock"),
+                    () = wait => Ok(()),
+                }
+            })
+            .await??;
+            assert!(
+                root.is_ready(),
+                "cast took the sole holder before its owner lock"
+            );
+            drop(guard);
+            Ok(cast.await)
+        })
+        .await
 }
