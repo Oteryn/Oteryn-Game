@@ -385,8 +385,31 @@ async fn connected_client(
         session.take_events();
 
         let item = corpse.item.item_instance_id;
-        make_due(h, owner, item).await?;
-        owner.drain_corpse_deadline_batch(1).await;
+        // The direct peer and driver share a task, but the expiry sweep is an
+        // independent owner. Drive deferred sweeps until the corpse is removed.
+        crate::durability::DurabilityRoot::with_holder_owner(async {
+            make_due(h, owner, item).await?;
+            let budget = AdmissionRetryBudget::for_root(&admitted.game_session_id, owner.root);
+            let settled = tokio::time::timeout_at(
+                budget.deadline,
+                budget.retry_until(async || {
+                    owner.drain_corpse_deadline_batch(1).await;
+                    owner
+                        .runtime
+                        .lock()
+                        .await
+                        .bound_corpse(corpse.identity)
+                        .is_none()
+                }),
+            )
+            .await?;
+            assert!(
+                settled && budget.check_deadline().is_ok(),
+                "the due corpse is removed before the retry deadline"
+            );
+            Ok::<_, Box<dyn std::error::Error>>(())
+        })
+        .await?;
         assert_eq!(retirements(h).await?, i64::try_from(children.len())? + 1);
         assert!(
             owner
