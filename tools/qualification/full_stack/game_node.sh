@@ -24,7 +24,7 @@ game_node_start() {
   local control_password runtime_password node revision identity
   control_password="$(<"$config/game-control-password")"
   runtime_password="$(<"$config/game-runtime-password")"
-  fixture game "$(service_ip portal)" "$(service_ip game-pg)" "$GAME_SOURCE/content/world/pins/oteryn.json"
+  fixture game "$(service_ip portal)" "$(service_ip "$game_pg_endpoint")" "$GAME_SOURCE/content/world/pins/oteryn.json"
 
   compose run --rm --no-deps -T game-setup '
     set +x
@@ -99,23 +99,14 @@ SQL
 
   game_bootstrap "$ACCOUNT_ID" 01934f10-7c04-7001-805b-3b1122334401 'Qualification One'
   printf '%s\n' 'Qualification One' >"$FULL_STACK_WORK/character-name"
-  if [[ -n "${FULL_STACK_CLIENT_BINARY:-}" ]]; then
+  if [[ "$action" != pg_chaos && -n "${FULL_STACK_CLIENT_BINARY:-}" ]]; then
     game_bootstrap "$SECOND_ACCOUNT_ID" 01934f10-7c04-7002-805b-3b1122334402 'Qualification Two'
   fi
 }
 
 game_bootstrap() {
   local account=$1 operation=$2 name=$3 args
-  args="$(python3 - "$account" "$WORLD_ID" "$operation" "$name" <<'PY'
-import json
-import sys
-account, world, operation, name = sys.argv[1:]
-print(json.dumps(dict(accountId=account, targetWorldId=world, operationId=operation,
-    profileRevision="nb-profile-1", rulesetRevision="nb-ruleset-1",
-    contentRevision="s3b-content-1", starterTemplateRevision="newhaven-starter-r1",
-    requestedName=name, requestedSex="Female", requestedVocation="Knight")))
-PY
-)"
+  args="$(fixture bootstrap "$account" "$WORLD_ID" "$operation" "$name")"
   compose exec -T portal /app/oteryn-portal seed bootstrap-intent "$args"
   game_ops character bootstrap --socket /qualification/state/run/control.sock --operation-id "$operation"
 }

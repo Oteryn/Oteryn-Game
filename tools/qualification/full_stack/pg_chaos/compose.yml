@@ -1,0 +1,29 @@
+services:
+  # Keep the database endpoint alive when S1 stops the PostgreSQL process.
+  game-pg-network:
+    image: ${FULL_STACK_PG_IMAGE}
+    user: "65534:65534"
+    entrypoint: [sleep, infinity]
+    networks:
+      default:
+        aliases: [game-pg]
+
+  game-pg:
+    network_mode: service:game-pg-network
+    depends_on: [game-pg-network]
+
+  # Shares Game's network (Game itself shares edge's namespace) and can
+  # reach its Unix control socket without a separate operator PG connection.
+  chaos-tools:
+    build:
+      context: ../pg_chaos
+    image: ${COMPOSE_PROJECT_NAME}-chaos
+    user: "0:0"
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, DAC_OVERRIDE]
+    network_mode: service:edge
+    depends_on: [edge]
+    entrypoint: [sleep, infinity]
+    volumes:
+      - game-state:/qualification/state:ro
+      - ../pg_chaos/scenarios.py:/chaos/scenarios.py:ro

@@ -156,6 +156,16 @@ def portal_config(work, origin, callback, world, channel, database, account_a, a
     ready.replace(work / "edge/portal-extra.json")
 
 
+def bootstrap_intent(account, world, operation, name):
+    profile, ruleset, content, starter = INTERPRETATION
+    return {
+        "accountId": account, "targetWorldId": world, "operationId": operation,
+        "profileRevision": profile, "rulesetRevision": ruleset, "contentRevision": content,
+        "starterTemplateRevision": starter, "requestedName": name,
+        "requestedSex": "Female", "requestedVocation": "Knight",
+    }
+
+
 def seed_plan(work, world, channel, game_port):
     accounts = json.loads((work / "identity.json").read_text())["accounts"]
     route = {"worldId": world, "channelId": channel, "host": "127.0.0.1",
@@ -252,6 +262,8 @@ def main():
         certificates(work)
     elif mode == "portal":
         portal_config(work, *args)
+    elif mode == "bootstrap":
+        print(json.dumps(bootstrap_intent(*args)))
     elif mode == "seed":
         for label, entity, value in seed_plan(work, *args):
             print(label, entity, json.dumps(value, separators=(",", ":")), sep="\t")

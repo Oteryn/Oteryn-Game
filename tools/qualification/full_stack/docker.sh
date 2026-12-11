@@ -3,8 +3,12 @@ set +x
 set -Eeuo pipefail
 umask 077
 
-[[ $# == 1 && "$1" =~ ^(up|test|down)$ ]] || { echo 'Usage: docker.sh up|test|down' >&2; exit 2; }
+if ! [[ ( $# == 1 && "$1" =~ ^(up|test|down)$ ) || ( $# == 2 && "$1" == pg_chaos && "$2" =~ ^S[123]$ ) ]]; then
+  echo 'Usage: docker.sh up|test|down | docker.sh pg_chaos S1|S2|S3' >&2
+  exit 2
+fi
 action=$1
+scenario=${2:-}
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GAME_SOURCE="$(cd "$here/../../.." && pwd)"
 export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-ofs-$$}"
@@ -25,7 +29,13 @@ for name in PG_IMAGE ACCOUNT_ID SECOND_ACCOUNT_ID WORLD_ID CHANNEL_ID; do
 done
 export FULL_STACK_PG_IMAGE="$PG_IMAGE"
 
-compose() { docker compose --project-name "$COMPOSE_PROJECT_NAME" -f "$here/compose/compose.yml" "$@"; }
+compose_files=(-f "$here/compose/compose.yml")
+game_pg_endpoint=game-pg
+if [[ "$action" == pg_chaos ]]; then
+  compose_files+=(-f "$here/pg_chaos/compose.yml")
+  game_pg_endpoint=game-pg-network
+fi
+compose() { docker compose --project-name "$COMPOSE_PROJECT_NAME" "${compose_files[@]}" "$@"; }
 fixture() {
   local step=$1
   shift
@@ -83,6 +93,16 @@ cleanup() {
   local status=$?
   trap - EXIT
   set +e
+  if [[ "$scenario" == S3 && -n "${chaos_toolbox:-}" ]]; then
+    if ! python3 "$here/pg_chaos/scenarios.py" cleanup-drop "$chaos_pg" "$chaos_toolbox"; then
+      echo 'PG_CHAOS S3 FAIL firewall cleanup in the private Game namespace' >&2
+      status=1
+    fi
+  fi
+  if [[ -n "${chaos_log_pid:-}" ]]; then
+    kill "$chaos_log_pid" 2>/dev/null
+    wait "$chaos_log_pid" 2>/dev/null
+  fi
   if (( status != 0 )) && [[ -d "$FULL_STACK_WORK" ]]; then
     diagnostics
   fi
@@ -206,12 +226,29 @@ SQL
   fi
 }
 
+run_pg_chaos() {
+  up
+  compose up -d --build chaos-tools
+  local game portal pg_ip origin_port log="$FULL_STACK_WORK/pg-chaos-node.log"
+  chaos_pg="$(compose ps -q game-pg)"
+  chaos_toolbox="$(compose ps -q chaos-tools)"
+  game="$(compose ps -q game)"
+  portal="$(compose ps -q portal)"
+  pg_ip="$(service_ip "$game_pg_endpoint")"
+  origin_port="$(published edge 8443)"
+  [[ -n "$chaos_pg" && -n "$chaos_toolbox" && -n "$game" && -n "$portal" ]]
+  docker logs --follow "$game" >"$log" 2>&1 &
+  chaos_log_pid=$!
+  bash "$here/pg_chaos/run.sh" "$scenario" "$chaos_pg" "$log" "$FULL_STACK_WORK" \
+    "$portal" "$chaos_toolbox" "$pg_ip" "$origin_port"
+}
+
 docker compose version >/dev/null || fail 'Docker Compose is required'
 if [[ "$action" == down ]]; then
   down
   exit
 fi
-if [[ "$action" == up && -e "$FULL_STACK_WORK" ]]; then
+if [[ "$action" != test && -e "$FULL_STACK_WORK" ]]; then
   fail 'Project already has a local work directory'
 fi
 if [[ "$action" == test && -e "$FULL_STACK_WORK" && ! -f "$FULL_STACK_WORK/ready" ]]; then
@@ -224,4 +261,5 @@ trap 'exit 143' TERM
 case "$action" in
   up) up; keep=1 ;;
   test) run_tests ;;
+  pg_chaos) run_pg_chaos ;;
 esac
