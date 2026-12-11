@@ -468,16 +468,23 @@ async fn check_pending_featherweight(
         () = barrier.0.notified() => {}
     }
     // Retain a failed expiry's exact occurrence while pickup is still outside the lane.
+    // Since #3674 only a failed write suspends a retained request; a request still
+    // in flight leaves its occurrences available.
+    let now = owner.owner_now().get();
     owner.states.timed_items.imbuement_clocks().get_mut(&session).ok_or("imbuement clock")?
-        .pending = Some(ImbuementCheckpoint {
+        .retain_failed_request(now, ImbuementCheckpoint {
             transaction_id: id(149),
             changes: vec![ImbuementElapsed { item, occurrence, before_ms: 1000, after_ms: 0 }],
         });
     drop(permit);
     barrier.1.notify_one();
-    assert!(matches!(pickup.await, Err(CorpsePickupError::Transfer(
-        ItemTransferError::Refused(ItemTransferRefusal::Overweight)
-    ))));
+    let picked = pickup.await;
+    assert!(
+        matches!(picked, Err(CorpsePickupError::Transfer(
+            ItemTransferError::Refused(ItemTransferRefusal::Overweight)
+        ))),
+        "expired featherweight must make the pickup overweight: {picked:?}"
+    );
 
     owner.states.timed_items.imbuement_clocks().remove(&session);
     let mut tx = h.pool.begin().await?;

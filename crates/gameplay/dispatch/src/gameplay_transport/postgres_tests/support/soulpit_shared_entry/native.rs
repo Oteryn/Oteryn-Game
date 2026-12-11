@@ -368,7 +368,7 @@ fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::s
                 shared
                     .drive_soulpit(&owner, started + 4_000_000, false)
                     .await
-                    .map_err(|_| "production Soulpit spawn drive")?;
+                    .map_err(|error| format!("production Soulpit spawn drive: {error:?}"))?;
                 let stored = h
                     .root
                     .read_soulpit_encounter(
@@ -437,7 +437,7 @@ fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::s
                 shared
                     .drive_soulpit(&owner, started + 4_000_000, false)
                     .await
-                    .map_err(|_| "production Soulpit repeated deadline")?;
+                    .map_err(|error| format!("production Soulpit repeated deadline: {error:?}"))?;
                 let repeated = {
                     let mut runtime = destination.runtime.lock().await;
                     let kernel = runtime.borrow_soulpit_kernel().map_err(debug)?;
@@ -470,7 +470,7 @@ fn scenario_inner(drive_native: bool, capacity: usize, soulseals:Option<super::s
                         false,
                     )
                     .await
-                    .map_err(|_| "production Soulpit timeout drive")?;
+                    .map_err(|error| format!("production Soulpit timeout drive: {error:?}"))?;
                 let back = owner
                     .activity_runtimes
                     .pending_switch(switch.destination)

@@ -3,6 +3,46 @@ use crate::foundation::{ChannelId, WorldId};
 use crate::gameplay_transport::connection::{FirstEntryOutcome, SessionContinuity};
 use oteryn_protocol_oteryn::{CommandStatus, encode_command_result};
 
+#[test]
+fn bound_unissued_move_cannot_be_rebuffered_as_a_guard() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::foundation::CommandRef;
+    use oteryn_protocol_oteryn::{ClientCommandView, item_view::COMMAND_TYPE_ITEM_MOVE_INTENT};
+
+    let owner = SessionCommands::default();
+    let admitted = session()?;
+    let mut stream = SessionCommandStream::open(Some(&owner), &admitted).ok_or("open")?;
+    assert!(matches!(
+        stream.begin(1, 1, 0, false),
+        Ok(CommandAction::Execute)
+    ));
+    let command = ClientCommandView {
+        command_id: 1,
+        command_type: COMMAND_TYPE_ITEM_MOVE_INTENT,
+        payload: &[3, 7],
+    };
+    assert!(stream.buffer_guard(command));
+    stream.mark_dispatch_entered(command.command_id);
+    owner
+        .bind_item_move(&admitted, command)
+        .ok_or("bind move")?;
+    let reference = CommandRef::new(
+        admitted.game_session_id,
+        CommandId::new(command.command_id)?,
+    );
+    owner.set_use_receipt(
+        reference,
+        Some(UseReceipt::ItemMutation(Arc::new(
+            ItemMutationReceipt::UnissuedMove,
+        ))),
+    );
+
+    assert!(!stream.buffer_guard(command));
+    assert!(!stream.has_buffered_guard(command.command_id, command.command_type));
+    drop(stream);
+    assert!(owner.pending_reconciliation(reference));
+    Ok(())
+}
+
 #[tokio::test]
 async fn guard_refusal_keeps_an_issued_ordinal_pending() -> Result<(), Box<dyn std::error::Error>> {
     use crate::gameplay_transport::connection::serve::outbound::reject_parked_or_unavailable;
@@ -495,7 +535,7 @@ fn pending_market_ordinal_replays_its_recorded_receipt_exactly_once()
         return Err("the settled Market ordinal must replay its recorded receipt".into());
     };
     drop(resumed);
-    assert_eq!(retained.command_type, COMMAND_TYPE_MARKET);
+    assert_eq!(retained.command.command_type, COMMAND_TYPE_MARKET);
     let envelope = decode_wire_envelope(&frame)?;
     assert_eq!(envelope.server_sequence(), sequence + 1);
     let result = decode_command_result(envelope.payload())?;

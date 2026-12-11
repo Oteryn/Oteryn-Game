@@ -1,4 +1,4 @@
-//! The untagged Library chest mints the canonical numbered key through native USE.
+//! The unique-backed Library chest mints the canonical numbered key through native USE.
 
 use super::fixture::{Harness, debug, id, run};
 use super::quest_callbacks_fixtures::wire_use_targets;
@@ -68,11 +68,8 @@ async fn exercise(h: &Harness) -> TestResult {
     let tile = base
         .tile(source.x, source.y, source.floor)
         .ok_or("key source tile")?;
-    let ordinal = super::qc_pinned_world::ordinal(tile, expected.appearance, None)?;
-    assert!(
-        tile.unique(ordinal).is_none(),
-        "exercise the bare native source"
-    );
+    let ordinal =
+        super::qc_pinned_world::ordinal(tile, expected.appearance, Some(expected.unique))?;
     let key = oteryn_world_bundle::bundle::placement_key(source.floor, source.x, source.y, ordinal)
         .ok_or("key placement")?;
     let report = bind_embedded_reward_claims(base.as_ref(), &|_| true)?;

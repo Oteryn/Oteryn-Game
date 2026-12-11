@@ -44,7 +44,7 @@ struct SessionIngress {
     ingress: CommandIngress,
     market_statistics: Option<LookWindow>,
     retained: Option<Vec<u8>>,
-    retained_command: Option<RetainedCommand>,
+    retained_command: Option<RetainedReply>,
     result_sequence_floor: u64,
     active: bool,
     activity_recovery: bool,
@@ -754,7 +754,9 @@ impl SessionCommands {
         }
         if let Some(proof) = &state.reconciled_receipt {
             return state
-                .retained_command?
+                .retained_command
+                .as_ref()?
+                .command
                 .matches(lost)
                 .then_some(Some(proof.key));
         }
@@ -821,7 +823,7 @@ impl SessionCommands {
             && let Ok(mut state) = entry.lock()
             && let Some(binding) = state.retained_command.as_mut()
         {
-            binding.rebind_after_resume(predecessor, successor);
+            binding.command.rebind_after_resume(predecessor, successor);
             state.reconciled_receipt = None;
         }
     }
@@ -845,10 +847,22 @@ impl SessionCommands {
     }
 }
 
+#[derive(Clone)]
+pub(super) struct RetainedLook {
+    pub target: oteryn_protocol_oteryn::item_look::ItemLookTarget,
+    pub grants: super::item_look::LookGrants,
+}
+
+#[derive(Clone)]
+pub(super) struct RetainedReply {
+    pub command: RetainedCommand,
+    pub look: Option<RetainedLook>,
+}
+
 pub(super) enum CommandAction {
     Execute,
     Pending,
-    Replay(Vec<u8>, Box<RetainedCommand>),
+    Replay(Vec<u8>, Box<RetainedReply>),
 }
 
 /// The connection borrows its session's stream; cancellation releases the active claim
@@ -1063,7 +1077,7 @@ impl SessionCommandStream {
                 state.result_sequence_floor = sequence + 1;
                 return Ok(CommandAction::Replay(
                     frame,
-                    Box::new(state.retained_command.ok_or(unavailable)?),
+                    Box::new(state.retained_command.clone().ok_or(unavailable)?),
                 ));
             }
             DuplicateDisposition::ConflictChangedInput | DuplicateDisposition::OutcomeExpired => {
@@ -1130,6 +1144,14 @@ impl SessionCommandStream {
         let Ok(mut state) = entry.lock() else {
             return false;
         };
+        // A parked Move with a bound recovery receipt must survive socket loss.
+        if state.pending_use.as_ref().is_some_and(|pending| {
+            pending.command.command_id().get() == command.command_id
+                && matches!(&pending.receipt, Some(UseReceipt::ItemMutation(receipt))
+                    if matches!(receipt.as_ref(), ItemMutationReceipt::UnissuedMove))
+        }) {
+            return false;
+        }
         let Some(pending) = state.pending_delivery.as_mut() else {
             return false;
         };
@@ -1284,6 +1306,16 @@ impl SessionCommandStream {
         result: &[u8],
         effect: impl FnOnce(),
     ) -> Option<()> {
+        self.terminalize_with_look(command, result, None, effect)
+    }
+
+    pub(super) fn terminalize_with_look(
+        &mut self,
+        command: u64,
+        result: &[u8],
+        look: Option<RetainedLook>,
+        effect: impl FnOnce(),
+    ) -> Option<()> {
         if let Some(state) = &self.state {
             if result.len() > MAX_RETAINED_RESULT_BYTES {
                 return None;
@@ -1309,7 +1341,10 @@ impl SessionCommandStream {
                 .terminalize(CommandId::new(command).ok()?, outcome, || {
                     effect();
                     *retained = Some(result.to_vec());
-                    *retained_command = Some(binding);
+                    *retained_command = Some(RetainedReply {
+                        command: binding,
+                        look,
+                    });
                     *result_sequence_floor = envelope.server_sequence();
                 })
                 .ok()?;

@@ -17,6 +17,13 @@ fn terminal_session_writers_close_pending_coin_use_in_the_same_transaction() -> 
     assert!(sql.contains(
         "AND character_id = NEW.character_id AND world_id = NEW.world_id AND item_source IS NOT NULL AND result = 0"
     ));
+    assert!(sql.contains(
+        "UPDATE public.game_coin_exchange_receipts r SET result = 2 \
+         FROM public.game_durability_reconnect_sessions s \
+         WHERE r.result = 0 AND r.item_source IS NOT NULL \
+         AND s.game_session_id = r.game_session_id AND s.character_id = r.character_id \
+         AND s.world_id = r.world_id AND s.session_state = 3;"
+    ));
 
     let offline = include_str!("../../../migrations/3673_offline_world_admin.sql");
     assert!(
