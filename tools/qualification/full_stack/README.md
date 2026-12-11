@@ -1,10 +1,9 @@
 # Full-stack end-to-end qualification
 
-The portal suite exercises the real Platform portal, worker, gateway, and
-admission listener, then starts a Game node for the character services journey.
-Each side uses its own disposable PostgreSQL 18.6 database. The lane uses the
-shared Platform lifecycle, the verified Game artifacts and the ordinary Game
-operator commands. Store and payment providers are disabled.
+The Compose stack runs the real Platform portal, worker, gateway, admission
+listener and Game node. Each side uses its own disposable PostgreSQL 18.6
+database. The Game operator sets up the node and character-service fixture.
+Store and payment providers are disabled.
 
 The workflow is informational. It runs nightly, on manual dispatch, and on
 pull requests carrying the `full-stack-e2e` label. Manual runs can choose a
@@ -13,24 +12,57 @@ job summary records both the resolved SHA and the unchanged node-boot pin.
 
 ## Run locally
 
-The local run requires Docker, OpenSSL, Node 22+, Python 3.12, a Platform checkout,
-and passwordless `sudo` to run Game operations and create a disposable node user.
-Pass the unpacked `default` prebuilt bundle for the current Game checkout.
+Use Docker with Compose v2, Python 3.12, Node 22, npm, OpenSSL and curl.
+Check out the desired Platform revision separately. The runner builds Game's
+`deploy/oracle/game.Dockerfile` and Platform's `deploy/oracle/staging.Dockerfile`
+at their `runtime` targets from those two committed source trees. The Game
+runtime includes the pinned World bundle, gameplay manifest and NPC inputs.
+Local runs and CI execute the same production images.
 
 ```sh
 python3 -m pip install -r tools/qualification/full_stack/requirements.txt
-python3 -m playwright install --with-deps chromium
-PLATFORM_SOURCE=/absolute/path/to/Oteryn-Platform \
-  FULL_STACK_GAME_PREBUILT_DIR=/absolute/path/to/game-bundles \
-  bash tools/qualification/full_stack/run.sh portal
+python3 -m playwright install chromium
+export PLATFORM_SOURCE=/absolute/path/to/Oteryn-Platform
+export COMPOSE_PROJECT_NAME="ofs-$$"
+bash tools/qualification/full_stack/docker.sh up &&
+  bash tools/qualification/full_stack/docker.sh test &&
+  bash tools/qualification/full_stack/docker.sh down
 ```
 
-The shared lifecycle builds `oteryn-portal` using Rust 1.100.1. To reuse a
-binary built from the same checkout, set `FULL_STACK_PORTAL_BINARY` and,
-optionally, its expected `FULL_STACK_PORTAL_SHA256`. `GAME_PLATFORM_REF`
-defaults to the provided checkout's HEAD and can pin the expected revision.
-The runner uses loopback ports 15433, 15436, 17181, 18080, 18090, 18091, 18100,
-18443, 18465 and 18543. Set `FULL_STACK_ARTIFACTS` to choose the failure output directory.
+`docker.sh test` can also create, test and remove its own stack. A successful
+`up` leaves the stack available for inspection. A failed `up` and every
+`test` run invoke teardown on exit. `down` also checks project labels and
+name prefixes for leftover containers, networks and volumes. Use the same
+explicit project name across separate commands. The default for an individual
+invocation is `ofs-$$`.
+
+Docker allocates loopback host ports. To request specific ports, set
+`FULL_STACK_HTTPS_PORT`, `FULL_STACK_GAME_PORT`, `FULL_STACK_INTERNAL_PORT`
+or `FULL_STACK_GATEWAY_PORT` before `up`. The database ports stay on the
+Compose network. The operator uses container UID 0 and a separate control
+database role. Game uses the shipping runtime UID. Neither needs a host
+system user or host elevation. Fixture files are rendered privately and
+mounted read-only. Writable node state stays in project-scoped volumes.
+
+For native login and relogin, set `FULL_STACK_CLIENT_BINARY` to an existing
+Linux client built with `bevy-shell,e2e-automation` and set
+`OTERYN_ASSET_DIR` to its pinned assets. The runner uses Xvfb and Mesa with
+the desktop automation scenario for account B. It requires an admitted
+session, a committed snapshot and a clean logout on both attempts. The
+separate account leaves the Portal scenario on its never-admitted fixture.
+
+In Actions, choose **Full-stack end-to-end (informational)**, then **Run workflow**
+on the branch to qualify. Set `platform_ref` to the exact Platform commit or
+leave it at `main` to resolve main once. The Portal matrix entry always runs.
+To add the client entry, set `client_artifact_run_id` to a run in this
+repository with a `full-stack-native-client` artifact containing
+`oteryn-client` and `assets/`. Both entries call `docker.sh test`.
+
+The separate node-boot qualification retains its privileged mode for the
+production operator and file-ownership tests. That lane checks the root
+operator against a distinct node identity and exercises bad config ownership
+and permissions. See [the operator UID check](../../../apps/game-server/src/bin/oteryn-game-ops.rs#L1914)
+and [the node-boot negative cases](../node_boot/run.sh#L1335).
 
 ## Browser coverage and evidence
 
@@ -41,6 +73,7 @@ The runner uses loopback ports 15433, 15436, 17181, 18080, 18090, 18091, 18100,
   matching Platform's own browser fixture.
 - `test_login_logout` signs in as seeded account A, opens its private overview,
   signs out, and checks that the overview sends it back to login.
+- `test_native_game_ticket` exchanges a real Portal OAuth code with PKCE for a Game ticket.
 - `test_store_off` checks the signed-in portal navigation for a Store entry and
   requires any entry to resolve to a refused route. It checks the public Shop
   preview and direct checkout entrances for purchase controls, and verifies that
@@ -55,8 +88,8 @@ The runner uses loopback ports 15433, 15436, 17181, 18080, 18090, 18091, 18100,
   have never entered Game. This test runs as a strict expected failure, so a
   successful deletion and restore will fail the job until the marker is removed.
 
-Each run submits at most five logins. HTTPS and authenticated SMTP terminate
-on loopback using an ephemeral CA. Failure artifacts contain redacted logs,
+The Portal suite submits at most six logins. The optional client adds two.
+The HTTPS proxy and authenticated SMTP sink use a per-run CA. Failure artifacts contain redacted logs,
 masked screenshots and action-only Playwright traces, without request bodies,
 DOM snapshots, raw mail, or identity configuration. Raw inputs are held in a
 private temporary directory and removed by the runner's cleanup trap.

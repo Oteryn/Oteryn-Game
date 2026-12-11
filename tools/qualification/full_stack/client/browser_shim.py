@@ -2,6 +2,7 @@
 """Playwright browser opener for the seeded native OAuth qualification account."""
 
 import os
+import re
 import sys
 from urllib.parse import parse_qs, urlsplit
 
@@ -50,7 +51,13 @@ def authorize(authorize_url):
             raise ValueError("form is outside the authorization origin")
 
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True)
+        pin = os.environ.get("FULL_STACK_BROWSER_PIN")
+        flags = []
+        if pin is not None:
+            if portal.scheme != "https" or portal.hostname != "localhost" or not re.fullmatch(r"[A-Za-z0-9+/]{43}=", pin):
+                raise ValueError("invalid loopback browser certificate pin")
+            flags.append(f"--ignore-certificate-errors-spki-list={pin}")
+        browser = playwright.chromium.launch(headless=True, args=flags)
         page = browser.new_page()
         page.set_default_timeout(30_000)
         login = page.locator(

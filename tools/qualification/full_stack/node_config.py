@@ -1,23 +1,18 @@
 """Render the full-stack node and layer the v2 peers onto shared Platform composition."""
 
 import json
-import os
-import subprocess
-import sys
-import tomllib
 from pathlib import Path
-from time import time
-from urllib.parse import urlsplit
 
 
 def quote(value):
     return json.dumps(str(value))
 
 
-def base_documents(base, uid, pg_port, game_port, world, channel, content, installed_at, endpoint):
+def base_documents(base, uid, pg_port, game_port, world, channel, content, installed_at, endpoint, *,
+                   listener_host="127.0.0.1", database_ip="127.0.0.1"):
     def database(role, directory):
         return f'''[database]
-transport_ip = "127.0.0.1"
+transport_ip = {quote(database_ip)}
 port = {pg_port}
 tls_server_name = "localhost"
 database = "oteryn_node_boot"
@@ -34,7 +29,7 @@ issuer_identity = "game-ops"
     secrets = base / "node/secrets"
     node = f'''qualification_fixture = true
 [listener]
-address = "127.0.0.1:{game_port}"
+address = {quote(f"{listener_host}:{game_port}")}
 entry_deadline_ms = 20000
 max_connections = 256
 max_handshake_units = 64
@@ -102,40 +97,3 @@ client_key_file = {quote(secrets / 'character-services.key')}
 source_authority = {quote(projection_authority)}
 epoch_fence_file = {quote(epoch_fence)}
 '''
-
-
-def main():
-    if os.environ.get("FULL_STACK_E2E") != "1" or os.environ.get("FULL_STACK_STORE") != "0":
-        raise ValueError("full_stack_only")
-    mode, work, base, uid, *arguments = sys.argv[1:]
-    work, base = Path(work), Path(base)
-    report = json.loads((work / "portal-report.json").read_text())
-    route = report["seed"]["route"]
-    node = work / "node.toml"
-    if mode == "base":
-        pg_port, content = arguments
-        endpoint = urlsplit(report["baseUrls"]["internal"]).netloc
-        text, ops = base_documents(base, int(uid), int(pg_port), int(route["port"]), route["worldId"],
-                                    route["channelId"], content, int(time()), endpoint)
-        node.write_text(text)
-        (work / "ops.toml").write_text(ops)
-    elif mode == "services":
-        text = node.read_text()
-        platform = tomllib.loads(text)["platform"]
-        if "store" in platform:
-            raise ValueError("store_must_be_off")
-        roster = platform["account_characters"]
-        portal_env = json.loads((work / "portal-extra.json").read_text())
-        for role in ("character-commands", "character-services"):
-            for key, extension in (("cert", "crt"), ("key", "key")):
-                destination = base / "node/secrets" / f"{role}.{extension}"
-                subprocess.run(["sudo", "install", "-o", uid, "-m", "0600", report["clients"][role][key], destination], check=True)
-        node.write_text(text + service_overlay(base, portal_env["PORTAL_CHARACTER_COMMAND_SOURCE_AUTHORITY"],
-                                               portal_env["PORTAL_CHARACTER_SERVICES_PROJECTION_AUTHORITY"],
-                                               roster["epoch_fence_file"]))
-    else:
-        raise ValueError("unknown_node_configuration_step")
-
-
-if __name__ == "__main__":
-    main()
