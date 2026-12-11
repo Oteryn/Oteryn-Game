@@ -3530,26 +3530,6 @@ async fn drive_player_field(
                 (0, 0)
             }
         );
-        if matches!(scenario, Scenario::PzTick | Scenario::NoPvpTick) {
-            let (outcome, _) = owner
-                .ordinary_paced_step(target, session, StepDirection::North, None, None)
-                .await;
-            assert_eq!(outcome.disposition, StepDisposition::Moved);
-            assert_eq!(
-                owner
-                    .runtime
-                    .lock()
-                    .await
-                    .read_actor_position(target)
-                    .map_err(debug)?
-                    .position(),
-                MovementLocalPosition {
-                    x: start.x + 1,
-                    y: start.y - 2,
-                    floor: start.floor
-                }
-            );
-        }
         eprintln!("FIELD-RUNES victim scenario={scenario:?} stage=shutdown");
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(())
@@ -3557,6 +3537,26 @@ async fn drive_player_field(
     let (end, result) = join_two(serving, driving).await;
     result.map_err(|error| format!("FIELD-RUNES victim scenario={scenario:?}: {error}"))?;
     assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+    if matches!(scenario, Scenario::PzTick | Scenario::NoPvpTick) {
+        let (outcome, _) = owner
+            .ordinary_paced_step(target, session, StepDirection::North, None, None)
+            .await;
+        assert_eq!(outcome.disposition, StepDisposition::Moved);
+        assert_eq!(
+            owner
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(target)
+                .map_err(debug)?
+                .position(),
+            MovementLocalPosition {
+                x: start.x + 1,
+                y: start.y - 2,
+                floor: start.floor
+            }
+        );
+    }
     if scenario == Scenario::Death {
         // The wire phase ended at SnapshotCommit. Its vitals cadence can no
         // longer compete for the holder or settle this death before inspection.
