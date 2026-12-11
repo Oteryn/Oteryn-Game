@@ -360,13 +360,6 @@ WORK=.
         def regions(value):
             return {tuple(map(int, entry.split(','))) for entry in value.split(';')}
 
-        profiles = {
-            'town': regions((HERE / 'town-regions.txt').read_text().strip()),
-            'quests': regions(re.search(
-                r"quests\) WORLD_REGIONS='([^']+)'", RUN_TEXT
-            ).group(1)),
-        }
-        w11 = regions((HERE / 'w11-regions.txt').read_text().strip())
         transitions = set()
         for path in (HERE.parents[2] / 'content/world/transitions').glob('teleports-*.json'):
             for record in json.loads(path.read_text())['records']:
@@ -377,9 +370,19 @@ WORK=.
 
         route = ((126, 125), (130, 123), (131, 123), (131, 122))
         self.assertTrue(all(edge in transitions for edge in zip(route, route[1:])))
-        for profile, selected in profiles.items():
+        script = 'set -Eeuo pipefail\n' + ReuseTests.WORLD_SELECTION + 'echo "$WORLD_REGIONS"\n'
+        for profile in ('town', 'quests'):
             with self.subTest(profile=profile):
-                self.assertLessEqual(set(route), selected | w11)
+                result = bash(script, {
+                    'GAME_SOURCE': str(HERE.parents[2]),
+                    'NODE_BOOT_WORLD_PROFILE': profile,
+                    'NODE_BOOT_WORLD': '1',
+                    'NODE_BOOT_SPELLS': '0',
+                    'NODE_BOOT_E2E_ONLY': 'rows',
+                    'OTERYN_E2E_ROW_BATCH': '22:1',
+                })
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertLessEqual(set(route), regions(result.stdout.strip()))
 
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
