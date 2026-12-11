@@ -134,9 +134,44 @@ until [[ -f "$WORK/network-ready" ]]; do
   sleep 0.2
 done
 
-evidence() { printf 'FULL_STACK_EVIDENCE %s\n' "$*"; }
+evidence() {
+  local message="$*"
+  # The shared lifecycle appends node-boot topology details to the Portal line.
+  printf 'FULL_STACK_EVIDENCE %s\n' "${message%% game_pg=*}"
+}
 evidence "game=$(git -C "$GAME_SOURCE" rev-parse HEAD) platform_pin=$GAME_PLATFORM_SHA platform=$GAME_PLATFORM_REF"
 game_platform_start
+
+# Platform's browser fixture opens registration and primes its offline breach
+# cache. Do the same only in this run's disposable Portal database. Chromium
+# still solves the real signup proof and submits the real registration form.
+portal_database="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["database"])' "$WORK/portal-report.json")"
+[[ "$portal_database" =~ ^portal_e2e_[0-9a-f]{12}$ ]] \
+  || game_platform_fail platform invalid_registration_fixture_database
+signup_prefix="$(python3 - "$WORK/new-account.json" <<'PY'
+import hashlib
+import json
+import secrets
+import sys
+from pathlib import Path
+
+password = secrets.token_urlsafe(48)
+email = f"fse2e-{secrets.token_hex(12)}@example.invalid"
+Path(sys.argv[1]).write_text(json.dumps({"email": email, "password": password}))
+# The Portal breach cache uses the standard five-character SHA-1 range prefix.
+print(hashlib.sha1(password.encode(), usedforsecurity=False).hexdigest()[:5].upper())
+PY
+)"
+docker exec -i "$GP_PG_CONTAINER" psql -X -U game_platform_admin -d "$portal_database" \
+  -v ON_ERROR_STOP=1 -v prefix="$signup_prefix" >"$WORK/signup-fixture.log" 2>&1 <<'SQL' \
+  || game_platform_fail platform registration_policy_or_password_range_fixture_missing
+BEGIN;
+UPDATE registration_abuse_policy SET enabled = true WHERE singleton RETURNING enabled \gset
+INSERT INTO registration_password_ranges (prefix, suffixes, expires_at, complete, complete_xact)
+VALUES (:'prefix', ARRAY[]::text[], now() + interval '1 hour', true, pg_current_xact_id());
+COMMIT;
+SQL
+
 python3 -m pytest -q --tb=short -p no:cacheprovider "$here/portal" >"$WORK/pytest.log" 2>&1
 python3 "$here/portal/evidence.py" "$WORK/pytest.log" "$WORK/pytest-clean.log" "$WORK"
 cat "$WORK/pytest-clean.log"

@@ -13,7 +13,7 @@ job summary records both the resolved SHA and the unchanged node-boot pin.
 
 ## Run locally
 
-With Docker, OpenSSL, Node 22+, Python 3.12, and the Platform checkout available:
+The local run requires Docker, OpenSSL, Node 22+, Python 3.12 and a Platform checkout.
 
 ```sh
 python3 -m pip install -r tools/qualification/full_stack/requirements.txt
@@ -33,11 +33,14 @@ and 18543. Set `FULL_STACK_ARTIFACTS` to choose the failure output directory.
 
 - `test_account_create` submits the registration and consent forms, receives
   the real worker email through Platform's test SMTP sink, confirms the link,
-  and signs in with the verified account.
+  and signs in with the verified account. The disposable database enables
+  Platform's signup policy and primes one offline password-range response,
+  matching Platform's own browser fixture.
 - `test_login_logout` signs in as seeded account A, opens its private overview,
   signs out, and checks that the overview sends it back to login.
 - `test_store_off` checks the signed-in portal navigation for a Store entry and
-  requires any entry to resolve to a refused route.
+  requires any entry to resolve to a refused route. It also checks that the
+  Store purchase endpoint returns 503 to the Store-specific mTLS identity.
 
 Each run submits at most three logins. HTTPS and authenticated SMTP terminate
 on loopback using an ephemeral CA. Failure artifacts contain redacted logs,

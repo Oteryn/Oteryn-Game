@@ -48,7 +48,7 @@ def pytest_runtest_makereport(item, call):
 @pytest.fixture
 def page(browser, origin, work, request):
     # All pages and generated credentials stay on this disposable loopback origin.
-    context = browser.new_context(base_url=origin, ignore_https_errors=True)
+    context = browser.new_context(base_url=origin, ignore_https_errors=True, locale="en-US")
     context.route(
         "**/*",
         lambda route: route.continue_() if route.request.url.startswith(origin + "/") else route.abort(),

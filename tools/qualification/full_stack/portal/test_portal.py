@@ -1,8 +1,10 @@
 """Exercise real browser forms, cookies, and the Platform verification worker."""
 import json
 import re
-import secrets
+import ssl
 import time
+from http.client import HTTPSConnection
+from urllib.parse import urlsplit
 
 import pytest
 from playwright.sync_api import expect
@@ -28,11 +30,13 @@ def account_page(page):
 
 
 def test_account_create(page, work, origin):
-    email = f"fse2e-{secrets.token_hex(12)}@example.invalid"
-    password = secrets.token_urlsafe(48)
-    (work / "new-account.json").write_text(json.dumps({"email": email, "password": password}))
+    signup = json.loads((work / "new-account.json").read_text())
+    email, password = signup["email"], signup["password"]
     response = page.goto("/en/register")
-    assert response and response.status == 200
+    assert response and response.status == 200, (
+        "Platform testing registration is unavailable. Check its registration policy, "
+        "published legal documents and worker SMTP configuration."
+    )
     form = page.locator('main form[action="/en/register"]')
     if not form.count():
         pytest.fail("Platform testing registration form is missing. Check signup availability and worker SMTP configuration.")
@@ -78,12 +82,35 @@ def test_login_logout(page, account_a, origin):
     expect(page.locator("main[data-account-overview]")).to_have_count(0)
 
 
-def test_store_off(page, account_a, origin):
+def test_store_off(page, account_a, origin, work):
     sign_in(page, account_a["email"], account_a["password"])
     account_page(page)
     page.goto("/en/")
     store = page.locator('a[href*="/store"]').or_(page.get_by_role("link", name="Store", exact=True))
-    for target in store.evaluate_all("(links) => [...new Set(links.map(link => link.href))]"):
+    targets = store.evaluate_all("(links) => [...new Set(links.map(link => link.href))]")
+    if not targets:
+        expect(store).to_have_count(0)
+    for target in targets:
         assert target.startswith(origin + "/"), "Store entry leaves the test Portal"
         response = page.request.get(target, max_redirects=0)
         assert response.status in (403, 404, 410, 503)
+
+    # The public Shop can still be a static preview. Qualify the actual Store
+    # purchase flag using the harness's purpose-specific mTLS identity.
+    report = json.loads((work / "portal-report.json").read_text())
+    internal = urlsplit(report["baseUrls"]["internal"])
+    assert internal.scheme == "https" and internal.hostname == "127.0.0.1" and internal.port
+    identity = report["clients"]["store"]
+    tls = ssl.create_default_context(cafile=report["caFile"])
+    tls.load_cert_chain(identity["cert"], identity["key"])
+    connection = HTTPSConnection(internal.hostname, internal.port, context=tls, timeout=10)
+    try:
+        connection.request(
+            "POST", "/internal/v1/products-entitlements/store/purchases",
+            body="{}", headers={"Content-Type": "application/json"},
+        )
+        refused = connection.getresponse()
+        assert refused.status == 503
+        assert refused.read() == b""
+    finally:
+        connection.close()
