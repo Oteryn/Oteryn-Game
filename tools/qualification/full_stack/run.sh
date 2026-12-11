@@ -221,9 +221,9 @@ SQL
 
 export FULL_STACK_PORTAL_PG_CONTAINER="$GP_PG_CONTAINER"
 python3 -m pytest -q --tb=short -p no:cacheprovider "$here/portal" \
-  -k 'not test_character_services_rename_delete_restore' >"$WORK/pytest.log" 2>&1
+  -k 'not test_character_services' >"$WORK/pytest.log" 2>&1
 game_node_start >"$WORK/game-setup.log" 2>&1
-python3 -m pytest -q --tb=short -p no:cacheprovider "$here/portal/test_portal.py::test_character_services_rename_delete_restore" \
-  >>"$WORK/pytest.log" 2>&1
+python3 -m pytest -q -rx --tb=short -p no:cacheprovider "$here/portal" \
+  -k 'test_character_services' >>"$WORK/pytest.log" 2>&1
 python3 "$here/portal/evidence.py" "$WORK/pytest.log" "$WORK/pytest-clean.log" "$WORK"
 cat "$WORK/pytest-clean.log"
