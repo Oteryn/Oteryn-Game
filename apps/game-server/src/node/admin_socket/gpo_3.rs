@@ -15,7 +15,6 @@ use oteryn_admin_contracts::{
     EnforcementId, Request,
 };
 use serde::Serialize;
-use sqlx::Acquire;
 
 pub(super) fn validate(
     scope: &Scope<'_>,
@@ -101,7 +100,10 @@ async fn prepare(
         return Err(refused(E::AdmUnknownOperation));
     };
     let request = &input.envelope.request;
-    let mut tx = holder.begin().await.map_err(read_error)?;
+    let deadline = tokio::time::Instant::now() + super::COMMAND_TIMEOUT;
+    let mut tx = crate::durability::begin_semantic_transaction(holder, deadline)
+        .await
+        .map_err(super::admin_begin_reply)?;
     sqlx::query("SET LOCAL lock_timeout = '100ms'")
         .execute(&mut *tx)
         .await
@@ -174,7 +176,9 @@ async fn prepare(
         };
         let preview = record_preview(&mut tx, request, &input.binding, &snapshot, effects).await?;
         check_expiry(&mut tx, &request.expires_at).await?;
-        tx.commit().await.map_err(|_| Reply::IssuedUnknown)?;
+        crate::durability::commit_holder_transaction(tx, deadline)
+            .await
+            .map_err(super::admin_commit_reply)?;
         return Ok(Reply::CharacterDisconnectPreview { preview });
     }
 
@@ -186,7 +190,9 @@ async fn prepare(
     };
     check_expiry(&mut tx, &request.expires_at).await?;
     check_step_up(&mut tx, request).await?;
-    tx.commit().await.map_err(|_| Reply::IssuedUnknown)?;
+    crate::durability::commit_holder_transaction(tx, deadline)
+        .await
+        .map_err(super::admin_commit_reply)?;
     Ok(reply)
 }
 

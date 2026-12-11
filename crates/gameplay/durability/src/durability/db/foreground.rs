@@ -162,6 +162,18 @@ impl HolderPriority {
         acquire()
     }
 
+    pub(super) fn idle_probe<T>(
+        &self,
+        now: Instant,
+        acquire: impl FnOnce() -> Option<T>,
+    ) -> Option<T> {
+        let state = self.state.lock().ok()?;
+        if state.prefers_foreground(now) || state.background_has_turn(now) {
+            return None;
+        }
+        acquire()
+    }
+
     // A scheduled owner that actually encounters a busy holder can wait for one
     // return. Foreground cannot repeatedly win that return after its window.
     pub(super) fn reserve_background_turn(&self, now: Instant, until: Instant) -> bool {

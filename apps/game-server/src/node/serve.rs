@@ -2528,12 +2528,14 @@ where
     let (step, failure) = stage;
     let mut attempt = 0;
     let mut runs = 0;
+    let ready_by =
+        tokio::time::Instant::now() + deadline.min(crate::durability::ROOT_RECOVERY_WINDOW);
     loop {
         boot_report::start(step);
         // Earlier boot reads can retire their holder while returning valid
         // results. Prepare a real ready holder before the custody operation;
         // the operation still supplies its own authoritative typed outcome.
-        if root.await_ready().await.is_err() {
+        if !root.is_ready() && root.await_ready_by(ready_by).await.is_err() {
             coded_event(
                 "event=boot_holder_unavailable",
                 BootErrorKind::DatabaseUnavailable,
@@ -2559,21 +2561,12 @@ where
         let detail = boot_step_retry_detail(step.name(), runs, &error);
         boot_report::retry_detail(step, failure.code(), Some(&detail));
         root.request_ready();
-        if root.maintain_ready_once().await.is_err() {
-            coded_event(
-                "event=boot_holder_maintenance_failed",
-                BootErrorKind::DatabaseUnavailable,
-            );
-        }
         if busy(&error) {
-            // The maintenance window waited its turn for the holder and returned it to idle:
-            // retry now, not after a backoff that a background pass outruns (NODEBOOT-1). If
-            // another pass took the holder again, retry when it is returned.
             if !root.is_ready() {
                 let now = tokio::time::Instant::now();
                 let delay = retry_delay(attempt, None);
                 attempt = attempt.saturating_add(1);
-                root.wait_holder_retry(now + HOLDER_RETRY_FLOOR, now + delay)
+                root.wait_holder_retry(now + HOLDER_RETRY_FLOOR, (now + delay).min(ready_by))
                     .await;
             }
         } else {
@@ -2906,17 +2899,20 @@ struct Readiness<'a> {
 }
 
 impl Readiness<'_> {
-    /// Replenish or observe the real holder within the boot or shutdown budget;
-    /// requesting maintenance and sleeping alone cannot do so.
-    async fn await_holder(
-        &self,
-        budget: Option<tokio::time::Instant>,
-    ) -> Result<(), DurabilityError> {
-        let deadline = budget
-            .unwrap_or_else(|| tokio::time::Instant::now() + self.config.boot_pass_deadline());
-        tokio::time::timeout_at(deadline, self.root.await_ready())
-            .await
-            .map_err(|_| DurabilityError::RootNotReady)?
+    fn holder_deadline(&self, budget: Option<tokio::time::Instant>) -> tokio::time::Instant {
+        let cap = tokio::time::Instant::now()
+            + self
+                .config
+                .boot_pass_deadline()
+                .min(crate::durability::ROOT_RECOVERY_WINDOW);
+        budget.map_or(cap, |deadline| cap.min(deadline))
+    }
+
+    async fn await_holder(&self, deadline: tokio::time::Instant) -> Result<(), DurabilityError> {
+        if self.root.is_ready() {
+            return Ok(());
+        }
+        self.root.await_ready_by(deadline).await
     }
 
     /// Prepare the exact successor of the current Runtime guard chain.
@@ -2931,8 +2927,9 @@ impl Readiness<'_> {
         // durability holder that is re-establishing is retried within the
         // shutdown budget, or a bounded number of times at boot.
         let mut attempt = 0;
+        let ready_by = self.holder_deadline(budget);
         let current = loop {
-            let loaded = match self.await_holder(budget).await {
+            let loaded = match self.await_holder(ready_by).await {
                 Ok(()) => guards.load(std::slice::from_ref(&key)).await,
                 Err(error) => Err(error),
             };
@@ -3065,6 +3062,7 @@ impl Readiness<'_> {
     ) -> Result<AdmissionAuthorityPublicationV1, BootError> {
         for _ in 0..2 {
             let publication = self.prepare(ready, budget).await?;
+            let ready_by = self.holder_deadline(budget);
             let mut attempt = 0;
             loop {
                 let exhausted = match budget {
@@ -3074,7 +3072,7 @@ impl Readiness<'_> {
                 if exhausted {
                     return Err(BootError::Readiness("publication budget"));
                 }
-                let outcome = match self.await_holder(budget).await {
+                let outcome = match self.await_holder(ready_by).await {
                     Ok(()) => {
                         self.root
                             .publish_runtime_readiness(self.proof, &publication)

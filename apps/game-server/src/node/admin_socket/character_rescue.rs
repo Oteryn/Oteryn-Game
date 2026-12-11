@@ -19,7 +19,7 @@ use oteryn_admin_contracts::{
 };
 use serde::Serialize;
 use serde_json::{Value, json};
-use sqlx::{Acquire, PgConnection};
+use sqlx::PgConnection;
 
 /// The Channel's boot-pinned map and its current topology registration.
 pub struct RescuePlacementMap<'a> {
@@ -144,7 +144,10 @@ async fn execute_transaction(
     input: Input<'_>,
 ) -> Result<Reply, Reply> {
     let r = &envelope.request;
-    let mut tx = holder.begin().await.map_err(read_error)?;
+    let deadline = tokio::time::Instant::now() + super::COMMAND_TIMEOUT;
+    let mut tx = crate::durability::begin_semantic_transaction(holder, deadline)
+        .await
+        .map_err(super::admin_begin_reply)?;
     sqlx::query("SET LOCAL lock_timeout = '100ms'")
         .execute(&mut *tx)
         .await
@@ -307,12 +310,18 @@ async fn execute_transaction(
         .bind(plan.preview_digest).bind(r.dry_run).bind(plan.audit).bind(&r.expires_at)
         .execute(&mut *tx).await.map_err(write_error)?;
     check_expiry(&mut tx, &r.expires_at).await?;
-    tx.commit().await.map_err(|error| match error {
-        sqlx::Error::Database(db) if db.code().as_deref() == Some("OTR05") => {
-            refused(E::AdmExpired)
-        }
-        _ => Reply::IssuedUnknown,
-    })?;
+    crate::durability::commit_holder_transaction(tx, deadline)
+        .await
+        .map_err(|error| match error {
+            crate::durability::HolderCommitError::Commit(db)
+                if db
+                    .as_database_error()
+                    .is_some_and(|db| db.code().as_deref() == Some("OTR05")) =>
+            {
+                refused(E::AdmExpired)
+            }
+            error => super::admin_commit_reply(error),
+        })?;
     Ok(Reply::Completed {
         receipt: Box::new(receipt),
     })

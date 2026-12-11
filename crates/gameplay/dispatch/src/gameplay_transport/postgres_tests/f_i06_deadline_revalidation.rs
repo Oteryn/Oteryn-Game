@@ -268,6 +268,8 @@ async fn connected_client(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: AdmittedSession,
 ) -> TestResult {
+    use crate::durability::{DurabilityError, DurabilityRoot, item_transfer::ItemTransferError};
+    use crate::gameplay_transport::connection::AdmissionRefusal;
     use crate::gameplay_transport::{AdmissionRetryBudget, capabilities::SelectedCapabilities};
     use oteryn_protocol_oteryn::item_view::{
         ItemMoveDestination, ItemMoveOutcome, WorldTilePosition,
@@ -276,13 +278,16 @@ async fn connected_client(
     // This direct peer has no Channel maintenance loop. The first ground move
     // would scan the whole pinned map for Cake terrain before returning a result.
     // Populate the source cache before starting the bounded holder retry.
-    assert!(
-        owner.refresh_cake_world_map().await
-            || AdmissionRetryBudget::for_root(&admitted.game_session_id, owner.root)
+    if !owner.refresh_cake_world_map().await {
+        let budget = AdmissionRetryBudget::for_root(&admitted.game_session_id, owner.root);
+        assert!(
+            budget
                 .retry_until(async || owner.refresh_cake_world_map().await)
-                .await,
-        "Cake terrain is ready before serving the ground move"
-    );
+                .await
+                && budget.check_deadline().is_ok(),
+            "Cake terrain is ready within the retry budget before serving the ground move"
+        );
+    }
 
     kill(owner, &admitted, "minotaur_cult_zealot", 60_000).await?;
     let corpse = owner
@@ -382,16 +387,47 @@ async fn connected_client(
         session.take_events();
 
         let item = corpse.item.item_instance_id;
-        make_due(h, owner, item).await?;
-        owner.drain_corpse_deadline_batch(1).await;
-        assert_eq!(retirements(h).await?, i64::try_from(children.len())? + 1);
-        assert!(
-            owner
-                .root
-                .read_corpse_contents(owner.character, item)
-                .await?
-                .is_none()
-        );
+        // The direct peer and driver share a task, but the expiry sweep is an
+        // independent owner. Drive deferred sweeps until the corpse is removed.
+        DurabilityRoot::with_holder_owner(async {
+            make_due(h, owner, item).await?;
+            let budget = AdmissionRetryBudget::for_root(&admitted.game_session_id, owner.root);
+            tokio::time::timeout_at(budget.deadline, async {
+                let settled = budget
+                    .retry_until(async || {
+                        owner.drain_corpse_deadline_batch(1).await;
+                        owner
+                            .runtime
+                            .lock()
+                            .await
+                            .bound_corpse(corpse.identity)
+                            .is_none()
+                    })
+                    .await;
+                assert!(
+                    settled && budget.check_deadline().is_ok(),
+                    "the due corpse is removed before the retry deadline"
+                );
+                assert_eq!(retirements(h).await?, i64::try_from(children.len())? + 1);
+                // Retirement invalidates the peer's Ground view. Its refresh can
+                // take the sole holder before this independent verification read.
+                let contents = loop {
+                    match owner.root.read_corpse_contents(owner.character, item).await {
+                        Err(ItemTransferError::Unavailable(DurabilityError::RootNotReady))
+                            if budget
+                                .retries_unavailable(AdmissionRefusal::Unavailable)
+                                .await => {}
+                        result => break result?,
+                    }
+                };
+                budget.check_deadline()?;
+                assert!(contents.is_none());
+                eprintln!("HOLDER_PG connected_client_corpse_expiry");
+                Ok::<_, Box<dyn std::error::Error>>(())
+            })
+            .await?
+        })
+        .await?;
 
         let replay = RetirementRecording {
             checkpoint,
