@@ -276,13 +276,16 @@ async fn connected_client(
     // This direct peer has no Channel maintenance loop. The first ground move
     // would scan the whole pinned map for Cake terrain before returning a result.
     // Populate the source cache before starting the bounded holder retry.
-    assert!(
-        owner.refresh_cake_world_map().await
-            || AdmissionRetryBudget::for_root(&admitted.game_session_id, owner.root)
+    if !owner.refresh_cake_world_map().await {
+        let budget = AdmissionRetryBudget::for_root(&admitted.game_session_id, owner.root);
+        assert!(
+            budget
                 .retry_until(async || owner.refresh_cake_world_map().await)
-                .await,
-        "Cake terrain is ready before serving the ground move"
-    );
+                .await
+                && budget.check_deadline().is_ok(),
+            "Cake terrain is ready within the retry budget before serving the ground move"
+        );
+    }
 
     kill(owner, &admitted, "minotaur_cult_zealot", 60_000).await?;
     let corpse = owner
