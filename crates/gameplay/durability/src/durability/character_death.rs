@@ -278,10 +278,9 @@ impl DurabilityRoot {
     /// scope assignment and the node registration stay share-locked and the
     /// Character root row-locked until the transaction ends, so no termination,
     /// supersession, scope move or node revoke commits before `place` returns.
-    /// It receives the pending row of `occurrence` (`None` when the receipt
-    /// proves an earlier attempt consumed it) and must do no I/O. `true` (it placed the
-    /// actor) deletes that row; `false` deletes nothing.  A refused fence never
-    /// calls `place`.
+    /// It receives the pending row of `occurrence`, or `None` if that row is absent,
+    /// and must do no I/O. `true` (it placed the actor) deletes that row; `false`
+    /// deletes nothing. A refused fence never calls `place`.
     pub async fn place_and_consume_pending_respawn<P, F>(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -308,6 +307,8 @@ impl DurabilityRoot {
     /// the row, and its transaction wrote that attempt's placed cell) or a `place` that returns
     /// `false` writes no position. `placed` of another World, or with a zero sequence, is
     /// refused before `place` is called.
+    /// The live placement requires a receipt for `occurrence` and refuses to run
+    /// while a different occurrence is pending.
     pub async fn place_and_consume_pending_respawn_placed<P, F>(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -360,15 +361,18 @@ impl DurabilityRoot {
                         return Ok(Err(error));
                     }
                     let recorded: Option<Option<Vec<u8>>> = sqlx::query_scalar(
-                        "SELECT p.respawn_position \
-                           FROM game_character_death_receipts d \
+                        "SELECT CASE WHEN p.death_occurrence_id = r.occurrence THEN p.respawn_position END \
+                           FROM (VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid)) r(character_id, occurrence) \
                            LEFT JOIN game_character_pending_respawns p USING (character_id) \
-                          WHERE d.character_id = encode($1,'hex')::uuid \
-                            AND d.death_occurrence_id = encode($2,'hex')::uuid \
-                            AND (p.death_occurrence_id IS NULL OR p.death_occurrence_id = d.death_occurrence_id)",
+                          WHERE NOT $3 OR ( \
+                              (p.death_occurrence_id IS NULL OR p.death_occurrence_id = r.occurrence) \
+                              AND EXISTS (SELECT 1 FROM game_character_death_receipts d \
+                                           WHERE d.character_id = r.character_id \
+                                             AND d.death_occurrence_id = r.occurrence))",
                     )
                     .bind(fence.character_id.as_bytes().as_slice())
                     .bind(occurrence.0.as_slice())
+                    .bind(placed.is_some())
                     .fetch_optional(&mut *tx)
                     .await?;
                     let Some(recorded) = recorded else {
