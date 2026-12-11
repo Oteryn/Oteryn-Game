@@ -120,6 +120,9 @@ fn paralyze_spends_one_charge_without_applying_an_immune_condition() -> TestResu
 }
 
 fn run_case(name: &'static str, case: Scenario) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     scenario_thread::run_with_stack("paralyze-postgres", 256 << 20, move || {
         super::fixture::run(async move |admin| {
             scenario(admin, case).await?;
@@ -900,7 +903,11 @@ async fn readmit_target(
         let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
         runtime.commit_fresh_session(reservation).map_err(debug)?
     };
-    let (entry, fence, _) = Box::pin(owner.initialize_first_entry(
+    // The caster can still be serving and using the holder during target entry.
+    // Use the same bounded first-entry retry as a real admission.
+    let budget = AdmissionRetryBudget::for_root(&session, owner.root);
+    let (entry, fence, _) = Box::pin(owner.enter_committed_actor(
+        &budget,
         &request,
         session,
         request.operation().authorization.transport,
