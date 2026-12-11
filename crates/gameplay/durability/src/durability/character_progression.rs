@@ -295,14 +295,13 @@ impl DurabilityRoot {
             .await?
     }
 
-    /// D88: give a bootstrap-only Character (CharacterRevision one without
-    /// typed state) its initial progression, level 1 and total experience 0,
+    /// D88: give a Character with only creation and optional pre-admission
+    /// deletion transitions its initial progression, level 1 and total experience 0,
     /// exactly once.  Fenced exactly like `commit_character_experience`
     /// (recovery fence, admission relation locks, FND-04 session/lease/scope,
     /// current scope assignment and node incarnation, locked root at the
-    /// expected revision) in the same transaction as the write.  The 0009
-    /// triggers admit this row at revision one without a receipt, so the
-    /// CharacterRevision does not advance.  An existing row is never
+    /// expected revision) in the same transaction as the write. Initialization
+    /// uses the locked root revision. An existing row is never
     /// overwritten or regressed: the same binding (context, policy and reward
     /// revisions) is an idempotent no-op that returns the stored state, any
     /// other binding fails closed.  The stored state is the constant D88

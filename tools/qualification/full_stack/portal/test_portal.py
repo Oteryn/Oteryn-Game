@@ -263,10 +263,6 @@ def test_character_services_rename_refusal(page, account_a, work):
     expect(new_name).to_have_count(0)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="DELFIX-1: never-admitted character has no progression row (2831_character_service_lifecycle.sql:46)",
-)
 def test_character_services_delete_restore(page, account_a, work):
     original = (work / "character-name").read_text().strip()
     services_url, roster, old_name = open_character_services(page, account_a, original)

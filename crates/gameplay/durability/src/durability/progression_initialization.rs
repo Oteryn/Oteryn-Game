@@ -41,8 +41,18 @@ pub(crate) async fn initialize_in_transaction<const N: usize>(
             state,
         )));
     }
-    // Absence after revision one is corrupt state, never zero.
-    if root.revision != 1 {
+    // Only a proven deletion-only prefix can precede the first progression binding.
+    if root.revision != 1
+        && !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT FROM game_character_unbound_deletion_changes
+                             WHERE character_id = encode($1,'hex')::uuid
+                               AND new_revision = $2::numeric)",
+        )
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(root.revision.to_string())
+        .fetch_one(&mut **tx)
+        .await?
+    {
         return Err(DurabilityError::InvalidStoredState);
     }
     if request.context.profile != root.profile_revision
@@ -57,7 +67,7 @@ pub(crate) async fn initialize_in_transaction<const N: usize>(
        profile_revision, ruleset_revision, content_revision, \
        simulation_revision, evidence_revision, declaration_revision, \
        policy_revision, reward_revision) \
-     VALUES (encode($1,'hex')::uuid, 1, $2, $3, $4, $5, $6, $7, $8, \
+     VALUES (encode($1,'hex')::uuid, $12::numeric, $2, $3, $4, $5, $6, $7, $8, \
        $9, $10, $11)",
     )
     .bind(fence.character_id.as_bytes().as_slice())
@@ -71,6 +81,7 @@ pub(crate) async fn initialize_in_transaction<const N: usize>(
     .bind(&request.context.declaration)
     .bind(&request.policy_revision)
     .bind(&request.reward_revision)
+    .bind(root.revision.to_string())
     .execute(&mut **tx)
     .await?;
     let state = CharacterProgressionState {

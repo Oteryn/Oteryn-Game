@@ -1,7 +1,7 @@
 //! PROGRESSION-OWNER-1 (ARCH-PROGRESSION-SOURCE-0 §1.4-§1.5): the Character progression step
 //! of one fresh admission. It decides, from current durable reads, whether the admitted
 //! session holds a progression binding, and initializes the progression row of a new
-//! Character (root revision 1) with the binding's exact request.
+//! Character with the binding's exact request.
 //!
 //! Depends only on the durable owners, so the PostgreSQL targets include it as it is.
 
@@ -151,7 +151,7 @@ fn fresh_level_up(
 /// admission; the session's deaths then respawn non-durably and its kills award no XP.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProgressionUnbound {
-    /// No row, and the Character root is past revision 1: there is no backfill.
+    /// No row, and the Character has no valid progression initialization point.
     Uninitialized,
     /// The row's stored revisions are not the binding's.
     ContextMismatch,
@@ -275,8 +275,8 @@ where
     ProgressionBinding::Unbound(ProgressionUnbound::InitializationUnavailable)
 }
 
-/// One round: `fence` was read in this round, before the row, and the initializer runs only
-/// for a missing row at root revision 1.
+/// One round: `fence` was read in this round, before the row. For a missing row, the
+/// initializer proves eligibility under the root lock.
 async fn bind_round<const N: usize>(
     durable: &ProgressionDurable<'_, '_, '_>,
     request: &ProgressionInitializationRequest<N>,
@@ -303,9 +303,6 @@ async fn bind_round<const N: usize>(
             Round::Decided(ProgressionBinding::Unbound(StaleRevision))
         }
         Some(_) => bound(),
-        None if fence.expected_character_revision.get() != 1 => Round::Decided(
-            ProgressionBinding::Unbound(ProgressionUnbound::Uninitialized),
-        ),
         None => match initialize(durable, fence, request.clone()).await {
             Ok(
                 ProgressionInitializationOutcome::Initialized(_)

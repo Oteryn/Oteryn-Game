@@ -999,6 +999,13 @@ const DECLARATION_REVISION_MATCH_SQL: &str =
       OR (x.declaration_revision = 'character-progression-differences-v1-c6d0829911772c01b4a229a5bb0aa8f9' \
           AND s.declaration_revision = 'character-progression-differences-v1-aa9d260834741d235ba9bd77e14888bf'))";
 
+// Only the unbound deletion arm of the service view has no policy revision.
+const MISSING_PROGRESSION_SQL: &str =
+    "(r.character_revision <> 1 AND s.character_id IS NULL AND NOT EXISTS (
+         SELECT FROM chain x WHERE x.character_id = r.character_id
+           AND x.committed_character_revision = r.character_revision AND x.policy_revision IS NULL
+     ))";
+
 // Migration 0539 changes only declaration metadata and preserves immutable receipts.
 // Both receipt comparisons retain its exact legacy-to-current exception.
 static CHARACTER_INTEGRITY_SQL: LazyLock<String> = LazyLock::new(|| {
@@ -1019,7 +1026,7 @@ static CHARACTER_INTEGRITY_SQL: LazyLock<String> = LazyLock::new(|| {
         "WITH chain AS ({chain}) \
          SELECT 1 FROM game_character_roots r \
            LEFT JOIN game_character_progression_state s USING (character_id) \
-          WHERE (r.character_revision <> 1 AND s.character_id IS NULL) \
+          WHERE {MISSING_PROGRESSION_SQL} \
              OR (s.character_id IS NOT NULL AND s.character_revision <> r.character_revision) \
          UNION ALL \
          SELECT 1 FROM game_character_progression_state s \
@@ -1059,7 +1066,7 @@ static CHARACTER_INTEGRITY_SQL: LazyLock<String> = LazyLock::new(|| {
          UNION ALL \
          SELECT 1 FROM chain x \
            LEFT JOIN game_character_progression_state s USING (character_id) \
-          WHERE s.character_id IS NULL \
+          WHERE (s.character_id IS NULL AND x.policy_revision IS NOT NULL) \
              OR x.committed_character_revision > s.character_revision \
              OR x.profile_revision <> s.profile_revision \
              OR x.ruleset_revision <> s.ruleset_revision \
@@ -1099,7 +1106,7 @@ static CHARACTER_INTEGRITY_DIAGNOSTIC_SQL: LazyLock<String> = LazyLock::new(|| {
                  r.character_revision::text AS before, s.character_revision::text AS after \
             FROM game_character_roots r \
            LEFT JOIN game_character_progression_state s USING (character_id) \
-          WHERE (r.character_revision <> 1 AND s.character_id IS NULL) \
+          WHERE {MISSING_PROGRESSION_SQL} \
              OR (s.character_id IS NOT NULL AND s.character_revision <> r.character_revision) \
           LIMIT 1) \
          UNION ALL \
@@ -1162,7 +1169,7 @@ static CHARACTER_INTEGRITY_DIAGNOSTIC_SQL: LazyLock<String> = LazyLock::new(|| {
                  x.committed_character_revision::text, s.character_revision::text \
             FROM chain x \
            LEFT JOIN game_character_progression_state s USING (character_id) \
-          WHERE s.character_id IS NULL \
+          WHERE (s.character_id IS NULL AND x.policy_revision IS NOT NULL) \
              OR x.committed_character_revision > s.character_revision \
              OR x.profile_revision <> s.profile_revision \
              OR x.ruleset_revision <> s.ruleset_revision \
