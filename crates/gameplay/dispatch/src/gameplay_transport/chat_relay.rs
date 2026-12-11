@@ -401,7 +401,11 @@ impl ChatRelay {
             if self.pin_refused() {
                 let pool = self.pool.clone();
                 // The drain continues if the join handle times out.
-                let drain = tokio::spawn(async move { pool.close().await });
+                let drain = oteryn_task_supervisor::spawn_lifecycle_supervised(
+                    "chat-relay-pool-drain",
+                    None,
+                    async move { pool.close().await },
+                );
                 let _ = tokio::time::timeout(TICK_TIMEOUT, drain).await;
                 operator_event("chat_relay_disabled reason=log_pin_refused");
                 break;
