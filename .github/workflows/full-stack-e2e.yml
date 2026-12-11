@@ -1,0 +1,221 @@
+name: Full-stack end-to-end (informational)
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform_ref:
+        description: Oteryn-Platform branch, tag or commit
+        type: string
+        default: main
+  schedule:
+    - cron: '41 3 * * *'
+  pull_request:
+    types: [labeled, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-stack-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  resolve:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-stack-e2e')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      platform_sha: ${{ steps.platform.outputs.sha }}
+      platform_pin: ${{ steps.platform.outputs.pin }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve the public Platform ref once
+        id: platform
+        env:
+          PLATFORM_REF: ${{ inputs.platform_ref || 'main' }}
+        run: |
+          set -euo pipefail
+          remote=https://github.com/Oteryn/Oteryn-Platform.git
+          ref="$PLATFORM_REF"
+          if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+            # ls-remote advertises refs, so verify a detached commit by exact fetch.
+            scratch="$(mktemp -d)"
+            git -C "$scratch" init -q
+            git -C "$scratch" fetch -q --depth=1 "$remote" "$ref"
+            sha="$(git -C "$scratch" rev-parse 'FETCH_HEAD^{commit}')"
+            [[ "$sha" == "$ref" ]]
+          else
+            refs="$(git ls-remote --exit-code "$remote" "$ref" "refs/heads/$ref" "refs/tags/$ref" "refs/tags/$ref^{}" "$ref^{}")"
+            sha="$(awk -v ref="$ref" '
+              $2 == "refs/heads/" ref || $2 == ref && $2 !~ /^refs\/tags\// { branch = $1 }
+              $2 == "refs/tags/" ref "^{}" || $2 == ref "^{}" { peeled = $1 }
+              $2 == "refs/tags/" ref || $2 == ref && $2 ~ /^refs\/tags\// { tag = $1 }
+              END { print branch ? branch : (peeled ? peeled : tag) }
+            ' <<< "$refs")"
+          fi
+          pin="$(sed -nE 's/^readonly GAME_PLATFORM_SHA=([0-9a-f]{40})$/\1/p' tools/qualification/game_platform/lifecycle.sh)"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ && "$pin" =~ ^[0-9a-f]{40}$ ]]
+          printf 'sha=%s\npin=%s\n' "$sha" "$pin" >> "$GITHUB_OUTPUT"
+          printf 'Node-boot Platform pin: `%s`\n\nResolved Platform SHA: `%s`\n' "$pin" "$sha" >> "$GITHUB_STEP_SUMMARY"
+
+  build_game:
+    needs: resolve
+    uses: ./.github/workflows/node-boot-build.yml
+    permissions:
+      contents: read
+    with:
+      revision: ${{ github.sha }}
+      variants: '["default","world-compiler"]'
+
+  build_portal:
+    needs: resolve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      sha256: ${{ steps.digest.outputs.sha256 }}
+    steps:
+      - name: Check out exact public Platform producer
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Oteryn/Oteryn-Platform
+          ref: ${{ needs.resolve.outputs.platform_sha }}
+          path: _platform
+          persist-credentials: false
+
+      - name: Verify exact Platform revision
+        env:
+          EXPECTED_PLATFORM: ${{ needs.resolve.outputs.platform_sha }}
+        run: test "$(git -C _platform rev-parse HEAD)" = "$EXPECTED_PLATFORM"
+
+      - name: Cache the exact Platform binary
+        id: portal_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/full-stack-platform/oteryn-portal
+          key: full-stack-portal-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.resolve.outputs.platform_sha }}
+
+      - name: Build Platform portal
+        if: steps.portal_cache.outputs.cache-hit != 'true'
+        working-directory: _platform/portal-rs
+        env:
+          CARGO_BUILD_JOBS: '2'
+          CARGO_INCREMENTAL: '0'
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_TARGET_DIR: ${{ runner.temp }}/full-stack-platform-target
+        run: |
+          set -euo pipefail
+          cargo build --locked -p oteryn-portal
+          install -D -m 0755 "$CARGO_TARGET_DIR/debug/oteryn-portal" "$RUNNER_TEMP/full-stack-platform/oteryn-portal"
+
+      - name: Bind artifact to the Platform checkout
+        id: digest
+        env:
+          PLATFORM_SHA: ${{ needs.resolve.outputs.platform_sha }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$PLATFORM_SHA" > "$RUNNER_TEMP/full-stack-platform/revision"
+          digest="$(sha256sum "$RUNNER_TEMP/full-stack-platform/oteryn-portal")"
+          printf 'sha256=%s\n' "${digest%% *}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: full-stack-portal-${{ needs.resolve.outputs.platform_sha }}
+          path: ${{ runner.temp }}/full-stack-platform
+          if-no-files-found: error
+          retention-days: 7
+
+  portal:
+    needs: [resolve, build_game, build_portal]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out exact public Platform producer
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Oteryn/Oteryn-Platform
+          ref: ${{ needs.resolve.outputs.platform_sha }}
+          path: _platform
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: node-boot-build-default
+          path: ${{ runner.temp }}/full-stack-download/default
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: node-boot-build-world-compiler
+          path: ${{ runner.temp }}/full-stack-download/world-compiler
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: full-stack-portal-${{ needs.resolve.outputs.platform_sha }}
+          path: ${{ runner.temp }}/full-stack-platform
+
+      - name: Verify exact Game and Platform artifacts
+        env:
+          GAME_SHA: ${{ github.sha }}
+          PLATFORM_SHA: ${{ needs.resolve.outputs.platform_sha }}
+          DEFAULT_SHA256: ${{ needs.build_game.outputs.default }}
+          WORLD_SHA256: ${{ needs.build_game.outputs.world-compiler }}
+          PORTAL_SHA256: ${{ needs.build_portal.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GAME_SHA"
+          test "$(git -C _platform rev-parse HEAD)" = "$PLATFORM_SHA"
+          test "$(cat "$RUNNER_TEMP/full-stack-platform/revision")" = "$PLATFORM_SHA"
+          unpack() {
+            local archive="$RUNNER_TEMP/full-stack-download/$1/bundle.tar.gz"
+            [[ "$2" =~ ^[0-9a-f]{64}$ ]]
+            printf '%s  %s\n' "$2" "$archive" | sha256sum -c -
+            python3 tools/qualification/node_boot/prebuilt.py unpack "$1" "$archive" "$RUNNER_TEMP/full-stack-game"
+          }
+          unpack default "$DEFAULT_SHA256"
+          unpack world-compiler "$WORLD_SHA256"
+          [[ "$PORTAL_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          binary="$RUNNER_TEMP/full-stack-platform/oteryn-portal"
+          printf '%s  %s\n' "$PORTAL_SHA256" "$binary" | sha256sum -c -
+          chmod +x "$binary"
+
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install Python Playwright and Chromium
+        run: |
+          python -m pip install -r tools/qualification/full_stack/requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Run the portal suite
+        id: portal_suite
+        env:
+          PLATFORM_SOURCE: ${{ github.workspace }}/_platform
+          GAME_PLATFORM_REF: ${{ needs.resolve.outputs.platform_sha }}
+          FULL_STACK_PORTAL_SHA256: ${{ needs.build_portal.outputs.sha256 }}
+          FULL_STACK_PORTAL_BINARY: ${{ runner.temp }}/full-stack-platform/oteryn-portal
+          FULL_STACK_ARTIFACTS: ${{ runner.temp }}/full-stack-failure
+        run: bash tools/qualification/full_stack/run.sh portal
+
+      - name: Record possible Platform drift
+        if: failure() && steps.portal_suite.outcome == 'failure' && needs.resolve.outputs.platform_sha != needs.resolve.outputs.platform_pin
+        env:
+          PLATFORM_SHA: ${{ needs.resolve.outputs.platform_sha }}
+          PLATFORM_PIN: ${{ needs.resolve.outputs.platform_pin }}
+        run: printf 'PLATFORM_DRIFT candidate. Resolved Platform %s differs from node-boot pin %s. See the portal diagnostics.\n' "$PLATFORM_SHA" "$PLATFORM_PIN" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload redacted failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: full-stack-portal-failure-${{ needs.resolve.outputs.platform_sha }}
+          path: ${{ runner.temp }}/full-stack-failure
+          if-no-files-found: warn
+          retention-days: 7
