@@ -3,7 +3,10 @@ set +x
 set -Eeuo pipefail
 umask 077
 
-[[ "${1:-}" == portal && $# == 1 ]] || { echo 'Usage: run.sh portal' >&2; exit 2; }
+if ! [[ ( $# == 1 && "$1" == portal ) || ( $# == 2 && "$1" == pg_chaos && "$2" =~ ^S[123]$ ) ]]; then
+  echo 'Usage: run.sh portal | run.sh pg_chaos S1|S2|S3' >&2
+  exit 2
+fi
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GAME_SOURCE="$(cd "$here/../../.." && pwd)"
 PLATFORM_SOURCE="$(cd "${PLATFORM_SOURCE:?set PLATFORM_SOURCE to the Platform checkout}" && pwd)"
@@ -28,6 +31,16 @@ cleanup() {
   local status=$?
   trap - EXIT
   set +e
+  if [[ "${1:-}" == pg_chaos && "${2:-}" == S3 && -n "$game_pg_container" ]] &&
+    ! python3 "$here/pg_chaos/scenarios.py" cleanup-drop "$game_pg_container"; then
+    printf 'PG_CHAOS S3 FAIL firewall cleanup; reserving the disposable Game UID\n' >&2
+    status=1
+    if [[ -n "$game_node_user" ]]; then
+      sudo -n pkill -KILL -u "$game_node_user" 2>/dev/null
+      # Keep the account so a subsequent local run cannot reuse its numeric UID.
+      game_node_user=''
+    fi
+  fi
   game_node_cleanup
   game_platform_cleanup
   if [[ -n "$network_pid" ]]; then
@@ -56,7 +69,7 @@ cleanup() {
   exit "$status"
 }
 exec {report_fd}>&1
-trap 'cleanup >&"$report_fd"' EXIT
+trap 'cleanup "$@" >&"$report_fd"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -178,6 +191,13 @@ evidence() {
 }
 evidence "game=$(git -C "$GAME_SOURCE" rev-parse HEAD) platform_pin=$GAME_PLATFORM_SHA platform=$GAME_PLATFORM_REF"
 game_platform_start
+
+if [[ "$1" == pg_chaos ]]; then
+  game_node_start >"$WORK/game-setup.log" 2>&1
+  bash "$here/pg_chaos/run.sh" "$2" "$game_pg_container" "$WORK/node.log" "$WORK" \
+    "$game_base/run/control.sock" "$(id -u "$game_node_user")" "$PG_PORT"
+  exit
+fi
 
 # Platform's browser fixture opens registration and primes its offline breach
 # cache. Do the same only in this run's disposable Portal database. Chromium

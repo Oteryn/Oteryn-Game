@@ -220,3 +220,83 @@ jobs:
           path: ${{ runner.temp }}/full-stack-failure
           if-no-files-found: warn
           retention-days: 7
+
+  pg_chaos:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: [resolve, build_game, build_portal]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [S1, S2, S3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Oteryn/Oteryn-Platform
+          ref: ${{ needs.resolve.outputs.platform_sha }}
+          path: _platform
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: node-boot-build-default
+          path: ${{ runner.temp }}/full-stack-download/default
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: full-stack-portal-${{ needs.resolve.outputs.platform_sha }}
+          path: ${{ runner.temp }}/full-stack-platform
+
+      - name: Verify exact Game and Platform artifacts
+        env:
+          GAME_SHA: ${{ github.sha }}
+          PLATFORM_SHA: ${{ needs.resolve.outputs.platform_sha }}
+          GAME_SHA256: ${{ needs.build_game.outputs.default }}
+          PORTAL_SHA256: ${{ needs.build_portal.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GAME_SHA"
+          test "$(git -C _platform rev-parse HEAD)" = "$PLATFORM_SHA"
+          test "$(cat "$RUNNER_TEMP/full-stack-platform/revision")" = "$PLATFORM_SHA"
+          [[ "$GAME_SHA256" =~ ^[0-9a-f]{64}$ && "$PORTAL_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          archive="$RUNNER_TEMP/full-stack-download/default/bundle.tar.gz"
+          printf '%s  %s\n' "$GAME_SHA256" "$archive" | sha256sum -c -
+          python3 tools/qualification/node_boot/prebuilt.py unpack default "$archive" "$RUNNER_TEMP/full-stack-game"
+          binary="$RUNNER_TEMP/full-stack-platform/oteryn-portal"
+          printf '%s  %s\n' "$PORTAL_SHA256" "$binary" | sha256sum -c -
+          chmod +x "$binary"
+
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install Python Playwright and Chromium
+        run: |
+          python -m pip install -r tools/qualification/full_stack/requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Run PostgreSQL fault ${{ matrix.scenario }}
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+          PLATFORM_SOURCE: ${{ github.workspace }}/_platform
+          GAME_PLATFORM_REF: ${{ needs.resolve.outputs.platform_sha }}
+          FULL_STACK_PORTAL_SHA256: ${{ needs.build_portal.outputs.sha256 }}
+          FULL_STACK_PORTAL_BINARY: ${{ runner.temp }}/full-stack-platform/oteryn-portal
+          FULL_STACK_GAME_PREBUILT_DIR: ${{ runner.temp }}/full-stack-game
+          FULL_STACK_ARTIFACTS: ${{ runner.temp }}/full-stack-failure
+        run: bash tools/qualification/full_stack/run.sh pg_chaos "$SCENARIO"
+
+      - name: Upload redacted PostgreSQL fault diagnostics
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: full-stack-pg-chaos-${{ matrix.scenario }}-failure
+          path: ${{ runner.temp }}/full-stack-failure
+          if-no-files-found: warn
+          retention-days: 7
