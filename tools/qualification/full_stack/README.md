@@ -47,9 +47,10 @@ The runner uses loopback ports 15433, 15436, 17181, 18080, 18090, 18091, 18100,
   the Store purchase endpoint returns 503 to the Store-specific mTLS identity.
 - `test_character_services_rename_delete_restore` starts with the live roster
   of seeded account A. It signs in, confirms the password for sensitive actions,
-  renames its Game-created character, verifies the exact Coin debit against the
-  committed Wallet ledger, sees the deletion retention deadline, and restores
-  the character to its available state under the new name.
+  and submits a rename. It checks the Game refusal, the release of the exact
+  Coin reservation, and the unchanged name and balance. It then schedules
+  deletion, observes the Game-confirmed retention deadline, and restores the
+  character to its available state under its original name.
 
 Each run submits at most four logins. HTTPS and authenticated SMTP terminate
 on loopback using an ephemeral CA. Failure artifacts contain redacted logs,
@@ -64,8 +65,12 @@ Run the pure helper checks with
 
 The runner exports `FULL_STACK_E2E=1` and `FULL_STACK_STORE=0`. Only this profile
 adds the audited `coin-credit` seed for account A. It carries 200 test Coins and
-uses product `full-stack-e2e.rename`, revision 1, at 70 Coins. The Game client
-credentials and Portal mTLS identities come from the Platform harness report.
+uses product `full-stack-e2e.rename`, revision 1, with a 70-Coin reservation.
+This profile's [Game command gate](../../../crates/gameplay/native-admission-source/src/character_commands.rs#L38)
+enables deletion scheduling and cancellation. Until Game enables Portal rename,
+the test expects `CHAR_CMD_UNSUPPORTED` and the release of the reservation.
+The Game client credentials and Portal mTLS identities come from the Platform
+harness report.
 
 | Settings | Source and value |
 | --- | --- |

@@ -163,23 +163,28 @@ def wait_for_page(page, path, ready, description):
     pytest.fail(f"Timed out waiting for {description} on {path}")
 
 
-def coin_balance(work, owner):
+def portal_read(work, query, **variables):
     report = json.loads((work / "portal-report.json").read_text())
     database = report["database"]
     assert re.fullmatch(r"portal_e2e_[0-9a-f]{12}", database)
-    # The Shop and its balance page are off. Observe the same committed ledger
-    # sums that Portal's wallet::view reports, without writing any wallet rows.
+    bindings = [argument for name, value in variables.items() for argument in ("-v", f"{name}={value}")]
     result = subprocess.run(
         ["docker", "exec", "-i", os.environ["FULL_STACK_PORTAL_PG_CONTAINER"],
-         "psql", "-XqAt", "-U", "game_platform_admin", "-d", database, "-v", "ON_ERROR_STOP=1", "-v", f"owner={owner}"],
-        input="""BEGIN READ ONLY;
-        SELECT COALESCE(sum(available_delta), 0), COALESCE(sum(reserved_delta), 0)
-          FROM wallet_entries WHERE account_id = :'owner'::uuid;
-        COMMIT;
-        """,
+         "psql", "-XqAt", "-U", "game_platform_admin", "-d", database, "-v", "ON_ERROR_STOP=1", *bindings],
+        input=f"BEGIN READ ONLY;\n{query}\nCOMMIT;\n",
         capture_output=True, text=True, check=True, timeout=10,
     )
-    return tuple(map(int, result.stdout.strip().split("|")))
+    return result.stdout.strip()
+
+
+def coin_balance(work, owner):
+    # The Shop and its balance page are off. Read the committed ledger sums
+    # that Portal's wallet::view reports.
+    balance = portal_read(work, """
+        SELECT COALESCE(sum(available_delta), 0), COALESCE(sum(reserved_delta), 0)
+          FROM wallet_entries WHERE account_id = :'owner'::uuid;
+        """, owner=owner)
+    return tuple(map(int, balance.split("|")))
 
 
 def service_form(page, action):
@@ -235,12 +240,23 @@ def test_character_services_rename_delete_restore(page, account_a, work):
     expect(rename.locator('[name="accepted_price"]')).to_have_value(str(price))
     rename.locator('[name="requested_name"]').fill(renamed)
     submit_service(page, rename, services_url)
+    operation = page.locator("main > p").inner_text()
 
-    charged = page.get_by_text(f"Reserved coins charged · {price} coins", exact=True)
-    wait_for_page(page, services_url, charged, "Game's confirmed rename and Wallet settlement")
-    assert coin_balance(work, owner) == (before[0] - price, 0)
-    wait_for_page(page, "/account", new_name, "the renamed character in the roster")
-    expect(old_name).to_have_count(0)
+    refused = page.locator('section[aria-labelledby="history"]').get_by_role(
+        "listitem", name=f"{operation}: Refused by the game", exact=True,
+    )
+    released = refused.get_by_text(f"Coins released back to the wallet · {price} coins", exact=True)
+    wait_for_page(page, services_url, released, "Game's rename refusal and Wallet release")
+    expect(refused.get_by_text("Rename character", exact=True)).to_be_visible()
+    # The history uses the same copy for several refusal codes.
+    assert portal_read(work, """
+        SELECT receipt_json::jsonb->>'result_code'
+          FROM character_commands
+         WHERE id = :'operation'::uuid AND account_id = :'owner'::uuid AND state = 'TERMINAL';
+        """, operation=operation, owner=owner) == "CHAR_CMD_UNSUPPORTED"
+    assert coin_balance(work, owner) == before
+    wait_for_page(page, "/account", old_name, "the original character name after the refused rename")
+    expect(new_name).to_have_count(0)
 
     schedule = service_form(page, "schedule")
     wait_for_page(page, services_url, schedule, "the deletion form after rename")
@@ -258,9 +274,9 @@ def test_character_services_rename_delete_restore(page, account_a, work):
     expect(pending).to_have_count(0)
     expect(cancel).to_have_count(0)
     restored_row = roster.get_by_role("listitem").filter(
-        has=page.get_by_role("heading", name=renamed, exact=True),
+        has=page.get_by_role("heading", name=original, exact=True),
         has_text=re.compile(r"\bAvailable\b"),
     )
     wait_for_page(page, "/account", restored_row, "the restored and available character in the roster")
-    expect(new_name).to_be_visible()
-    assert coin_balance(work, owner) == (before[0] - price, 0)
+    expect(old_name).to_be_visible()
+    assert coin_balance(work, owner) == before
