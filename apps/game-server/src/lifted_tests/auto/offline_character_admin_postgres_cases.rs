@@ -242,6 +242,22 @@ async fn exercise(
     if let Some(item) = death_item {
         return check_pending_death(h, &mut connection, &logout, item).await;
     }
+    // Model acceptance already committed with no finalization or custody effects.
+    // The second command is a banker receipt under the same session.
+    sqlx::query(
+        "INSERT INTO game_coin_exchange_receipts(transaction_id,game_session_id,command_id,
+         character_id,world_id,content_digest,exchange,amount,npc_identity,npc_generation,
+         npc_key,catalogue_revision,conversation_revision,item_source)
+         SELECT game_character_uuid_v7(),s.game_session_id,c.command_id,s.character_id,s.world_id,
+                decode(repeat('01',32),'hex'),1,1,uuid_send(s.character_id),1,c.npc_key,1,1,
+                CASE WHEN c.npc_key='item-use' THEN s.character_id END
+         FROM game_durability_reconnect_sessions s
+         CROSS JOIN (VALUES (1,'item-use'),(2,'banker')) c(command_id,npc_key)
+         WHERE s.game_session_id=$1::text::uuid",
+    )
+    .bind(&session)
+    .execute(&h.pool)
+    .await?;
     for _ in 0..2 {
         let receipt = submit_with_context(&mut connection, &logout, Some(&h.root), None)
             .await
@@ -261,6 +277,14 @@ async fn exercise(
          WHERE s.game_session_id=$1::text::uuid",
     ).bind(&session).fetch_one(&h.pool).await?;
     assert!(terminal);
+    let coin_receipts: Vec<(i16, bool)> = sqlx::query_as(
+        "SELECT result,inputs='[]' AND outputs='[]' FROM game_coin_exchange_receipts
+         WHERE game_session_id=$1::text::uuid ORDER BY command_id",
+    )
+    .bind(&session)
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(coin_receipts, [(2, true), (0, true)]);
     if kick {
         relocate(h, &mut connection, &offline_url, make, &world, character).await?;
     } else {

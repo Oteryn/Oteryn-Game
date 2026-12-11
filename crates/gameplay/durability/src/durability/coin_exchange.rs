@@ -2,7 +2,7 @@
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_equipment::assert_current_equipment_in_transaction;
 use super::character_progression::CurrentCharacterGameplayFence;
-use super::db::begin_type2_transaction;
+use super::db::{begin_type2_transaction, lock_admission_relations};
 use super::item_loop_move::{ItemLoopContent, carried_weight};
 use super::item_mint::TypedDefinitionRef;
 use super::item_timed_state::{
@@ -257,6 +257,8 @@ impl DurabilityRoot {
             }
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
+            // Terminal release holds the admission fence before closing receipt rows.
+            lock_admission_relations(&mut tx).await?;
             lock(&mut tx, command).await?;
             let existing = read(&mut tx, command).await?;
             if let Some(row) = existing.as_ref() {
@@ -284,6 +286,7 @@ impl DurabilityRoot {
             *retained_item_use = source.is_some();
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
+            lock_admission_relations(&mut tx).await?;
             lock(&mut tx, command).await?;
             let row = read(&mut tx, command).await?.ok_or(DurabilityError::InvalidStoredState)?;
             let character: Vec<u8> = row.try_get("character")?;
