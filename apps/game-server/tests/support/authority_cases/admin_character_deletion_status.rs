@@ -316,8 +316,12 @@ build_revision="test-build"
         serde_json::to_value(still_pending)?["result"]["lifecycle"],
         "DELETION_PENDING"
     );
+    let scanned_at = root
+        .character_service_scan_time()
+        .await?
+        .ok_or("due deletion")?;
     assert!(
-        root.finalize_character_service_deletion(&authority, &node)
+        root.finalize_character_service_deletion(&authority, &node, scanned_at, &[])
             .await?
     );
     let terminal_request = request(62, 37)?;
