@@ -2,7 +2,7 @@
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_equipment::assert_current_equipment_in_transaction;
 use super::character_progression::CurrentCharacterGameplayFence;
-use super::db::begin_type2_transaction;
+use super::db::{begin_type2_transaction, lock_admission_relations};
 use super::item_loop_move::{ItemLoopContent, carried_weight};
 use super::item_mint::TypedDefinitionRef;
 use super::item_timed_state::{
@@ -53,11 +53,17 @@ pub enum NpcCoinExchangeReceipt {
 pub struct CoinExchangeFailure {
     pub error: DurabilityError,
     pub issued: bool,
+    /// An item-use receipt was already durable when the operation failed.
+    pub retained_item_use: bool,
 }
 
 impl From<DurabilityError> for CoinExchangeFailure {
     fn from(error: DurabilityError) -> Self {
-        Self { error, issued: false }
+        Self {
+            error,
+            issued: false,
+            retained_item_use: false,
+        }
     }
 }
 
@@ -224,10 +230,10 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        let mut context = (content, false);
+        let mut context = (content, false, false);
         #[cfg(any(test, feature = "test-support"))]
         let diagnostic_root = self.root_identity();
-        let result = self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, (content, issued)| Box::pin(async move {
+        let result = self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, (content, issued, retained_item_use)| Box::pin(async move {
             macro_rules! commit_exchange {
                 ($transaction:expr, $phase:literal) => {{
                     #[cfg(any(test, feature = "test-support"))]
@@ -243,9 +249,8 @@ impl DurabilityRoot {
                         if $phase == "acceptance" && *issued
                             && let Ok(armed) = INTERRUPT_COIN_ACCEPTANCE.try_with(std::sync::Arc::clone)
                         {
-                            return super::db::with_commit_transport_loss(armed, commit).await;
-                        }
-                        if STALL_COIN_COMMIT.try_with(|(phase, _)| *phase == $phase) == Ok(true) {
+                            super::db::with_commit_transport_loss(armed, commit).await
+                        } else if STALL_COIN_COMMIT.try_with(|(phase, _)| *phase == $phase) == Ok(true) {
                             let (result, reached) = super::db::with_stalled_commit_response(commit).await;
                             STALL_COIN_COMMIT.with(|(_, state)| state.set(reached));
                             result
@@ -261,6 +266,8 @@ impl DurabilityRoot {
             }
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
+            // Terminal release holds the admission fence before closing receipt rows.
+            lock_admission_relations(&mut tx).await?;
             lock(&mut tx, command).await?;
             let existing = read(&mut tx, command).await?;
             if let Some(row) = existing.as_ref() {
@@ -270,6 +277,7 @@ impl DurabilityRoot {
                     if source.is_none() { commit_exchange!(tx, "retained_read")?; return Ok(None); }
                     return Err(DurabilityError::InvalidStoredState);
                 }
+                *retained_item_use = source.is_some();
             }
             if existing.is_none() {
                 let Some(request) = request.as_ref() else { commit_exchange!(tx, "retained_read")?; return Ok(None); };
@@ -284,8 +292,10 @@ impl DurabilityRoot {
             }
             // The immutable accepted request survives a timeout or process loss after this commit.
             commit_exchange!(tx, "acceptance")?;
+            *retained_item_use = source.is_some();
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
+            lock_admission_relations(&mut tx).await?;
             lock(&mut tx, command).await?;
             let row = read(&mut tx, command).await?.ok_or(DurabilityError::InvalidStoredState)?;
             let character: Vec<u8> = row.try_get("character")?;
@@ -347,7 +357,12 @@ impl DurabilityRoot {
             }
             Ok(Some(CoinExchangeReceipt { npc_identity: identity.try_into().map_err(|_| DurabilityError::InvalidStoredState)?, npc_generation: generation, line, changed: result == 1 }))
         })).await;
-        result.map_err(|error| CoinExchangeFailure { error, issued: context.1 })
+        let (_, issued, retained_item_use) = context;
+        result.map_err(|error| CoinExchangeFailure {
+            error,
+            issued,
+            retained_item_use,
+        })
     }
 }
 
@@ -363,8 +378,8 @@ fn receipt_line(exchange: CoinExchange, result: i16) -> Result<&'static str, Dur
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
     static STALL_COIN_COMMIT: (&'static str, std::cell::Cell<bool>);
-    static INTERRUPT_COIN_FINALIZATION: std::sync::Arc<std::sync::atomic::AtomicBool>;
     static INTERRUPT_COIN_ACCEPTANCE: std::sync::Arc<std::sync::atomic::AtomicBool>;
+    static INTERRUPT_COIN_FINALIZATION: std::sync::Arc<std::sync::atomic::AtomicBool>;
 }
 
 /// Lose the transport at the acceptance COMMIT and roll back the staged request.

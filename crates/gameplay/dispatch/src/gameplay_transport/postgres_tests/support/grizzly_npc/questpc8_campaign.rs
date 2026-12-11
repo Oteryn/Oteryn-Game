@@ -122,11 +122,6 @@ pub(super) async fn exercise(
     };
     for repetition in 0..=round.min(2) {
         let verify = repetition == round || part == Part::Journey;
-        // The journey earns its first round with real deaths. Its repeat hunts
-        // keep every task, journal, XP and repeat-count check but start from the
-        // seeded post-hunt counter: their real deaths are SecondRound/ThirdRound
-        // evidence, and replaying them here exceeded the nextest limit.
-        let live_hunt = repetition == round || (part == Part::Journey && repetition == 0);
         for (task, name, boss) in [(1, "crocodiles", 1), (4, "carniphilas", 3)] {
             say(owner, admitted, npc, &mut command, &["hi", name, "yes"]).await?;
             let source = quest::task(u8::try_from(task)?).ok_or("native task")?;
@@ -136,26 +131,35 @@ pub(super) async fn exercise(
                     1
                 );
                 assert_eq!(source.required, if task == 1 { 300 } else { 150 });
-                let hunt_xp = experience(h).await?;
-                if live_hunt {
-                    hunt_with_decay(
-                        owner,
-                        admitted,
-                        source.creatures[0].key.as_str(),
-                        u32::try_from(source.required)?,
-                        command,
-                        Some(h),
-                        HunterRefresh::OncePerHunt,
-                    )
-                    .await?;
+                let kills = if part == Part::Journey && repetition > 0 {
+                    // A repeat must reset the same character's counter. Set up
+                    // the penultimate checkpoint and earn the last credit live.
+                    assert_eq!(
+                        value(owner, authority, quest::KILL_COUNTER_BASE + task).await?,
+                        0
+                    );
+                    seed_prior_hunt(h, owner, admitted, task, repetition, source.required - 1)
+                        .await?;
+                    1
                 } else {
-                    seed_prior_hunt(h, owner, admitted, task, repetition).await?;
-                }
+                    u32::try_from(source.required)?
+                };
+                let hunt_xp = experience(h).await?;
+                hunt_with_decay(
+                    owner,
+                    admitted,
+                    source.creatures[0].key.as_str(),
+                    kills,
+                    command,
+                    Some(h),
+                    HunterRefresh::OncePerHunt,
+                )
+                .await?;
                 assert_eq!(
                     value(owner, authority, quest::KILL_COUNTER_BASE + task).await?,
                     source.required
                 );
-                if task == 1 && live_hunt {
+                if task == 1 {
                     assert!(experience(h).await? > hunt_xp);
                     if repetition == 0 {
                         let count: i64 = sqlx::query_scalar("SELECT kill_count FROM game_character_bestiary_progress WHERE character_id=encode($1,'hex')::uuid AND race_key=$2")
@@ -180,7 +184,7 @@ pub(super) async fn exercise(
                     source.required
                 );
             } else {
-                seed_prior_hunt(h, owner, admitted, task, repetition).await?;
+                seed_prior_hunt(h, owner, admitted, task, repetition, source.required).await?;
                 say(owner, admitted, npc, &mut command, &["hi", "tasks"]).await?;
             }
             if repetition == 0 {
@@ -503,14 +507,14 @@ async fn seed_prior_hunt(
     admitted: &AdmittedSession,
     task: u32,
     repetition: i32,
+    kills: i64,
 ) -> TestResult {
-    // Seed the post-hunt state: 300 Crocodiles or 150 Carniphilas. In the first
-    // round their last deaths advance the chosen campaign to phase 2 or 5 and
+    // In the first round the last deaths advance the chosen campaign to phase 2 or 5 and
     // reset COUNT to 0. Repeat hunts leave the chosen campaign unchanged.
     // Real completions and boss reports leave repeat counts 1/2/3 for both tasks,
     // 4/8/12 points and phase 6 (7 after promotion). Snapper and Deathbine reach
     // storage 3 in round one; the next round makes their portals available again.
-    let (kills, phase, occurrence) = if task == 1 { (300, 2, 0) } else { (150, 5, 1) };
+    let (phase, occurrence) = if task == 1 { (2, 0) } else { (5, 1) };
     let mut tracks = vec![(quest::storage_track(quest::KILL_COUNTER_BASE + task), kills)];
     if repetition == 0 {
         tracks.push((quest::campaign::PHASE.into(), phase));

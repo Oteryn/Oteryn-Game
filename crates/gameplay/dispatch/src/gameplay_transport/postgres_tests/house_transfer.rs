@@ -2381,7 +2381,7 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
     let barrier = Arc::new(SavedHouseJoinBarrier {
         stage,
         reached: Notify::new(),
-        expired: Notify::new(),
+        release: Notify::new(),
     });
     let release_holder = Notify::new();
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
@@ -2401,6 +2401,10 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
             )
             .await;
         drop(server);
+        assert!(
+            tokio::time::Instant::now() >= deadline,
+            "the busy House join must use its holder budget",
+        );
         let Err(ConnectionEnd::AdmittedThenDisconnected(ended)) = end else {
             return Err(format!("expected committed House expiry: {end:?}").into());
         };
@@ -2431,10 +2435,13 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
         barrier.reached.notified().await;
         h.root.await_ready().await?;
         let mut held = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
-        // The join deadline only bounds holder waits. Inject expiry at the
-        // selected stage while the holder is still unavailable to the join.
-        tokio::time::sleep_until(deadline).await;
-        barrier.expired.notify_one();
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the House join must resume while it still has time to wait for the holder",
+        );
+        // Resume the real join while the holder is busy. Only the production
+        // deadline can end its wait because we retain the holder through handoff.
+        barrier.release.notify_one();
         release_holder.notified().await;
         assert_eq!(
             held.return_to_pool_observed_until(Instant::now() + budget)

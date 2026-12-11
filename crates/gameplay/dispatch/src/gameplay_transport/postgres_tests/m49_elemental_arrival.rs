@@ -19,6 +19,9 @@ fn run(name: &'static str) -> TestResult {
 }
 #[test]
 fn m49_energy_native_arrival_summons_once() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     run("m49-energy")
 }
 #[test]
