@@ -61,6 +61,49 @@ class CheckDispatchPgShardsTests(unittest.TestCase):
                 exact = prefix + "::".join(static_case[1:])
                 self.assertEqual(check(count, units_separate=True, exact_test=exact), f"1/{count}")
 
+    def support_closure_fixture(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        owner = root / "monk_save_postgres_tests.rs"
+        owner.write_text(
+            '#[path = "primary.rs"]\n#[cfg(oteryn_pg_shard_primary)]\nmod primary;\n'
+            '#[path = "always.rs"]\nmod always;\n'
+        )
+        (root / "primary.rs").write_text("fn exercise() { first::run(); }\n")
+        (root / "always.rs").write_text("use super::{imported as alias};\n")
+        support_dir = root / "support"
+        (support_dir / "first").mkdir(parents=True)
+        (support_dir / "first" / "child.rs").write_text("fn nested() { second::run(); }\n")
+        kept = tuple(support_dir / f"{name}.rs" for name in ("first", "imported", "second"))
+        extra = support_dir / "unused.rs"
+        for path in (*kept, extra):
+            path.write_text("")
+        full = (*kept, extra)
+        return full, kept, checker.primary_support_closure(owner, full)
+
+    def test_units_shard_accepts_exact_support_closure(self):
+        full, kept, closure = self.support_closure_fixture()
+        self.assertEqual(closure, kept)
+        checker.verify_support_mounts(1, kept, full, closure)
+
+    def test_family_shard_rejects_incomplete_full_support(self):
+        full, kept, closure = self.support_closure_fixture()
+        for shard, expected in ((2, closure), (1, None)):
+            with self.subTest(shard=shard, separate=expected is not None):
+                with self.assertRaisesRegex(ValueError, f"support mounts changed for shard {shard}"):
+                    checker.verify_support_mounts(shard, kept, full, expected)
+
+    def test_units_shard_rejects_missing_referenced_support(self):
+        full, kept, closure = self.support_closure_fixture()
+        with self.assertRaisesRegex(ValueError, r"missing=\['second'\]"):
+            checker.verify_support_mounts(1, kept[:-1], full, closure)
+
+    def test_units_shard_rejects_extra_unreferenced_support(self):
+        full, _, closure = self.support_closure_fixture()
+        with self.assertRaisesRegex(ValueError, r"extra=\['unused'\]"):
+            checker.verify_support_mounts(1, full, full, closure)
+
     def test_legacy_layouts_keep_partition_checks_without_budget(self):
         mounted = DISPATCH / "src/gameplay_transport/postgres_tests/boss_activity.rs"
         original_stat = Path.stat
