@@ -97,14 +97,40 @@ def test_store_off(page, account_a, origin, work):
         response = page.request.get(target, max_redirects=0)
         assert response.status in (403, 404, 410, 503)
 
-    # Wallet is enabled for the rename fixture. Check the public shop and the
-    # direct checkout entrances as the signed-in Coin holder.
-    for path in ("/en/shop", "/en/shop/coins", "/en/panel/payments/coin-checkout"):
-        response = page.goto(path)
-        assert response and response.status in (200, 403, 404, 410, 503)
-        expect(page.locator('main form[method="post"], main a[href*="checkout"], main a[href*="/shop/coins"]')).to_have_count(0)
-    for path in ("/en/shop", "/en/shop/coins", "/api/v1/native-account/coin-purchases"):
+    # Follow the same Shop link the signed-in Coin holder sees.
+    preview_path = "/static/thais/shop-en.html"
+    shop = page.locator("header a.om-shop")
+    expect(shop).to_have_attribute("href", preview_path)
+    with page.expect_response(origin + preview_path) as landing:
+        shop.click()
+    assert landing.value.status == 200
+    preview = page.locator("main")
+    expect(preview.get_by_role("heading", name="Oteryn Shop", exact=True)).to_be_visible()
+    expect(preview.get_by_role("status")).to_have_text(
+        "The shop is currently closed. Purchases and coin top-ups are temporarily unavailable."
+    )
+    expect(preview.locator('form, button, a:not([href="/en/login"]):not([href="/en/help"])')).to_have_count(0)
+
+    checkout = page.goto("/en/panel/payments/coin-checkout")
+    assert checkout and checkout.status == 503
+    expect(page.locator('main form[method="post"], main a[href*="checkout"], main a[href*="/shop/coins"]')).to_have_count(0)
+    for path in ("/en/shop", "/en/shop/coins"):
+        assert page.request.get(path, max_redirects=0).status == 404
         assert page.request.post(path, max_redirects=0).status in (403, 404, 405, 410, 503)
+
+    order = page.request.post(
+        "/api/v1/native-account/coin-purchases/orders",
+        data={
+            "version": 1,
+            "request_id": "019a0000-0000-7000-8000-0000000c1301",
+            "package_id": "019a0000-0000-7000-8000-0000000c1302",
+            "quote_id": "019a0000-0000-7000-8000-0000000c1303",
+            "character_id": None,
+        },
+        max_redirects=0,
+    )
+    assert order.status == 503
+    assert order.body() == b""
 
     # The public Shop can still be a static preview. Qualify the actual Store
     # purchase flag using the harness's purpose-specific mTLS identity.
@@ -168,6 +194,18 @@ def submit_service(page, form, services_url):
     expect(page.get_by_role("heading", name="Request recorded")).to_be_visible()
 
 
+def confirm_current_password(page, password):
+    page.goto("/en/account/sudo")
+    sudo_url = page.url
+    sudo = page.locator('main form[method="post"]').filter(has=page.locator('input[name="current_password"]'))
+    sudo.locator('[name="current_password"]').fill(password)
+    with page.expect_response(lambda reply: reply.url == sudo_url and reply.request.method == "POST") as result:
+        sudo.locator('button[type="submit"]').click()
+    assert result.value.status == 302
+    assert result.value.headers["location"] == "/en/account/security"
+    expect(page).to_have_url(re.compile(r"/en/password/change$"))
+
+
 def test_character_services_rename_delete_restore(page, account_a, work):
     original = (work / "character-name").read_text().strip()
     renamed = "Qualification Renamed"
@@ -178,11 +216,7 @@ def test_character_services_rename_delete_restore(page, account_a, work):
     owner = account_a["accountId"]
 
     sign_in(page, account_a["email"], account_a["password"])
-    page.goto("/en/account/sudo")
-    sudo = page.locator('main form[action="/en/account/sudo"]')
-    sudo.locator('[name="current_password"]').fill(account_a["password"])
-    sudo.locator('button[type="submit"]').click()
-    expect(page).not_to_have_url(re.compile(r"/en/account/sudo$"))
+    confirm_current_password(page, account_a["password"])
 
     roster = page.locator('main[data-account-overview] section[aria-labelledby="characters"]')
     old_name = roster.get_by_role("heading", name=original, exact=True)
