@@ -104,10 +104,14 @@ async fn deletion_status_cases(database: &Database) -> TestResult {
         .bind(now)
         .execute(&pool)
         .await?;
+    // The next service decision rejects a projection revision ahead of its clock.
+    // Drive both clocks from the fixture so committed revisions stay readable.
     sqlx::raw_sql(
         "GRANT SELECT ON deletion_test_clock TO oteryn_game_runtime;
         CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS bigint LANGUAGE sql STABLE
-        SET search_path=pg_catalog,public AS 'SELECT value FROM deletion_test_clock';",
+        SET search_path=pg_catalog,public AS 'SELECT value FROM deletion_test_clock';
+        CREATE OR REPLACE FUNCTION game_character_service_projection_now() RETURNS bigint LANGUAGE sql VOLATILE
+        SET search_path=pg_catalog,public AS 'SELECT public.game_character_service_now()';",
     )
     .execute(&pool)
     .await?;
@@ -155,6 +159,7 @@ async fn deletion_status_cases(database: &Database) -> TestResult {
             let raw = CharacterCommandIntentV2::from_fields(fields)
                 .and_then(|intent| intent.encode())
                 .map_err(|error| format!("{error:?}"))?;
+            root.await_ready().await?;
             let result = root
                 .decide_character_service(
                     authority,
@@ -166,7 +171,7 @@ async fn deletion_status_cases(database: &Database) -> TestResult {
                 .await;
             assert!(
                 matches!(&result, Decision::Publish { result_code, .. } if result_code == "CHAR_CMD_OK"),
-                "{result:?}"
+                "{command} ({operation}): {result:?}"
             );
             Ok::<_, Box<dyn std::error::Error>>(())
         }
