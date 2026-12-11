@@ -9,6 +9,9 @@ use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 
 #[test]
 fn house_collision_wait_leaves_unrelated_channel_step_live() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     scenario(Case::Step)
 }
 
@@ -111,6 +114,12 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let current = FreshAdmissionStore::from_root(h.root.clone())
         .current_session(session)
         .await?;
+    super::full_world_support::publish_pvp_field_policy(h, current.current_runtime_scope()).await?;
+    let channel_origin = MovementLocalPosition {
+        x: 32304,
+        y: 32804,
+        floor: 7,
+    };
     let other_actor = {
         let mut runtime = owner.runtime.lock().await;
         let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
@@ -120,9 +129,8 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             .initialize_pinned_test_position(
                 actor,
                 MovementLocalPosition {
-                    x: 32304,
-                    y: 32804,
-                    floor: 7,
+                    x: channel_origin.x + 1,
+                    ..channel_origin
                 },
             )
             .map_err(debug)?;
@@ -132,6 +140,16 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         actor
     };
     deps.initialize_player(&owner, other_actor, session).await;
+
+    // Finish the Channel's first movement and its publications before timing
+    // the contention probe. The measured East step starts on the same grass tile.
+    let (warmup, _) = owner.paced_step(other_actor, session, StepDirection::West).await;
+    assert_eq!(warmup.disposition, StepDisposition::Moved);
+    assert!(owner.settle_step_publications(other_actor, session).await);
+    assert_eq!(
+        super::full_world_support::position(&owner, other_actor).await?,
+        channel_origin,
+    );
 
     let mut blocker = h.pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:house-items:'||encode($1,'hex')::uuid::text||':'||$2,0))")
