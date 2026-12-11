@@ -72,14 +72,18 @@ fn not_possible() -> UseOutcome {
 }
 
 fn exchange_refusal(failure: CoinExchangeFailure) -> Option<UseOutcome> {
-    if !failure.issued {
-        super::command_write::record_prewrite_read_error(&failure.error);
-    } else if !matches!(
-        failure.error,
-        DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout
-    ) {
+    if failure.retained_item_use
+        || (failure.issued
+            && !matches!(
+                failure.error,
+                DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout
+            ))
+    {
         super::command_write::record_unresolved();
         return None;
+    }
+    if !failure.issued {
+        super::command_write::record_prewrite_read_error(&failure.error);
     }
     Some(UseOutcome::rejected())
 }
@@ -654,7 +658,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Ok(None) => {}
             Err(error) => {
-                if !error.issued {
+                if !error.issued && !error.retained_item_use {
                     self.states.command_ingress.set_use_receipt(reference, None);
                 }
                 return Some(exchange_refusal(error));
@@ -775,6 +779,30 @@ mod tests {
 
     fn charges(semantics: &serde_json::Value) -> Option<u64> {
         semantics["charges"]["value"]["count"]["value"].as_u64()
+    }
+
+    #[test]
+    fn definitive_rollback_keeps_a_retained_coin_use_recoverable() {
+        for (issued, retained_item_use, expected) in [
+            (true, false, Some(UseDisposition::Rejected)),
+            (true, true, None),
+            (false, true, None),
+        ] {
+            for error in [
+                DurabilityError::CommitRejected,
+                DurabilityError::CommitTransactionTimeout,
+            ] {
+                assert_eq!(
+                    exchange_refusal(CoinExchangeFailure {
+                        error,
+                        issued,
+                        retained_item_use,
+                    })
+                    .map(|outcome| outcome.disposition),
+                    expected,
+                );
+            }
+        }
     }
 
     #[test]

@@ -1,4 +1,5 @@
 use super::super::{TestResult, client_e2e_runtime as support};
+use crate::durability::DurabilityRoot;
 use crate::foundation::ExactActorRef;
 use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
 use oteryn_client_runtime::spell::{SpellFeedback, cast_selected};
@@ -72,9 +73,14 @@ pub(super) async fn exercise(
             client.actor_vitals().ok_or("refused Challenge")?.mana,
             mana - 40
         );
-        super::super::srx3_native_source_cast_fixtures::settle_monster_melee_at(
-            owner,
-            owner.owner_now().get() + 2_000_000,
+        // The wire server and driver share a task. Give this independent AI turn
+        // its own holder identity so the server's spell-lane permit cannot forbid
+        // the fixture's readiness wait.
+        DurabilityRoot::with_holder_owner(
+            super::super::srx3_native_source_cast_fixtures::settle_monster_melee_at(
+                owner,
+                owner.owner_now().get() + 2_000_000,
+            ),
         )
         .await?;
         let states = owner.states.spell_states.lock().await;
