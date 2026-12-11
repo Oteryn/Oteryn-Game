@@ -57,6 +57,40 @@ fn dropped_raw_checkout_replenishes_the_single_holder() -> TestResult {
 }
 
 #[test]
+fn idle_predecessor_does_not_delay_holder_replacement() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run_postgres_test(async {
+                let (database, url) = migrated_database("idle_previous_holder").await?;
+                let root = super::DurabilityRoot::connect_test_runtime(&url)?;
+                let mut predecessor = PgConnection::connect(&url).await?;
+                let backend = super::holder_backend(&mut predecessor)
+                    .await?
+                    .ok_or("missing idle predecessor identity")?;
+                *root.maintenance.lock().await = Some(backend);
+
+                let recovered = root.maintain_ready_once().await;
+                let published = root.is_ready();
+                let still_connected = super::holder_backend(&mut predecessor).await;
+                drop(predecessor);
+                database.cleanup(&root.pool).await?;
+
+                assert!(
+                    matches!(recovered, Ok(true)) && published,
+                    "idle predecessor prevented publication: {recovered:?}"
+                );
+                assert_eq!(still_connected?, Some(backend));
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "idle predecessor test thread panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
 fn retired_raw_checkout_does_not_expose_its_locks_to_the_next_pass() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -105,6 +139,8 @@ async fn retired_raw_checkout_lock_case() -> TestResult {
     }
     drop(blocked);
     drop(tx);
+    // Let local retirement finish before maintenance can terminate the backend.
+    let maintenance = root.maintenance.lock().await;
     let retired = root.holder_return_notification();
     drop(holder);
     // The raw drop first lets SQLx try its ping, which queues behind the blocked statement.
@@ -120,8 +156,9 @@ async fn retired_raw_checkout_lock_case() -> TestResult {
             .await?,
         "the predecessor must still be blocked after local pool retirement"
     );
+    drop(maintenance);
 
-    let wait_ready = || async {
+    let recovered = tokio::time::timeout(super::ROOT_RECOVERY_WINDOW, async {
         loop {
             let returned = root.holder_return_notification();
             if root.is_ready() {
@@ -129,40 +166,28 @@ async fn retired_raw_checkout_lock_case() -> TestResult {
             }
             returned.await;
         }
-    };
-    let run_pass = || async {
-        root.try_issue_semantic_pass()?
-            .run(|holder, _| {
-                Box::pin(async move {
-                    sqlx::query("SELECT pg_advisory_xact_lock(1)")
-                        .execute(&mut **holder)
-                        .await?;
-                    Ok(())
-                })
-            })
-            .await
-    };
-    let premature_pass = if tokio::time::timeout(super::DB_PASS_DEADLINE, wait_ready())
-        .await
-        .is_ok()
-    {
-        Some(run_pass().await)
-    } else {
-        None
-    };
-
-    blocker.close().await?;
-    let recovered = tokio::time::timeout(super::ROOT_RECOVERY_WINDOW, wait_ready()).await;
+    })
+    .await;
+    // Keep the blocker connected so recovery has to clear the retired holder's
+    // transaction before the next pass can take its lock.
     let next_pass = if recovered.is_ok() {
-        Some(run_pass().await)
+        Some(
+            root.try_issue_semantic_pass()?
+                .run(|holder, _| {
+                    Box::pin(async move {
+                        sqlx::query("SELECT pg_advisory_xact_lock(1)")
+                            .execute(&mut **holder)
+                            .await?;
+                        Ok(())
+                    })
+                })
+                .await,
+        )
     } else {
         None
     };
+    blocker.close().await?;
     database.cleanup(&root.pool).await?;
-    assert!(
-        premature_pass.is_none(),
-        "recovery issued a pass while the predecessor still held its lock: {premature_pass:?}"
-    );
     assert!(
         matches!(next_pass, Some(Ok(()))),
         "the next pass must succeed after recovery: {next_pass:?}"

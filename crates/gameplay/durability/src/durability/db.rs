@@ -1464,16 +1464,35 @@ type HolderBackend = (i32, i64);
 
 async fn holder_backend(
     connection: &mut PgConnection,
-    pid: Option<i32>,
 ) -> Result<Option<HolderBackend>, DurabilityError> {
     Ok(sqlx::query_as(
         "SELECT pid, (EXTRACT(EPOCH FROM backend_start) * 1000000)::bigint \
          FROM pg_catalog.pg_stat_activity \
-         WHERE pid = COALESCE($1, pg_catalog.pg_backend_pid()) AND backend_start IS NOT NULL",
+         WHERE pid = pg_catalog.pg_backend_pid() AND backend_start IS NOT NULL",
     )
-    .bind(pid)
     .fetch_optional(connection)
     .await?)
+}
+
+async fn retired_holder_is_busy(
+    connection: &mut PgConnection,
+    (pid, backend_start): HolderBackend,
+    terminate: bool,
+) -> Result<bool, DurabilityError> {
+    // Match the backend identity and activity in the statement that sends the
+    // signal. A returned row means cleanup still needs to be observed.
+    Ok(sqlx::query(
+        "SELECT CASE WHEN $3 THEN pg_catalog.pg_terminate_backend(pid) END \
+         FROM pg_catalog.pg_stat_activity \
+         WHERE pid = $1 AND (EXTRACT(EPOCH FROM backend_start) * 1000000)::bigint = $2 \
+         AND (xact_start IS NOT NULL OR state IS DISTINCT FROM 'idle')",
+    )
+    .bind(pid)
+    .bind(backend_start)
+    .bind(terminate)
+    .fetch_optional(connection)
+    .await?
+    .is_some())
 }
 
 impl RootRuntime {
@@ -2247,11 +2266,12 @@ impl DurabilityRoot {
 
         let remaining = deadline.saturating_duration_since(Instant::now());
         let prepared = tokio::time::timeout(remaining, async {
-            // A disconnected backend can still be running SQL and holding
-            // transaction locks. Keep its replacement out of the idle pool
-            // until PostgreSQL has finished cleaning up the old session.
-            if let Some(previous @ (pid, _)) = *previous_backend {
-                while holder_backend(&mut holder, Some(pid)).await? == Some(previous) {
+            // A retired backend can still run SQL or hold transaction locks.
+            // Signal it once, then wait for that work to clear before publishing.
+            if let Some(previous) = *previous_backend {
+                let mut terminate = true;
+                while retired_holder_is_busy(&mut holder, previous, terminate).await? {
+                    terminate = false;
                     tokio::time::sleep(HOLDER_RETURN_POLL).await;
                 }
             }
@@ -2259,7 +2279,9 @@ impl DurabilityRoot {
             if compatibility != SchemaCompatibility::Compatible {
                 return Err(DurabilityError::SchemaIncompatible(compatibility));
             }
-            holder_backend(&mut holder, None).await?.ok_or(DurabilityError::RootNotReady)
+            holder_backend(&mut holder)
+                .await?
+                .ok_or(DurabilityError::RootNotReady)
         })
         .await
         .unwrap_or(Err(DurabilityError::RootNotReady));
