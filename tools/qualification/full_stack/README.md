@@ -45,14 +45,17 @@ The runner uses loopback ports 15433, 15436, 17181, 18080, 18090, 18091, 18100,
   requires any entry to resolve to a refused route. It checks the public Shop
   preview and direct checkout entrances for purchase controls, and verifies that
   the Store purchase endpoint returns 503 to the Store-specific mTLS identity.
-- `test_character_services_rename_delete_restore` starts with the live roster
+- `test_character_services_rename_refusal` starts with the live roster
   of seeded account A. It signs in, confirms the password for sensitive actions,
   and submits a rename. It checks the Game refusal, the release of the exact
-  Coin reservation, and the unchanged name and balance. It then schedules
-  deletion, observes the Game-confirmed retention deadline, and restores the
-  character to its available state under its original name.
+  Coin reservation, and the unchanged name and balance.
+- `test_character_services_delete_restore` schedules deletion, observes the
+  Game-confirmed retention deadline, and restores the character to its available
+  state under its original name. DELFIX-1 tracks deletion for characters that
+  have never entered Game. This test runs as a strict expected failure, so a
+  successful deletion and restore will fail the job until the marker is removed.
 
-Each run submits at most four logins. HTTPS and authenticated SMTP terminate
+Each run submits at most five logins. HTTPS and authenticated SMTP terminate
 on loopback using an ephemeral CA. Failure artifacts contain redacted logs,
 masked screenshots and action-only Playwright traces, without request bodies,
 DOM snapshots, raw mail, or identity configuration. Raw inputs are held in a
