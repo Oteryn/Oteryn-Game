@@ -29,6 +29,9 @@ fn corpse_decay_revalidates_a_postponed_deadline() -> TestResult {
 
 #[test]
 fn corpse_expiry_removes_open_container_and_map_item_from_connected_client() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     scenario(
         "corpse_expiry_removes_open_container_and_map_item_from_connected_client",
         async |h, owner, admitted| connected_client(h, owner, admitted).await,
@@ -265,10 +268,21 @@ async fn connected_client(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: AdmittedSession,
 ) -> TestResult {
-    use crate::gameplay_transport::capabilities::SelectedCapabilities;
+    use crate::gameplay_transport::{AdmissionRetryBudget, capabilities::SelectedCapabilities};
     use oteryn_protocol_oteryn::item_view::{
         ItemMoveDestination, ItemMoveOutcome, WorldTilePosition,
     };
+
+    // This direct peer has no Channel maintenance loop. The first ground move
+    // would scan the whole pinned map for Cake terrain before returning a result.
+    // Populate the source cache before starting the bounded holder retry.
+    assert!(
+        owner.refresh_cake_world_map().await
+            || AdmissionRetryBudget::for_root(&admitted.game_session_id, owner.root)
+                .retry_until(async || owner.refresh_cake_world_map().await)
+                .await,
+        "Cake terrain is ready before serving the ground move"
+    );
 
     kill(owner, &admitted, "minotaur_cult_zealot", 60_000).await?;
     let corpse = owner
