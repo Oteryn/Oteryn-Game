@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# Sourced only by node_boot's fixed-path lifecycle hook. No Platform boot copy.
+# Shared by node boot and the full-stack qualification runner.
 set +x
 readonly GAME_PLATFORM_SHA=90681496a9bfcb11bb735a629a16267b20abc528
 GP_HARNESS_PID=''
 GP_PG_CONTAINER=''
+game_platform_ref() {
+  printf '%s\n' "${GAME_PLATFORM_REF:-$GAME_PLATFORM_SHA}"
+}
 game_platform_retain_test_logs() {
   [[ -n "${NODE_BOOT_FAILURE_LOG_DIR:-}" && -n "${WORK:-}" ]] || return 0
   local log value
   local -a evidence_args=()
-  for value in "$GAME_PLATFORM_SHA" "$(git -C "$GAME_SOURCE" rev-parse HEAD)" "${WORLD_DIGEST:-}"; do
+  for value in "$(game_platform_ref)" "$(git -C "$GAME_SOURCE" rev-parse HEAD)" "${WORLD_DIGEST:-}"; do
     [[ -z "$value" ]] || evidence_args+=(--evidence "$value")
   done
   if [[ -n "${NODE_BOOT_SPELL_MANIFEST:-}" && -f "$NODE_BOOT_SPELL_MANIFEST" ]]; then
@@ -44,7 +47,7 @@ game_platform_fail() {
   exit 1
 }
 game_platform_validate() {
-  [[ "$(git -C "${PLATFORM_SOURCE:-}" rev-parse HEAD 2>/dev/null)" == "$GAME_PLATFORM_SHA" ]] \
+  [[ "$(git -C "${PLATFORM_SOURCE:-}" rev-parse HEAD 2>/dev/null)" == "$(game_platform_ref)" ]] \
     || game_platform_fail preflight wrong_platform_sha
   [[ -n "${GAME_PLATFORM_RESULT_FILE:-}" && "${NODE_BOOT_WORLD:-1}" == 1 \
     && "${NODE_BOOT_SPELLS:-0}" == 0 && "${NODE_BOOT_KEEP_STACK:-0}" == 0 \
@@ -67,19 +70,26 @@ game_platform_cleanup() {
   [[ -z "$GP_PG_CONTAINER" ]] || docker rm --force --volumes "$GP_PG_CONTAINER" >/dev/null 2>&1 || true
 }
 game_platform_binary() {
-  if [[ -n "${GAME_PLATFORM_PREBUILT_DIR:-}" ]]; then
+  local binary
+  if [[ -n "${GAME_PLATFORM_BINARY_OVERRIDE:-}" ]]; then
+    binary="$GAME_PLATFORM_BINARY_OVERRIDE"
+    [[ -n "${GAME_PLATFORM_REF:-}" && -f "$binary" && -x "$binary" ]] \
+      || game_platform_fail preflight invalid_prebuilt_platform
+  elif [[ -n "${GAME_PLATFORM_PREBUILT_DIR:-}" ]]; then
     python3 "$GAME_SOURCE/tools/qualification/node_boot/prebuilt.py" verify platform \
       "$GAME_PLATFORM_PREBUILT_DIR" --platform-source "$PLATFORM_SOURCE" \
       || game_platform_fail preflight invalid_prebuilt_platform
-    python3 - "$GAME_PLATFORM_PREBUILT_DIR/platform/oteryn-portal" > "$WORK/portal-meta.json" <<'PY'
-import json, pathlib, sys
-print(json.dumps({"executable": str(pathlib.Path(sys.argv[1]).resolve(strict=True))}))
-PY
+    binary="$GAME_PLATFORM_PREBUILT_DIR/platform/oteryn-portal"
   else
     cargo +1.100.1 build --locked --manifest-path "$PLATFORM_SOURCE/portal-rs/Cargo.toml" -p oteryn-portal > "$WORK/portal-build.log" 2>&1 \
       || game_platform_fail platform binary_build_failed
     cargo +1.100.1 metadata --manifest-path "$PLATFORM_SOURCE/portal-rs/Cargo.toml" --no-deps --format-version 1 > "$WORK/portal-meta.json"
+    return
   fi
+  python3 - "$binary" > "$WORK/portal-meta.json" <<'PY'
+import json, pathlib, sys
+print(json.dumps({"executable": str(pathlib.Path(sys.argv[1]).resolve(strict=True))}))
+PY
 }
 game_platform_start() {
   local password port deadline ready=0
@@ -156,7 +166,10 @@ game_platform_config() {
   local -a mode=()
   [[ "${NODE_BOOT_UNPRIVILEGED:-0}" != 1 ]] || mode=(--unprivileged)
   python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" configure \
-    "$WORK" "$1" "$BASE" "$SERVICE_UID" "${mode[@]}"
+    "$WORK" "$1" "$BASE" "$SERVICE_UID" "${mode[@]}" || return
+  if [[ "${FULL_STACK_STORE:-1}" == 0 ]]; then
+    python3 "$GAME_SOURCE/tools/qualification/game_platform/prepare.py" --strip-store "$1"
+  fi
 }
 game_platform_wait_for_login_window() {
   local database

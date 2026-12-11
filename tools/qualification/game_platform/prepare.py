@@ -2,6 +2,7 @@
 """Private per-run input for the upstream harness, never an identity SQL writer."""
 import json
 import os
+import re
 import secrets
 import shlex
 import sys
@@ -17,10 +18,36 @@ def portal_binary(work):
     return binary
 
 
+def launcher_exports(path):
+    if not path:
+        return ""
+    settings = json.loads(Path(path).read_text())
+    if not isinstance(settings, dict):
+        raise ValueError("invalid_portal_environment")
+    for name, value in settings.items():
+        if not re.fullmatch(r"(?:OTERYN|PORTAL|PRODUCTS|GAME_AUTH)_[A-Z0-9_]+|SSL_CERT_FILE", name) or not isinstance(value, str) or "\0" in value:
+            raise ValueError("invalid_portal_environment")
+    return "".join(f"export {name}={shlex.quote(value)}\n" for name, value in settings.items())
+
+
+def strip_store(path):
+    # composition.py emits a regular TOML table. Keep the surrounding tables
+    # and existing file permissions when Store is omitted.
+    node = Path(path)
+    text = node.read_text()
+    node.write_text(re.sub(r"(?ms)^\[platform\.store\][ \t]*\n.*?(?=^\[|\Z)", "", text))
+
+
 def main():
+    if sys.argv[1] == "--strip-store":
+        strip_store(sys.argv[2])
+        return
     work = Path(sys.argv[1])
     account_a, account_b, world, channel, fresh, recovery, fresh_id, recovery_id = sys.argv[2:10]
     binary = portal_binary(work)
+    store = os.environ.get("FULL_STACK_STORE", "1")
+    if store not in ("0", "1"):
+        raise ValueError("invalid_store_mode")
     callback_port = int(os.environ.get("GAME_PLATFORM_CALLBACK_PORT", "18099"))
     if not 1024 <= callback_port <= 65535:
         raise ValueError("invalid_callback_port")
@@ -50,13 +77,14 @@ def main():
     ]
     steps.append({"name": "routeReplay", "entity": "route", "args": steps[-1]["args"].copy()})
     (work / "route-input.json").write_text(json.dumps(steps[-1]["args"]))
-    catalogue = Path(__file__).resolve().parents[3] / "rulesets/economy/store/platform-catalogue.json"
-    steps.append({"name": "storeCatalog", "entity": "store-catalog", "args": {"file": str(catalogue)}})
-    for index, account in enumerate(accounts, 1):
-        steps.append({"name": f"storeCredit{index}", "entity": "coin-credit", "args": {
-            "accountId": account["accountId"],
-            "operationId": f"019a0000-0000-7000-8000-000000c01{index:03x}", "amount": 1000,
-        }})
+    if store == "1":
+        catalogue = Path(__file__).resolve().parents[3] / "rulesets/economy/store/platform-catalogue.json"
+        steps.append({"name": "storeCatalog", "entity": "store-catalog", "args": {"file": str(catalogue)}})
+        for index, account in enumerate(accounts, 1):
+            steps.append({"name": f"storeCredit{index}", "entity": "coin-credit", "args": {
+                "accountId": account["accountId"],
+                "operationId": f"019a0000-0000-7000-8000-000000c01{index:03x}", "amount": 1000,
+            }})
     (work / "seed-plan.json").write_text(json.dumps({"steps": steps}))
     (work / "identity.json").write_text(json.dumps({"accounts": accounts, "callback": callback, "client": client,
         "native_origin": f"https://127.0.0.1:{native_port}", "portal_binary": str(binary)}))
@@ -73,9 +101,10 @@ def main():
                         'export OTERYN_NATIVE_TLS_CERT_FILE="$OTERYN_INTERNAL_TLS_CERT_FILE"\n'
                         'export OTERYN_NATIVE_TLS_KEY_FILE="$OTERYN_INTERNAL_TLS_KEY_FILE"\n'
                         f"export PORTAL_OAUTH_CONFIG=\"$(cat {shlex.quote(str(work / 'oauth.json'))})\"\n"
+                        f"{launcher_exports(os.environ.get('GAME_PLATFORM_PORTAL_ENV_FILE'))}"
                         'if [[ "${1:-}" == serve ]]; then\n'
                         '  export OTERYN_ACCOUNT_LOGIN=true\n'
-                        '  export PRODUCTS_ENTITLEMENTS_STORE_PURCHASE_ENABLED=true\n'
+                        f'  export PRODUCTS_ENTITLEMENTS_STORE_PURCHASE_ENABLED={"true" if store == "1" else "false"}\n'
                         '  export PRODUCTS_ENTITLEMENTS_STORE_ENABLED_UNIT_KINDS=\'["ITEM","COSMETIC"]\'\n'
                         f"  {shlex.quote(str(binary))} seed signing-custody {custody_args} > {shlex.quote(str(work / 'custody-result.json'))}\n"
                         f"  export PORTAL_NATIVE_ADMISSION_KEY_CUSTODY_FILE={shlex.quote(str(custody / 'admission-custody.bin'))}\n"
