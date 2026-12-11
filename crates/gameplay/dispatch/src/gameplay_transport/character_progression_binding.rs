@@ -288,7 +288,7 @@ async fn bind_round<const N: usize>(
     }
     let row = match durable
         .root
-        .read_character_progression(durable.character, fence.character_id)
+        .read_character_progression_for_binding(durable.character, fence)
         .await
     {
         Ok(row) => row,
@@ -331,7 +331,8 @@ fn decide_error<const N: usize>(error: &CharacterProgressionError) -> Round<N> {
         CharacterProgressionError::ProgressionContextMismatch => {
             Round::Decided(ProgressionBinding::Unbound(ContextMismatch))
         }
-        CharacterProgressionError::Unavailable(DurabilityError::InvalidStoredState) => {
+        CharacterProgressionError::MissingProgressionState
+        | CharacterProgressionError::Unavailable(DurabilityError::InvalidStoredState) => {
             Round::Decided(ProgressionBinding::Unbound(Uninitialized))
         }
         CharacterProgressionError::Unavailable(_)

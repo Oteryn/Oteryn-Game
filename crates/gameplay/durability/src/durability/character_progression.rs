@@ -402,6 +402,31 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
     ) -> Result<Option<CharacterProgressionState>> {
+        self.read_progression_state(authority, character_id, None)
+            .await
+    }
+
+    /// A missing row returns Ok(None) only when admission may attempt initialization.
+    /// The writer rechecks eligibility under the fenced root lock.
+    pub async fn read_character_progression_for_binding(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterGameplayFence,
+    ) -> Result<Option<CharacterProgressionState>> {
+        self.read_progression_state(
+            authority,
+            fence.character_id,
+            Some(fence.expected_character_revision),
+        )
+        .await
+    }
+
+    async fn read_progression_state(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+        initialization_revision: Option<CharacterRevision>,
+    ) -> Result<Option<CharacterProgressionState>> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
@@ -425,8 +450,16 @@ impl DurabilityRoot {
                         .as_ref()
                         .map(|row| decode_state(row, character_id))
                         .transpose()?;
+                    let outcome = if state.is_none()
+                        && let Some(revision) = initialization_revision
+                        && !initialization::eligible(&mut tx, character_id, revision.get()).await?
+                    {
+                        Err(CharacterProgressionError::MissingProgressionState)
+                    } else {
+                        Ok(state)
+                    };
                     commit_semantic_read(tx, deadline).await?;
-                    Ok(Ok(state))
+                    Ok(outcome)
                 })
             })
             .await?

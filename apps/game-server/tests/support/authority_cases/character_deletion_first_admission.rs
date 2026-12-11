@@ -2,7 +2,6 @@ use super::*;
 use crate::bestiary_postgres_harness::{debug, runtime};
 use durability::admission_authority_guards::AdmissionGuardStore;
 use durability::character_authority::ReconciledCharacterAuthority;
-use durability::character_progression::ProgressionInitializationRequest;
 use durability::fresh_admission::FreshAdmissionStore;
 use foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1, AdmissionAuthorityPublicationV1,
@@ -10,6 +9,9 @@ use foundation::admission_authority_publication::{
 use foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1;
 use foundation::{AuthenticatedTransportRefV1, GameSessionId};
 use gameplay_transport::composed_test_owner::fresh_fixture::fresh::Source;
+use gameplay_transport::composed_test_owner::{
+    ProgressionBinding, ProgressionDurable, ProgressionRounds, bind_character_progression,
+};
 use native_admission_source::character_commands::{CREATE_COMMAND, Decision, Input};
 use oteryn_gameplay_content::content::character_progression_content::CharacterProgressionContent;
 use serde_json::Value;
@@ -229,19 +231,21 @@ async fn admit(
         .ok_or("missing gameplay fence")?;
     assert_eq!(fence.expected_character_revision.get(), revision);
     let content = CharacterProgressionContent::decode(PROGRESSION)?;
-    let policy = content.policy_for("profile-1", "ruleset-1", "content-1")?;
-    root.initialize_character_progression(
-        authority,
-        node,
-        fence,
-        ProgressionInitializationRequest {
-            context: policy.context.clone(),
-            policy_revision: policy.policy_revision.clone(),
-            reward_revision: policy.reward_revision.clone(),
-            policy,
+    let binding = bind_character_progression(
+        ProgressionDurable {
+            root,
+            character: authority,
+            holder: node,
+        },
+        |profile, ruleset, revision| content.policy_for(profile, ruleset, revision).ok(),
+        || async { Ok(Some(fence)) },
+        ProgressionRounds {
+            attempts: 1,
+            backoff: std::time::Duration::ZERO,
         },
     )
-    .await?;
+    .await;
+    assert!(matches!(binding, ProgressionBinding::Bound(_)));
     store
         .release_logout_session(session, &source.current.account_id, transport)
         .await?;

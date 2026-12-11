@@ -1,5 +1,25 @@
 //! The existing D88 initializer as a physical-transaction participant.
 use super::*;
+
+pub(super) async fn eligible(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character_id: CharacterId,
+    revision: u64,
+) -> std::result::Result<bool, DurabilityError> {
+    if revision == 1 {
+        return Ok(true);
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM game_character_unbound_deletion_changes
+                         WHERE character_id = encode($1,'hex')::uuid
+                           AND new_revision = $2::numeric)",
+    )
+    .bind(character_id.as_bytes().as_slice())
+    .bind(revision.to_string())
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 pub(crate) async fn initialize_in_transaction<const N: usize>(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     node: &NodeIncarnationProof,
@@ -42,17 +62,7 @@ pub(crate) async fn initialize_in_transaction<const N: usize>(
         )));
     }
     // Only a proven deletion-only prefix can precede the first progression binding.
-    if root.revision != 1
-        && !sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS (SELECT FROM game_character_unbound_deletion_changes
-                             WHERE character_id = encode($1,'hex')::uuid
-                               AND new_revision = $2::numeric)",
-        )
-        .bind(fence.character_id.as_bytes().as_slice())
-        .bind(root.revision.to_string())
-        .fetch_one(&mut **tx)
-        .await?
-    {
+    if !eligible(tx, fence.character_id, root.revision).await? {
         return Err(DurabilityError::InvalidStoredState);
     }
     if request.context.profile != root.profile_revision
