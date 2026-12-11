@@ -15,6 +15,28 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{Acquire, Postgres, Transaction};
 pub(in crate::durability) mod audit;
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static STALL_SALE_COMMIT_RESPONSE: std::cell::Cell<bool>;
+}
+
+/// Stall the standalone Sale writer's COMMIT response after PostgreSQL accepts it.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_house_sale_stalled_commit_response<F: std::future::Future>(
+    operation: F,
+) -> (F::Output, bool) {
+    STALL_SALE_COMMIT_RESPONSE
+        .scope(std::cell::Cell::new(false), async {
+            let result = operation.await;
+            (
+                result,
+                STALL_SALE_COMMIT_RESPONSE.with(std::cell::Cell::get),
+            )
+        })
+        .await
+}
+
 #[derive(Debug)]
 pub enum HouseSaleError {
     Rejected,
@@ -228,9 +250,23 @@ async fn run(
         .run(move |holder, deadline| {
             Box::pin(async move {
                 let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                #[cfg(any(test, feature = "test-support"))]
+                let sale_command = work.mode == "command";
                 let result = execute(&mut tx, &recovery, &node, work).await;
                 if result.is_ok() {
-                    commit_semantic_transaction(tx, deadline).await?;
+                    let commit = commit_semantic_transaction(tx, deadline);
+                    #[cfg(any(test, feature = "test-support"))]
+                    let commit = async {
+                        if sale_command && STALL_SALE_COMMIT_RESPONSE.try_with(|_| ()).is_ok() {
+                            let (result, stalled) =
+                                super::db::with_stalled_commit_response(commit).await;
+                            STALL_SALE_COMMIT_RESPONSE.with(|reached| reached.set(stalled));
+                            result
+                        } else {
+                            commit.await
+                        }
+                    };
+                    commit.await?;
                 }
                 Ok(result)
             })

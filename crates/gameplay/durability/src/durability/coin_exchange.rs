@@ -235,7 +235,11 @@ impl DurabilityRoot {
                     let commit = $transaction.commit(deadline);
                     #[cfg(any(test, feature = "test-support"))]
                     let commit = async {
-                        if STALL_COIN_COMMIT.try_with(|(phase, _)| *phase == $phase) == Ok(true) {
+                        if $phase == "acceptance" && *issued
+                            && let Ok(armed) = INTERRUPT_COIN_ACCEPTANCE.try_with(std::sync::Arc::clone)
+                        {
+                            super::db::with_commit_transport_loss(armed, commit).await
+                        } else if STALL_COIN_COMMIT.try_with(|(phase, _)| *phase == $phase) == Ok(true) {
                             let (result, reached) = super::db::with_stalled_commit_response(commit).await;
                             STALL_COIN_COMMIT.with(|(_, state)| state.set(reached));
                             result
@@ -353,6 +357,21 @@ fn receipt_line(exchange: CoinExchange, result: i16) -> Result<&'static str, Dur
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
     static STALL_COIN_COMMIT: (&'static str, std::cell::Cell<bool>);
+    static INTERRUPT_COIN_ACCEPTANCE: std::sync::Arc<std::sync::atomic::AtomicBool>;
+}
+
+/// Lose the transport at the acceptance COMMIT and roll back the staged request.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_interrupted_coin_acceptance<F: std::future::Future>(
+    operation: F,
+) -> (F::Output, bool) {
+    use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+
+    let armed = Arc::new(AtomicBool::new(true));
+    let result = INTERRUPT_COIN_ACCEPTANCE
+        .scope(Arc::clone(&armed), operation)
+        .await;
+    (result, !armed.load(Ordering::Acquire))
 }
 
 #[cfg(any(test, feature = "test-support"))]

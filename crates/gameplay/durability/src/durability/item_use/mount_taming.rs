@@ -6,6 +6,7 @@ use crate::content::native_gameplay::mount_taming::{PROVENANCE, rules};
 use crate::domain::appearance::{
     AccountUnlocks, AppearanceContent, EarnedCosmetic, EarnedCosmetics, UnlockFact,
 };
+use crate::durability::CheckoutOutcome;
 use crate::durability::account_achievement::{
     AchievementGrantRequest, FencedGrantingCharacter, record_achievement_grant,
 };
@@ -27,6 +28,19 @@ pub struct MountTamingRequest {
 #[derive(Debug, Clone, Copy)]
 pub struct MountTamingReceipt {
     pub outcome: u8,
+}
+
+/// Only a failed acknowledgement of a possible COMMIT requires receipt recovery.
+#[derive(Debug)]
+pub enum MountTamingWriteError {
+    Refused(ItemUseError),
+    Unresolved,
+}
+
+impl From<ItemUseError> for MountTamingWriteError {
+    fn from(error: ItemUseError) -> Self {
+        Self::Refused(error)
+    }
 }
 
 impl DurabilityRoot {
@@ -91,17 +105,25 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
         request: MountTamingRequest,
-    ) -> Result<Option<MountTamingReceipt>> {
+    ) -> std::result::Result<Option<MountTamingReceipt>, MountTamingWriteError> {
         request.item.validate()?;
         if request.item.kind != ItemUseKind::MountTaming || request.target_generation == 0 {
-            return Err(ItemUseError::InvalidInput);
+            return Err(ItemUseError::InvalidInput.into());
         }
         let recovery = authority
             .record_for(self)
             .map_err(|_| ItemUseError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
+        let pass = match self.checkout_semantic_pass().checkout_outcome() {
+            CheckoutOutcome::Acquired(pass) => pass,
+            CheckoutOutcome::Busy(busy) => {
+                return Err(ItemUseError::from(DurabilityError::HolderBusy(busy)).into());
+            }
+            CheckoutOutcome::Failed(error) => return Err(ItemUseError::from(error).into()),
+        };
+        let mut committing = false;
+        let result = pass
+            .run_with_context(&mut committing, move |holder, deadline, committing| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
@@ -109,6 +131,7 @@ impl DurabilityRoot {
                     let result = attempt(&mut tx, &node, &fence, &request).await;
                     match result {
                         Ok(value) => {
+                            *committing = true;
                             tx.commit(deadline).await?;
                             Ok(Ok(value))
                         }
@@ -117,7 +140,21 @@ impl DurabilityRoot {
                     }
                 })
             })
-            .await?
+            .await;
+        match result {
+            Ok(result) => result.map_err(MountTamingWriteError::Refused),
+            Err(error) => {
+                let rolled_back = matches!(
+                    error,
+                    DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout
+                );
+                if committing && !rolled_back {
+                    Err(MountTamingWriteError::Unresolved)
+                } else {
+                    Err(ItemUseError::from(error).into())
+                }
+            }
+        }
     }
 }
 

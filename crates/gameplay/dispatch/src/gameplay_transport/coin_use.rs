@@ -534,6 +534,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let changed = match receipt {
             None => return Some(UseDisposition::Rejected),
             Some(CoinUseReceipt::Finalized(changed)) => changed,
+            // Acceptance commits before conversion for plain coin USE as well.
             Some(CoinUseReceipt::Pending { source, converter }) => {
                 let native = self.active_generation?.native_gameplay()?;
                 let converter = match converter {

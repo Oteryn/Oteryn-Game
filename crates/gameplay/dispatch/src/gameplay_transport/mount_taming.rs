@@ -12,7 +12,7 @@ use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::mount_taming::{PROVENANCE, TamingRule, rules};
 use crate::domain::appearance::{AppearanceContent, EarnedCosmetic, UnlockFact};
 use crate::durability::account_achievement::{AchievementGrantRequest, AchievementSourceEvent};
-use crate::durability::item_use::mount_taming::MountTamingRequest;
+use crate::durability::item_use::mount_taming::{MountTamingRequest, MountTamingWriteError};
 use crate::durability::item_use::{ItemUseError, ItemUseFlaskPlan, ItemUseKind, ItemUseRequest};
 use crate::foundation::{
     ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, RuntimeScopeRefV1,
@@ -901,18 +901,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let _ = STALL_MOUNT_TAMING_COMMIT.try_with(|withheld| withheld.set(reached));
             result
         };
-        let result = write.await;
-        if matches!(&result, Err(ItemUseError::Unavailable(error))
-            if !matches!(error, crate::durability::DurabilityError::CommitRejected | crate::durability::DurabilityError::CommitTransactionTimeout | crate::durability::DurabilityError::HolderBusy(_)))
-        {
-            return Err(None);
-        }
+        let result = match write.await {
+            Ok(receipt) => Ok(receipt),
+            Err(MountTamingWriteError::Refused(error)) => Err(error),
+            Err(MountTamingWriteError::Unresolved) => {
+                // Keep the binding and reservation for a possible COMMIT.
+                super::command_write::record_unresolved();
+                return Err(None);
+            }
+        };
         let attempted = result.as_ref().ok().and_then(|receipt| receipt.as_ref());
         if let Some(subject) = &retained.subject {
             let mut runtime = self.runtime.lock().await;
-            subject
+            if subject
                 .settle(&mut runtime, attempted.map(|receipt| receipt.outcome))
-                .ok_or(None)?;
+                .is_none()
+            {
+                if attempted.is_some() {
+                    super::command_write::record_unresolved();
+                    return Err(None);
+                }
+                return Err(reject);
+            }
         }
         match result {
             Ok(Some(receipt)) => {
@@ -923,13 +933,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(Some(UseDisposition::Committed))
             }
             Ok(None) => Err(Some(UseDisposition::RequirementNotMet)),
-            Err(ItemUseError::Unavailable(crate::durability::DurabilityError::HolderBusy(
-                busy,
-            ))) => {
-                super::park_command(busy);
+            Err(ItemUseError::StaleState) => Err(Some(UseDisposition::StaleState)),
+            Err(ItemUseError::Unavailable(error)) => {
+                if let Some(busy) = super::checkout_outcome(&error) {
+                    super::park_command(busy);
+                }
                 Err(reject)
             }
-            Err(ItemUseError::StaleState) => Err(Some(UseDisposition::StaleState)),
             Err(_) => Err(reject),
         }
     }
