@@ -2279,13 +2279,15 @@ impl DurabilityRoot {
             if compatibility != SchemaCompatibility::Compatible {
                 return Err(DurabilityError::SchemaIncompatible(compatibility));
             }
-            holder_backend(&mut holder)
-                .await?
-                .ok_or(DurabilityError::RootNotReady)
+            // A session whose effective role cannot read its login role's
+            // statistics sees a NULL backend_start, even on its own row. Its
+            // successor then has no identity to wait on, which is no worse
+            // than publishing without the wait; it must not refuse readiness.
+            holder_backend(&mut holder).await
         })
         .await
         .unwrap_or(Err(DurabilityError::RootNotReady));
-        *previous_backend = Some(prepared?);
+        *previous_backend = prepared?;
 
         match holder.return_to_pool_observed_until(deadline).await {
             PoolConnectionReturnDisposition::ReturnedToIdle => {
