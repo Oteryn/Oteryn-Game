@@ -83,3 +83,21 @@ harness report.
 | `OTERYN_WALLET_ENABLED`, `OTERYN_CHARACTER_RENAME_PRODUCT_ID`, `OTERYN_CHARACTER_RENAME_PRODUCT_VERSION`, `OTERYN_CHARACTER_RENAME_PRICE` | Platform `portal-rs/crates/characters/src/services/mod.rs` requires an enabled Wallet and a positive price. Values are `true`, `full-stack-e2e.rename`, `1`, and `70`. |
 | `OTERYN_ACCOUNT_CREDENTIALS` | Platform `portal-rs/crates/identity/src/navigation.rs` enables the recent-password confirmation form. |
 | `PRODUCTS_ENTITLEMENTS_STORE_PURCHASE_ENABLED`, `PRODUCTS_ENTITLEMENTS_STORE_DELIVERY_ENABLED`, `OTERYN_SHOP_ENABLED`, `OTERYN_SHOP_TOP_UPS_ENABLED`, `OTERYN_SHOP_TEST_PAYMENTS_ENABLED`, `OTERYN_PAYMENTS_ENABLED`, `OTERYN_STRIPE_ENABLED` | Platform Store and payment switches, all disabled. The seed plan omits the catalogue. |
+
+## Game PostgreSQL faults
+
+The informational `pg_chaos` job runs nightly and on manual dispatch. Each
+scenario starts a fresh disposable stack. Use the same checkout, prebuilt and
+browser prerequisites as the portal suite, then run
+`bash tools/qualification/full_stack/run.sh pg_chaos S2` with the same environment.
+S1 restarts Game PostgreSQL with an active Portal account session. S2 terminates
+Game-role backends during control-socket reads. S3 drops Game-user packets to
+the published Game PostgreSQL port and checks the DROP counter before restoring
+traffic. The probes use the Game node's Character bootstrap command. Recovery
+requires a fresh Portal sign-in, the existing character, and a new Game durable
+receipt. Each failure preserves redacted node logs and a Game-role
+`pg_stat_activity` snapshot in `FULL_STACK_ARTIFACTS`.
+The [control command deadline](../../../apps/game-server/src/node/serve.rs#L130)
+is 30 seconds. Recovery has 36 seconds, based on the
+[five-second holder window](../../../crates/gameplay/durability/src/durability/db.rs#L42)
+and the [one-second maintenance cadence](../../../apps/game-server/src/node/serve.rs#L114).

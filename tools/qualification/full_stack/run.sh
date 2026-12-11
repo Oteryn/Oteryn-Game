@@ -3,7 +3,10 @@ set +x
 set -Eeuo pipefail
 umask 077
 
-[[ "${1:-}" == portal && $# == 1 ]] || { echo 'Usage: run.sh portal' >&2; exit 2; }
+if ! [[ ( $# == 1 && "$1" == portal ) || ( $# == 2 && "$1" == pg_chaos && "$2" =~ ^S[123]$ ) ]]; then
+  echo 'Usage: run.sh portal | run.sh pg_chaos S1|S2|S3' >&2
+  exit 2
+fi
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GAME_SOURCE="$(cd "$here/../../.." && pwd)"
 PLATFORM_SOURCE="$(cd "${PLATFORM_SOURCE:?set PLATFORM_SOURCE to the Platform checkout}" && pwd)"
@@ -178,6 +181,13 @@ evidence() {
 }
 evidence "game=$(git -C "$GAME_SOURCE" rev-parse HEAD) platform_pin=$GAME_PLATFORM_SHA platform=$GAME_PLATFORM_REF"
 game_platform_start
+
+if [[ "$1" == pg_chaos ]]; then
+  game_node_start >"$WORK/game-setup.log" 2>&1
+  bash "$here/pg_chaos/run.sh" "$2" "$game_pg_container" "$WORK/node.log" "$WORK" \
+    "$game_base/run/control.sock" "$(id -u "$game_node_user")" "$PG_PORT"
+  exit
+fi
 
 # Platform's browser fixture opens registration and primes its offline breach
 # cache. Do the same only in this run's disposable Portal database. Chromium
