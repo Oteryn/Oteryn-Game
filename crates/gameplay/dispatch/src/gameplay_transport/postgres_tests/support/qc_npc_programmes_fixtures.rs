@@ -1,7 +1,7 @@
 use super::classic_quests_fixtures::install;
 use super::fixture::{Harness, debug};
 use super::qengine_rewards_fixtures;
-use super::questpc7_friends_fixtures::{mint, select_npc_capabilities};
+use super::questpc7_friends_fixtures::{mint, mint_on_live_wire, select_npc_capabilities};
 use super::questpc7_outfit_items_fixtures::quantity;
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::foundation::{MessageType, decode_wire_envelope};
@@ -445,7 +445,7 @@ async fn unlock(
         );
         assert_eq!(snapshot(h).await?, before);
         for nonce in 7000..7003 {
-            mint(owner, &session, 3560, 1, nonce).await?;
+            mint_on_live_wire(owner, &session, 3560, 1, nonce).await?;
         }
         assert_eq!(
             wire.talk("yes", false).await?,
