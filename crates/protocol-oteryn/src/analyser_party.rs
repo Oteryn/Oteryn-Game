@@ -198,6 +198,11 @@ pub fn decode_request(bytes: &[u8]) -> Result<Vec<Price>, &'static str> {
     if count > MAX_PRICES {
         return Err("party price count");
     }
+    // A row needs an item, flags and at least one of the two prices.
+    const MIN_PRICE_BYTES: usize = 4 + 1 + 8;
+    if count > (bytes.len() - cursor) / MIN_PRICE_BYTES {
+        return Err("short party accounting");
+    }
     let mut rows = Vec::with_capacity(count);
     for _ in 0..count {
         let item = u32::from_le_bytes(read(bytes, &mut cursor)?);
