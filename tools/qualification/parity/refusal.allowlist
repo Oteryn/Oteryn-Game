@@ -1,0 +1,4 @@
+# id lane file:line variant
+use-04 T6 crates/gameplay/dispatch/src/gameplay_transport/condition_potions.rs:131 NoRoom
+use-04 T6 crates/gameplay/dispatch/src/gameplay_transport/item_use.rs:1252 Full
+use-04 T6 crates/gameplay/dispatch/src/gameplay_transport/mining/mod.rs:238 Full

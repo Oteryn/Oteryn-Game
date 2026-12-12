@@ -1,3 +1,6 @@
+mod formulas;
+mod refusal;
+mod sql;
 mod ui;
 
 use std::collections::BTreeSet;
@@ -25,14 +28,17 @@ fn exceptions(input: &str) -> Result<Vec<Exception>, String> {
         .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
         .map(|line| {
             let fields: Vec<_> = line.split_whitespace().collect();
-            let [id, lane, path, number, subject] = fields.as_slice() else {
-                return Err(format!("expected id lane file line subject: {line}"));
+            let [id, lane, location, subject] = fields.as_slice() else {
+                return Err(format!("expected id lane file:line subject: {line}"));
             };
+            let (path, number) = location
+                .rsplit_once(':')
+                .ok_or_else(|| format!("expected file:line: {line}"))?;
             Ok(Exception {
                 id: (*id).into(),
                 lane: (*lane).into(),
                 site: Site {
-                    path: (*path).into(),
+                    path: path.into(),
                     line: number.parse().map_err(|error| format!("{line}: {error}"))?,
                     subject: (*subject).into(),
                 },
@@ -92,5 +98,8 @@ fn workspace_root() -> Result<PathBuf, String> {
 }
 
 pub(super) fn validate(root: &Path) -> Result<(), String> {
-    ui::validate(root)
+    ui::validate(root)?;
+    sql::validate(root)?;
+    refusal::validate(root)?;
+    formulas::validate(root)
 }

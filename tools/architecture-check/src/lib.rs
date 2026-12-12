@@ -65,7 +65,9 @@ pub fn validate_workspace(root: &Path) -> Result<(), String> {
     validate_production_closure(&policy)?;
     gameplay::validate(root, &policy, &metadata)?;
     validate_restricted_calls(root)?;
-    qualification::validate(root)?;
+    if policy.paths.contains("apps/client") && policy.paths.contains("apps/game-server") {
+        qualification::validate(root)?;
+    }
     client_layering::validate(root, &metadata)?;
     if root.join("docs/contracts/logging/events").is_dir() {
         logging::validate(root, false)?;
