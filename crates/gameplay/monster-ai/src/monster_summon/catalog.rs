@@ -46,6 +46,17 @@ impl NativeSummonCatalog {
         digest: [u8; 32],
         member: impl Fn(&Ref) -> bool,
     ) -> Result<Self, SummonError> {
+        Self::qualify_source(parent, summons, profiles, digest, member, true)
+    }
+
+    fn qualify_source<'a>(
+        parent: &Ref,
+        summons: &crate::content::ProjectV2Summons,
+        profiles: impl IntoIterator<Item = (&'a Ref, &'a Data)>,
+        digest: [u8; 32],
+        member: impl Fn(&Ref) -> bool,
+        native: bool,
+    ) -> Result<Self, SummonError> {
         let mut index = BTreeMap::new();
         for (reference, data) in profiles {
             if index.insert(reference, data).is_some() {
@@ -57,14 +68,16 @@ impl NativeSummonCatalog {
             || summons.entries.len() > 8
             || !(1..=16).contains(&summons.max_summons)
             || summons.entries.iter().any(|entry| {
-                !targets.insert(&entry.creature)
-                    || entry.interval_ms == 0
+                entry.interval_ms == 0
                     || entry.chance_ppm > 1_000_000
                     || !(1..=16).contains(&entry.count)
+                    || (!native && !targets.insert(&entry.creature))
             })
         {
             return Err(SummonError::InvalidSource);
         }
+        // Native source slots have independent rolls and replay identities.
+        // Facts still read the live count by creature key for every slot.
         let entries = summons
             .entries
             .iter()
@@ -122,6 +135,26 @@ impl NativeSummonCatalog {
         draft: &ProjectV2Draft,
         loader_digest: [u8; 32],
     ) -> Result<Self, SummonError> {
+        Self::qualify_project(runtime, parent, draft, loader_digest, false)
+    }
+
+    /// Use with a project definition closure qualified by the native loader.
+    pub fn from_native_project(
+        runtime: &ChannelRuntimeV1,
+        parent: &Ref,
+        draft: &ProjectV2Draft,
+        loader_digest: [u8; 32],
+    ) -> Result<Self, SummonError> {
+        Self::qualify_project(runtime, parent, draft, loader_digest, true)
+    }
+
+    fn qualify_project(
+        runtime: &ChannelRuntimeV1,
+        parent: &Ref,
+        draft: &ProjectV2Draft,
+        loader_digest: [u8; 32],
+        native: bool,
+    ) -> Result<Self, SummonError> {
         if !native_draft_world_matches(runtime, draft)
             || loader_digest != runtime.content_pin().server_artifact_digest()
             || !member(draft, parent)
@@ -158,7 +191,7 @@ impl NativeSummonCatalog {
             .summons
             .as_ref()
             .ok_or(SummonError::InvalidSource)?;
-        Self::qualify(
+        Self::qualify_source(
             parent,
             summons,
             draft
@@ -168,6 +201,7 @@ impl NativeSummonCatalog {
                 .map(|profile| (&profile.target, &profile.data)),
             loader_digest,
             |child| member(draft, child),
+            native,
         )
     }
 
