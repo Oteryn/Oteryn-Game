@@ -621,6 +621,9 @@ pub(super) async fn trade(
             return Err(Box::new(NpcTradeStep::rejected()));
         }
     }
+    // The transaction rechecks the selected hireling and House under its own
+    // source fence. Release the runtime before it waits for inventory locks.
+    drop(hireling_runtime);
     let carlos_sale = crate::durability::quest_state::carlos_trade::is_food_sale(&request);
     let weights = super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
     let result = if let Some(selection) = hireling {

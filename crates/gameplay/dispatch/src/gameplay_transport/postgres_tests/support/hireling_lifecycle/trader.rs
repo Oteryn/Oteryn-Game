@@ -314,10 +314,37 @@ pub(super) async fn buy_weight(
         }
         set_test_capacity(h, exact).await?;
         let command = client.next_command;
-        assert_eq!(
-            client.trade(&intent, command).await?,
-            wire::NpcIntentDisposition::Ok
-        );
+        // Hold the exact row locked by load_transfer_capacity. Observe the real
+        // SQL wait before probing the runtime, then let the same command commit.
+        let mut blocker = h.pool.begin().await?;
+        let pid: i32 = sqlx::query_scalar(
+            "SELECT pg_backend_pid() FROM game_character_progression_state
+             WHERE character_id=encode($1,'hex')::uuid FOR UPDATE",
+        )
+        .bind(id(41).as_slice())
+        .fetch_one(&mut *blocker)
+        .await?;
+        let release = async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                     WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))",
+                )
+                .bind(pid)
+                .fetch_one(&h.pool)
+                .await?;
+                if waiting {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            let available = owner.runtime.try_lock().is_ok();
+            blocker.rollback().await?;
+            Ok::<_, Box<dyn std::error::Error>>(available)
+        };
+        let (purchase, available) = tokio::try_join!(client.trade(&intent, command), release)?;
+        assert!(available, "waiting for carry capacity must leave the runtime available");
+        assert_eq!(purchase, wire::NpcIntentDisposition::Ok);
         assert_eq!(
             client.trade(&intent, command).await?,
             wire::NpcIntentDisposition::Ok

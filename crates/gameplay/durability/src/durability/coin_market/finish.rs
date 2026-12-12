@@ -62,6 +62,31 @@ pub(super) fn request(p: &Plan) -> Result<PlatformRequest> {
         _ => return Err(invalid()),
     })
 }
+pub(super) async fn refund_fee(tx: &mut PgConnection, world: &str, operation: &str) -> Result<()> {
+    let p = load(tx, operation, world).await?.ok_or_else(invalid)?;
+    if p.phase != 2 || p.kind != "reserve" || p.held == 0 {
+        return Ok(());
+    }
+    lock_accounts(tx, world, std::slice::from_ref(&p.account)).await?;
+    gold(
+        tx,
+        operation,
+        &p.account,
+        &p.actor,
+        world,
+        "refused-fee",
+        p.held,
+        -p.held,
+        0,
+    )
+    .await?;
+    sqlx::query("UPDATE game_coin_operations SET phase=1,held_gold=0 WHERE operation_id=$1::uuid")
+        .bind(operation)
+        .execute(tx)
+        .await?;
+    Ok(())
+}
+
 pub(super) async fn execute(
     tx: &mut PgConnection,
     world: &str,

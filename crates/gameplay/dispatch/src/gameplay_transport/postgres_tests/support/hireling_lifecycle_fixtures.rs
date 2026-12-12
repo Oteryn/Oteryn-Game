@@ -151,7 +151,7 @@ pub(super) fn bed_rest_case() -> TestResult {
 }
 
 pub(super) fn run_case(case: Case) -> TestResult {
-    let Some(admin) = crate::bestiary_postgres_harness::configured_admin() else {
+    let Some(admin) = super::fixture::configured_admin()? else {
         return Ok(());
     };
     run_case_with_admin(case, admin)
@@ -161,22 +161,24 @@ pub(super) fn run_case_with_admin(case: Case, admin: String) -> TestResult {
     run_with_client_exercise(case, admin, None)
 }
 
+pub(super) fn scenario_stack(case: Case) -> usize {
+    if matches!(
+        case,
+        Case::BedRest | Case::MaximumSellAll | Case::ShopReceipt
+    ) {
+        64 << 20
+    } else {
+        256 << 20
+    }
+}
+
 pub(super) fn run_with_client_exercise(
     case: Case,
     admin: String,
     client: Option<super::ClientExercise>,
 ) -> TestResult {
     std::thread::Builder::new()
-        .stack_size(
-            if matches!(
-                case,
-                Case::BedRest | Case::BuyWeight | Case::MaximumSellAll | Case::ShopReceipt
-            ) {
-                64 << 20
-            } else {
-                256 << 20
-            },
-        )
+        .stack_size(scenario_stack(case))
         .spawn(move || {
             run(async move |_| {
                 // The fresh-relog composition case obtains its progression from the
