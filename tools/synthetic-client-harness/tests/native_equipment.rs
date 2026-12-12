@@ -43,6 +43,22 @@ impl Stepper for Items {
     async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
         Ok(Some(LogoutResult::Accepted))
     }
+    // The play loop sends moves through the logout exchange registry; record
+    // the synthetic first write as the client's own fixtures do.
+    async fn move_item_exchange(
+        &mut self,
+        request: MoveRequest,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<(u64, MoveResponse), SessionError> {
+        if !progress.fixture_first_write(9, 1) {
+            return Err(SessionError::LogoutInterrupted { sent: false });
+        }
+        let response = self
+            .move_item(request)
+            .await?
+            .ok_or(SessionError::SessionUnusable)?;
+        Ok((1, response))
+    }
     async fn move_item(
         &mut self,
         request: MoveRequest,
