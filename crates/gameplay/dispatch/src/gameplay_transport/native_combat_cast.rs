@@ -3653,7 +3653,9 @@ pub(in crate::gameplay_transport) async fn check_cast_owner_lock_wait<T>(
                 "cast took the sole holder before its owner lock"
             );
             drop(guard);
-            Ok(cast.await)
+            tokio::time::timeout(crate::durability::ROOT_RECOVERY_WINDOW, cast)
+                .await
+                .map_err(|_| "cast stalled after owner lock release".into())
         })
         .await
 }

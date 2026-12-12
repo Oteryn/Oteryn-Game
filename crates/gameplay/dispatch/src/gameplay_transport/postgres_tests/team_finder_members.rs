@@ -94,8 +94,9 @@ fn team_finder_runtime_wait_leaves_the_durability_holder_ready() -> TestResult {
         connection::FreshAdmissionAuthority, team_finder_members::SessionTeamFinderView,
     };
     use oteryn_protocol_oteryn::team_finder_members as wire;
-    use std::future::{Future, poll_fn};
-    use std::task::Poll;
+    use crate::durability::ROOT_RECOVERY_WINDOW;
+    use crate::gameplay_transport::team_finder_members::RUNTIME_WAIT;
+    use std::sync::Arc;
 
     run_client(|_, owner, [admitted, ..]| {
         Box::pin(async move {
@@ -104,21 +105,29 @@ fn team_finder_runtime_wait_leaves_the_durability_holder_ready() -> TestResult {
             let mut view = SessionTeamFinderView::default();
             let guard = owner.runtime.lock().await;
             assert!(owner.root.is_ready());
-            let mut query = std::pin::pin!(owner.team_finder_members_command(
+            let wait = Arc::new(tokio::sync::Notify::new());
+            let query = owner.team_finder_members_command(
                 admitted,
                 admitted.continuity.next_command_id,
                 wire::COMMAND_TYPE_TEAM_FINDER_QUERY,
                 &payload,
                 &mut view,
-            ));
-            poll_fn(|cx| {
-                assert!(query.as_mut().poll(cx).is_pending());
-                Poll::Ready(())
+            );
+            let mut query = std::pin::pin!(RUNTIME_WAIT.scope(Arc::clone(&wait), query));
+            tokio::time::timeout(ROOT_RECOVERY_WINDOW, async {
+                tokio::select! {
+                    biased;
+                    _ = &mut query => Err("Team Finder ended before its runtime lock"),
+                    () = wait.notified() => Ok(()),
+                }
             })
-            .await;
+            .await??;
             assert!(owner.root.is_ready(), "Team Finder took the holder before it had the runtime");
             drop(guard);
-            let reply = query.await.ok_or("Team Finder query returned no reply")?;
+            let reply = tokio::time::timeout(ROOT_RECOVERY_WINDOW, query)
+                .await
+                .map_err(|_| "Team Finder query stalled after runtime release")?
+                .ok_or("Team Finder query returned no reply")?;
             assert!(reply.0, "Team Finder query was refused");
             Ok(())
         })

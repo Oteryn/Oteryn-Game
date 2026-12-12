@@ -120,6 +120,8 @@ pub(in crate::gameplay_transport) async fn execute(
     let actor = admitted.runtime_actor?;
     let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
     let permit = crate::gameplay_transport::flag_lane_checkout(owner.try_spell_lane_permit().await.checkout_outcome())?;
+    #[cfg(test)]
+    let _ = super::RUNTIME_WAIT.try_with(|notify| notify.notify_one());
     let runtime = owner.runtime.lock().await;
     if !actor_is_current(&runtime, admitted) {
         return Some((false, Vec::new()));
