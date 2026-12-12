@@ -456,7 +456,15 @@ compose() {
   docker compose --project-name "$WP5_PROJECT" --file "$GAME_SOURCE/$COMPOSE_FILE" \
     --file "$GAME_SOURCE/$COMPOSE_S3B" --file "$GAME_SOURCE/$COMPOSE_OVERLAY" "$@"
 }
-psql_admin() { docker exec -i "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -qAt -U oteryn_node_boot_admin -d "$1" "${@:2}"; }
+psql_admin() {
+  local -a command=(docker exec -i)
+  if [[ -n "${readback_seconds:-}" ]]; then
+    # Bound both Docker on the host and the query if its client disappears.
+    command=(timeout -s KILL "${readback_seconds}s" docker exec -i
+      -e "PGCONNECT_TIMEOUT=$readback_seconds" -e "PGOPTIONS=-c statement_timeout=${readback_seconds}s")
+  fi
+  "${command[@]}" "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -qAt -U oteryn_node_boot_admin -d "$1" "${@:2}"
+}
 evidence() { printf 'NODE_BOOT_EVIDENCE %s\n' "$*"; }
 install_owned() {
   local owner=$1
@@ -955,7 +963,7 @@ await_log() { # pattern seconds
 }
 
 assert_ready_activation() {
-  local log=$1 database=$2 world=$3 channel=$4 deadline=$5 issued
+  local log=$1 database=$2 world=$3 channel=$4 deadline=$5 issued remaining
   local reason="content activation readback failed"
   while (( SECONDS < deadline )); do
     if grep -Fq 'BOOT_CONTENT_ACTIVATION_REFUSED' "$log"; then
@@ -965,7 +973,9 @@ assert_ready_activation() {
       fail "could not read the ready node log"
       return 1
     fi
-    if issued="$(psql_admin "$database" -v world="$world" -v channel="$channel" <<'SQL'
+    remaining=$((deadline - SECONDS))
+    (( remaining > 0 )) || break
+    if issued="$(readback_seconds="$remaining" psql_admin "$database" -v world="$world" -v channel="$channel" <<'SQL'
 SELECT EXISTS (
   SELECT 1 FROM game_content_activations
   WHERE world_id = :'world'::uuid AND channel_id = :'channel'::uuid

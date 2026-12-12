@@ -35,7 +35,7 @@ def section(start, end):
 
 
 def function(name):
-    found = re.search(rf'(?ms)^{name}\(\).*?(?:^}}|; }}$)', RUN_TEXT)
+    found = re.search(rf'(?ms)^{name}\(\).*?^}}', RUN_TEXT)
     return found.group(0) if found else f'{name}() {{ echo FUNCTION_MISSING; return 99; }}'
 
 
