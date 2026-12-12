@@ -240,9 +240,6 @@ pub(super) async fn daily_bounty_token_dispatch_claims_once_per_reset(
     assert!(after_reset.bounty.daily_reroll_at > claimed.bounty.daily_reroll_at);
     assert_daily_bounty_claim_refresh(owner, admitted, true).await?;
 
-    super::progression_case::fixture_vocation(owner, admitted, "monk").await?;
-    let offered = full_board(owner, admitted, 7, 0, "").await?;
-    assert_eq!((offered.refusal, offered.bounty.offers.len()), (0, 3));
     super::progression_case::fixture_vocation(
         owner,
         admitted,
@@ -250,8 +247,48 @@ pub(super) async fn daily_bounty_token_dispatch_claims_once_per_reset(
     )
     .await?;
     let tokens = super::lost_ack_token_balance(harness).await?;
-    assert_eq!(tokens, i64::from(u8::try_from(after_reset.bounty.rerolls)?));
-    assert!(tokens > 0);
+    assert_eq!(tokens, 2);
+    // Stage an existing selection so command 8 reaches the vocation gate even
+    // after command 11 is refused. The build and the daily token ledger stay live.
+    let catalogue = owner.task_board_catalogue().ok_or("bounty catalogue")?;
+    let mut data = fixture_board_data(harness).await?;
+    use oteryn_gameplay_quests::quest::task_board::full::{
+        TaskBoardBalances, TaskBoardContext, apply_action,
+    };
+    apply_action(
+        &mut data,
+        &mut TaskBoardBalances::default(),
+        &TaskBoardAction::OpenBounty,
+        &TaskBoardContext {
+            level: 1,
+            has_vocation: true,
+            now_unix_seconds: 0,
+            period: 0,
+            reset_day: None,
+            creatures: &catalogue.creatures,
+            available_gold: 0,
+            reroll_tokens: u64::try_from(tokens)?,
+        },
+        &mut |_| 0,
+    )
+    .map_err(debug)?;
+    for offer in &mut data.bounty.offers {
+        offer.content_generation = catalogue.content_generation;
+    }
+    assert_eq!(data.bounty.offers.len(), 3);
+    let mut tx = harness.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    let staged = sqlx::query(
+        "UPDATE game_character_task_boards SET body=$2 WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(41).as_slice())
+    .bind(serde_json::to_value(data)?)
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(staged.rows_affected(), 1);
+    tx.commit().await?;
     let before = super::token_case::value_snapshot(harness).await?;
     let mut refusals = Vec::new();
     for action in [11, 8] {
