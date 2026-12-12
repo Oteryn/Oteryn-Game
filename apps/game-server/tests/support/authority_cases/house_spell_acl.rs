@@ -7,7 +7,7 @@ use crate::durability::spell_item_transaction::{self as items, SpellItemError};
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{CommandId, CommandRef};
 
-const HOUSE: &str = "oteryn:content.house.runtime_acl_test";
+pub(super) const HOUSE: &str = "oteryn:content.house.runtime_acl_test";
 
 #[test]
 fn house_spell_acl_runtime_role_edit_and_ownership_revision_fence_postgres() -> TestResult {
@@ -95,7 +95,7 @@ async fn run_case(admin: String) -> TestResult {
     Ok(())
 }
 
-async fn edit(
+pub(super) async fn edit(
     h: &Harness,
     recovery: &ReconciledCharacterAuthority<'_, '_>,
     command: u64,
