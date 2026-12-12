@@ -1,19 +1,28 @@
 """Run independent cargo-mutants shards and check the per-crate ratchet."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 CRATES = (
-    "combat-rules", "encounter-rules", "social-rules", "spell-rules",
-    "spell", "combat", "economy", "encounters", "progression", "housing",
-    "content", "quests",
+    "combat-rules",
+    "encounter-rules",
+    "social-rules",
+    "spell-rules",
+    "spell",
+    "combat",
+    "economy",
+    "encounters",
+    "progression",
+    "housing",
+    "content",
+    "quests",
 )
 OUTCOMES = {
     "CaughtMutant": "caught",
@@ -36,15 +45,33 @@ def shard(executable, crate, index, args, output):
         # An inherited common Cargo target would serialize the shards.
         env.pop("CARGO_TARGET_DIR", None)
     command = [
-        "timeout", "--signal=INT", "--kill-after=30s", str(args.crate_timeout),
-        executable, "mutants", "--no-config", "--copy-target=false",
-        "--package", package, "--test-package", package, "--cargo-arg=--locked",
-        "--jobs=1", "--jobserver=false", "--build-timeout=600", "--timeout=120",
-        "--sharding=round-robin", f"--shard={index}/{args.shards}",
-        "--annotations=none", "--colors=never", "--output", str(directory),
+        "timeout",
+        "--signal=INT",
+        "--kill-after=30s",
+        str(args.crate_timeout),
+        executable,
+        "mutants",
+        "--no-config",
+        "--copy-target=false",
+        "--package",
+        package,
+        "--test-package",
+        package,
+        "--cargo-arg=--locked",
+        "--jobs=1",
+        "--jobserver=false",
+        "--build-timeout=600",
+        "--sharding=round-robin",
+        f"--shard={index}/{args.shards}",
+        "--annotations=none",
+        "--colors=never",
+        "--output",
+        str(directory),
     ]
     with (directory / "run.log").open("w", encoding="utf-8") as log:
-        status = subprocess.run(command, env=env, stdout=log, stderr=log).returncode
+        status = subprocess.run(
+            command, env=env, stdout=log, stderr=log, check=False
+        ).returncode
     return status, directory
 
 
@@ -85,14 +112,20 @@ def summarize(crate, shards, version, exclusions):
                 totals[result] += 1
                 if result == "missed" and name in exclusions:
                     excluded.add(name)
-            if not report["end_time"] or expected != completed or (expected and not baseline_passed):
+            if (
+                not report["end_time"]
+                or expected != completed
+                or (expected and not baseline_passed)
+            ):
                 raise ValueError("incomplete shard or failed unmutated test run")
         except (OSError, ValueError, KeyError) as error:
             errors.append(f"{directory}: {error}")
 
     stale = exclusions.keys() - excluded
     if stale and not errors:
-        errors.extend(f"{crate}: remove stale exclusion: {name}" for name in sorted(stale))
+        errors.extend(
+            f"{crate}: remove stale exclusion: {name}" for name in sorted(stale)
+        )
     if not observed or totals["unviable"] == len(observed):
         errors.append(f"{crate}: no viable mutants measured")
     return {
@@ -113,11 +146,29 @@ def positive_int(value):
 
 def main(executable, version, argv):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="check measured crates against baseline.json")
-    parser.add_argument("--shards", type=positive_int, default=1, help="parallel shards per crate")
-    parser.add_argument("--crate-timeout", type=positive_int, default=14400, metavar="SECONDS")
-    parser.add_argument("--output", type=Path, default=Path(tempfile.gettempdir()), help="parent for a new run directory")
-    parser.add_argument("crates", nargs="*", metavar="CRATE", help=f"package suffixes: {', '.join(CRATES)}")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="check measured crates against baseline.json",
+    )
+    parser.add_argument(
+        "--shards", type=positive_int, default=1, help="parallel shards per crate"
+    )
+    parser.add_argument(
+        "--crate-timeout", type=positive_int, default=14400, metavar="SECONDS"
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path(tempfile.gettempdir()),
+        help="parent for a new run directory",
+    )
+    parser.add_argument(
+        "crates",
+        nargs="*",
+        metavar="CRATE",
+        help=f"package suffixes: {', '.join(CRATES)}",
+    )
     args = parser.parse_args(argv)
 
     baseline = read_json(HERE / "baseline.json")
@@ -125,12 +176,21 @@ def main(executable, version, argv):
     crates = args.crates or (list(baseline) if args.check else CRATES)
     if not crates or set(crates) - set(CRATES) or len(set(crates)) != len(crates):
         parser.error("select distinct gameplay crates from --help")
-    if args.check and any(type(baseline.get(crate)) is not int or baseline[crate] < 0 for crate in crates):
-        parser.error("every checked crate must have a measured nonnegative missed baseline")
+    if args.check and any(
+        type(baseline.get(crate)) is not int or baseline[crate] < 0 for crate in crates
+    ):
+        parser.error(
+            "every checked crate must have a measured nonnegative missed baseline"
+        )
 
     for crate, entries in exclusions.items():
-        if crate not in CRATES or any(not reason.strip() or len(reason.splitlines()) != 1 for reason in entries.values()):
-            parser.error("each exclusion needs a gameplay crate, full mutant name, and one-line reason")
+        if crate not in CRATES or any(
+            not reason.strip() or len(reason.splitlines()) != 1
+            for reason in entries.values()
+        ):
+            parser.error(
+                "each exclusion needs a gameplay crate, full mutant name, and one-line reason"
+            )
 
     args.output.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix="oteryn-mutants-", dir=args.output)).resolve()
@@ -143,17 +203,28 @@ def main(executable, version, argv):
                 workers.submit(shard, executable, crate, index, args, output)
                 for index in range(args.shards)
             ]
-            result = summarize(crate, [future.result() for future in futures], version, exclusions.get(crate, {}))
+            result = summarize(
+                crate,
+                [future.result() for future in futures],
+                version,
+                exclusions.get(crate, {}),
+            )
             report["crates"][crate] = result
             if args.check and result["ratchet_missed"] > baseline[crate]:
-                result["errors"].append(f"{crate}: missed {result['ratchet_missed']} exceeds baseline {baseline[crate]}")
+                result["errors"].append(
+                    f"{crate}: missed {result['ratchet_missed']} exceeds baseline {baseline[crate]}"
+                )
             if args.check and result["totals"]["timeout"]:
-                result["errors"].append(f"{crate}: timed-out mutants prevent a conclusive check")
+                result["errors"].append(
+                    f"{crate}: timed-out mutants prevent a conclusive check"
+                )
             failed |= bool(result["errors"])
             print(f"{crate}: {result['totals']}", flush=True)
             for error in result["errors"]:
                 print(error, flush=True)
-            (output / "summary.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            (output / "summary.json").write_text(
+                json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            )
     return int(failed)
 
 

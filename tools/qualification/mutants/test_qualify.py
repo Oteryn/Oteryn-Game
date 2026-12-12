@@ -1,9 +1,9 @@
 import contextlib
 import io
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import qualify
@@ -45,7 +45,7 @@ class MutationRatchetTests(unittest.TestCase):
                 contextlib.redirect_stdout(output),
             ):
                 result = qualify.main("unused", "27.1.0", ["--check", "--output", tmp])
-            report_path, = root.glob("*/summary.json")
+            (report_path,) = root.glob("*/summary.json")
             report = qualify.read_json(report_path)["crates"]["housing"]
             return result, report, output.getvalue()
 
