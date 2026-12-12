@@ -239,6 +239,32 @@ pub(super) async fn daily_bounty_token_dispatch_claims_once_per_reset(
     assert_eq!((after_reset.refusal, after_reset.bounty.rerolls), (0, claimed.bounty.rerolls + 1));
     assert!(after_reset.bounty.daily_reroll_at > claimed.bounty.daily_reroll_at);
     assert_daily_bounty_claim_refresh(owner, admitted, true).await?;
+
+    super::progression_case::fixture_vocation(owner, admitted, "monk").await?;
+    let offered = full_board(owner, admitted, 7, 0, "").await?;
+    assert_eq!((offered.refusal, offered.bounty.offers.len()), (0, 3));
+    super::progression_case::fixture_vocation(
+        owner,
+        admitted,
+        crate::durability::character_build::NO_VOCATION,
+    )
+    .await?;
+    let tokens = super::lost_ack_token_balance(harness).await?;
+    assert_eq!(tokens, i64::from(u8::try_from(after_reset.bounty.rerolls)?));
+    assert!(tokens > 0);
+    let before = super::token_case::value_snapshot(harness).await?;
+    let mut refusals = Vec::new();
+    for action in [11, 8] {
+        let command = admitted.continuity.next_command_id;
+        let refused = full_board(owner, admitted, action, 0, "").await?;
+        refusals.push(refused.refusal);
+        let replay = serve_from(owner, admitted, command, &[full_request(action, 0, "")]).await?;
+        assert_eq!(replay[0].1, CommandStatus::DuplicateReplay);
+        assert_eq!(wire::full::decode_reply(&replay[0].2).map_err(debug)?, refused);
+    }
+    assert_eq!(refusals, [2, 2], "reroll and select require a vocation");
+    assert_eq!(super::token_case::value_snapshot(harness).await?, before);
+    assert_eq!(super::lost_ack_token_balance(harness).await?, tokens);
     Ok(())
 }
 
