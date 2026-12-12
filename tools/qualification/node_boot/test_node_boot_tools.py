@@ -25,7 +25,7 @@ def select_script(path):
     # Resolve directory aliases, but never silently turn a saved copy into the runner.
     parent = path.parent.resolve()
     reserved = (HERE, HERE.parents[2])
-    if parent == HERE and path.name == 'run.sh' and script == HERE / 'run.sh':
+    if path.absolute() == HERE / 'run.sh' and script == HERE / 'run.sh':
         return script
     if parent in reserved or script.parent in reserved:
         raise ValueError('Save a baseline outside the runner root and node_boot directory')

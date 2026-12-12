@@ -150,6 +150,7 @@ fn vengoth_parser_rejects_mutations_to_either_reserved_record() -> Result<(), St
             ("quest", json!("oteryn:quest.adventures_of_galthen_quest")),
             ("trigger", json!("step_out")),
             ("actor_kind", json!("monster")),
+            ("sources", other["sources"].to_owned()),
             ("teleport", other["selector"]["position"].to_owned()),
             ("minimum_level", Value::Null),
             ("minimum_level", json!(MINIMUM_LEVEL - 1)),

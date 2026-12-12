@@ -50,7 +50,11 @@ def function(name):
 class BaselineTests(unittest.TestCase):
     def test_loose_script_cannot_use_runner_region_or_known_failure_lists(self):
         with tempfile.TemporaryDirectory(prefix="saved baseline ") as work:
-            source = Path(work, "run.sh")
+            scratch = Path(work, "scratch")
+            scratch.mkdir()
+            alias = Path(work, "tmp-link")
+            alias.symlink_to(scratch, target_is_directory=True)
+            source = alias / "run.sh"
             source.write_text(
                 'node_boot_row_selection() { :; }\n'
                 'WORLD_REGIONS="$(<"$GAME_SOURCE/tools/qualification/node_boot/town-regions.txt")"\n'
@@ -58,6 +62,7 @@ class BaselineTests(unittest.TestCase):
                 '# A kept or reused stack\n'
             )
             with (
+                patch.object(tempfile, "tempdir", str(alias)),
                 patch.dict(sys.modules),
                 patch.object(sys, "argv", [__file__, str(source)]),
                 patch.dict(os.environ),
@@ -67,8 +72,8 @@ class BaselineTests(unittest.TestCase):
                 import test_diagnostics as diagnostics
                 import test_node_boot_tools as tools
 
-                self.assertEqual((tools.FIXTURE_ROOT / tools.BOOT_DIR).resolve(), source.parent)
-                self.assertEqual(diagnostics.KNOWN_ROWS, source.with_name("known_fail_rows.txt"))
+                self.assertEqual((tools.FIXTURE_ROOT / tools.BOOT_DIR).resolve(), source.parent.resolve())
+                self.assertEqual(diagnostics.KNOWN_ROWS, source.resolve().with_name("known_fail_rows.txt"))
                 self.assertRaises(FileNotFoundError, diagnostics.KNOWN_ROWS.read_text)
                 with self.assertRaisesRegex(FileNotFoundError, "world_epoch.sql"):
                     tools.WorldFixtureTests().test_spell_manifest_initializes_world_epoch_without_a_bundle()
@@ -97,6 +102,11 @@ class BaselineTests(unittest.TestCase):
             runner.touch()
             with patch.object(tools, "HERE", folder):
                 self.assertEqual(tools.select_script(runner), runner)
+                linked = Path(work, "baseline").resolve() / tools.BOOT_DIR
+                linked.parent.mkdir(parents=True)
+                linked.symlink_to(folder, target_is_directory=True)
+                with self.assertRaisesRegex(ValueError, "outside"):
+                    tools.select_script(linked / "run.sh")
                 for directory in (folder, folder.parents[2]):
                     alias = directory / "saved-run.sh"
                     alias.symlink_to(runner)
