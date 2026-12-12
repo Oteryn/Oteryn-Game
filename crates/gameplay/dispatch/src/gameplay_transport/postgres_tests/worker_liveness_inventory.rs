@@ -1,6 +1,6 @@
 //! Inventory of worker entry points and their routed liveness cases.
 use super::{TestResult, worker_liveness::ALLOWLIST};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use syn::visit::{self, Visit};
 
@@ -141,7 +141,10 @@ const INVENTORY: &[Worker] = &[
         owner: "task_board_lane_after_kills",
         source: "crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs",
         line: 3403,
-        case: None,
+        case: Some((
+            "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/task_reward_worker_liveness.rs",
+            "task_reward_worker_discards_stale_lease_and_settles_current_death",
+        )),
         finding: "",
     },
     Worker {
@@ -201,7 +204,10 @@ const INVENTORY: &[Worker] = &[
         owner: "correct_one",
         source: "crates/gameplay/durability/src/durability/world_event_outcomes/season.rs",
         line: 322,
-        case: None,
+        case: Some((
+            "apps/game-server/tests/support/authority_cases/t94_producer.rs",
+            "world_event_correction_worker_receipts_refusal_and_applies_successor",
+        )),
         finding: "",
     },
     Worker {
@@ -412,7 +418,10 @@ const INVENTORY: &[Worker] = &[
         owner: "next_account_closure_publication",
         source: "crates/gameplay/durability/src/durability/character_command/account_deletion/publish.rs",
         line: 92,
-        case: None,
+        case: Some((
+            "apps/game-server/tests/support/authority_cases/account_closure_worker_liveness.rs",
+            "account_closure_worker_preserves_held_audit_and_expires_successor",
+        )),
         finding: "",
     },
     Worker {
@@ -516,7 +525,10 @@ const INVENTORY: &[Worker] = &[
         owner: "advance_jobs",
         source: "crates/gameplay/durability/src/durability/market/settlement.rs",
         line: 489,
-        case: None,
+        case: Some((
+            "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/market_settlement_worker_liveness.rs",
+            "market_settlement_worker_parks_unpayable_credit_and_expires_successor",
+        )),
         finding: "",
     },
     Worker {
@@ -741,9 +753,73 @@ fn scan(repository: &Path, directory: &Path, unregistered: &mut BTreeSet<String>
     Ok(())
 }
 
+// Each exception belongs to one exact inventory entry and must disappear
+// when that entry gains a PG case or its source owner is removed.
+const COVERAGE_ALLOWLIST: &str = include_str!("support/worker_liveness_coverage_allowlist.tsv");
+
+fn coverage_exceptions() -> TestResult<BTreeMap<&'static str, &'static str>> {
+    let mut entries = BTreeMap::new();
+    for row in COVERAGE_ALLOWLIST.lines() {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [worker, location, reason] = fields.as_slice() else {
+            return Err(format!("expected worker, file:line and reason in {row}").into());
+        };
+        assert!(
+            !worker.trim().is_empty() && !reason.trim().is_empty(),
+            "incomplete row {row}"
+        );
+        assert!(
+            entries.insert(*worker, *location).is_none(),
+            "duplicate coverage exception {row}"
+        );
+    }
+    Ok(entries)
+}
+
+fn worker_location(worker: &Worker) -> String {
+    format!("{}:{}", worker.source, worker.line)
+}
+
+fn verify_source_owner(root: &Path, worker: &Worker) -> TestResult {
+    let source = std::fs::read_to_string(root.join(worker.source))?;
+    let declaration = source
+        .lines()
+        .nth(worker.line - 1)
+        .ok_or("missing worker location")?;
+    assert!(
+        declaration.split_once("fn ").is_some_and(|(_, signature)| {
+            signature.split(['(', '<']).next() == Some(worker.owner)
+        }),
+        "{} no longer declares {}",
+        worker_location(worker),
+        worker.owner
+    );
+    Ok(())
+}
+
+#[test]
+fn worker_liveness_coverage_allowlist_contains_only_live_uncovered_workers() -> TestResult {
+    let root = repository()?;
+    for (name, location) in coverage_exceptions()? {
+        let worker = INVENTORY
+            .iter()
+            .find(|worker| worker.name == name && worker_location(worker) == location)
+            .ok_or_else(|| {
+                format!("remove obsolete coverage exception for {name} at {location}")
+            })?;
+        assert!(
+            worker.case.is_none(),
+            "remove coverage exception for {name}: PG case exists"
+        );
+        verify_source_owner(&root, worker)?;
+    }
+    Ok(())
+}
+
 #[test]
 fn worker_liveness_inventory_has_a_case_for_every_discovered_worker() -> TestResult {
     let root = repository()?;
+    let exceptions = coverage_exceptions()?;
     let mut missing = BTreeSet::new();
     let mut names = BTreeSet::new();
     for worker in INVENTORY {
@@ -752,25 +828,18 @@ fn worker_liveness_inventory_has_a_case_for_every_discovered_worker() -> TestRes
             "duplicate worker {}",
             worker.name
         );
-        let source = std::fs::read_to_string(root.join(worker.source))?;
-        let declaration = source
-            .lines()
-            .nth(worker.line - 1)
-            .ok_or("missing worker location")?;
-        assert!(
-            declaration.split_once("fn ").is_some_and(|(_, signature)| {
-                signature.split(['(', '<']).next() == Some(worker.owner)
-            }),
-            "{}:{} no longer declares {}",
-            worker.source,
-            worker.line,
-            worker.owner
-        );
+        verify_source_owner(&root, worker)?;
         let Some((case_file, case_name)) = worker.case else {
-            missing.insert(format!(
-                "{}:{} ({}) has no PG case",
-                worker.source, worker.line, worker.name
-            ));
+            if !exceptions
+                .get(worker.name)
+                .is_some_and(|location| *location == worker_location(worker))
+            {
+                missing.insert(format!(
+                    "{} ({}) has no PG case",
+                    worker_location(worker),
+                    worker.name
+                ));
+            }
             continue;
         };
         let case = std::fs::read_to_string(root.join(case_file))?;
