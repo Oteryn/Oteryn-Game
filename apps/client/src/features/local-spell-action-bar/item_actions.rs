@@ -116,6 +116,19 @@ pub(in crate::play) fn shortcut_cursor(
     Some((target, selection))
 }
 
+pub(super) fn rune_entry(
+    mailbox: &Mailbox,
+    definition: NonZeroU32,
+) -> Option<&oteryn_session::spell_catalog::SpellCatalogEntry> {
+    let source_id = PreferenceStore::item_source_id(definition)?;
+    mailbox
+        .spell_catalog
+        .catalog
+        .entries()
+        .iter()
+        .find(|entry| entry.rune_item == Some(source_id))
+}
+
 pub(in crate::play) fn shortcut_rune(mailbox: &Mailbox, definition: NonZeroU32) -> bool {
     let Some(source_id) = PreferenceStore::item_source_id(definition) else {
         return false;

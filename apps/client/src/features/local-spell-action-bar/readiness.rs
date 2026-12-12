@@ -1,5 +1,5 @@
 //! Local availability and advisory cooldowns for multiactions.
-use super::{ArchiveBindings, BarAction, Mailbox, NonZeroU32, aim_supported, item_source};
+use super::{ArchiveBindings, BarAction, Mailbox, NonZeroU32, aim_supported, item_source, rune_entry};
 
 pub(super) fn action_ready(mailbox: &Mailbox, action: &BarAction, preview: bool) -> bool {
     let entry = match action {
@@ -17,12 +17,7 @@ pub(super) fn action_ready(mailbox: &Mailbox, action: &BarAction, preview: bool)
             {
                 return false;
             }
-            mailbox
-                .spell_catalog
-                .catalog
-                .entries()
-                .iter()
-                .find(|entry| entry.rune_item == Some(definition.get()))
+            rune_entry(mailbox, *definition)
         }
         BarAction::Equip { definition, .. } => {
             return mailbox.hotkey_equip.items.contains(&definition.get())
