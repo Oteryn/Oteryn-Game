@@ -58,8 +58,13 @@ rottin_wood_and_the_married_men_quest	Slice	rottin_bushwhacking::rottin_merchant
 sam_s_old_backpack_quest	Slice	qd_world::qd_sams_old_backpack_kroox_door_and_dwarven_armor_chest	Sam and Kroox, sealed door and final chest with the backpack supplied by the fixture.
 serpentine_tower_quest	Journey	serpentine_tower_journey::serpentine_tower_full_journey	Chosen tower mechanisms and reward.
 shadows_of_yalahar_quest	Slice	qcx_shadows_of_yalahar::telas_entry_gate_and_all_five_research_notes	Telas entry and research notes only.
+six_rubies_quest	Journey	q6_journeys::six_rubies_hole_descent_to_claim_and_reload	Thais hole descent to the ruby cave, small hole 6156 claimed once with six rubies, replay refused and reload checked.
 soul_war_quest	Other lane	w11_world_journeys::w11_world_soul_war_levers_victories_and_one_chest_postgres	Soul War lane.
+spike_sword_quest	Journey	q6_journeys::spike_sword_cave_access_to_claim_and_reload	Walk through the pinned cave to the slain skeleton 6171, claim once, replay refused and reload checked. The cave entry is a floor transfer outside the data.
 steal_from_thieves_quest	Journey	qd_steal_from_thieves::qd_steal_from_thieves_mission_bag_return_and_global_reward	Ahmet briefing, native oasis box and return for the chosen reward.
+stealth_ring_quest	Journey	q6_journeys::stealth_ring_pyramid_stairs_to_both_coffin_claims_and_reload	Pyramid stairs into the chamber, coffins 6174 and 6175 each claimed once, replay refused and reload checked.
+studded_legs_quest	Journey	q6_journeys::studded_legs_flower_access_to_claim_and_reload	Walk to the honey flower 6182, claim once, replay refused and reload checked.
+studded_shield_quest	Journey	q6_journeys::studded_shield_both_palms_access_to_claims_and_reload	Free palm 6016 and premium palm 6017 each claimed once, replay refused and reload checked. Neither claim carries a Premium gate.
 thais_lighthouse_quest	Journey	thais_lighthouse_journey::thais_lighthouse_full_journey	Native map route and canonical once claims.
 the_ancient_tombs_quest	Slice	qcx_the_ancient_tombs::morguthis_seven_flames_preserve_higher_imported_progress	Morguthis flames. Separate cases cover boss-room passes and helmet effects.
 the_annihilator	Journey	annihilator_route::annihilator_source_route_earned_reward_exit_and_reentry	Access callback key for the indexed Annihilator journey.
