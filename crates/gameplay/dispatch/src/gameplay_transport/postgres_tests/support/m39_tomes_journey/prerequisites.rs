@@ -12,6 +12,7 @@ pub(super) async fn install(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     stage_ready: bool,
+    horizons: bool,
 ) -> TestResult {
     let canonical = owner.quest_catalogue.clone().ok_or("catalogue")?;
     let callbacks = oteryn_gameplay_quests::quest::reward_callbacks::offered_for(&canonical)?;
@@ -75,7 +76,11 @@ pub(super) async fn install(
         (
             "frontier-finished",
             "the_new_frontier_quest",
-            vec![(format!("{FRONTIER}mission10_1"), 2)],
+            if horizons {
+                vec![(format!("{FRONTIER}questline"), 27)]
+            } else {
+                vec![(format!("{FRONTIER}mission10_1"), 2)]
+            },
         ),
     ] {
         for (track, _) in &values {

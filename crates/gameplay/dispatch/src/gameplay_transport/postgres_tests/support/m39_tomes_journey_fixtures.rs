@@ -45,7 +45,8 @@ pub(super) async fn exercise(
     assert_eq!(stage(h, COUNTER).await?, None);
     assert_eq!(carried(h, 10217).await?, 0, "no seeded books");
     let shared_claim = name.ends_with("-legacy-first") || name.ends_with("-world-first");
-    prerequisites::install(owner, admitted, !shared_claim).await?;
+    let horizons = name.ends_with("-new-horizons");
+    prerequisites::install(owner, admitted, !shared_claim, horizons).await?;
     let mut selected = admitted
         .continuity
         .selected_capabilities
@@ -129,6 +130,17 @@ pub(super) async fn exercise(
             refuse_busy_offer(owner, admitted, cael).await?;
             assert_eq!(carried(h, 10217).await?, 6);
             prerequisites::apply(owner, admitted, "frontier-finished", 18_005).await?;
+            if horizons {
+                use super::classic_quests_fixtures::{install, talk};
+                let [chrak, ongulf] = install(owner, admitted, ["oteryn:npc.chrak", "oteryn:npc.ongulf"]).await?;
+                for (npc, cmd, value) in [(chrak, 19000, 1), (ongulf, 19010, 2)] {
+                    talk(owner, admitted, npc, cmd, "hi").await?;
+                    talk(owner, admitted, npc, cmd + 1, "mission").await?;
+                    assert_eq!(stage(h, &format!("{FRONTIER}mission10_1")).await?, Some(value));
+                    assert_eq!(stage(h, &format!("{FRONTIER}questline")).await?, Some(27 + value));
+                    talk(owner, admitted, npc, cmd + 2, "bye").await?;
+                }
+            }
         }
         let key = format!("l2-cael-tome-{n}");
         if n > 1 {
@@ -156,6 +168,13 @@ pub(super) async fn exercise(
     }
     for flag in ["snake_head_teleport", "corruption_hole", "zao_palace_doors"] {
         assert_eq!(stage(h, &format!("{FRONTIER}{flag}")).await?, Some(1));
+    }
+    if horizons {
+        use super::classic_quests_fixtures::{install, talk};
+        let [chemar] = install(owner, admitted, ["oteryn:npc.chemar"]).await?;
+        talk(owner, admitted, chemar, 19100, "hi").await?;
+        let quote = talk(owner, admitted, chemar, 19101, "zao").await?;
+        assert!(quote.iter().any(|line| line.ends_with("for 60 gold?")), "{quote:?}");
     }
     if name.ends_with("-extra") {
         extra::exercise(owner, admitted, h, cael).await?;
