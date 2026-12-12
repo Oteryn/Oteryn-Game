@@ -204,8 +204,7 @@ fn recipe(definition: &Value) -> Option<&Value> {
         .or_else(|| definition.pointer("/oteryn_recipe/payload/recipe"))
 }
 
-#[test]
-fn compiled_quest_graph_integrity() -> TestResult {
+fn compiled_findings() -> TestResult<BTreeMap<String, String>> {
     let definitions = definitions()?;
     let items = item_definitions()?;
     let loaded = super::loader::load_embedded_quest_state("content-1")
@@ -219,12 +218,20 @@ fn compiled_quest_graph_integrity() -> TestResult {
         .collect();
     let content = native::Content::load(items.clone())?;
     let callbacks = super::reward_callbacks::offered_for(catalogue)?;
-    let mut all_findings = Vec::new();
+    let mut declared_claims = BTreeSet::new();
+    indexed_records("content/interactions/reward_claims/index.json", |row| {
+        declared_claims.insert(text_field(row, "/definition/identity/key")?.to_owned());
+        Ok(())
+    })?;
+    let mut all_findings = BTreeMap::new();
     for (quest, definition) in &definitions {
         let mut findings = Vec::new();
         let mut claims = BTreeSet::new();
         for claim in definition.value["claims"].as_array().into_iter().flatten() {
             let key = text_field(claim, "/key")?;
+            if !declared_claims.contains(key) {
+                findings.push(finding("unknown-claim", key));
+            }
             if !claims.insert(key) {
                 findings.push(finding("duplicate-claim", key));
             }
@@ -260,14 +267,58 @@ fn compiled_quest_graph_integrity() -> TestResult {
         findings.dedup();
         let location = format!("{}:1#{}", definition.path, definition.pointer);
         for entry in &findings {
-            all_findings.push(format!(
-                "{quest} {location} {} {}",
-                entry.class, entry.subject
-            ));
+            let id = format!("{}\t{}\t{}:1", entry.class, entry.subject, definition.path);
+            assert!(
+                all_findings
+                    .insert(
+                        id,
+                        format!("{quest} {location} {} {}", entry.class, entry.subject)
+                    )
+                    .is_none(),
+                "finding IDs must be unique within a source file"
+            );
         }
         println!("{quest} {location} findings={}", findings.len());
     }
-    assert!(all_findings.is_empty(), "{}", all_findings.join("\n"));
+    Ok(all_findings)
+}
+
+fn static_allowlist() -> TestResult<BTreeSet<String>> {
+    let mut result = BTreeSet::new();
+    for line in include_str!("quest_integrity_tests/static_allowlist.tsv").lines() {
+        if line.starts_with('#') || line.is_empty() {
+            continue;
+        }
+        let (id, owner) = line.rsplit_once('\t').ok_or("allowlist owner")?;
+        assert!(!owner.is_empty(), "allowlist entry requires an owning lane");
+        assert!(
+            result.insert(id.to_owned()),
+            "duplicate allowlist entry {id}"
+        );
+    }
+    Ok(result)
+}
+
+#[test]
+fn compiled_quest_graph_integrity() -> TestResult {
+    let allowlist = static_allowlist()?;
+    let unlisted: Vec<_> = compiled_findings()?
+        .into_iter()
+        .filter_map(|(id, message)| (!allowlist.contains(&id)).then_some(message))
+        .collect();
+    assert!(unlisted.is_empty(), "{}", unlisted.join("\n"));
+    Ok(())
+}
+
+#[test]
+fn quest_static_allowlist_entries_still_occur() -> TestResult {
+    let findings = compiled_findings()?;
+    for entry in static_allowlist()? {
+        assert!(
+            findings.contains_key(&entry),
+            "remove resolved entry {entry}"
+        );
+    }
     Ok(())
 }
 

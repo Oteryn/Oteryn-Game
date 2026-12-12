@@ -1,6 +1,6 @@
 use super::{Finding, TestResult, array_field, finding, indexed_records, repository, text_field};
-use crate::quest::QuestStateCatalogue;
 use crate::quest::authored_bindings::BoundQuest;
+use crate::quest::{QuestComparison, QuestStateCatalogue};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -107,25 +107,77 @@ pub(super) fn check_stage_reachability(
         }
         by_stage.insert(&stage.key, keys);
     }
-    let transitions: Vec<_> = catalogue
+    let candidates: Vec<_> = catalogue
         .transitions
         .values()
         .filter(|transition| transition.quest == binding.quest)
         .collect();
-    let initial = BTreeMap::new();
+    // Project out independent legacy side quests. Include all writers of a
+    // relevant track and recursively include every operand needed by a writer.
+    let mut tracks: BTreeSet<_> = binding.tracks.iter().map(|track| &track.key).collect();
+    loop {
+        let before = tracks.len();
+        for transition in &candidates {
+            if transition
+                .effects
+                .iter()
+                .any(|effect| tracks.contains(&effect.track))
+            {
+                tracks.extend(transition.effects.iter().map(|effect| &effect.track));
+            }
+        }
+        if tracks.len() == before {
+            break;
+        }
+    }
+    let transitions: Vec<_> = candidates
+        .into_iter()
+        .filter(|transition| {
+            by_stage
+                .values()
+                .flatten()
+                .any(|key| *key == transition.key)
+                || transition
+                    .effects
+                    .iter()
+                    .any(|effect| tracks.contains(&effect.track))
+        })
+        .collect();
+    let initial = (BTreeMap::new(), 1_800_000_000_i64);
     let mut pending = VecDeque::from([initial.clone()]);
     let mut seen = BTreeSet::from([initial]);
     let mut enabled = BTreeSet::new();
-    while let Some(state) = pending.pop_front() {
+    while let Some((state, now)) = pending.pop_front() {
         for &transition in &transitions {
-            if let Ok(changes) = catalogue.evaluate(transition, &state, 1_800_000_000) {
+            let earliest = transition.effects.iter().fold(now, |earliest, effect| {
+                let value = state
+                    .get(&effect.track)
+                    .copied()
+                    .or_else(|| catalogue.track(&effect.track).map(|track| track.initial))
+                    .unwrap_or_default();
+                match effect.from {
+                    QuestComparison::ElapsedAtLeast(seconds) => {
+                        earliest.max(value.saturating_add(seconds))
+                    }
+                    QuestComparison::ElapsedLessThan(_) => earliest.max(value),
+                    _ => earliest,
+                }
+            });
+            if let Ok(changes) = catalogue.evaluate(transition, &state, earliest) {
                 enabled.insert(&transition.key);
                 let mut next = state.clone();
                 for change in changes {
-                    next.insert(change.track, change.after);
+                    if catalogue
+                        .track(&change.track)
+                        .is_some_and(|track| track.initial == change.after)
+                    {
+                        next.remove(&change.track);
+                    } else {
+                        next.insert(change.track, change.after);
+                    }
                 }
-                if seen.insert(next.clone()) {
-                    pending.push_back(next);
+                if seen.insert((next.clone(), earliest)) {
+                    pending.push_back((next, earliest));
                 }
             }
         }
