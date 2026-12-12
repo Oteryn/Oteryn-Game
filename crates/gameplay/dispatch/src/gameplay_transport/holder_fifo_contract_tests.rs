@@ -2,6 +2,16 @@
 //! behavior is exercised by the separately mounted integration regressions.
 
 #[test]
+fn creature_push_can_name_spell_state_without_test_reexports() {
+    let push = include_str!("creature_push.rs");
+    let imports = push.split_once("enum Target").map_or("", |(imports, _)| imports);
+    assert!(
+        imports.contains("use super::actor_spell::ChannelSpellStates;"),
+        "creature push needs the production spell state import"
+    );
+}
+
+#[test]
 fn house_acl_contention_retries_the_required_appearance_read() {
     let observation = include_str!("appearance_change/observation.rs");
     let house = include_str!("connection/serve/house_hireling/mod.rs");
