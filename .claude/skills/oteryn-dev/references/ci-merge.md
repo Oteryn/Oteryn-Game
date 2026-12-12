@@ -26,7 +26,8 @@ authorised; this file only says how the flow behaves.
   Server Seam over TCP+TLS if any change touches `crates/gameplay/durability/**`,
   `crates/gameplay/dispatch/src/gameplay_transport/**` or
   `apps/game-server/src/node/**` (GATE-1, owner 2026-12-11). Both use the exact
-  PR head and share the Platform build. Outside those paths the `node-boot`
+  PR head and share the Platform build. A title or body edit or another
+  label reuses that head's verdict instead of qualifying again. Outside those paths the `node-boot`
   label still runs informational shards. Authors can also dispatch
   `Node boot physical qualification` on their branch.
 - Runner routing variables (`OTERYN_SELF_HOSTED_PG`,

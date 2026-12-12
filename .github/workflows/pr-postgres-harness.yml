@@ -390,7 +390,13 @@ jobs:
   physical_qualification:
     name: PR heavy / Node boot and Server Seam
     needs: physical_scope
-    if: needs.physical_scope.outputs.required == 'true'
+    # Only real events qualify the head. Other label events and title/body edits
+    # reuse the exact-head verdict in heavy-gate: a second qualification would
+    # outlast the real run's reconcile wait and turn the head red.
+    if: >-
+      needs.physical_scope.outputs.required == 'true'
+      && (github.event.action != 'labeled' || github.event.label.name == 'heavy-tests')
+      && (github.event.action != 'edited' || github.event.changes.base != null)
     uses: ./.github/workflows/node-boot-qualification.yml
     permissions:
       contents: read
@@ -792,10 +798,50 @@ jobs:
           SCOPE_RESULT: ${{ needs.physical_scope.result }}
           REQUIRED: ${{ needs.physical_scope.outputs.required }}
           QUALIFICATION: ${{ needs.physical_qualification.result }}
+          IS_REAL_RUN: ${{ (github.event.action != 'labeled' || github.event.label.name == 'heavy-tests') && (github.event.action != 'edited' || github.event.changes.base != null) }}
+          REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          echo "Physical server qualification: scope=$SCOPE_RESULT required=$REQUIRED result=$QUALIFICATION"
+          echo "Physical server qualification: scope=$SCOPE_RESULT required=$REQUIRED result=$QUALIFICATION real=$IS_REAL_RUN"
           test "$SCOPE_RESULT" = success
+          # The physical verdict of the newest run on this exact head whose
+          # qualification started, read from that run's heavy-gate step at its
+          # latest attempt. Prints success/failure/..., pending or none.
+          physical_verdict() {
+            local runs run attempt jobs verdict
+            runs=$(gh api --paginate --slurp \
+              "repos/$REPOSITORY/actions/workflows/pr-postgres-harness.yml/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" |
+              jq -r '[.[].workflow_runs[]] | sort_by([.created_at, .id]) | reverse | .[] | "\(.id) \(.run_attempt)"')
+            while read -r run attempt; do
+              [[ -n "$run" ]] || continue
+              jobs=$(gh api --paginate --slurp "repos/$REPOSITORY/actions/runs/$run/attempts/$attempt/jobs?per_page=100")
+              verdict=$(jq -r '[.[].jobs[]] as $jobs
+                | if any($jobs[]; (.name | startswith("PR heavy / Node boot and Server Seam"))
+                      and .status != "queued" and .conclusion != "skipped") | not then "mirror"
+                  else [$jobs[] | select(.name == "heavy-gate") | .steps[]?
+                        | select(.name == "Require selected physical server qualifications" and .status == "completed")]
+                    | if length == 0 then "pending" else (last | .conclusion // "pending") end
+                  end' <<< "$jobs")
+              if [[ "$verdict" != 'mirror' ]]; then
+                echo "$verdict"
+                return
+              fi
+            done <<< "$runs"
+            echo none
+          }
+          if [[ "$IS_REAL_RUN" != 'true' && "$REQUIRED:$QUALIFICATION" == 'true:skipped' ]]; then
+            verdict=$(physical_verdict)
+            echo "Newest physical server verdict on this head: $verdict"
+            if [[ "$verdict" == 'pending' || "$verdict" == 'none' ]]; then
+              echo 'The qualifying run is still running and will publish the final heavy-gate.'
+              exit 1
+            fi
+            [[ "$verdict" == 'success' ]]
+            echo 'passed=true' >> "$GITHUB_OUTPUT"
+            exit
+          fi
           case "$REQUIRED:$QUALIFICATION" in
             true:success|false:skipped) echo 'passed=true' >> "$GITHUB_OUTPUT" ;;
             *) exit 1 ;;
