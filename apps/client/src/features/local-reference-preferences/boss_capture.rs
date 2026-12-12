@@ -4,12 +4,16 @@ use crate::play::{PlayLink, mailbox::lock};
 use oteryn_client_runtime::{boss_encounter, raw_feature::GatedCommandResult};
 use std::time::{Duration, Instant};
 
+/// Pages one scan may request before it is abandoned; 64 progress rows fit a page.
+const MAX_SCAN_PAGES: u8 = 32;
+
 #[derive(Debug, Default)]
 pub(in crate::play) struct BossCapture {
     last_scan: Option<Instant>,
     previous_total: Option<u128>,
     page_total: u128,
     cursor: String,
+    pages: u8,
     waiting: bool,
     discard: bool,
     advanced: bool,
@@ -18,6 +22,7 @@ pub(in crate::play) struct BossCapture {
 impl BossCapture {
     fn clear_scan(&mut self) {
         self.cursor.clear();
+        self.pages = 0;
         self.page_total = 0;
     }
 
@@ -44,8 +49,14 @@ impl BossCapture {
             .iter()
             .map(|(_, n)| u128::from(*n))
             .sum::<u128>();
+        self.pages = self.pages.saturating_add(1);
         if let Some(after) = page.progress_next {
-            self.cursor = after;
+            if self.pages >= MAX_SCAN_PAGES {
+                // The decoder keeps cursors strictly advancing; this bounds their count.
+                self.clear_scan();
+            } else {
+                self.cursor = after;
+            }
         } else {
             self.advanced |= self
                 .previous_total
