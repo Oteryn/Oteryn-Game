@@ -248,7 +248,7 @@ pub(super) fn render(
         text(commands, skins, content, &panel.feedback);
     }
     let footer = row_node(commands, content);
-    commands.entity(footer).insert(Node {
+    commands.entity(footer).try_insert(Node {
         justify_content: JustifyContent::End,
         column_gap: px(8.),
         ..default()
@@ -410,7 +410,7 @@ fn row_node(commands: &mut Commands, parent: Entity) -> Entity {
 fn text(commands: &mut Commands, skins: &Skins, parent: Entity, value: impl Into<String>) {
     let entity = commands
         .spawn(source::text(value, source::font(skins.font.clone(), false)))
-        .insert((
+        .try_insert((
             TextLayout::default(),
             Node {
                 max_width: percent(100.),
@@ -450,17 +450,17 @@ fn button(
         ))
     ) {
         // The managed row also contains its container picker.
-        commands.entity(parent).insert(PremiumLootControl);
+        commands.entity(parent).try_insert(PremiumLootControl);
     }
     let mut entity = commands.spawn((
         source::button(skins.buttons.clone(), width),
         Control { key, kind },
     ));
     if requires_premium {
-        entity.insert(PremiumLootControl);
+        entity.try_insert(PremiumLootControl);
     }
     if !enabled {
-        entity.insert(InteractionDisabled);
+        entity.try_insert(InteractionDisabled);
     }
     let entity = entity.observe(activate).id();
     let text = commands
