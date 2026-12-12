@@ -256,7 +256,7 @@ pub(super) async fn assert_rejected_source_use_connection(
             }
         }
         client.shutdown().await?;
-        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(replies)
+        Ok::<_, Box<dyn std::error::Error>>(replies)
     };
     let (end, replies) = tokio::time::timeout(
         std::time::Duration::from_secs(15),
