@@ -468,29 +468,7 @@ w11_route_diagnostic
         missing = [cell for cell in destinations if (cell[0] // 256, cell[1] // 256) not in regions]
         self.assertEqual(missing, [])
 
-    def test_w11_profiles_include_regions_for_flickering_soul_teleports(self):
-        def regions(value):
-            return {tuple(map(int, entry.split(','))) for entry in value.split(';')}
-
-        def cell(position):
-            return position['x'], position['y'], position['floor']
-
-        # Unrelated teleports share these regions, including on other floors.
-        expected = {
-            ((32345, 32168, 12), (33459, 31499, 13)),
-            ((33426, 31741, 13), (33553, 31624, 13)),
-            ((33567, 31538, 10), (33621, 31427, 10)),
-        }
-        transitions = set()
-        transition_dir = FIXTURE_ROOT / 'content/world/transitions'
-        self.assertTrue(transition_dir.is_dir(), f'missing W11 baseline transitions at {transition_dir}')
-        for path in transition_dir.glob('teleports-*.json'):
-            for record in json.loads(path.read_text())['records']:
-                declaration = record['declaration']
-                transitions.add((cell(declaration['from']), cell(declaration['to'])))
-
-        self.assertLessEqual(expected, transitions)
-        required_regions = {(x // 256, y // 256) for edge in expected for x, y, _ in edge}
+    def assert_w11_profiles_cover(self, required_regions):
         script = 'set -Eeuo pipefail\n' + ReuseTests.WORLD_SELECTION + 'echo "$WORLD_REGIONS"\n'
         for profile in ('town', 'quests'):
             with self.subTest(profile=profile):
@@ -503,7 +481,50 @@ w11_route_diagnostic
                     'OTERYN_E2E_ROW_BATCH': '22:1',
                 })
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertLessEqual(required_regions, regions(result.stdout.strip()))
+                selected = {tuple(map(int, cell.split(','))) for cell in result.stdout.strip().split(';')}
+                self.assertLessEqual(required_regions, selected)
+
+    def test_w11_includes_the_vengoth_ferry_and_zarganash_return(self):
+        # Both ferry contacts, their arrivals and the return from Zarganash must
+        # exist in the W11 selection. This does not grant the ferry prerequisite.
+        cells = {
+            'Julius': (32830, 31276),
+            'Harlow': (32836, 31364),
+            'Yalahar arrival': (32837, 31366),
+            'Harlow in Vengoth': (32856, 31549),
+            'Vengoth arrival': (32858, 31549),
+            'Vengoth entrance west': (32962, 31497),
+            'Vengoth entrance east': (32963, 31497),
+            'Zarganash arrival': (33647, 31438),
+            'Zarganash return': (33649, 31438),
+            'return landing': (32963, 31498),
+        }
+        self.assert_w11_profiles_cover({(x // 256, y // 256) for x, y in cells.values()})
+
+    def test_w11_profiles_include_regions_for_flickering_soul_teleports(self):
+        def cell(position):
+            return position['x'], position['y'], position['floor']
+
+        # Exact map bindings, not a connected route. Some teleports in the
+        # selected regions belong to unrelated quests and cannot be chained.
+        expected = {
+            ((32345, 32168, 12), (33459, 31499, 13)),
+            ((33426, 31741, 13), (33553, 31624, 13)),
+            ((33567, 31538, 10), (33621, 31427, 10)),
+            ((33649, 31438, 10), (32963, 31498, 7)),
+            ((33621, 31434, 10), (33569, 31538, 10)),
+        }
+        transitions = set()
+        transition_dir = FIXTURE_ROOT / 'content/world/transitions'
+        self.assertTrue(transition_dir.is_dir(), f'missing W11 baseline transitions at {transition_dir}')
+        for path in transition_dir.glob('teleports-*.json'):
+            for record in json.loads(path.read_text())['records']:
+                declaration = record['declaration']
+                transitions.add((cell(declaration['from']), cell(declaration['to'])))
+
+        self.assertLessEqual(expected, transitions)
+        required_regions = {(x // 256, y // 256) for edge in expected for x, y, _ in edge}
+        self.assert_w11_profiles_cover(required_regions)
 
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
