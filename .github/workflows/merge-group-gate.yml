@@ -1054,9 +1054,16 @@ jobs:
           unset OTERYN_DISPATCH_PG_UNITS
           if (( PG_SHARDS >= 4 )); then export OTERYN_DISPATCH_PG_UNITS=separate; fi
           mkdir -p "$RUNNER_TEMP/pg-archives"
-          cargo +1.100.1 nextest archive --locked \
+          # Same watchdog as the PR archive build: a lost runner otherwise hangs the queue.
+          status=0
+          timeout --kill-after=60s 32m cargo +1.100.1 nextest archive --locked \
             --config 'profile.dev.package.oteryn-gameplay-dispatch.debug=0' -p oteryn-gameplay-dispatch --features test-support --lib \
-            --archive-file "$RUNNER_TEMP/pg-archives/pg-$ARCHIVE.tar.zst"
+            --archive-file "$RUNNER_TEMP/pg-archives/pg-$ARCHIVE.tar.zst" || status=$?
+          if [[ "$status" == 124 || "$status" == 137 ]]; then
+            echo "::error title=Dispatch archive stalled::$ARCHIVE local build exceeded 32 min; rerun this job once"
+            free -m || true
+          fi
+          if [[ "$status" != 0 ]]; then exit "$status"; fi
 
       - name: Record archive digest and candidate
         id: digest
