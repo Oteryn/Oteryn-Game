@@ -68,6 +68,61 @@ fn readiness_publish_refuses_activation_issued_only_for_another_channel()
 }
 
 #[test]
+fn readiness_publish_refuses_a_superseded_activation_sequence()
+-> crate::bestiary_postgres_harness::TestResult {
+    use crate::bestiary_postgres_harness::{self as fixture, Harness, TestResult, debug};
+    let Some(admin) = fixture::configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), String> {
+            fixture::runtime().map_err(debug)?.block_on(async {
+                let h = Harness::create_with_admission_seed(
+                    admin, "readiness_superseded", false, false,
+                ).await?;
+                let result: TestResult = async {
+                    let scope = fixture::scope()?;
+                    seed_readiness_issuance(&h, scope).await?;
+                    let mut config = NodeConfig::parse(super::super::config::tests::NODE.as_bytes())?;
+                    config.readiness.source_authority = "game-runtime-publisher".into();
+                    let readiness = Readiness {
+                        root: &h.root, proof: &h.node, scope, generation: 1, config: &config,
+                    };
+                    // The issuer can advance the sequence without changing any digest.
+                    let inserted = sqlx::query(
+                        "INSERT INTO game_content_activations
+                         (world_id, channel_id, activation_sequence, previous_sequence,
+                          server_artifact_digest, client_artifact_digest, frame_binding_digest,
+                          issued_by, issued_at)
+                         SELECT world_id, channel_id, 2, activation_sequence,
+                                server_artifact_digest, client_artifact_digest, frame_binding_digest,
+                                session_user, 1 FROM game_content_activations
+                         WHERE world_id = encode($1, 'hex')::uuid
+                           AND channel_id = encode($2, 'hex')::uuid AND activation_sequence = 1",
+                    )
+                    .bind(scope.world_id().as_bytes().as_slice())
+                    .bind(scope.channel_id().ok_or("expected Channel scope")?.as_bytes().as_slice())
+                    .execute(&h.pool).await?;
+                    assert_eq!(inserted.rows_affected(), 1);
+                    let published = readiness.publish(true, None).await;
+                    assert!(matches!(published, Err(BootError::ContentActivation(_))), "{published:?}");
+                    let ready: bool = sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM game_durability_admission_runtime_guards WHERE ready)",
+                    ).fetch_one(&h.pool).await?;
+                    assert!(!ready, "sequence one must never publish against sequence two");
+                    readiness.publish(false, None).await.map_err(debug)?;
+                    Ok(())
+                }.await;
+                h.cleanup().await?;
+                result
+            }).map_err(debug)
+        })?
+        .join().map_err(|_| "superseded readiness scenario panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
 fn readiness_publish_boot_database_errors_are_bounded()
 -> crate::bestiary_postgres_harness::TestResult {
     std::thread::Builder::new()
