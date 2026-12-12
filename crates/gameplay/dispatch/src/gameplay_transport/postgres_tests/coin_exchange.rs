@@ -398,6 +398,32 @@ fn scenario(probe_runtime: bool) -> TestResult {
         }
 
         if probe_runtime {
+            // The first confirmation drained the gold purse. Its platinum and the
+            // independent bank/depot balances cannot fund another gold exchange.
+            assert_eq!(quantity(&h, "3031").await?, 0);
+            let before = inventory(&h).await?;
+            let mut last = None;
+            for text in ["change gold", "1", "yes"] {
+                tokio::time::sleep(std::time::Duration::from_millis(260)).await;
+                let reply = owner
+                    .npc_talk(
+                        dependencies.actor,
+                        command(next),
+                        NpcTalkIntent { npc_actor: npc, text: text.into() },
+                    )
+                    .await;
+                assert_eq!(reply.disposition, NpcIntentDisposition::Ok);
+                assert!(!reply.inventory_changed);
+                assert!(!reply.unknown);
+                last = reply.conversation;
+                next += 1;
+            }
+            assert_eq!(
+                last.ok_or("empty purse refusal line")?.lines,
+                ["Sorry, you do not have enough gold coins."]
+            );
+            assert_eq!(inventory(&h).await?, before);
+            assert_eq!(outside(&h).await?, untouched);
             drop(owner);
             drop(authority);
             drop(seal);

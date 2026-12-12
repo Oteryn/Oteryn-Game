@@ -214,7 +214,12 @@ fn scenario(stage: u8) -> TestResult {
             .await;
         if stage == 1 {
             assert_eq!(snapshot(&h).await?, before, "inactive recovery must preserve custody and receipts");
-            assert_eq!(reply.disposition, NpcIntentDisposition::Rejected);
+            assert_eq!(reply.disposition, NpcIntentDisposition::Ok);
+            assert!(!reply.unknown);
+            assert_eq!(
+                reply.conversation.ok_or("Benevola refusal line")?.lines,
+                ["You do not have any captured wolves with you."]
+            );
             assert!(!reply.inventory_changed);
             drop(owner);
             drop(authority);
