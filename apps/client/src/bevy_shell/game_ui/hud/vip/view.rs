@@ -322,7 +322,7 @@ pub(super) fn project(
                     (transform.translation + node.size() * Vec2::new(-0.5, 0.5))
                         * node.inverse_scale_factor
                 });
-            commands.entity(entity).insert(Node {
+            commands.entity(entity).try_insert(Node {
                 display: if at.is_some() && !value.is_empty() {
                     Display::Flex
                 } else {
