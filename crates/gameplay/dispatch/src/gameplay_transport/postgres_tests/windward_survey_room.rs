@@ -346,7 +346,7 @@ fn run_survey(client: bool) -> TestResult {
                 npc,
                 "windward survey",
                 NpcIntentDisposition::Ok,
-                None,
+                Some("Check the floor one pace north of where you enter the survey room. Meet me here during the day and say {windward report}."),
             )
             .await?;
             assert_eq!(survey_progress(&h, character).await?, (1, 1, 0));
@@ -369,6 +369,12 @@ fn run_survey(client: bool) -> TestResult {
             )
             .await?;
             assert_eq!(survey_progress(&h, character).await?, (2, 2, 0));
+            let guidance = registered
+                .iter()
+                .find(|row| row.key == "oteryn:quest-callback/authored-windward-survey-inspect")
+                .and_then(|row| row.committed_message(&[]))
+                .ok_or("Windward inspection guidance")?;
+            assert!(guidance.contains("during the day") && guidance.contains("windward report"));
             walk_to(&mut owner, &mut admitted, STANCE).await?;
             return_through_wall(&mut owner, &mut admitted).await?;
             owner.refresh_quest_session(session, false).await;

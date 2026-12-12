@@ -37,7 +37,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I have entered your name in the register. There is no shelter at the landing. Stay together and look for Mira at the foot of the steps. Say {radiant expedition} when you are ready."
+        "I have entered your name in the register. Say {radiant expedition}, then {yes} to sail. There's no shelter, so stay together. Mira Sedge stands one tile south of where you land. To get back, greet her and say {return}, then {mainland quay}, then {yes}."
       ],
       "failure_reply": [
         "I only register explorers of level 300 or above. If you have already signed in, ask for the {radiant expedition}."
