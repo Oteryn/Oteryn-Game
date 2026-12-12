@@ -98,7 +98,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let other = census
                     .players
                     .iter()
-                    .find(|p| named(p.actor, p.generation))
+                    .find(|p| {
+                        named(p.actor, p.generation)
+                            && !states.player_hidden_from(
+                                &runtime,
+                                actor,
+                                p.actor,
+                                self.owner_now(),
+                            )
+                    })
                     .map(|p| p.actor)
                     .or_else(|| {
                         census

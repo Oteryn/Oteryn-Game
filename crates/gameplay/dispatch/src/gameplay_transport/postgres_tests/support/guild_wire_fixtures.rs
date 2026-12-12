@@ -127,6 +127,35 @@ enum CaptureGoal {
     MalformedAck,
     Effect(u16),
     SwitchEffect(u16),
+    WalkExit(oteryn_protocol_oteryn::world_spatial::ActorPosition),
+}
+
+/// Finish on the completed scope switch or on an ordinary position delta at the trigger.
+pub(super) async fn exchange_capture_walk_exit(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    trigger: oteryn_protocol_oteryn::world_spatial::ActorPosition,
+    capture: &mut Vec<Vec<u8>>,
+) -> TestResult<(
+    CommandStatus,
+    Vec<u8>,
+    Option<oteryn_protocol_oteryn::activity_scope::ActivityScopeSnapshot>,
+    Vec<u8>,
+)> {
+    use oteryn_protocol_oteryn::target_move::{
+        COMMAND_TYPE_TARGET_MOVE_INTENT, TargetMoveIntent, encode_target_move_intent,
+    };
+    exchange_capture_goal(
+        owner,
+        admitted,
+        id,
+        COMMAND_TYPE_TARGET_MOVE_INTENT,
+        |_| Ok(encode_target_move_intent(TargetMoveIntent::Walk(trigger)).map_err(debug)?),
+        CaptureGoal::WalkExit(trigger),
+        capture,
+    )
+    .await
 }
 
 pub(super) async fn exchange_capture_effect(
@@ -280,6 +309,7 @@ async fn exchange_capture_goal(
             None;
         let mut barrier_commits = 0;
         let mut effect_seen = false;
+        let mut walk_reached_trigger = false;
         let mut acknowledged = false;
         loop {
             let frame = read_frame(&mut client).await?;
@@ -341,6 +371,18 @@ async fn exchange_capture_goal(
                     }
                 }
                 MessageType::StateDelta => {
+                    if let CaptureGoal::WalkExit(trigger) = goal {
+                        use oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
+                        use oteryn_protocol_oteryn::world_spatial_entities::decode_world_spatial_entities_delta_with_item_handles;
+                        let delta = oteryn_protocol_oteryn::decode_state_delta(env.payload())
+                            .map_err(debug)?;
+                        if barrier.is_none() && delta.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY {
+                            walk_reached_trigger =
+                                decode_world_spatial_entities_delta_with_item_handles(delta.payload)
+                                    .map_err(debug)?
+                                    .actor_position == trigger;
+                        }
+                    }
                     if let CaptureGoal::Effect(wanted) | CaptureGoal::SwitchEffect(wanted) = goal {
                         let delta = oteryn_protocol_oteryn::decode_state_delta(env.payload())
                             .map_err(debug)?;
@@ -384,6 +426,11 @@ async fn exchange_capture_goal(
                     CaptureGoal::MalformedAck => false,
                     CaptureGoal::Effect(_) => effect_seen,
                     CaptureGoal::SwitchEffect(_) => barrier_commits == 2 && effect_seen,
+                    CaptureGoal::WalkExit(_) => barrier_commits == 2
+                        || walk_reached_trigger
+                        || reply.as_ref().is_some_and(|(status, bytes)| {
+                            *status != CommandStatus::Accepted || bytes.as_slice() != [8, 1]
+                        }),
                 }
             {
                 break;

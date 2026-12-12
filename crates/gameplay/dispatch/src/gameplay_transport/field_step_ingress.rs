@@ -713,6 +713,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if !step.matches_current(runtime)
                 || follow.is_some_and(|(target, expected)| {
                     states.is_dead(target)
+                        || states.player_hidden_from(runtime, actor, target, owner.owner_now())
                         || runtime.read_actor_position(target) != Ok(expected)
                 })
                 || (!pz_blocked && super::super::pvp_live::pz_blocked(states, actor, session, owner.owner_now()))
@@ -771,6 +772,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             || current.states.has_pending_spell_commit(actor, session)
                             || follow.is_some_and(|(target, expected)| {
                                 current.states.is_dead(target)
+                                    || current.states.player_hidden_from(&current.runtime, actor, target, owner.owner_now())
                                     || current.runtime.read_actor_position(target) != Ok(expected)
                             })
                             || (!pz_blocked && super::super::pvp_live::pz_blocked(&current.states, actor, session, owner.owner_now()))

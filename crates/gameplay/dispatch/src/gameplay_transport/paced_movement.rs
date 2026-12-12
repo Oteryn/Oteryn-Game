@@ -714,6 +714,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Compare while holding the same owner lock as the movement commit.
         if follow.is_some_and(|(target, expected)| {
             states.is_dead(target)
+                || states.player_hidden_from(&runtime, actor, target, self.owner_now())
                 || (!runtime.contains_live_creature(target)
                     && !runtime
                         .visible_entities()

@@ -11,13 +11,15 @@ use crate::durability::character_build::{
 use crate::foundation::{
     ChannelContentPin, CharacterId, CharacterLease, GameSessionId, MovementLocalPosition, WorldId,
 };
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use crate::gameplay_transport::{AutoWalkTarget, connection::FreshAdmissionAuthority};
 use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
 use oteryn_gameplay_domain::domain::condition::ConflictKey;
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
+use oteryn_protocol_oteryn::creature_push::{CreaturePushDisposition, CreaturePushIntent};
+use oteryn_protocol_oteryn::world_spatial::StepDisposition;
 
 #[path = "client_e2e/c17b.rs"]
 mod c17b;
@@ -29,6 +31,9 @@ fn a4_invisible_postgres_real_dispatch() -> TestResult {
 
 #[test]
 fn a4_invisible_postgres_other_player_cannot_see_or_target_caster() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     invisibility_case::<true>(false)
 }
 
@@ -229,7 +234,22 @@ fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
                     .ok_or("visible player status")?;
                 assert_eq!(visible.presence, PlayerPresence::Online);
                 assert!(!visible.no_logout, "the pinned caster tile permits logout");
-                Some((reader, target, view))
+                let caster_at = deps.runtime.lock().await.read_actor_position(actor).map_err(debug)?;
+                let at = caster_at.position();
+                super::autowalk_fixtures::place(
+                    &owner,
+                    reader,
+                    MovementLocalPosition { x: at.x - 2, ..at },
+                )
+                .await?;
+                let mut follow = owner
+                    .item_walk_route(observer, reader.game_session_id, AutoWalkTarget::Follow(target))
+                    .await
+                    .map_err(|_| "path to visible caster")?
+                    .ok_or("visible caster can be followed")?;
+                assert_eq!(follow.follow, Some((actor, caster_at)));
+                let direction = follow.steps.pop_front().ok_or("queued follow step")?;
+                Some((reader, target, view, follow, direction))
             } else {
                 None
             };
@@ -283,7 +303,7 @@ fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
             assert!(!conditions.invisible_at(start + 200_000_000));
             drop(states);
             drop(runtime);
-            if let Some((reader, target, view)) = status_view {
+            if let Some((reader, target, view, follow, direction)) = status_view {
                 assert!(
                     crate::gameplay_transport::connection::regression_player_status(
                         &owner, reader, target, &view,
@@ -291,6 +311,45 @@ fn invisibility_case<const WITH_OBSERVER: bool>(client: bool) -> TestResult {
                     .await
                     .is_none(),
                     "a published incarnation cannot reveal a newly invisible player's status",
+                );
+                let follower = reader.runtime_actor.ok_or("follower")?;
+                let session = reader.game_session_id;
+                let can_follow = owner
+                    .item_walk_route(follower, session, AutoWalkTarget::Follow(target))
+                    .await
+                    .map_err(|_| "hidden target must be absent from the route lookup")?
+                    .is_some();
+                let (step, duration, current) = owner
+                    .item_walk_step(follower, session, follow.expected, direction, follow.follow)
+                    .await;
+                let after_follow = deps.runtime.lock().await.read_actor_position(follower).map_err(debug)?;
+                let caster_at = deps.runtime.lock().await.read_actor_position(actor).map_err(debug)?;
+                let at = caster_at.position();
+                super::autowalk_fixtures::place(
+                    &owner,
+                    reader,
+                    MovementLocalPosition { x: at.x - 1, ..at },
+                )
+                .await?;
+                let destination = {
+                    let runtime = deps.runtime.lock().await;
+                    owner
+                        .wire_observation(&runtime, MovementLocalPosition { x: at.x + 1, ..at })
+                        .ok_or("adjacent push destination")?
+                        .actor_position
+                };
+                let push = owner
+                    .push_creature(follower, session, CreaturePushIntent { target, destination })
+                    .await;
+                assert_eq!(
+                    (can_follow, step.disposition, duration, current, after_follow, push),
+                    (false, StepDisposition::Rejected, None, None, follow.expected, CreaturePushDisposition::NotPossible),
+                    "invisibility removes the published target from new FOLLOW, queued FOLLOW and PUSH",
+                );
+                assert_eq!(
+                    deps.runtime.lock().await.read_actor_position(actor).map_err(debug)?,
+                    caster_at,
+                    "the hidden caster's position must not change",
                 );
             }
             if let Some(observer) = observer {
