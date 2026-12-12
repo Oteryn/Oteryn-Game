@@ -380,6 +380,13 @@ fn scenario() -> TestResult {
             "UPDATE game_durability_reconnect_sessions SET account_id=$2::uuid \
               WHERE character_id=(SELECT character_id FROM game_account_achievement_grant_requests \
                                    WHERE achievement_key=$1)",
+            // The admission guards follow too: the session fence joins both on its account.
+            "UPDATE game_durability_admission_character_guards SET account_id=$2::uuid \
+              WHERE character_id=(SELECT character_id FROM game_account_achievement_grant_requests \
+                                   WHERE achievement_key=$1)",
+            "UPDATE game_durability_admission_account_guards SET account_id=$2::uuid \
+              WHERE presence_character_id=(SELECT character_id FROM game_account_achievement_grant_requests \
+                                            WHERE achievement_key=$1)",
         ] {
             sqlx::query(sql)
                 .bind(ACHIEVEMENT)

@@ -37,6 +37,10 @@ DECLARE
  begin_at INTEGER;
  anchor CONSTANT TEXT :=
     'OR game_item_dispenser_checkpoint_held(NEW.item_instance_id,NEW.holder_character_id,NEW.transaction_id)';
+ -- 0980 put the anchor before every container-entry arm, the expiry burn's
+ -- no-contents refusal included; only the two holder arms take the nested USE.
+ held CONSTANT TEXT := '('||regexp_replace(anchor,'([().])','\\\1','g')
+    ||E' OR EXISTS \\(SELECT 1 FROM game_item_container_entries e\\s+WHERE e\\.item_instance_id = NEW\\.item_instance_id)';
 BEGIN
  EXECUTE format('ALTER FUNCTION game_item_timed_nested_parent(UUID,UUID,UUID)
     SECURITY DEFINER SET search_path=pg_catalog,%I,pg_temp',current_schema());
@@ -44,15 +48,15 @@ BEGIN
     SET search_path=pg_catalog,%I,pg_temp',current_schema());
 
  body:=pg_get_functiondef('game_item_timed_state_write_consistency_guard()'::regprocedure);
- IF length(body)-length(replace(body,anchor,''))<>2*length(anchor) THEN
+ IF (SELECT count(*) FROM regexp_matches(body,held,'g'))<>2 THEN
     RAISE EXCEPTION 'expected checkpoint and transform custody guards';
  END IF;
- EXECUTE replace(body,anchor,$arm$OR EXISTS (
+ EXECUTE regexp_replace(body,held,$arm$OR EXISTS (
      SELECT 1 FROM game_item_nested_entries e
      WHERE e.item_instance_id=NEW.item_instance_id AND e.world_id=item.world_id
        AND (NEW.cause=1 OR NEW.cause=3)
        AND game_item_timed_nested_use_proven(NEW,e.parent_item_instance_id,e.world_id)
- ) $arm$||anchor);
+ ) \1$arm$,'g');
 
  body:=pg_get_functiondef('game_item_nested_entry_proven()'::regprocedure);
  begin_at:=regexp_instr(body,E'\\mBEGIN\\M',1,1,0,'i');
