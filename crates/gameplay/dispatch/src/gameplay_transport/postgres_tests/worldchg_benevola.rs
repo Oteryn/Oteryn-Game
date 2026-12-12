@@ -21,8 +21,16 @@ fn worldchg_benevola_native_yes_debits_one_and_credits_ten_atomically() -> TestR
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("worldchg-benevola", scenario)
+    super::kill_reward_e2e_fixtures::scenario_thread::run("worldchg-benevola", || scenario(2))
 }
+#[test]
+fn worldchg_benevola_keeps_wolf_when_recovery_is_inactive() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("benevola-inactive-recovery", || scenario(1))
+}
+
 async fn snapshot(h: &Harness) -> TestResult<(i64, i64, i64, i64)> {
     let wolves: i64 = sqlx::query_scalar("SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1")
         .bind(WOLF).fetch_one(&h.pool).await?;
@@ -48,7 +56,7 @@ fn handover_for(
         source: serde_json::from_value(proof["native_npc"]["source"].clone())?,
     })
 }
-fn scenario() -> TestResult {
+fn scenario(stage: u8) -> TestResult {
     run(async |admin| {
         let start = std::time::Instant::now();
         reset();
@@ -169,7 +177,7 @@ fn scenario() -> TestResult {
             .await?;
         h.root.world_changes(world, 1).await?.ok_or("shared day")?;
         let mut state = CounterState::new(CounterKind::Overhunting, 1, false);
-        state.stage = 2;
+        state.stage = stage;
         sqlx::query("UPDATE game_world_change_counters SET state=$2 WHERE world_id=encode($1,'hex')::uuid AND change_key='overhunting'")
             .bind(world.as_bytes().as_slice()).bind(serde_json::to_value(state)?).execute(&h.pool).await?;
         // Migration-owned fixture input only. Observation/debit uses real carried custody.
@@ -204,6 +212,15 @@ fn scenario() -> TestResult {
                 },
             )
             .await;
+        if stage == 1 {
+            assert_eq!(snapshot(&h).await?, before, "inactive recovery must preserve custody and receipts");
+            assert_eq!(reply.disposition, NpcIntentDisposition::Rejected);
+            assert!(!reply.inventory_changed);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         assert_eq!(reply.disposition, NpcIntentDisposition::Ok);
         assert!(reply.inventory_changed);
         assert_eq!(snapshot(&h).await?, (1, 10, 1, 1));
