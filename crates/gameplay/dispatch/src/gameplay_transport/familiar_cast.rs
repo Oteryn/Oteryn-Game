@@ -2284,6 +2284,7 @@ fn lifecycle_nonce(
 }
 /// A failed write may already have committed. Only its known pre-BEGIN
 /// checkout miss can retry the retained intent.
+#[derive(Debug)]
 pub(in crate::gameplay_transport) enum FamiliarLoginError {
     Refused(&'static str),
     Preparation(&'static str, DurabilityError),

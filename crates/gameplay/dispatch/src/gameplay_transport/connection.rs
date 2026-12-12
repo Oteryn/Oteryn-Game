@@ -1398,6 +1398,25 @@ where
         } else {
             accepted
         };
+    // A successful durable pass can retire its holder while returning its result.
+    // Recheck the root after optional join reads, before exposing acceptance.
+    if let Some(root) = authority.admission_durability_root() {
+        use crate::durability::DurabilityError;
+        let ready = tokio::time::timeout_at(deadline, root.await_ready())
+            .await
+            .unwrap_or(Err(DurabilityError::RootNotReady));
+        let refusal = match ready {
+            Ok(()) if root.is_ready() => None,
+            Ok(()) => Some(DurabilityError::RootNotReady),
+            Err(error) => Some(error),
+        };
+        if let Some(cause) = refusal {
+            super::operator_event(&format!(
+                "event=join_prepare_failed phase=admission_durability cause={cause:?}"
+            ));
+            return Err(join_unavailable(stream, admitted, 0).await);
+        }
+    }
     write_join_frame(stream, &accepted, admitted, 0).await?;
     Ok(admitted)
 }

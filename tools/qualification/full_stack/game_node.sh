@@ -34,6 +34,35 @@ game_ops() {
     --config "$game_base/ops/ops.toml" "$@"
 }
 
+# The operator and node emit the same ordered fields as the scoped SQL readback.
+game_activation_tuple() {
+  sed -nE "s/.*${1}activation_sequence=([0-9]+) server_digest=([0-9a-f]{64}) client_digest=([0-9a-f]{64}) frame_binding=([0-9a-f]{64})(\"|[[:space:]].*|$)/\\1|\\2|\\3|\\4/p" "$2"
+}
+
+game_activation_readback() {
+  local phase="$1" expected="$2" result database tuple
+  result="$(game_psql -v world="$WORLD_ID" -v channel="$CHANNEL_ID" <<'SQL'
+SELECT current_database(), current_user, coalesce(inet_server_addr()::text, 'local_socket'),
+       coalesce(inet_server_port(), current_setting('port')::int), system_identifier
+FROM pg_control_system();
+SELECT activation_sequence, encode(server_artifact_digest, 'hex'),
+       encode(client_artifact_digest, 'hex'), encode(frame_binding_digest, 'hex')
+FROM public.game_content_activations
+WHERE world_id = :'world'::uuid AND channel_id = :'channel'::uuid
+ORDER BY activation_sequence DESC LIMIT 1;
+SQL
+  )" || game_platform_fail game content_activation_readback_failed
+  database="${result%%$'\n'*}"
+  tuple=''
+  if [[ "$result" == *$'\n'* ]]; then
+    tuple="${result#*$'\n'}"
+  fi
+  evidence "flow=content_activation_readback phase=$phase world=$WORLD_ID channel=$CHANNEL_ID database=$database activation=${tuple:-missing}"
+  [[ -n "$tuple" && "$tuple" == "$expected" ]] \
+    || game_platform_fail game "content_activation_${phase}_mismatch"
+  printf '%s\n' "$result" >"$WORK/content-activation-$phase.log"
+}
+
 game_node_await() {
   local pattern="$1" deadline=$((SECONDS + $2))
   until grep -Eq "$pattern" "$WORK/node.log"; do
@@ -124,10 +153,20 @@ SQL
   node="$(sed -n 's/.*awaiting_assignment.*node_id=\([^ "]*\).*/\1/p' "$WORK/node.log" | tail -n 1)"
   revision="$(sed -n 's/.*awaiting_assignment.*registration_revision=\([^ "]*\).*/\1/p' "$WORK/node.log" | tail -n 1)"
   identity="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["clients"]["runtime-status"]["san"])' "$WORK/portal-report.json")"
-  game_ops content activate --request content.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --sequence 1 --previous empty
+  game_ops content activate --request content.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --sequence 1 --previous empty \
+    2>&1 | tee "$WORK/content-activation-operator.log"
+  local issued_tuple
+  issued_tuple="$(game_activation_tuple 'content_activation=recorded ' "$WORK/content-activation-operator.log")"
+  game_activation_readback issued "$issued_tuple"
   game_ops assignment assign --request assignment.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" \
     --revision "$revision" --report-config "$BASE/ops/assignment-report.toml" --node-config "$BASE/node/node.toml" --node-identity "$identity"
   game_node_await 'event=readiness .*ready=true' 120 node_not_ready
+  game_activation_readback ready "$issued_tuple"
+  cmp -s "$WORK/content-activation-issued.log" "$WORK/content-activation-ready.log" \
+    || game_platform_fail game content_activation_database_changed
+  grep -Eq "event=configuration_accepted .*detail=\"world_id=$WORLD_ID channel_id=$CHANNEL_ID\"$" "$WORK/node.log" \
+    && [[ "$(game_activation_tuple 'event=content_activated .*detail="' "$WORK/node.log")" == "$issued_tuple" ]] \
+    || game_platform_fail game content_activation_node_mismatch
 
   python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
     "$WORK" "$ACCOUNT_ID" "$WORLD_ID" "$operation" "${interpretation[@]}" "$name" Knight

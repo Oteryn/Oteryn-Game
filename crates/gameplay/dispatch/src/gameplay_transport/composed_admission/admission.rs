@@ -476,11 +476,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                 {
                     Ok(restored) => Ok(restored),
-                    Err(refusal) => self
-                        .refused_fresh_house_source(attempt, actor, *record.account_id.as_bytes())
-                        .await
-                        .map(Some)
-                        .ok_or(refusal),
+                    Err(refusal) => {
+                        let source = self
+                            .refused_fresh_house_source(
+                                attempt,
+                                actor,
+                                *record.account_id.as_bytes(),
+                            )
+                            .await
+                            .ok_or(refusal)?;
+                        connection::join_recovery::retain_entry_refusal(
+                            "restore_fresh_house",
+                            format_args!("{refusal:?}"),
+                        );
+                        Ok(Some(source))
+                    }
                 }
             };
             let restored_house = match restore.await {
@@ -559,6 +569,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor,
             )
             .await;
+        if first_entry == FirstEntryOutcome::RefusedUnavailable {
+            connection::join_recovery::retain_primary_entry_refusal();
+        }
         #[cfg(test)]
         if std::env::var_os("OTERYN_SEAM_SPELL_MANIFEST").is_some() {
             eprintln!("SEAM_EVIDENCE spell_first_entry outcome={first_entry:?}");
@@ -796,18 +809,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
     ) -> Result<(), AdmissionRefusal> {
         use AdmissionRefusal::{Rejected, Unavailable};
-        let scope = RuntimeScopeRefV1::channel(self.world_id, self.channel_id);
-        let assignment = self
-            .root
-            .read_runtime_scope_assignment(scope)
+        if self
+            .current_assignment_precondition()
             .await
             .map_err(|_| Unavailable)?
-            .ok_or(Rejected)?;
+        {
+            Ok(())
+        } else {
+            Err(Rejected)
+        }
+    }
+
+    pub(super) async fn current_assignment_precondition(
+        &self,
+    ) -> Result<bool, crate::durability::runtime_scope_assignment::AssignmentError> {
+        let scope = RuntimeScopeRefV1::channel(self.world_id, self.channel_id);
+        let Some(assignment) = self.root.read_runtime_scope_assignment(scope).await? else {
+            return Ok(false);
+        };
         let fact = self.holder.fact();
         let binding = self.runtime.lock().await.binding();
-        if assignment.state != AssignmentState::Assigned
-            || assignment.holder != Some(fact)
-            || !binding.matches_committed_assignment(
+        Ok(assignment.state == AssignmentState::Assigned
+            && assignment.holder == Some(fact)
+            && binding.matches_committed_assignment(
                 self.world_id,
                 self.channel_id,
                 fact.node_id(),
@@ -815,11 +839,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 assignment.ownership_generation,
                 assignment.source_revision,
                 &assignment.decision_identity,
-            )
-        {
-            return Err(Rejected);
-        }
-        Ok(())
+            ))
     }
 
     /// Commit the reserved actor of a fresh admission. S15a: the commit starts Crystal's login

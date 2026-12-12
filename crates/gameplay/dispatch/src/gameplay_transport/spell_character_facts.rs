@@ -40,25 +40,40 @@ pub async fn load_character_cast_facts(
     authority: &ReconciledCharacterAuthority<'_, '_>,
     character_id: CharacterId,
 ) -> CastFactsLoad {
-    let Ok(before) = root.read_current_character(authority, character_id).await else {
-        return CastFactsLoad::Unavailable;
-    };
-    let Ok(build) = root
+    read_character_cast_facts(root, authority, character_id)
+        .await
+        .unwrap_or(CastFactsLoad::Unavailable)
+}
+
+/// Preserve classified read failures for callers that diagnose a refused admission.
+pub(super) async fn read_character_cast_facts(
+    root: &DurabilityRoot,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    character_id: CharacterId,
+) -> Result<CastFactsLoad, String> {
+    let before = root
+        .read_current_character(authority, character_id)
+        .await
+        .map_err(|error| format!("character_before:{error:?}"))?;
+    let build = root
         .read_character_build_state(authority, character_id)
         .await
-    else {
-        return CastFactsLoad::Unavailable;
-    };
-    let Ok(progression) = root
+        .map_err(|error| format!("build:{error:?}"))?;
+    let progression = root
         .read_character_progression(authority, character_id)
         .await
-    else {
-        return CastFactsLoad::Unavailable;
-    };
-    let Ok(after) = root.read_current_character(authority, character_id).await else {
-        return CastFactsLoad::Unavailable;
-    };
-    facts_from_owned_state(character_id, &before, &after, &build, progression.as_ref())
+        .map_err(|error| format!("progression:{error:?}"))?;
+    let after = root
+        .read_current_character(authority, character_id)
+        .await
+        .map_err(|error| format!("character_after:{error:?}"))?;
+    Ok(facts_from_owned_state(
+        character_id,
+        &before,
+        &after,
+        &build,
+        progression.as_ref(),
+    ))
 }
 
 fn facts_from_owned_state(

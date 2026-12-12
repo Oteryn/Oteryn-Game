@@ -1424,12 +1424,25 @@ fn record_entry_decision(outcome: &str, attempts: u64, elapsed: Duration, phase:
 /// Join boundaries are emitted before awaiting their work, so a cancelled join still names
 /// its last phase. The entry outcome is the current one, after all admission participants.
 fn record_join_progress(phase: &str, first_entry: connection::FirstEntryOutcome) {
+    record_join_progress_with_cause(phase, first_entry, None);
+}
+
+fn record_join_progress_with_cause(
+    phase: &str,
+    first_entry: connection::FirstEntryOutcome,
+    refusal: Option<(&str, String)>,
+) {
     use oteryn_error_codes::{FieldValue, Level, Line};
     let trace = connection::diagnostic_connection_trace().map(format_connection_trace);
     let first_entry = format!("{first_entry:?}");
     let mut line = Line::new(Level::Info, "gameplay_transport", "join_progress")
         .field("phase", FieldValue::Token(phase))
         .field("first_entry", FieldValue::Token(&first_entry));
+    if let Some((stage, cause)) = refusal {
+        line = line
+            .field("entry_stage", FieldValue::Token(stage))
+            .field("cause", FieldValue::Owned(cause));
+    }
     if let Some(trace) = trace.as_deref() {
         line = line.trace(trace);
     }

@@ -91,7 +91,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     })
                 })
             else {
-                return Err(FirstEntryOutcome::RefusedUnavailable);
+                return Err(phase.refuse("starter_backpack_definition_missing"));
             };
             #[cfg(test)]
             let _ = FAMILIAR_LOGIN_CHECKOUT.try_with(|probe| {
@@ -109,15 +109,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
             #[cfg(test)]
             stage(&format!("newhaven_backpack:{backpack_result:?}"));
-            if !matches!(
-                backpack_result,
+            match backpack_result {
                 Ok(
                     crate::durability::starter_grant::StarterGrantOutcome::Minted(_)
-                        | crate::durability::starter_grant::StarterGrantOutcome::AlreadyGranted
-                        | crate::durability::starter_grant::StarterGrantOutcome::Skipped
-                )
-            ) {
-                return Err(FirstEntryOutcome::RefusedUnavailable);
+                    | crate::durability::starter_grant::StarterGrantOutcome::AlreadyGranted
+                    | crate::durability::starter_grant::StarterGrantOutcome::Skipped,
+                ) => {}
+                Ok(crate::durability::starter_grant::StarterGrantOutcome::NotAdmitted) => {
+                    return Err(phase.refuse("starter_grant_not_admitted"));
+                }
+                Err(error) => return Err(phase.refuse(format_args!("{error:?}"))),
             }
             phase.set("starter_kit");
             #[cfg(test)]
@@ -132,13 +133,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             #[cfg(test)]
             stage(&format!("newhaven_kit:{kit_result:?}"));
             // NotAdmitted here means custody has no room. Content failures are errors.
-            if kit_result.is_some_and(|result| {
-                !matches!(result,
-                Ok(crate::durability::starter_grant::NewhavenStarterOutcome::Granted
+            match kit_result {
+                None
+                | Some(Ok(
+                    crate::durability::starter_grant::NewhavenStarterOutcome::Granted
                     | crate::durability::starter_grant::NewhavenStarterOutcome::AlreadyGranted
-                    | crate::durability::starter_grant::NewhavenStarterOutcome::NotAdmitted))
-            }) {
-                return Err(FirstEntryOutcome::RefusedUnavailable);
+                    | crate::durability::starter_grant::NewhavenStarterOutcome::NotAdmitted,
+                )) => {}
+                Some(Ok(
+                    crate::durability::starter_grant::NewhavenStarterOutcome::NotApplicable,
+                )) => {
+                    return Err(phase.refuse("starter_kit_not_applicable"));
+                }
+                Some(Err(error)) => return Err(phase.refuse(format_args!("{error:?}"))),
             }
         } else {
             let loadout = crate::durability::starter_grant::StartingLoadout::resolve(
@@ -157,7 +164,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && oteryn_gameplay_items::starter_grant::starting_loadout::items(build.vocation())
                     .is_some()
             {
-                return Err(FirstEntryOutcome::RefusedUnavailable);
+                return Err(phase.refuse("starting_loadout_definition_missing"));
             }
             // Crystal 201189f8 data/scripts/creaturescripts/player/send_first_items.lua:107-109:
             // unlisted vocations (including promotions) receive no kit.
@@ -165,23 +172,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if let Some(loadout) = loadout {
                 // STARTER-1 (CP D1438): the starter grant of the Character's first entry, once per
                 // Character and template; a replay writes nothing.
-                if !matches!(
-                    self.root
-                        .grant_starting_loadout(
-                            self.character,
-                            self.holder,
-                            &fence,
-                            &item_ref_admission::NativeItemWeights(native),
-                            &loadout,
-                        )
-                        .await,
+                match self
+                    .root
+                    .grant_starting_loadout(
+                        self.character,
+                        self.holder,
+                        &fence,
+                        &item_ref_admission::NativeItemWeights(native),
+                        &loadout,
+                    )
+                    .await
+                {
                     Ok(
                         crate::durability::starter_grant::StarterGrantOutcome::Minted(_)
-                            | crate::durability::starter_grant::StarterGrantOutcome::AlreadyGranted
-                            | crate::durability::starter_grant::StarterGrantOutcome::Skipped
-                    )
-                ) {
-                    return Err(FirstEntryOutcome::RefusedUnavailable);
+                        | crate::durability::starter_grant::StarterGrantOutcome::AlreadyGranted
+                        | crate::durability::starter_grant::StarterGrantOutcome::Skipped,
+                    ) => {}
+                    Ok(crate::durability::starter_grant::StarterGrantOutcome::NotAdmitted) => {
+                        return Err(phase.refuse("starting_loadout_not_admitted"));
+                    }
+                    Err(error) => return Err(phase.refuse(format_args!("{error:?}"))),
                 }
             }
         }

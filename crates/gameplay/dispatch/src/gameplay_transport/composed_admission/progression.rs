@@ -14,11 +14,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: &mut AdmittedSession,
     ) {
-        if self
+        if let Err(refusal) = self
             .bind_positioned_progression(admitted.game_session_id)
             .await
-            .is_err()
         {
+            connection::join_recovery::retain_entry_refusal(
+                "progression",
+                format_args!("{refusal:?}"),
+            );
             admitted.first_entry = FirstEntryOutcome::RefusedUnavailable;
         }
     }
