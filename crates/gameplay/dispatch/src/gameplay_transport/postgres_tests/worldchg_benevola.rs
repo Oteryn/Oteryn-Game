@@ -3,7 +3,7 @@ use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
 use crate::durability::world_event::changes::counters::{
-    CounterKind, CounterState,
+    CounterKind, CounterState, Credit, CreditEvent, CreditOutcome,
     benevola::{BenevolaHandover, BenevolaSource, NPC, WOLF},
 };
 use crate::foundation::{
@@ -175,7 +175,7 @@ fn scenario(stage: u8) -> TestResult {
             .bind(world.as_bytes().as_slice())
             .execute(&h.pool)
             .await?;
-        h.root.world_changes(world, 1).await?.ok_or("shared day")?;
+        let day = h.root.world_changes(world, 1).await?.ok_or("shared day")?;
         let mut state = CounterState::new(CounterKind::Overhunting, 1, false);
         state.stage = stage;
         sqlx::query("UPDATE game_world_change_counters SET state=$2 WHERE world_id=encode($1,'hex')::uuid AND change_key='overhunting'")
@@ -202,6 +202,29 @@ fn scenario(stage: u8) -> TestResult {
         }
         let before = snapshot(&h).await?;
         assert_eq!(before, (2, 0, 0, 0));
+        if stage == 2 {
+            let at: i64 = sqlx::query_scalar(
+                "SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint",
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            let event = CreditEvent {
+                source_kind: 3,
+                occurrence: id(100).to_vec(),
+                credits: vec![(CounterKind::Overhunting, Credit::TrappedWolves(1))],
+                counter_generations: day.counter_generations,
+                occurred_at_ms: u64::try_from(at)?,
+                character: None,
+            };
+            assert_eq!(
+                h.root.credit_world_change_event(
+                    &authority, &h.node, fence.runtime_scope,
+                    fence.scope_ownership_generation, 1, event,
+                ).await?,
+                CreditOutcome::Refused,
+            );
+            assert_eq!(snapshot(&h).await?, before, "absent credit principal");
+        }
         let reply = owner
             .npc_talk(
                 deps.actor,

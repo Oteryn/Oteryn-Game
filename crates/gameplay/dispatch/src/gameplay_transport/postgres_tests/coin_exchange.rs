@@ -398,8 +398,14 @@ fn scenario(probe_runtime: bool) -> TestResult {
         }
 
         if probe_runtime {
-            // The first confirmation drained the gold purse. Its platinum and the
-            // independent bank/depot balances cannot fund another gold exchange.
+            // Another Character has enough gold to exchange. The actor's empty
+            // purse still cannot use those coins or the independent bank/depot funds.
+            let foreign = sqlx::query("INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,profile_revision,ruleset_revision,content_revision,starter_template_revision,name) SELECT encode($1,'hex')::uuid,account_id,world_id,lifecycle,character_revision,profile_revision,ruleset_revision,content_revision,starter_template_revision,'Foreign Coin Owner' FROM game_character_roots WHERE character_id=encode($2,'hex')::uuid")
+                .bind(id(90).as_slice()).bind(id(41).as_slice()).execute(&h.pool).await?;
+            assert_eq!(foreign.rows_affected(), 1);
+            super::item_look_fixtures::seed_character_backpack(
+                &h, 90, 98, &[("oteryn:item.tibia.i3031", 100)],
+            ).await?;
             assert_eq!(quantity(&h, "3031").await?, 0);
             let before = inventory(&h).await?;
             let mut last = None;
