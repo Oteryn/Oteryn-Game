@@ -194,13 +194,11 @@ pub(super) async fn prepare_channel(
         .await
         .map_err(|_| BootError::ContentActivation("qualified activity catalogue publication"))?;
     for diagnostic in activity_diagnostics {
-        coded_event(
-            &format!(
-                "event=activity_template state=unavailable source={} reason={:?} unavailable_source_hooks={:?}",
-                diagnostic.path, diagnostic.reason, diagnostic.unavailable_source_hooks
-            ),
-            BootErrorKind::ContentActivationRefused,
+        let detail = format!(
+            "state=unavailable source={} reason={:?} unavailable_source_hooks={:?}",
+            diagnostic.path, diagnostic.reason, diagnostic.unavailable_source_hooks
         );
+        emit(PROCESS, &activity_template_refusal(&detail));
     }
     for template in &activity_templates {
         event(&format!(
@@ -593,5 +591,31 @@ mod worldchg_bootstrap_tests {
         ] {
             assert!(!oteryn_gameplay_world_change::owner::is_active(&day, key));
         }
+    }
+}
+
+fn activity_template_refusal(detail: &str) -> oteryn_error_codes::Line<'_> {
+    let mut line =
+        oteryn_error_codes::Line::new(oteryn_error_codes::Level::Warn, "node", "activity_template")
+            .detail(detail)
+            .code(BootErrorKind::ContentActivationRefused.code());
+    if let Some(trace) = BOOT_TRACE.get() {
+        line = line.trace(trace);
+    }
+    line
+}
+
+#[cfg(test)]
+mod activity_template_tests {
+    #[test]
+    fn missing_soul_war_hook_is_an_optional_template_diagnostic() {
+        let diagnostic = super::activity_template_refusal(
+            r#"state=unavailable source=data-global/lib/quests/soul_war.lua reason=SourceHookUnavailable unavailable_source_hooks=["SoulWarBossesDeath"]"#,
+        );
+        assert_eq!(diagnostic.event, "activity_template");
+        assert!(
+            diagnostic.code.is_none(),
+            "optional template refusals must not report a terminal Channel activation error"
+        );
     }
 }
