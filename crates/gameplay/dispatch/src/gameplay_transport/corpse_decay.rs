@@ -82,6 +82,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .collect();
         let start = self.background_start("corpse", due.len());
         let retired = if let Some(corpse) = due.get(start) {
+            if let Ok(mut cursors) = self.states.background_cursors.lock() {
+                cursors.insert("corpse", start + 1);
+            }
             match self
                 .root
                 .retire_decayed_corpse(
@@ -97,9 +100,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     live.retain(|item| *item != corpse.corpse_item_instance_id);
                     if corpse.loop_ground_spatial_position.is_some() {
                         self.states.loop_ground.invalidate();
-                    }
-                    if let Ok(mut cursors) = self.states.background_cursors.lock() {
-                        cursors.insert("corpse", start + 1);
                     }
                     true
                 }
