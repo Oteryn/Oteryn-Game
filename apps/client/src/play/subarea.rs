@@ -66,16 +66,21 @@ impl PlayLink {
                 projection: Box::new(AreaRead {
                     sample: None,
                     name: None,
+                    pages: 0,
                 }),
             },
         );
     }
 }
 
+/// Name pages one lookup may follow: the full area list in full pages.
+const MAX_ATLAS_PAGES: u8 = atlas::MAX_AREAS.div_ceil(atlas::AREA_PAGE) as u8;
+
 #[derive(Debug)]
 struct AreaRead {
     sample: Option<u64>,
     name: Option<(u32, u32, u16)>,
+    pages: u8,
 }
 
 impl AreaRead {
@@ -97,6 +102,7 @@ impl AreaRead {
             projection: Box::new(Self {
                 sample: self.sample,
                 name: Some((region, area, after)),
+                pages: self.pages.saturating_add(1),
             }),
         })
     }
@@ -157,7 +163,9 @@ impl ExchangeProjection for AreaRead {
             match atlas_name(&reply, region, area, after) {
                 Ok(Ok(name)) => (name, None),
                 Ok(Err(next)) => {
-                    let child = self.next_page(region, area, next);
+                    let child = (self.pages < MAX_ATLAS_PAGES)
+                        .then(|| self.next_page(region, area, next))
+                        .flatten();
                     (
                         format!("{unnamed} · {}", tr!("The atlas page limit was exceeded.")),
                         child,
@@ -300,6 +308,7 @@ mod paging_properties {
             let mut read: Box<dyn ExchangeProjection> = Box::new(AreaRead {
                 sample: Some(0),
                 name: Some((1, u32::MAX, 0)),
+                pages: 1,
             });
             let mut stopped = false;
             for page in 0..64 {
