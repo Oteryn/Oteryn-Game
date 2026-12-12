@@ -23,6 +23,7 @@ const SUDDEN_DEATH: &str = "oteryn:item.tibia.i3155";
 enum Case {
     ClientMint,
     Mint,
+    LocalObjectsLock,
     Heal,
     HealLevel,
     HealMagic,
@@ -97,6 +98,7 @@ impl Case {
         match self {
             Self::ClientMint
             | Self::Mint
+            | Self::LocalObjectsLock
             | Self::Heal
             | Self::HealLevel
             | Self::HealMagic
@@ -120,6 +122,11 @@ impl Case {
             Self::Premium => Some((3158, NotAvailable)),
         }
     }
+}
+
+#[test]
+fn world_item_cast_runtime_wait_leaves_the_durability_holder_ready() -> TestResult {
+    run_cases("world_item_cast_runtime_wait", &[Case::LocalObjectsLock])
 }
 
 #[test]
@@ -522,6 +529,17 @@ async fn run_fixture(h: &Harness, world: crate::foundation::WorldId, controller:
             .await,
         "source-map initialization before conjure"
     );
+    if matches!(case, Case::LocalObjectsLock) {
+        use crate::gameplay_transport::actor_spell::native_combat_cast::check_cast_owner_lock_wait;
+        let guard = owner.door.lock().await;
+        let response = check_cast_owner_lock_wait(
+            owner.root,
+            guard,
+            owner.cast_spell_completion(actor, session, 1, intent),
+        ).await?;
+        assert_eq!(response.ok_or("conjure response")?.disposition, SpellCastDisposition::Cast);
+        return Ok(());
+    }
     if matches!(case, Case::FailedSkullRead) {
         let intent = aggressive_conjure("Lightest Magic Missile")?;
         let before = owner

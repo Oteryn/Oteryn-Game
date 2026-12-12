@@ -633,6 +633,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(Some(fence)) = self.current_quest_fence(command.game_session_id()).await else {
             return;
         };
+        #[cfg(test)]
+        faults::take(faults::Point::RecoveryRuntimeWait);
+        let mut runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
         let Some(pass) = (match self.root.checkout_semantic_pass().checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
@@ -646,8 +650,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }) else {
             return;
         };
-        let mut runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
         let mut context = (self, &mut *runtime, &mut *states, &mut window);
         let result = pass
             .run_with_context(&mut context, move |holder, deadline, ctx| {
@@ -988,6 +990,7 @@ pub(super) mod faults {
         SwingHolderBusy,
         BeforeCommit,
         AfterCommit,
+        RecoveryRuntimeWait,
     }
     thread_local! {
         static ARMED: RefCell<Option<(Point, oneshot::Sender<()>)>> = const { RefCell::new(None) };

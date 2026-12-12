@@ -440,6 +440,7 @@ async fn late_commit_keeps_target(
     (actor, session): (crate::foundation::ExactActorRef, GameSessionId),
     target: crate::foundation::ExactActorRef,
     entity: EntityRef,
+    check_runtime_wait: bool,
 ) -> TestResult {
     use crate::gameplay_transport::pvp_live::faults::{Point, arm};
     use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
@@ -468,9 +469,39 @@ async fn late_commit_keeps_target(
     assert_eq!(owner.states.attack.lock().await.combat_state(actor, session, at).target,
         Some(entity), "a pending commit must preserve the held target");
 
-    owner.drain_auto_attacks_at(at).await;
+    if check_runtime_wait {
+        let runtime = owner.runtime.lock().await;
+        let parked = arm(Point::RecoveryRuntimeWait);
+        let mut recovery = std::pin::pin!(owner.try_spell_lane_permit());
+        tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, async {
+            tokio::select! {
+                biased;
+                _ = &mut recovery => Err("PvP reconciliation ended before the runtime was released"),
+                parked = parked => parked.map_err(|_| "PvP runtime wait was never reached"),
+            }
+        }).await??;
+        assert!(owner.root.is_ready(), "PvP reconciliation took the holder before it had the runtime");
+        drop(runtime);
+        let recovered = tokio::time::timeout(crate::durability::ROOT_RECOVERY_WINDOW, recovery)
+            .await
+            .map_err(|_| "PvP reconciliation stalled after runtime release")?;
+        let permit = match recovered.checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(permit) => permit,
+            _ => return Err("PvP reconciliation did not settle the parked hit".into()),
+        };
+        drop(permit);
+    } else {
+        owner.drain_auto_attacks_at(at).await;
+    }
     let after = health(owner, target).await?;
     assert!(after < before, "reconciliation installs the original hit");
+    if check_runtime_wait {
+        // Direct recovery installs damage. The attack drain consumes the impact for training.
+        tokio::time::timeout(crate::durability::ROOT_RECOVERY_WINDOW, owner.drain_auto_attacks_at(at))
+            .await
+            .map_err(|_| "PvP attack drain stalled after reconciliation")?;
+        assert_eq!(health(owner, target).await?, after, "the drain must not repeat the hit");
+    }
     {
         let runtime = owner.runtime.lock().await;
         let states = owner.states.spell_states.lock().await;
@@ -929,7 +960,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 .bind(id(101).as_slice()).execute(&mut *seed).await?;
             seed.commit().await?;
         }
-        if retro || matches!(mode, 14 | 15 | 19) || splash.is_some() {
+        if retro || matches!(mode, 14 | 15 | 19 | 26) || splash.is_some() {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
         }
         if let Some(case) = splash {
@@ -956,8 +987,8 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             h.cleanup().await?;
             return Ok(());
         }
-        if mode == 19 {
-            late_commit_keeps_target(&owner, (actor, session), target, entity).await?;
+        if matches!(mode, 19 | 26) {
+            late_commit_keeps_target(&owner, (actor, session), target, entity, mode == 26).await?;
             drop(owner);
             drop(authority);
             drop(seal);

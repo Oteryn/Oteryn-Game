@@ -11,6 +11,11 @@ mod projection;
 pub(super) use commands::execute;
 pub use handles::SessionTeamFinderView;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static RUNTIME_WAIT: std::sync::Arc<tokio::sync::Notify>;
+}
+
 macro_rules! authority_methods {
     () => {
         fn team_finder_members_command(
