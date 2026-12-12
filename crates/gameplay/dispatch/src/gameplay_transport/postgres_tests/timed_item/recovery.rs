@@ -100,6 +100,12 @@ pub(super) async fn exercise_refusal(
     let item = id(90);
     use crate::durability::item_timed_state::TimedWriteError;
 
+    let operation = match case {
+        TimedRefusalCase::NoCharges => None,
+        TimedRefusalCase::PendingReplay => Some(TimedOperation::Advance(1)),
+        TimedRefusalCase::NestedUse => return Err("expected timed refusal fixture".into()),
+    };
+
     let native = owner
         .active_generation
         .and_then(|g| g.native_gameplay())
@@ -124,10 +130,7 @@ pub(super) async fn exercise_refusal(
         expected_revision: 0,
         definition,
         target,
-        operation: match case {
-            TimedRefusalCase::NoCharges => TimedOperation::Use { elapsed_ms: full_ms },
-            TimedRefusalCase::PendingReplay => TimedOperation::Advance(1),
-        },
+        operation: operation.unwrap_or(TimedOperation::Use { elapsed_ms: full_ms }),
         occurred_at_unix_ms: crate::gameplay_transport::npc_trade_command::unix_ms_now(),
     };
     let session = admitted.game_session_id;
@@ -140,6 +143,7 @@ pub(super) async fn exercise_refusal(
             assert_eq!(owner.root.read_timed_row(owner.character, owner.holder, fence, item)
                 .await.map_err(debug)?.is_none(), true);
         }
+        TimedRefusalCase::NestedUse => return Err("expected timed refusal fixture".into()),
         TimedRefusalCase::PendingReplay => {
             let result = result.map_err(debug)?;
             assert_eq!(result.disposition, TimedDisposition::Ok);

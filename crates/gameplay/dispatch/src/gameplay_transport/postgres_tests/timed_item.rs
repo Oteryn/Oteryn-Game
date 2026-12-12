@@ -266,6 +266,7 @@ pub(super) fn timed_item_lost_ack_scenario() -> TestResult {
 enum TimedRefusalCase {
     PendingReplay,
     NoCharges,
+    NestedUse,
 }
 
 #[test]
@@ -285,6 +286,16 @@ fn timed_use_without_charges_never_commits_an_expiry() -> TestResult {
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("timed-use-no-charges", || {
         scenario_with_lost_ack(false, true, Some(TimedRefusalCase::NoCharges))
+    })
+}
+
+#[test]
+fn ordinary_use_spends_nested_timed_charges_and_replays_the_burn() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("nested-timed-charges", || {
+        scenario_with_lost_ack(false, false, Some(TimedRefusalCase::NestedUse))
     })
 }
 
@@ -413,7 +424,10 @@ fn scenario_with_lost_ack(
             ..deps.admitted
         };
         if let Some(refusal) = refusal {
-            recovery::exercise_refusal(&owner, &h, admitted, refusal).await?;
+            match refusal {
+                TimedRefusalCase::NestedUse => standard_use::nested_charges(&owner, &h, admitted).await?,
+                _ => recovery::exercise_refusal(&owner, &h, admitted, refusal).await?,
+            }
             drop(owner);
             drop(authority);
             drop(seal);
