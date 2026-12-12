@@ -26,7 +26,7 @@ jobs:
       contents: read
       pull-requests: read
     env:
-      EXPECTED_MERGE_GROUP_GATE_BLOB: "9a2b9c55bb596417d92f7467eba57078ef6a0cd0"
+      EXPECTED_MERGE_GROUP_GATE_BLOB: "b49d62276bb13cdecfa16947599dcec920a26f42"
       EXPECTED_AGENT_GOVERNANCE_BLOB: "42d84c9089cdef928c6cb17268269156c87c0abb"
       EXPECTED_MERGE_GATE_BLOB: "a5e2ba73a0740f5e71f9a8c01a8014d8ddaab144"
     steps:
