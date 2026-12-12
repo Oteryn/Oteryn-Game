@@ -72,7 +72,8 @@ class ReadyActivationTests(unittest.TestCase):
                             psql -XAtq -v ON_ERROR_STOP=1 "$OTERYN_TEST_POSTGRES_ADMIN_URL" "$@"
                     fi
                 }
-                ''' + section(start, end),
+                ready_stage() {
+                ''' + section(start, end) + '}\nready_stage',
                 {'node_log': str(log), 'FIXTURE_SETUP': setup or '',
                  'WORLD_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0001',
                  'CHANNEL_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0002'},

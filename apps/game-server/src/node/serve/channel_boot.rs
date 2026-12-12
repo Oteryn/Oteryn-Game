@@ -169,9 +169,10 @@ pub(super) async fn prepare_channel(
         {
             Ok(template) => Some(template),
             Err(reason) => {
-                coded_event(
-                    &format!("event=soulpit_template state=unavailable reason={reason:?}"),
-                    BootErrorKind::ContentActivationRefused,
+                let detail = format!("state=unavailable reason={reason:?}");
+                emit(
+                    PROCESS,
+                    &optional_template_refusal("soulpit_template", &detail),
                 );
                 None
             }
@@ -198,7 +199,10 @@ pub(super) async fn prepare_channel(
             "state=unavailable source={} reason={:?} unavailable_source_hooks={:?}",
             diagnostic.path, diagnostic.reason, diagnostic.unavailable_source_hooks
         );
-        emit(PROCESS, &activity_template_refusal(&detail));
+        emit(
+            PROCESS,
+            &optional_template_refusal("activity_template", &detail),
+        );
     }
     for template in &activity_templates {
         event(&format!(
@@ -594,10 +598,12 @@ mod worldchg_bootstrap_tests {
     }
 }
 
-fn activity_template_refusal(detail: &str) -> oteryn_error_codes::Line<'_> {
-    let mut line =
-        oteryn_error_codes::Line::new(oteryn_error_codes::Level::Warn, "node", "activity_template")
-            .detail(detail);
+fn optional_template_refusal<'a>(
+    event: &'static str,
+    detail: &'a str,
+) -> oteryn_error_codes::Line<'a> {
+    let mut line = oteryn_error_codes::Line::new(oteryn_error_codes::Level::Warn, "node", event)
+        .detail(detail);
     if let Some(trace) = BOOT_TRACE.get() {
         line = line.trace(trace);
     }
@@ -608,7 +614,8 @@ fn activity_template_refusal(detail: &str) -> oteryn_error_codes::Line<'_> {
 mod activity_template_tests {
     #[test]
     fn missing_soul_war_hook_is_an_optional_template_diagnostic() {
-        let diagnostic = super::activity_template_refusal(
+        let diagnostic = super::optional_template_refusal(
+            "activity_template",
             r#"state=unavailable source=data-global/lib/quests/soul_war.lua reason=SourceHookUnavailable unavailable_source_hooks=["SoulWarBossesDeath"]"#,
         );
         assert_eq!(diagnostic.event, "activity_template");

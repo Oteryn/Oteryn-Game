@@ -1,6 +1,25 @@
 //! Readiness publication against the actual durable runtime guard.
 use super::*;
 
+pub(super) async fn seed_readiness_issuance(
+    h: &crate::bestiary_postgres_harness::Harness,
+    scope: RuntimeScopeRefV1,
+) -> crate::bestiary_postgres_harness::TestResult {
+    let channel = scope.channel_id().ok_or("expected Channel scope")?;
+    sqlx::query(
+        "INSERT INTO game_content_activations
+         (world_id, channel_id, activation_sequence, server_artifact_digest,
+          client_artifact_digest, frame_binding_digest, issued_by, issued_at)
+         VALUES (encode($1, 'hex')::uuid, encode($2, 'hex')::uuid, 1, $3, $3, $3, session_user, 0)",
+    )
+    .bind(scope.world_id().as_bytes().as_slice())
+    .bind(channel.as_bytes().as_slice())
+    .bind([1_u8; 32].as_slice())
+    .execute(&h.pool)
+    .await?;
+    Ok(())
+}
+
 #[test]
 fn readiness_publish_refuses_activation_issued_only_for_another_channel()
 -> crate::bestiary_postgres_harness::TestResult {
@@ -18,11 +37,13 @@ fn readiness_publish_refuses_activation_issued_only_for_another_channel()
                     let channel = scope.channel_id().ok_or("expected Channel scope")?;
                     let mut other_channel = *channel.as_bytes();
                     other_channel[15] ^= 0x80;
-                    sqlx::query("INSERT INTO game_content_activations (world_id, channel_id, activation_sequence, server_artifact_digest, client_artifact_digest, frame_binding_digest, issued_by, issued_at) VALUES (encode($1, 'hex')::uuid, encode($2, 'hex')::uuid, 1, $3, $3, $3, session_user, 0)")
-                        .bind(scope.world_id().as_bytes().as_slice())
-                        .bind(other_channel.as_slice())
-                        .bind([1_u8; 32].as_slice())
-                        .execute(&h.pool).await?;
+                    seed_readiness_issuance(
+                        &h,
+                        RuntimeScopeRefV1::channel(
+                            scope.world_id(),
+                            ChannelId::decode(&other_channel).map_err(debug)?,
+                        ),
+                    ).await?;
 
                     let mut config = NodeConfig::parse(super::super::config::tests::NODE.as_bytes())?;
                     config.readiness.source_authority = "game-runtime-publisher".into();
@@ -70,6 +91,7 @@ fn readiness_retry_scenario() -> crate::bestiary_postgres_harness::TestResult {
             root: &h.root, proof: &h.node, scope: fixture::fence(1)?.runtime_scope,
             generation: 1, config: &config,
         };
+        seed_readiness_issuance(&h, readiness.scope).await?;
         readiness.prepare(true, None).await.map_err(|error| format!("{error:?}"))?;
         sqlx::raw_sql("CREATE SEQUENCE readiness_failed_attempts; GRANT USAGE ON SEQUENCE readiness_failed_attempts TO PUBLIC; CREATE FUNCTION fail_readiness_publication() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('readiness_failed_attempts'); RAISE EXCEPTION 'injected readiness publication outage'; END $$; CREATE TRIGGER fail_readiness_publication BEFORE INSERT ON game_durability_admission_guard_history FOR EACH ROW EXECUTE FUNCTION fail_readiness_publication()")
             .execute(&h.pool).await?;

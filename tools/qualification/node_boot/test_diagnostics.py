@@ -837,6 +837,7 @@ psql_admin() {
     case "$(cat)" in
         "PREPARE node_boot_christmas"*) echo 1 ;;
         "PREPARE node_boot_world_epoch"*) printf 'f\nf\n' ;;
+        "SELECT EXISTS ("*) echo t ;;
         "SELECT count(*)"*) echo 1 ;;
         *) return 1 ;;
     esac
@@ -858,6 +859,7 @@ sleep() { :; }
                 "node_boot_row_selection",
                 "w19a_rows",
                 "await_log",
+                "assert_ready_activation",
                 "node_complete_assignment",
             )
         )
