@@ -3,12 +3,14 @@
 //! This crate owns no platform adapter, UI widget, gameplay command, settings
 //! persistence, default product keymap or application composition.
 
+mod direction;
 mod error;
 mod physical;
 mod router;
 mod semantic;
 mod text;
 
+pub use direction::KeyDirection;
 pub use error::InputError;
 pub use physical::{
     ButtonState, InputAtom, KeyCode, MAX_KEY_CODE, MAX_MOUSE_BUTTON, MAX_POINTER_COORDINATE,
