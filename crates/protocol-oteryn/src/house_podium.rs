@@ -147,7 +147,11 @@ pub struct SetRequest {
 impl SetRequest {
     pub fn encode(&self) -> Option<Vec<u8>> {
         let key = self.key.as_bytes();
-        if key.is_empty() || key.len() > MAX_KEY_BYTES {
+        if !(1..=3).contains(&self.display_kind)
+            || self.direction > 3
+            || key.is_empty()
+            || key.len() > MAX_KEY_BYTES
+        {
             return None;
         }
         let mut v = Vec::with_capacity(27 + key.len());
