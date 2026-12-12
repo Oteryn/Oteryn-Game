@@ -65,7 +65,7 @@ for key, value in bindings.items():
 print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
 """
 
-    def check_ready(self, extra_log='', setup=None):
+    def check_ready(self, extra_log='', setup=None, first_read=''):
         start = '  await_log "event=readiness .*ready=true" 60'
         end = '  if [[ -n "$w19a" ]]; then'
         with tempfile.TemporaryDirectory() as directory:
@@ -78,6 +78,14 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
                 psql_admin() {
                     [[ $1 == oteryn_node_boot ]] || return 1
                     shift
+                    if [[ -n "$FIRST_READ" && ! -e "$node_log.attempt" ]]; then
+                        touch "$node_log.attempt"
+                        cat >/dev/null
+                        case "$FIRST_READ" in
+                            missing) echo f; return 0 ;;
+                            error) return 2 ;;
+                        esac
+                    fi
                     if [[ -z "$FIXTURE_SETUP" ]]; then
                         cat >/dev/null
                         printf 't\n'
@@ -92,10 +100,16 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
                 }
                 ready_stage() {
                 ''' + section(start, end) + '}\nready_stage',
-                {'node_log': str(log), 'FIXTURE_SETUP': setup or '', 'LOCAL_QUERY': self.local_query,
+                {'node_log': str(log), 'FIRST_READ': first_read, 'FIXTURE_SETUP': setup or '', 'LOCAL_QUERY': self.local_query,
                  'WORLD_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0001',
                  'CHANNEL_ID': '01890f4c-3b2a-7c01-8d11-9a321b7c0002'},
             )
+
+    def test_ready_retries_a_transient_activation_query_or_late_row(self):
+        for response in ('missing', 'error'):
+            with self.subTest(response=response):
+                recovered = self.check_ready(first_read=response)
+                self.assertEqual(recovered.returncode, 0, recovered.stdout + recovered.stderr)
 
     def test_ready_refuses_terminal_content_activation_log(self):
         denied = self.check_ready('code=E2011 name=BOOT_CONTENT_ACTIVATION_REFUSED\n')
