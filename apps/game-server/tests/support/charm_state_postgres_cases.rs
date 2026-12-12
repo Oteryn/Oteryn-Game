@@ -2860,6 +2860,7 @@ fn the_database_binds_charm_rows_to_one_receipt_chain() -> TestResult {
 }
 
 /// Compose a real paid Reset-All at the first priced level above the threshold.
+#[allow(dead_code, reason = "Only the auto-mounted authority suite calls this shared fixture")]
 pub(super) async fn assert_paid_reset_at_level_101(admin: String) -> TestResult {
     for entitlement in [
         CharmSlotEntitlement::Free,
@@ -2877,7 +2878,6 @@ async fn paid_reset_at_level_101(
     harness: &Harness,
     entitlement: CharmSlotEntitlement,
 ) -> TestResult {
-    seed_remove_fee_items(&harness.pool).await?;
     let mut seed = harness.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role = replica")
         .execute(&mut *seed)
@@ -2885,14 +2885,6 @@ async fn paid_reset_at_level_101(
     sqlx::query("UPDATE game_character_progression_state SET level = 101")
         .execute(&mut *seed)
         .await?;
-    sqlx::query(
-        "UPDATE game_item_instances
-         SET definition_production_key = 'oteryn:item.tibia.i3043', quantity = 30
-         WHERE item_instance_id = encode($1,'hex')::uuid",
-    )
-    .bind(id(83).as_slice())
-    .execute(&mut *seed)
-    .await?;
     seed.commit().await?;
     if entitlement == CharmSlotEntitlement::CharmExpansion {
         sqlx::query("INSERT INTO game_character_charm_expansions(character_id) VALUES (encode($1,'hex')::uuid)")
@@ -2919,6 +2911,36 @@ async fn paid_reset_at_level_101(
         catalogue_revision: "content-1".into(),
         catalogue: catalogue(),
     };
+    rejected(
+        harness,
+        &authority,
+        fence(2)?,
+        request.clone(),
+        &facts,
+        |error| matches!(error, CharmStateError::InsufficientGold),
+        "zero balance",
+    )
+    .await?;
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_charm_unlocks")
+            .fetch_one(&harness.pool)
+            .await?,
+        1,
+    );
+    seed_remove_fee_items(&harness.pool).await?;
+    let mut seed = harness.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *seed)
+        .await?;
+    sqlx::query(
+        "UPDATE game_item_instances
+         SET definition_production_key = 'oteryn:item.tibia.i3043', quantity = 30
+         WHERE item_instance_id = encode($1,'hex')::uuid",
+    )
+    .bind(id(83).as_slice())
+    .execute(&mut *seed)
+    .await?;
+    seed.commit().await?;
     let receipt = committed(harness, &authority, 2, request.clone(), &facts).await?;
     let fee = crate::domain::charm::reset_all_fee(101, entitlement).ok_or("Rust reset fee")?;
     assert_eq!(
@@ -2943,5 +2965,11 @@ async fn paid_reset_at_level_101(
     .fetch_one(&harness.pool)
     .await?;
     assert_eq!(stored, (i64::try_from(fee)?, i64::try_from(fee)?, 0));
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_fee_burns")
+            .fetch_one(&harness.pool)
+            .await?,
+        1,
+    );
     Ok(())
 }
