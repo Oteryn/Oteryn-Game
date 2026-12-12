@@ -115,6 +115,7 @@ pub(super) enum Case {
     LegacyClient,
     LegacyClientWithExercise(LegacyHirelingClient),
     Trader,
+    BuyWeight,
     MaximumSellAll,
     ShopReceipt,
     Gourmet,
@@ -169,7 +170,7 @@ pub(super) fn run_with_client_exercise(
         .stack_size(
             if matches!(
                 case,
-                Case::BedRest | Case::MaximumSellAll | Case::ShopReceipt
+                Case::BedRest | Case::BuyWeight | Case::MaximumSellAll | Case::ShopReceipt
             ) {
                 64 << 20
             } else {
@@ -1166,6 +1167,9 @@ async fn remaining_hireling_cases(
     let authority = owner.character;
     let origin = admitted.channel_id;
     let hireling = placement.hireling;
+    if matches!(case, Case::BuyWeight) {
+        return trader::buy_weight(h, &owner, admitted, actor, hireling).await;
+    }
     if matches!(case, Case::Trader) {
         return trader::scenario(h, &owner, admitted, actor, hireling).await;
     }
