@@ -495,9 +495,7 @@ fn unwritten_read_sites(root: &Path) -> Result<BTreeSet<Site>, String> {
 }
 
 fn allowlist(root: &Path) -> Result<Vec<super::Exception>, String> {
-    let input = fs::read_to_string(root.join("tools/qualification/parity/sql_reads.allowlist"))
-        .map_err(|error| error.to_string())?;
-    super::exceptions(&input)
+    super::allowlist(root, "sql_reads")
 }
 
 pub(super) fn validate(root: &Path) -> Result<(), String> {

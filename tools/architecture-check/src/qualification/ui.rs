@@ -180,9 +180,7 @@ fn insert_sites(root: &Path) -> Result<BTreeSet<Site>, String> {
 }
 
 fn allowlist(root: &Path) -> Result<Vec<Exception>, String> {
-    let text = std::fs::read_to_string(root.join("tools/qualification/parity/ui.allowlist"))
-        .map_err(|error| error.to_string())?;
-    super::exceptions(&text)
+    super::allowlist(root, "ui")
 }
 
 pub(super) fn validate(root: &Path) -> Result<(), String> {

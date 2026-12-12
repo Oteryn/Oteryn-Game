@@ -120,12 +120,6 @@ rust = "crates/gameplay/domain/src/domain/forge_dust.rs::from_upgrade_count"
 parity = "apps/game-server/tests/support/authority_cases/formula_parity.rs::forge_dust_upgrade_count_sql_rust_parity"
 
 [[formula]]
-migration = "apps/game-server/migrations/0785_character_charm_reset.sql"
-sql = "game_character_charm_reset_proven"
-rust = "crates/gameplay/domain/src/domain/charm.rs::reset_all_fee"
-parity = "crates/gameplay/domain/src/domain/charm.rs::reset_all_level_boundary_and_expansion_discount"
-
-[[formula]]
 migration = "apps/game-server/migrations/0786_character_boss_slots.sql"
 sql = "game_boss_slots_proven"
 rust = "crates/gameplay/domain/src/domain/bosstiary.rs::remove_fee"

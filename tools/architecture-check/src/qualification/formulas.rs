@@ -150,7 +150,7 @@ impl Functions<'_> {
                         .segments
                         .last()
                         .is_some_and(|part| part.ident == "test")
-                }))
+                }) && !attrs.iter().any(|attr| attr.path().is_ident("ignore")))
         {
             self.found = true;
         }
@@ -186,11 +186,7 @@ fn resolve(root: &Path, reference: &str, test: bool) -> Result<(), String> {
     }
 }
 
-fn check_registry(
-    root: &Path,
-    formulas: Formulas,
-    allowed: &[super::Exception],
-) -> Result<(), String> {
+fn uncovered_formulas(root: &Path, formulas: Formulas) -> Result<BTreeSet<super::Site>, String> {
     let file = root.join("tools/qualification/parity/registry.toml");
     let input =
         fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
@@ -208,7 +204,7 @@ fn check_registry(
         resolve(root, &formula.rust, false)?;
         resolve(root, &formula.parity, true)?;
     }
-    let sites = formulas
+    Ok(formulas
         .into_iter()
         .filter(|(key, _)| !entries.contains(key))
         .map(|((path, subject), line)| super::Site {
@@ -216,33 +212,18 @@ fn check_registry(
             line,
             subject,
         })
-        .collect();
-    super::require_no_new(&sites, allowed)
+        .collect())
 }
 
 fn allowlist(root: &Path) -> Result<Vec<super::Exception>, String> {
-    let input = fs::read_to_string(root.join("tools/qualification/parity/formulas.allowlist"))
-        .map_err(|error| error.to_string())?;
-    super::exceptions(&input)
-}
-
-fn live(formulas: &Formulas, allowed: &[super::Exception]) -> Result<(), String> {
-    let sites = formulas
-        .iter()
-        .map(|((path, subject), line)| super::Site {
-            path: path.clone(),
-            line: *line,
-            subject: subject.clone(),
-        })
-        .collect();
-    super::require_live(&sites, allowed)
+    super::allowlist(root, "formulas")
 }
 
 pub(super) fn validate(root: &Path) -> Result<(), String> {
-    let formulas = migration_formulas(root)?;
+    let pending = uncovered_formulas(root, migration_formulas(root)?)?;
     let allowed = allowlist(root)?;
-    live(&formulas, &allowed)?;
-    check_registry(root, formulas, &allowed)
+    super::require_no_new(&pending, &allowed)?;
+    super::require_live(&pending, &allowed)
 }
 
 #[cfg(test)]
@@ -250,19 +231,14 @@ mod tests {
     #[test]
     fn sql_formula_registry_covers_guards_and_resolves_parity_tests() -> Result<(), String> {
         let root = super::super::workspace_root()?;
-        super::check_registry(
-            &root,
-            super::migration_formulas(&root)?,
-            &super::allowlist(&root)?,
-        )
+        let pending = super::uncovered_formulas(&root, super::migration_formulas(&root)?)?;
+        super::super::require_no_new(&pending, &super::allowlist(&root)?)
     }
 
     #[test]
     fn sql_formula_allowlist_entries_still_occur() -> Result<(), String> {
         let root = super::super::workspace_root()?;
-        super::live(
-            &super::migration_formulas(&root)?,
-            &super::allowlist(&root)?,
-        )
+        let pending = super::uncovered_formulas(&root, super::migration_formulas(&root)?)?;
+        super::super::require_live(&pending, &super::allowlist(&root)?)
     }
 }

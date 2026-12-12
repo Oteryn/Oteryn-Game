@@ -60,10 +60,31 @@ fn business_refusal(variant: &str) -> bool {
         )
 }
 
+// Some command adapters use unit for an infrastructure failure. Business-state
+// predicates must still lead to a dispatch outcome at that boundary.
+fn business_state_guard(condition: &Expr) -> bool {
+    #[derive(Default)]
+    struct Guard(bool);
+    impl<'ast> Visit<'ast> for Guard {
+        fn visit_ident(&mut self, ident: &'ast syn::Ident) {
+            self.0 |= ident.to_string().split('_').any(|word| {
+                matches!(
+                    word,
+                    "dead" | "exhausted" | "unspendable" | "capacity" | "full"
+                )
+            });
+        }
+    }
+    let mut guard = Guard::default();
+    guard.visit_expr(condition);
+    guard.0
+}
+
 struct Scan<'a> {
     path: &'a str,
     findings: &'a mut BTreeSet<Site>,
     in_handler: bool,
+    guarded_refusal: bool,
     outcomes: &'a BTreeSet<String>,
 }
 
@@ -102,16 +123,29 @@ impl Scan<'_> {
                     && let Some(argument) = call.args.first()
                 {
                     if last.ident == "Err" {
-                        self.record_variant(argument, last.ident.span().start().line);
+                        let line = last.ident.span().start().line;
+                        if self.guarded_refusal
+                            && matches!(argument, Expr::Tuple(tuple) if tuple.elems.is_empty())
+                        {
+                            self.findings.insert(Site {
+                                path: self.path.into(),
+                                line,
+                                subject: "UnitRefusal".into(),
+                            });
+                        }
+                        self.record_variant(argument, line);
                     } else if last.ident == "Some" || last.ident == "Ok" {
                         self.returned(argument);
                     }
                 }
             }
             Expr::If(branch) => {
+                let outer = self.guarded_refusal;
+                self.guarded_refusal |= business_state_guard(&branch.cond);
                 if let Some(syn::Stmt::Expr(tail, None)) = branch.then_branch.stmts.last() {
                     self.returned(tail);
                 }
+                self.guarded_refusal = outer;
                 if let Some((_, other)) = &branch.else_branch {
                     self.returned(other);
                 }
@@ -144,6 +178,7 @@ impl Scan<'_> {
     fn handler(&mut self, sig: &Signature, block: &syn::Block, attrs: &[syn::Attribute]) {
         if !test_only(attrs) {
             let outer = self.in_handler;
+            let outer_guard = std::mem::take(&mut self.guarded_refusal);
             self.in_handler = refusal_contract(sig, self.outcomes);
             if self.in_handler
                 && let Some(syn::Stmt::Expr(tail, None)) = block.stmts.last()
@@ -152,6 +187,7 @@ impl Scan<'_> {
             }
             self.visit_block(block);
             self.in_handler = outer;
+            self.guarded_refusal = outer_guard;
         }
     }
 }
@@ -168,6 +204,17 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     fn visit_item_mod(&mut self, module: &'ast syn::ItemMod) {
         if !test_only(&module.attrs) {
             visit::visit_item_mod(self, module);
+        }
+    }
+
+    fn visit_expr_if(&mut self, branch: &'ast syn::ExprIf) {
+        self.visit_expr(&branch.cond);
+        let outer = self.guarded_refusal;
+        self.guarded_refusal |= business_state_guard(&branch.cond);
+        self.visit_block(&branch.then_branch);
+        self.guarded_refusal = outer;
+        if let Some((_, other)) = &branch.else_branch {
+            self.visit_expr(other);
         }
     }
 
@@ -285,6 +332,7 @@ fn refusal_sites(root: &Path) -> Result<BTreeSet<Site>, String> {
             path: &path,
             findings: &mut findings,
             in_handler: false,
+            guarded_refusal: false,
             outcomes: &outcomes,
         }
         .visit_file(&file);
@@ -293,9 +341,7 @@ fn refusal_sites(root: &Path) -> Result<BTreeSet<Site>, String> {
 }
 
 fn allowlist(root: &Path) -> Result<Vec<Exception>, String> {
-    let input = std::fs::read_to_string(root.join("tools/qualification/parity/refusal.allowlist"))
-        .map_err(|error| error.to_string())?;
-    super::exceptions(&input)
+    super::allowlist(root, "refusal")
 }
 
 pub(super) fn validate(root: &Path) -> Result<(), String> {
