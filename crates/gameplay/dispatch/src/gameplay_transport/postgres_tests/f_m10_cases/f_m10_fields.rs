@@ -14,7 +14,7 @@ use crate::foundation::{
 };
 use crate::gameplay_transport::capabilities::{BUNDLE_WORLD_OFFERED_CAPABILITIES, test_command};
 use crate::gameplay_transport::connection::{
-    ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted,
+    ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS, serve_admitted,
 };
 use crate::gameplay_transport::item_fence_of;
 use crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities;
@@ -84,9 +84,9 @@ fn m10_creature_push_refuses_magic_wall_and_allows_nonblocking_field_postgres() 
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
-            run(async |admin| scenario(admin, Field::MagicWall, true).await)
+            run(async |admin| scenario(admin, Field::MagicWall, FieldAction::Push).await)
                 .map_err(|error| error.to_string())?;
-            run(async |admin| scenario(admin, Field::SafeFire, true).await)
+            run(async |admin| scenario(admin, Field::SafeFire, FieldAction::Push).await)
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -94,14 +94,37 @@ fn m10_creature_push_refuses_magic_wall_and_allows_nonblocking_field_postgres() 
     Ok(())
 }
 
+#[test]
+fn m10_creature_push_ground_read_leaves_spell_lane_available_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    on_thread_for_action(
+        Field::SafeFire,
+        "m10_push_detached",
+        FieldAction::ContendedPush,
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FieldAction {
+    Step,
+    Push,
+    ContendedPush,
+}
+
 fn on_thread(field: Field, name: &str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
+    on_thread_for_action(field, name, FieldAction::Step)
+}
+
+fn on_thread_for_action(field: Field, name: &str, action: FieldAction) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
-            run(async |admin| scenario(admin, field, false).await)
+            run(async |admin| scenario(admin, field, action).await)
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -110,7 +133,8 @@ fn on_thread(field: Field, name: &str) -> TestResult {
     Ok(())
 }
 
-async fn scenario(admin: String, field: Field, push_creature: bool) -> TestResult {
+async fn scenario(admin: String, field: Field, action: FieldAction) -> TestResult {
+    let push_creature = action != FieldAction::Step;
     // Crystal 201189f8 data/scripts/runes/magic_wall.lua:15-21,40-44 and
     // src/creatures/combat/combat.cpp:1199-1211,2638-2660 define the wall and safe fire.
     let (tag, rune, product, world_type, step_disposition) = match field {
@@ -137,10 +161,10 @@ async fn scenario(admin: String, field: Field, push_creature: bool) -> TestResul
         ),
     };
     let push_tag = format!("{tag}_push");
-    let tag = if push_creature {
-        push_tag.as_str()
-    } else {
-        tag
+    let tag = match action {
+        FieldAction::Step => tag,
+        FieldAction::Push => push_tag.as_str(),
+        FieldAction::ContendedPush => "m10_push_detached",
     };
     let harness = Harness::create_with_admission_seed(admin, tag, true, false).await?;
     prepare_current_session(&harness).await?;
@@ -431,15 +455,34 @@ async fn scenario(admin: String, field: Field, push_creature: bool) -> TestResul
             } else {
                 CreaturePushDisposition::Moved
             };
-            let payload = encode_creature_push_intent(&CreaturePushIntent {
+            let intent = CreaturePushIntent {
                 target: target_ref,
                 destination: ActorPosition {
                     x: target.x,
                     y: target.y,
                     floor: target.floor,
                 },
-            })
-            .map_err(debug)?;
+            };
+            if action == FieldAction::ContendedPush {
+                let (lane_available, disposition) =
+                    push_with_blocked_ground_read(&harness, &owner, admitted, intent).await?;
+                assert!(
+                    lane_available,
+                    "another owner can enter the lane during the SQL tile read"
+                );
+                assert_eq!(disposition, CreaturePushDisposition::NotPossible);
+                assert_eq!(
+                    owner
+                        .runtime
+                        .lock()
+                        .await
+                        .read_actor_position(creature)
+                        .map_err(debug)?,
+                    before,
+                    "the intervening lane turn invalidates the pending push",
+                );
+            }
+            let payload = encode_creature_push_intent(&intent).map_err(debug)?;
             let result =
                 command_result(&mut client, 2, COMMAND_TYPE_CREATURE_PUSH_INTENT, &payload).await?;
             assert_eq!(
@@ -603,6 +646,47 @@ async fn scenario(admin: String, field: Field, push_creature: bool) -> TestResul
     drop(authority);
     drop(seal);
     harness.cleanup().await
+}
+
+async fn push_with_blocked_ground_read(
+    harness: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    intent: CreaturePushIntent,
+) -> TestResult<(bool, CreaturePushDisposition)> {
+    let mut lock = harness.pool.begin().await?;
+    let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *lock)
+        .await?;
+    sqlx::query("LOCK TABLE game_item_ground_locations IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *lock)
+        .await?;
+    let actor = admitted.runtime_actor.ok_or("pusher")?;
+    let push = owner.push_creature(actor, admitted.game_session_id, intent);
+    let inspect = async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                     WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))
+                       AND query LIKE '%g.spatial_position%')",
+                )
+                .bind(blocker)
+                .fetch_one(&harness.pool)
+                .await?;
+                if waiting {
+                    break Ok::<(), sqlx::Error>(());
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await??;
+        let lane_available = owner.spell_lane.try_acquire().is_some();
+        lock.rollback().await?;
+        Ok::<_, Box<dyn std::error::Error>>(lane_available)
+    };
+    let (disposition, lane_available) = tokio::join!(push, inspect);
+    Ok((lane_available?, disposition))
 }
 
 async fn command(
