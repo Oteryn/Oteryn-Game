@@ -115,7 +115,7 @@ pub struct ChannelSessionStates {
     pub(super) server_messages: std::sync::Arc<super::raid_notices::ServerMessageHub>,
     pub(super) server_modals: std::sync::Arc<super::server_modal::ModalHub>,
     /// PARITY-EVENT-CALLBACKS-1: the currently due server-save countdown minute.
-    pub(super) server_save: super::server_save_countdown::ServerSaveCountdownHub,
+    pub(super) server_save: std::sync::Arc<super::server_save_countdown::ServerSaveCountdownHub>,
     /// VITALS-SOUL-1: the soul hook of each settled kill, applied on the killer's cadence.
     pub(super) soul_kills: super::soul_kill_live::SoulKills,
     pub(super) source_volatile_items: super::source_volatile_items::SourceVolatileItems,
@@ -227,6 +227,7 @@ impl ChannelSessionStates {
             input_gate: std::sync::Arc::clone(&self.input_gate),
             server_messages: std::sync::Arc::clone(&self.server_messages),
             server_modals: std::sync::Arc::clone(&self.server_modals),
+            server_save: std::sync::Arc::clone(&self.server_save),
             ..Default::default()
         }
     }
