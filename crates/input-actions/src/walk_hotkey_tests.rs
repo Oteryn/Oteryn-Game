@@ -82,20 +82,28 @@ fn spell_hotkey_starts_while_walking_and_respects_ctrl() -> Result<(), Box<dyn E
                 false,
             ));
 
-            for arrows in [
-                &[KeyCode::ARROW_UP][..],
-                &[
-                    KeyCode::ARROW_UP,
-                    KeyCode::ARROW_DOWN,
-                    KeyCode::ARROW_LEFT,
-                    KeyCode::ARROW_RIGHT,
-                ],
-            ] {
-                for &arrow in arrows {
+            let arrows = [
+                KeyCode::ARROW_UP,
+                KeyCode::ARROW_RIGHT,
+                KeyCode::ARROW_DOWN,
+                KeyCode::ARROW_LEFT,
+            ];
+            let keypad = [89, 90, 91, 92, 94, 95, 96, 97].map(KeyCode::new);
+            let singles = arrows
+                .into_iter()
+                .map(Ok)
+                .chain(keypad)
+                .collect::<Result<Vec<_>, _>>()?;
+            for movement in singles
+                .iter()
+                .map(std::slice::from_ref)
+                .chain([arrows.as_slice()])
+            {
+                for &key in movement {
                     assert!(
                         router
                             .process(&event_key(
-                                arrow,
+                                key,
                                 ButtonState::Pressed,
                                 Modifiers::NONE,
                                 false
@@ -103,27 +111,21 @@ fn spell_hotkey_starts_while_walking_and_respects_ctrl() -> Result<(), Box<dyn E
                             .is_empty()
                     );
                 }
-                let events = router.process(&event_key(
-                    digit,
-                    ButtonState::Pressed,
-                    Modifiers::NONE,
-                    false,
-                ));
-                assert_eq!(
-                    events.iter().map(ActionEvent::action).collect::<Vec<_>>(),
-                    vec![&cast]
-                );
-                assert_eq!(events[0].phase(), ActionPhase::Started);
-                assert_eq!(events[0].context(), &gameplay);
-                router.process(&event_key(
-                    digit,
-                    ButtonState::Released,
-                    Modifiers::NONE,
-                    false,
-                ));
-                for &arrow in arrows {
+                for (modifiers, expected) in [(Modifiers::NONE, &cast), (ctrl, &ctrl_cast)] {
+                    let events =
+                        router.process(&event_key(digit, ButtonState::Pressed, modifiers, false));
+                    assert_eq!(
+                        events.iter().map(ActionEvent::action).collect::<Vec<_>>(),
+                        vec![expected],
+                        "held movement: {movement:?}, modifiers: {modifiers:?}"
+                    );
+                    assert_eq!(events[0].phase(), ActionPhase::Started);
+                    assert_eq!(events[0].context(), &gameplay);
+                    router.process(&event_key(digit, ButtonState::Released, modifiers, false));
+                }
+                for &key in movement {
                     router.process(&event_key(
-                        arrow,
+                        key,
                         ButtonState::Released,
                         Modifiers::NONE,
                         false,
@@ -134,5 +136,81 @@ fn spell_hotkey_starts_while_walking_and_respects_ctrl() -> Result<(), Box<dyn E
         })?
         .join()
         .map_err(|_| "spell hotkey scenario panicked")??;
+    Ok(())
+}
+
+#[test]
+fn multi_key_chord_starts_while_walking() -> Result<(), Box<dyn Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), InputError> {
+            let gameplay = context("gameplay")?;
+            let action = action("spell.combo")?;
+            let map = BindingMap::new(
+                vec![ContextDefinition::new(
+                    gameplay.clone(),
+                    ContextKind::Gameplay,
+                    0,
+                )],
+                vec![Binding::new(
+                    gameplay.clone(),
+                    InputChord::new(
+                        Modifiers::NONE,
+                        vec![
+                            InputAtom::Key(KeyCode::KEY_A),
+                            InputAtom::Key(KeyCode::KEY_B),
+                        ],
+                    )?,
+                    action.clone(),
+                    RepeatPolicy::Ignore,
+                )],
+                &[],
+            )?;
+            let mut router = InputRouter::new(map);
+            router.set_context_active(&gameplay, true)?;
+            let mut press = |key| {
+                router.process(&event_key(
+                    key,
+                    ButtonState::Pressed,
+                    Modifiers::NONE,
+                    false,
+                ))
+            };
+            assert_eq!(press(KeyCode::ARROW_UP), vec![]);
+            assert_eq!(press(KeyCode::KEY_A), vec![]);
+
+            let events = press(KeyCode::KEY_B);
+            assert_eq!(
+                events.iter().map(ActionEvent::action).collect::<Vec<_>>(),
+                vec![&action]
+            );
+            assert_eq!(events[0].phase(), ActionPhase::Started);
+            assert_eq!(events[0].context(), &gameplay);
+
+            assert_eq!(
+                router.process(&event_key(
+                    KeyCode::ARROW_UP,
+                    ButtonState::Released,
+                    Modifiers::NONE,
+                    false,
+                )),
+                vec![]
+            );
+            let ended = router.process(&event_key(
+                KeyCode::KEY_A,
+                ButtonState::Released,
+                Modifiers::NONE,
+                false,
+            ));
+            assert_eq!(
+                ended.iter().map(ActionEvent::action).collect::<Vec<_>>(),
+                vec![&action]
+            );
+            assert_eq!(ended[0].phase(), ActionPhase::Ended);
+            assert_eq!(ended[0].context(), &gameplay);
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "walking chord scenario panicked")??;
     Ok(())
 }
