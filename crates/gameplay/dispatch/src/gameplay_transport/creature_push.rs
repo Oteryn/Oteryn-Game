@@ -3,6 +3,12 @@
 //! A refusal returns before any position commit, so nothing moves.
 use super::*;
 use crate::content::ProjectV2AuthoringProfileData;
+use crate::durability::native_world_items::SpellGroundTarget;
+use crate::durability::spell_item_transaction::{
+    assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
+    read_creature_scope_tile_in_transaction,
+};
+use crate::durability::{CheckoutOutcome, DurabilityError};
 use crate::foundation::MovementLocalPosition;
 use crate::foundation::MovementPositionSnapshot;
 use oteryn_protocol_oteryn::creature_push::{CreaturePushDisposition, CreaturePushIntent};
@@ -26,7 +32,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Rejected;
         }
-        let Some(_permit) = self.optional_spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return Rejected;
         };
         let mut runtime = self.runtime.lock().await;
@@ -145,56 +151,79 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         match at {
             Target::Creature(_) => {
-                let (none, bundle_doors, legacy);
-                let blocking: &dyn crate::map::floor::CellBlocker = if self
-                    .rooms()
-                    .gate_source_world()
-                    .is_some_and(|room| room.source_world().is_some())
-                {
-                    none = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
-                    &none
-                } else if let Some(map) = self.bundle_map() {
-                    bundle_doors = crate::map::floor::BundleDoors(&map.facts);
-                    &bundle_doors
-                } else {
-                    legacy = self.door.lock().await.blocking_cells().clone();
-                    &legacy
+                let Some(room) = self.rooms().gate_ground_item_action() else {
+                    return NotEnoughRoom;
                 };
-                // Canary game.cpp:1862: the cell must admit the creature (walkable, no block).
-                match crate::movement::relocate::relocate_creature(
-                    &mut runtime,
-                    target,
-                    self.movement_cells(),
-                    blocking,
-                    destination,
-                ) {
-                    Ok(snapshot) => {
-                        // Crystal tile.cpp:1605,1630 emits movement callbacks for forced moves
-                        // too; trap.lua:23-44,59-69 applies the same entry/exit rules to monsters.
-                        crate::movement::monster_map::apply_committed_step_in(
-                            &mut runtime,
-                            self.movement_cells(),
-                            target,
-                            snapshot.position(),
-                        );
-                        if let Some(map) = self.bundle_map() {
-                            map.facts
-                                .record_monster_step(crate::map::facts::MonsterStep {
-                                    actor: target,
-                                    from,
-                                    to: snapshot.position(),
-                                });
-                            super::paced_movement::monster_trap::apply_monster_trap_steps(
-                                &mut runtime,
-                                &states,
-                                map,
-                                self.owner_now().get(),
-                            );
-                        }
-                        Moved
+                let Ok(tile) = SpellGroundTarget::for_native_tile_read(room, &runtime, destination)
+                else {
+                    return NotEnoughRoom;
+                };
+                let Ok(expected) = runtime.read_actor_position(target) else {
+                    return NotPossible;
+                };
+                let Ok(control_revision) = runtime.player_control_revision(actor, session) else {
+                    return NotPossible;
+                };
+                let scope = runtime.binding().runtime_scope();
+                let generation = runtime.binding().scope_generation().get();
+                drop((runtime, states));
+
+                let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
+                    CheckoutOutcome::Acquired(pass) => pass,
+                    CheckoutOutcome::Busy(busy) => {
+                        super::flag_busy(busy);
+                        return NotEnoughRoom;
                     }
-                    Err(_) => NotEnoughRoom,
-                }
+                    CheckoutOutcome::Failed(error) => {
+                        super::report_checkout_failure(&error);
+                        return NotEnoughRoom;
+                    }
+                };
+                let mut context = (self, &permit, room);
+                pass.run_with_context(&mut context, move |holder, deadline, context| {
+                    Box::pin(async move {
+                        let (owner, permit, room) = context;
+                        let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
+                        let authority = assert_spell_item_scope_in_transaction(
+                            &mut tx, permit, owner.root, owner.character, owner.holder,
+                            scope, generation,
+                        )
+                        .await
+                        .map_err(|_| DurabilityError::Unavailable)?;
+                        let items = read_creature_scope_tile_in_transaction(&mut tx, &authority, &tile)
+                            .await
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        if items.items.iter().any(|item| item.blocks_movement) {
+                            return Ok(NotEnoughRoom);
+                        }
+
+                        // Keep the Ground lock through the synchronous relocation.
+                        // The owner may need the holder, so only try its locks here.
+                        let (Ok(mut runtime), Ok(states)) =
+                            (owner.runtime.try_lock(), owner.states.spell_states.try_lock())
+                        else {
+                            return Ok(NotPossible);
+                        };
+                        if runtime.binding().runtime_scope() != scope
+                            || runtime.binding().scope_generation().get() != generation
+                            || SpellGroundTarget::for_native_tile_read(room, &runtime, destination)
+                                .as_ref()
+                                != Ok(&tile)
+                            || runtime.read_actor_position(actor) != Ok(pusher)
+                            || runtime.read_actor_position(target) != Ok(expected)
+                            || states.is_dead(actor)
+                            || states.is_dead(target)
+                            || !owner.creature_pushable(&runtime, target)
+                            || owner.states.newhaven_travel.held(session)
+                            || runtime.player_control_revision(actor, session) != Ok(control_revision)
+                        {
+                            return Ok(NotPossible);
+                        }
+                        Ok(owner.commit_creature_push(&mut runtime, &states, target, from, destination))
+                    })
+                })
+                .await
+                .unwrap_or(NotEnoughRoom)
             }
             Target::Player(target_session, snapshot) => {
                 let Ok(_physical_push) = runtime.prepare_player_push(
@@ -216,7 +245,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 drop(states);
                 drop(runtime);
-                drop(_permit);
+                drop(permit);
                 // Canary creature.cpp:520: the pushed creature's step clock restarts.
                 let holder = Arc::new(());
                 if self.begin_actor_step_now(target, &holder).await.is_some() {
@@ -253,6 +282,57 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 disposition
             }
         }
+    }
+
+    fn commit_creature_push(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        target: ExactActorRef,
+        from: MovementLocalPosition,
+        destination: MovementLocalPosition,
+    ) -> CreaturePushDisposition {
+        use CreaturePushDisposition::{Moved, NotEnoughRoom};
+        let (none, bundle_doors, legacy);
+        let blocking: &dyn crate::map::floor::CellBlocker = if self
+            .rooms()
+            .gate_source_world()
+            .is_some_and(|room| room.source_world().is_some())
+        {
+            none = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
+            &none
+        } else if let Some(map) = self.bundle_map() {
+            bundle_doors = crate::map::floor::BundleDoors(&map.facts);
+            &bundle_doors
+        } else {
+            let Ok(door) = self.door.try_lock() else {
+                return NotEnoughRoom;
+            };
+            legacy = door.blocking_cells().clone();
+            &legacy
+        };
+        // Canary game.cpp:1862: the cell must admit the creature (walkable, no block).
+        let Ok(snapshot) = crate::movement::relocate::relocate_creature(
+            runtime, target, self.movement_cells(), blocking, destination,
+        ) else {
+            return NotEnoughRoom;
+        };
+        // Crystal tile.cpp:1605,1630 emits movement callbacks for forced moves
+        // too; trap.lua:23-44,59-69 applies the same entry/exit rules to monsters.
+        crate::movement::monster_map::apply_committed_step_in(
+            runtime, self.movement_cells(), target, snapshot.position(),
+        );
+        if let Some(map) = self.bundle_map() {
+            map.facts.record_monster_step(crate::map::facts::MonsterStep {
+                actor: target,
+                from,
+                to: snapshot.position(),
+            });
+            super::paced_movement::monster_trap::apply_monster_trap_steps(
+                runtime, states, map, self.owner_now().get(),
+            );
+        }
+        Moved
     }
 
     /// Canary monster.cpp:275: a wild creature whose profile is pushable and can walk.
