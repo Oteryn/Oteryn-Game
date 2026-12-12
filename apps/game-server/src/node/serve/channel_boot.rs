@@ -116,6 +116,11 @@ pub(super) async fn prepare_channel(
         ),
         None => (channel_pin, movement_cells),
     };
+    if let Some(world) = &bundle {
+        root.record_activation_bundle(proof, assignment, &channel_pin, world.map_revision())
+            .await
+            .map_err(|_| BootError::ContentActivation("runtime bundle binding"))?;
+    }
     if let Some(world) = &bundle
         && let Some((default_town, temples)) =
             crate::node::offline_admin::TempleMap::qualified_temples(world.base())
