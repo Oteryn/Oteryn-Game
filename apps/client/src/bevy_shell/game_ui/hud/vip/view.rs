@@ -312,7 +312,8 @@ pub(super) fn project(
             vip_icon_text(entry.icon)
         };
         if text.0 != value {
-            commands.entity(entity).insert(Text::new(value));
+            // Regrouping can despawn the icon along with its previous row.
+            commands.entity(entity).try_insert(Text::new(value));
         }
         if role.description {
             let at = target
@@ -381,7 +382,6 @@ pub(super) fn project(
         };
     }
     for (entity, mut control) in &mut controls {
-        // Retiring rows are already queued for despawn; never queue more component writes.
         if matches!(control.command,Action::Edit(entry) | Action::Context(entry) if control.generation!=generation || !entries.iter().any(|row| row.entry==entry))
         {
             continue;
@@ -431,10 +431,11 @@ pub(super) fn project(
                     && (!panel.selected
                         || panel.pending
                         || (!matches!(control.command, Action::Refresh) && snapshot.is_err())));
+            // Regrouping can retire a row and its controls while the contact remains present.
             if blocked {
-                commands.entity(entity).insert(InteractionDisabled);
+                commands.entity(entity).try_insert(InteractionDisabled);
             } else {
-                commands.entity(entity).remove::<InteractionDisabled>();
+                commands.entity(entity).try_remove::<InteractionDisabled>();
             }
         }
     }
@@ -483,12 +484,13 @@ pub(super) fn dialog(
             .is_some_and(|groups| groups.contains(&group)),
         _ => false,
     };
+    // The toggles from a replaced dialog may still be in this query.
     for (entity, toggle, installed) in &toggles {
         let value = checked(toggle.0);
         if value && !installed {
-            commands.entity(entity).insert(bevy::ui::Checked);
+            commands.entity(entity).try_insert(bevy::ui::Checked);
         } else if !value && installed {
-            commands.entity(entity).remove::<bevy::ui::Checked>();
+            commands.entity(entity).try_remove::<bevy::ui::Checked>();
         }
     }
     for (indicator, mut image) in &mut indicators {
