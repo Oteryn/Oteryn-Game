@@ -247,3 +247,82 @@ pub(super) async fn execute(
     sqlx::query("UPDATE game_coin_operations SET phase=$2,held_gold=0,last_error='' WHERE operation_id=$1::uuid").bind(operation).bind(if p.phase==2{2_i16}else{1_i16}).execute(tx).await?;
     Ok(())
 }
+
+pub(super) async fn refuse_sell_reserve(
+    tx: &mut PgConnection,
+    world: &str,
+    pending: &Pending,
+    code: &str,
+) -> Result<bool> {
+    // Only contract-validated refusals settle the fee. A transport error or
+    // Platform unavailability still requires reconciliation of the same key.
+    if !matches!(
+        code,
+        "insufficient_transferable"
+            | "account_inactive"
+            | "transfer_blocked"
+            | "idempotency_conflict"
+            | "unknown_account"
+            | "invalid"
+    ) {
+        return Ok(false);
+    }
+    let Some(deadline) = &pending.attempt_deadline else {
+        return Ok(false);
+    };
+    let operation = &pending.operation;
+    let row = sqlx::query(
+        "SELECT account_id::text,actor::text,sell_offer::text,held_gold
+         FROM game_coin_operations
+         WHERE operation_id=$1::uuid AND world_id=$2::uuid AND kind='reserve'
+           AND phase=0 AND next_attempt=$3::text::timestamptz
+         FOR UPDATE",
+    )
+    .bind(operation)
+    .bind(world)
+    .bind(deadline)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(row) = row else {
+        return Ok(false);
+    };
+    let account: String = row.try_get("account_id")?;
+    let actor: String = row.try_get("actor")?;
+    let offer: String = row.try_get("sell_offer")?;
+    let held: i64 = row.try_get("held_gold")?;
+
+    let closed = sqlx::query(
+        "UPDATE game_coin_market_offers SET state=3,remaining=0
+         WHERE offer_id=$1::uuid AND world_id=$2::uuid AND state=0",
+    )
+    .bind(offer)
+    .bind(world)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if closed != 1 {
+        return Err(invalid());
+    }
+    lock_accounts(tx, world, std::slice::from_ref(&account)).await?;
+    gold(
+        tx,
+        operation,
+        &account,
+        &actor,
+        world,
+        "refused-fee",
+        held,
+        -held,
+        0,
+    )
+    .await?;
+    sqlx::query(
+        "UPDATE game_coin_operations SET phase=1,held_gold=0,last_error=$2
+         WHERE operation_id=$1::uuid",
+    )
+    .bind(operation)
+    .bind(code)
+    .execute(tx)
+    .await?;
+    Ok(true)
+}
