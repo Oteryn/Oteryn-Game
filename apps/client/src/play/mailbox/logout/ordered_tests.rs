@@ -575,6 +575,18 @@ fn feature_decoders_preserve_exchange_alignment_after_arbitrary_and_duplicate_re
         return Err("expected a feature exchange for imbuement".into());
     }
 
+    // Every slot with a registered decoder, and every projection decoder, must be
+    // in the property set; a new decoder fails here until it is exercised.
+    for slot in every_exchange_slot() {
+        let decoded =
+            feature_decoders::for_slot(slot).is_some() || PROJECTION_DECODER_SLOTS.contains(&slot);
+        assert_eq!(
+            decoded,
+            decoders.iter().any(|(covered, _, _)| *covered == slot),
+            "{slot:?} reply decoder coverage"
+        );
+    }
+
     let mut runner = TestRunner::new(Config {
         cases: 64,
         failure_persistence: None,
@@ -690,5 +702,118 @@ fn feature_decoders_preserve_exchange_alignment_after_arbitrary_and_duplicate_re
             },
         )
         .map_err(|error| format!("{error}"))?;
+    Ok(())
+}
+
+/// Slots whose projection supplies its own reply decoder (`fn reply_decoder`).
+const PROJECTION_DECODER_SLOTS: [ExchangeSlot; 3] = [
+    ExchangeSlot::Imbue,
+    ExchangeSlot::PersonalMapMarks,
+    ExchangeSlot::Support,
+];
+
+fn every_exchange_slot() -> Vec<ExchangeSlot> {
+    use ExchangeSlot as Slot;
+    // The match is exhaustive: a new slot does not compile until it is listed.
+    let listed = |slot: Slot| match slot {
+        Slot::AccountAchievements
+        | Slot::CastConsent
+        | Slot::ChannelSwitch
+        | Slot::CharacterAchievements
+        | Slot::CyclopediaMap
+        | Slot::Gift
+        | Slot::Guild
+        | Slot::HirelingCheckout
+        | Slot::House
+        | Slot::HouseFurnitureWrap
+        | Slot::HouseTransfer
+        | Slot::Highscores
+        | Slot::Imbue
+        | Slot::ItemMove
+        | Slot::Modal
+        | Slot::Party
+        | Slot::PersonalMapMarks
+        | Slot::Proficiency
+        | Slot::Returner
+        | Slot::ServerInfo
+        | Slot::Spellbook
+        | Slot::Stash
+        | Slot::Subarea
+        | Slot::Support
+        | Slot::TaskBoard
+        | Slot::Training
+        | Slot::Vip => slot,
+        #[cfg(bevy_shell)]
+        Slot::ManagedMove => slot,
+    };
+    let slots = [
+        Slot::AccountAchievements,
+        Slot::CastConsent,
+        Slot::ChannelSwitch,
+        Slot::CharacterAchievements,
+        Slot::CyclopediaMap,
+        Slot::Gift,
+        Slot::Guild,
+        Slot::HirelingCheckout,
+        Slot::House,
+        Slot::HouseFurnitureWrap,
+        Slot::HouseTransfer,
+        Slot::Highscores,
+        Slot::Imbue,
+        Slot::ItemMove,
+        Slot::Modal,
+        Slot::Party,
+        Slot::PersonalMapMarks,
+        Slot::Proficiency,
+        Slot::Returner,
+        Slot::ServerInfo,
+        Slot::Spellbook,
+        Slot::Stash,
+        Slot::Subarea,
+        Slot::Support,
+        Slot::TaskBoard,
+        Slot::Training,
+        Slot::Vip,
+    ]
+    .into_iter();
+    #[cfg(bevy_shell)]
+    let slots = slots.chain([Slot::ManagedMove]);
+    slots.map(listed).collect()
+}
+
+#[test]
+fn projection_reply_decoders_are_listed_for_the_reply_property() -> Result<(), TestError> {
+    // Source scan: each `fn reply_decoder` override belongs to a listed slot's feature.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut pending = vec![root.clone()];
+    let mut found = Vec::new();
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(dir)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "rs")
+                && std::fs::read_to_string(&path)?.contains("fn reply_decoder(")
+            {
+                found.push(
+                    path.strip_prefix(&root)?
+                        .to_string_lossy()
+                        .replace('\\', "/"),
+                );
+            }
+        }
+    }
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "features/0068-imbue/protocol.rs",
+            "features/0451-personal-map-marks/protocol.rs",
+            "features/0462-support-intake/input.rs",
+            "play/mailbox/logout.rs",
+            "play/mailbox/logout/ordered_tests.rs",
+        ],
+        "a new projection reply decoder must join PROJECTION_DECODER_SLOTS"
+    );
     Ok(())
 }
