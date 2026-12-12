@@ -276,7 +276,7 @@ async fn editor_order(h: &Harness) -> TestResult {
         .await?;
     let (completed, mut completion) = tokio::sync::oneshot::channel();
     let save = async {
-        let result = edit(h, &recovery, 2, Some((&editor, "*"))).await;
+        let result = edit(h, &recovery, 2, Some((&editor, "Fixture Hero"))).await;
         let _ = completed.send(());
         result
     };
@@ -336,18 +336,33 @@ fn house_spell_acl_rejects_wildcard_without_consuming_editor() -> TestResult {
                         .await?;
                     {
                         let seal = h.recovery.seal_current().map_err(debug)?;
-                        let recovery = h.root.open_character_authority(&seal).await.map_err(debug)?;
+                        let recovery = h
+                            .root
+                            .open_character_authority(&seal)
+                            .await
+                            .map_err(debug)?;
                         let editor = edit(&h, &recovery, 1, None).await?.map_err(debug)?;
                         let refused = edit(&h, &recovery, 2, Some((&editor, "*"))).await?;
-                        assert!(matches!(refused, Err(SpellItemError::Rejected("House wildcard grants unavailable"))), "{refused:?}");
+                        assert!(
+                            matches!(
+                                refused,
+                                Err(SpellItemError::Rejected(
+                                    "House wildcard grants unavailable"
+                                ))
+                            ),
+                            "{refused:?}"
+                        );
                         assert_eq!(h.count("game_house_management_receipts").await?, 0);
                         assert_eq!(h.count("game_house_acl_entries").await?, 0);
-                        edit(&h, &recovery, 3, Some((&editor, "Fixture Hero"))).await?.map_err(debug)?;
+                        edit(&h, &recovery, 3, Some((&editor, "Fixture Hero")))
+                            .await?
+                            .map_err(debug)?;
                         assert_eq!(h.count("game_house_management_receipts").await?, 1);
                     }
                     h.cleanup().await
                 })
-            })().map_err(|error| error.to_string())
+            })()
+            .map_err(|error| error.to_string())
         })?
         .join()
         .map_err(|_| "House wildcard worker failed")?

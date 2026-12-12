@@ -225,7 +225,12 @@ fn boxed_scenario(
     Box::pin(scenario(h, case, client, guild_rank))
 }
 
-async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>, guild_rank: Option<i16>) -> TestResult {
+async fn scenario(
+    h: &Harness,
+    case: Case,
+    client: Option<super::ClientExercise>,
+    guild_rank: Option<i16>,
+) -> TestResult {
     super::reset();
     if matches!(
         case,
@@ -885,8 +890,12 @@ async fn scenario(h: &Harness, case: Case, client: Option<super::ClientExercise>
         if let Some(exercise) = client {
             return exercise(h, &owner, admitted).await;
         }
+        super::bed_sleep_dispatch_fixtures::prepare_sleeper(h, &owner, admitted, deps.actor).await?;
         if let Some(rank) = guild_rank {
-            return super::bed_sleep_dispatch_fixtures::guildhall_sleep(h, &owner, admitted, HOUSE, rank).await;
+            return super::bed_sleep_dispatch_fixtures::guildhall_sleep(
+                h, &owner, admitted, HOUSE, rank,
+            )
+            .await;
         }
         return super::bed_sleep_dispatch_fixtures::production_rest(
             h, &owner, admitted, deps.actor,

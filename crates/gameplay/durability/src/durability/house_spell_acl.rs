@@ -67,6 +67,18 @@ pub async fn lock_house_properties<const N: usize>(
 ) -> Result<(), SpellItemError> {
     // All requests share this World. Lock House keys in one order even when
     // caster/target roles are reversed, and lock a shared House only once.
+    // Match the Guild -> property ordering of House Management, including
+    // kicks spanning two properties. The resolver rechecks the current grant.
+    sqlx::query(
+        "SELECT g.guild_id FROM game_guilds g
+         JOIN game_house_properties p ON p.owner_guild_id=g.guild_id
+         WHERE p.world_id=encode($1,'hex')::uuid AND p.house_key=ANY($2)
+         ORDER BY g.guild_id FOR SHARE OF g",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(houses.as_slice())
+    .fetch_all(&mut **tx)
+    .await?;
     houses.sort_unstable();
     let mut previous = None;
     for house in houses {
@@ -94,14 +106,18 @@ async fn read_house_access(
     house: &str,
     character: [u8; 16],
 ) -> Result<(u64, HouseAccess), SpellItemError> {
-    let row=sqlx::query("SELECT owner_character_id IS NOT NULL AS owned,ownership_revision::text FROM game_house_ownership WHERE world_id=encode($1,'hex')::uuid AND house_key=$2")
-        .bind(world.as_bytes().as_slice()).bind(house).fetch_optional(&mut **tx).await?.ok_or(SpellItemError::Rejected("House ownership unavailable"))?;
+    let row = sqlx::query(
+        "SELECT ownership_revision::text FROM game_house_ownership
+         WHERE world_id=encode($1,'hex')::uuid AND house_key=$2",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(house)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(SpellItemError::Rejected("House ownership unavailable"))?;
     let ownership = number(&row, "ownership_revision")?;
-    if !row.try_get::<bool, _>("owned")? {
-        return Ok((ownership, HouseAccess::NotInvited));
-    }
-    // The personal ownership anchor excludes unowned Houses and Guildhalls.
-    // The property lock already fences the canonical access read for this House.
+    // Only the canonical resolver distinguishes a guild-owned property
+    // from a vacant one and qualifies the character's live rank.
     let role: Option<String> = sqlx::query_scalar(
         "SELECT role FROM game_house_access(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)
          WHERE NOT content_fenced",

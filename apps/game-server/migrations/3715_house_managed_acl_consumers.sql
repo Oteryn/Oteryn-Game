@@ -21,20 +21,27 @@ DECLARE
     END IF;
 $old$;
     after TEXT := $current$
-    -- Use the same property lock as the management writer before reading ACL.
-    -- Also lock any previous sleeper's property, in native order.
+    -- As in House Management, lock the owning guild before its property.
+    -- Recheck the discovered tenure under the ordered property locks.
+    SELECT owner_guild_id INTO owner_id FROM game_house_properties
+        WHERE world_id=p_world AND house_key=p_house;
+    IF owner_id IS NOT NULL THEN
+        PERFORM 1 FROM game_guilds WHERE guild_id=owner_id FOR SHARE;
+        PERFORM 1 FROM game_guild_members
+            WHERE guild_id=owner_id AND character_id=p_character FOR SHARE;
+    END IF;
     PERFORM 1 FROM game_house_properties
         WHERE (world_id=p_world AND house_key=p_house)
            OR (world_id=old_world AND house_key=old_house)
         ORDER BY world_id,house_key FOR SHARE;
-    SELECT owner_character_id INTO owner_id FROM game_house_properties
+    IF NOT EXISTS (
+        SELECT 1 FROM game_house_properties
         WHERE world_id=p_world AND house_key=p_house AND state IN (3,4)
-          AND content_fence_operation IS NULL;
-    IF NOT FOUND OR owner_id IS NULL THEN RETURN 'denied'; END IF;
-    IF owner_id IS DISTINCT FROM p_character
-       AND game_house_access_grant(p_world,p_house,p_character) IS NULL THEN
-        RETURN 'denied';
-    END IF;
+          AND owner_guild_id IS NOT DISTINCT FROM owner_id
+    ) THEN RETURN 'denied'; END IF;
+    PERFORM 1 FROM game_house_access(p_world,p_house,p_character)
+        WHERE role IN ('OWNER','SUBOWNER','GUEST') AND NOT content_fenced;
+    IF NOT FOUND THEN RETURN 'denied'; END IF;
 $current$;
 BEGIN
     body := pg_get_functiondef('game_house_bed_sleep(uuid,uuid,uuid,text,numeric,numeric,numeric,bytea,numeric,integer,integer,integer,text,integer,uuid,numeric)'::regprocedure);
