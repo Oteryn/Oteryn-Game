@@ -356,6 +356,34 @@ WORK=.
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(Path(work, 'world-compile.json').read_text().strip(), command)
 
+    def test_w11_profiles_include_regions_for_flickering_soul_teleports(self):
+        def regions(value):
+            return {tuple(map(int, entry.split(','))) for entry in value.split(';')}
+
+        transitions = set()
+        for path in (HERE.parents[2] / 'content/world/transitions').glob('teleports-*.json'):
+            for record in json.loads(path.read_text())['records']:
+                declaration = record['declaration']
+                source, destination = declaration['from'], declaration['to']
+                transitions.add(((source['x'] // 256, source['y'] // 256),
+                                 (destination['x'] // 256, destination['y'] // 256)))
+
+        route = ((126, 125), (130, 123), (131, 123), (131, 122))
+        self.assertTrue(all(edge in transitions for edge in zip(route, route[1:])))
+        script = 'set -Eeuo pipefail\n' + ReuseTests.WORLD_SELECTION + 'echo "$WORLD_REGIONS"\n'
+        for profile in ('town', 'quests'):
+            with self.subTest(profile=profile):
+                result = bash(script, {
+                    'GAME_SOURCE': str(HERE.parents[2]),
+                    'NODE_BOOT_WORLD_PROFILE': profile,
+                    'NODE_BOOT_WORLD': '1',
+                    'NODE_BOOT_SPELLS': '0',
+                    'NODE_BOOT_E2E_ONLY': 'rows',
+                    'OTERYN_E2E_ROW_BATCH': '22:1',
+                })
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertLessEqual(set(route), regions(result.stdout.strip()))
+
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')
         fixtures += section('BOOTSTRAP_ACCOUNTS=(', 'source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"')
