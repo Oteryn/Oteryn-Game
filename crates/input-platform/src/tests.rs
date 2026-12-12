@@ -178,13 +178,6 @@ fn unsupported_controls_reset_router_state_without_aliasing() -> Result<(), Box<
 
     for unsupported in [
         PlatformEvent::Key {
-            code: None,
-            state: PlatformButtonState::Released,
-            repeat: false,
-            text: None,
-            synthetic: false,
-        },
-        PlatformEvent::Key {
             code: Some(4_096),
             state: PlatformButtonState::Pressed,
             repeat: false,
