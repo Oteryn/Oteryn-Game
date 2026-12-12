@@ -75,6 +75,8 @@ mod decoder_fuzz_support;
 pub mod depot;
 pub mod depot_search;
 pub mod entity_names;
+#[cfg(test)]
+mod envelope_properties;
 pub mod exiva;
 pub mod fishing;
 pub mod forge_preview;
