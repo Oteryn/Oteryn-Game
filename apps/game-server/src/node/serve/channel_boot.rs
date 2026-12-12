@@ -194,16 +194,7 @@ pub(super) async fn prepare_channel(
         .publish_qualified_boss_rooms(proof, &activity_templates)
         .await
         .map_err(|_| BootError::ContentActivation("qualified activity catalogue publication"))?;
-    for diagnostic in activity_diagnostics {
-        let detail = format!(
-            "state=unavailable source={} reason={:?} unavailable_source_hooks={:?}",
-            diagnostic.path, diagnostic.reason, diagnostic.unavailable_source_hooks
-        );
-        emit(
-            PROCESS,
-            &optional_template_refusal("activity_template", &detail),
-        );
-    }
+    report_activity_template_refusals(activity_diagnostics, emit);
     for template in &activity_templates {
         event(&format!(
             "event=activity_template state=qualified key={} revision={} source={}",
@@ -598,6 +589,22 @@ mod worldchg_bootstrap_tests {
     }
 }
 
+fn report_activity_template_refusals(
+    diagnostics: Vec<crate::content::bosses::activity_template::ActivityTemplateDiagnostic>,
+    emit: fn(&str, &oteryn_error_codes::Line<'_>),
+) {
+    for diagnostic in diagnostics {
+        let detail = format!(
+            "state=unavailable source={} reason={:?} unavailable_source_hooks={:?}",
+            diagnostic.path, diagnostic.reason, diagnostic.unavailable_source_hooks
+        );
+        emit(
+            PROCESS,
+            &optional_template_refusal("activity_template", &detail),
+        );
+    }
+}
+
 fn optional_template_refusal<'a>(
     event: &'static str,
     detail: &'a str,
@@ -614,14 +621,30 @@ fn optional_template_refusal<'a>(
 mod activity_template_tests {
     #[test]
     fn missing_soul_war_hook_is_an_optional_template_diagnostic() {
-        let diagnostic = super::optional_template_refusal(
-            "activity_template",
-            r#"state=unavailable source=data-global/lib/quests/soul_war.lua reason=SourceHookUnavailable unavailable_source_hooks=["SoulWarBossesDeath"]"#,
-        );
+        use crate::content::bosses::activity_template::{
+            ActivityTemplateDiagnostic, ActivityTemplateRefusal,
+        };
+
+        let refusal = ActivityTemplateDiagnostic {
+            path: "data-global/lib/quests/soul_war.lua".into(),
+            reason: ActivityTemplateRefusal::SourceHookUnavailable,
+            unavailable_source_hooks: vec!["SoulWarBossesDeath".into()],
+        };
+        let lines = oteryn_error_codes::capture(|| {
+            super::report_activity_template_refusals(vec![refusal], oteryn_error_codes::emit);
+        });
+        assert_eq!(lines.len(), 1);
+        let diagnostic = oteryn_error_codes::parse_line(&lines[0]).expect("activity diagnostic");
         assert_eq!(diagnostic.event, "activity_template");
         assert!(
             diagnostic.code.is_none(),
             "optional template refusals must not report a terminal Channel activation error"
+        );
+        assert_eq!(
+            diagnostic.detail.as_deref(),
+            Some(
+                r#"state=unavailable source=data-global/lib/quests/soul_war.lua reason=SourceHookUnavailable unavailable_source_hooks=["SoulWarBossesDeath"]"#
+            ),
         );
     }
 }
