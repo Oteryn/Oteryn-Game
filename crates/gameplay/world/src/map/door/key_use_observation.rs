@@ -52,7 +52,7 @@ impl DoorBook {
         expected_revision: u64,
         action: u16,
     ) -> (Option<DoorUse>, Option<KeyDoorOpening>) {
-        self.use_key_with_opening(key, expected_revision, action, |_| {
+        self.use_key_with_opening(key, expected_revision, action, false, |_| {
             KeyDoorOpeningDecision::Open
         })
     }
@@ -63,9 +63,10 @@ impl DoorBook {
         key: u64,
         expected_revision: u64,
         action: u16,
+        occupied: bool,
         before_open: impl FnOnce(KeyDoorOpening) -> KeyDoorOpeningDecision,
     ) -> (Option<DoorUse>, Option<KeyDoorOpening>) {
-        let outcome = self.use_key_if(key, expected_revision, action, before_open);
+        let outcome = self.use_key_if(key, expected_revision, action, occupied, before_open);
         let opening = match outcome {
             Some(DoorUse::Toggled {
                 open: true,
