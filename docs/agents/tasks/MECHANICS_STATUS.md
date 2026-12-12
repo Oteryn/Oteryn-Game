@@ -1,6 +1,6 @@
 # Mechanics status on main
 
-The current register is [Mechanics status on main, AUD1125](../../architecture/reviews/MECHANICS-STATUS-2026-11-25.md), with a [JSON version](../../architecture/reviews/MECHANICS-STATUS-2026-11-25.json). The [2026-10-28 Crystal re-audit](../../architecture/reviews/OTERYN_GAME_CRYSTAL_REAUDIT_2026-10-28.md) records the history and scope of the Crystal detail rows. Its header totals are obsolete. The 2026-10-27 table below is a historical snapshot. A mechanic PR does not edit the current register. One docs PR per wave updates the rows the wave changed, each with `file:line` evidence on `main`.
+The current register is [Mechanics status on main, AUD1212](../../architecture/reviews/MECHANICS-STATUS-2026-12-12.md), with a [JSON version](../../architecture/reviews/MECHANICS-STATUS-2026-12-12.json). The [2026-10-28 Crystal re-audit](../../architecture/reviews/OTERYN_GAME_CRYSTAL_REAUDIT_2026-10-28.md) records the history and scope of the Crystal detail rows. Its header totals are obsolete. The 2026-10-27 table below is a historical snapshot. A mechanic PR does not edit the current register. One docs PR per wave updates the rows the wave changed, each with `file:line` evidence on `main`.
 
 Deliberate deviations from Tibia Global, and older Oteryn documents superseded by Global, are in the [owner register](../../architecture/OTERYN_GLOBAL_DEVIATIONS.md). A row there is final: never reopen it or ask the owner about it again.
 
