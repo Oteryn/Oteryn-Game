@@ -72,7 +72,7 @@ the_dream_courts_quest.labyrinth_supplies	Slice	qcx_the_dream_courts::anatomy_bo
 the_explorer_society_quest	Journey	explorer_society_journey::explorer_society_full_field_course_earns_backpack_and_access	Chosen field course, backpack and access.
 the_first_dragon_quest	Slice	qcx_the_first_dragon::gelidrazah_quiz_requires_all_three_answers_in_order	Native knowledge trial only.
 the_inquisition_quest	Slice	inquisition_coffin_recovery::inquisition_coffin_recovers_paid_weakened_count_after_losing_pending_state	Native coffin recovery. Unbroken introduction, trials and reward remain unproven.
-the_new_frontier_quest	Journey	new_frontier_journey::new_frontier_full_settlement_journey_earns_rewards	Chosen Farmine settlement and rewards.
+the_new_frontier_quest	Journey	new_frontier_journey::new_frontier_full_settlement_journey_earns_rewards	Chosen Farmine settlement and rewards. New Horizons reports, late tome deliveries and the Zao fare are covered by new_horizons_journey::new_frontier_mission_ten_unlocks_cael_and_zao.
 the_outlaw_camp_quest	Journey	outlaw_camp_journey::outlaw_camp_full_journey	Chosen route on the shipped map through USE, STEP and journal.
 the_paradox_tower_quest	Journey	paradox_tower_journey::paradox_tower_full_journey	Native route including riddles and reward.
 the_pits_of_inferno_quest	Slice	qengine_m03_pits::m03_pits_native_step_enforces_live_premium_level_and_replay_postgres	Premium and level at the entrance. The seven thrones, shortcut and final rewards are outside the case.

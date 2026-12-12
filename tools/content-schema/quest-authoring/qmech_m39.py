@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 PIN = "9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d"
-NPCS = ("cael", "curos", "zalamon", "muriel")
+NPCS = ("chrak", "ongulf", "cael", "curos", "zalamon", "muriel")
 ITEMS = {131, 4852}
 SHARD = "content/quests/npc-callbacks/m39-stories.json"
 WORLD_SHARD = "content/quests/world-callbacks/m39-stories.json"
@@ -32,6 +32,32 @@ def append(add, callbacks, offers, declarations, inputs, pin):
 
     def witness(path, lines):
         return f"crystal:{pin}:{path}:{lines}:sha256:{hashlib.sha256(inputs[path]).hexdigest()}"
+
+    for npc, phase, lines, side_track, value in [
+        ("chrak", 27, "71-80", "mission09_1", 3),
+        ("ongulf", 28, "234-248", "mission10/magic_carpet_door", 1),
+    ]:
+        path = f"data-global/npc/{npc}.lua"
+        add(
+            f"l2-new-horizons-{npc}",
+            "the_new_frontier_quest",
+            npc,
+            ["mission"],
+            [
+                state(frontier + "questline", phase, phase + 1),
+                state(frontier + "mission10_1", 0, phase - 26, 2),
+                state(frontier + side_track, -1 if npc == "chrak" else 0, value, value),
+            ],
+            source=witness(path, lines),
+        )
+        start, end = map(int, lines.split("-"))
+        callbacks[-1]["reply"] = [
+            line.strip()[1:-2]
+            for line in inputs[path].decode().splitlines()[start - 1:end]
+            if line.strip().startswith('"') and line.strip().endswith('",')
+        ]
+        if npc == "ongulf":
+            callbacks[-1]["experience"] = 8000
 
     alliance = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/"
     curos_source = (
@@ -612,3 +638,18 @@ def worlds(inputs):
             if hashlib.sha256(inputs[path]).hexdigest() != digest:
                 raise ValueError("M39 donor world binding drift: " + path)
     return document
+
+
+def frontier_binding(callbacks):
+    """Keep the settlement's shared questline bound equal to the final report."""
+    path = "content/quests/authored-bindings/the-new-frontier.json"
+    document = json.loads((ROOT / path).read_bytes())
+    key = "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline"
+    track, = (t for t in document["quests"][0]["tracks"] if t["key"] == key)
+    track["maximum"] = max(
+        state["set"]
+        for callback in callbacks
+        for state in callback["storage"]
+        if state["track"] == key
+    )
+    return path, document
