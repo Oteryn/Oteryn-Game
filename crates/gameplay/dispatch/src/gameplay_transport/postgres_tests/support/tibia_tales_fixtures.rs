@@ -155,6 +155,11 @@ pub(super) async fn exercise(
             UseDisposition::Committed
         );
         assert_eq!(stage(harness, &track).await?, Some(1));
+        // The chest pays once: a second use grants no second helmet.
+        assert_ne!(
+            use_at(owner, admitted, target).await?.0,
+            UseDisposition::Committed
+        );
     }
     if let Some(item) = transformed {
         assert_eq!(carried(harness, item).await?, 1);

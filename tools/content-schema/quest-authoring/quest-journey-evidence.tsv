@@ -87,16 +87,21 @@ the_shattered_isles_quest	Journey	shattered_isles_journey::shattered_isles_full_
 the_travelling_trader_quest	Journey	questpc8_remaining_routes::questpc8_remaining_trader_complete_native_journey	Native trader itinerary.
 the_white_raven_monastery_quest	Journey	qengine_rewards::questl2_passages::questl2_passage_batch_white_raven_full_journey	Brooch, paid passage, Costello, crypt and diary return.
 threatened_dreams_quest	Slice	threatened_dreams_journey::threatened_dreams_poacher_book_journey	Poacher's book, wolf and swan. Remaining goals and final rewards lack a continuous case.
+throwing_star_quest	Journey	q7_journeys::throwing_star_access_to_claim_and_reload	Native pocket walk from its far end to chest 6159, ten stars once. The content binds no gate.
+time_ring_quest	Journey	q7_journeys::time_ring_access_to_three_claims_and_reload	Native pocket walk to chests 6049, 6050 and 6051, each claimed once. The content binds no gate.
 tinder_box_quest_chyllfroest	Journey	questpc8_authored_programmes::questpc8_tinder_box_summit_and_once_reward	Native summit route and once reward.
 to_blind_the_enemy_quest	Journey	to_blind_the_enemy_journey::to_blind_the_enemy_full_journey_earns_eroth_reward	Eroth, scrying ball and source chests.
+to_outfox_a_fox_quest	Journey	tibia_tales::tibia_tales_outfox_accept_retrieve_and_exchange	Budrik accepts the mission, the chest pays one helmet once and Budrik exchanges it.
 tomes_of_knowledge_quest	Journey	m39_tomes_journey::m39a_tomes_twelve_source_books_and_incremental_handins	Twelve native books and incremental hand-ins.
 too_hot_to_handle_quest	Slice	quest_native_journeys::too_hot_research_native_coffin_repairs_and_white_gem	Research and coffin route through the white gem.
 tower_defence_quest	Journey	quest_native_journeys::tower_defence_native_contacts_earn_password_and_four_arrow_stacks	Native contacts, password and arrow rewards.
 travora_ticket	Slice	travora_ticket_and_return::travora_ticket_and_last_port_survive_expiry_postgres	Travel ticket purchase and return-port persistence.
 treasure_island_quest	Journey	questpc8_remaining_routes::questpc8_remaining_treasure_island_paid_ship_tools_cave_return	Paid ship, tools, cave and return.
+troll_cave_quest	Journey	q7_journeys::troll_cave_access_to_chosen_claim_and_reload	Native pocket walk to the two boxes sharing one claim; the first box is the chosen reward. The content binds no gate.
 twenty_miles_beneath_the_sea_quest	Journey	qc_twenty_miles::qc_twenty_miles_live_chain	Native main chain through completed durable state.
 vampire_hunter_quest	Slice	source_quest_parity::vampire_hunter_storkus_requires_inquisition_and_grants_six_ranks	Storkus gate and ranks. Separate death test checks one boss token.
 vampire_shield_quest	Journey	vampire_shield_journey::vampire_shield_from_hero_cave_through_all_three_rewards	Two Hero deaths, an expertise door and all three source rewards. Transfers between guardian floors use fixture relocation.
 waterfall_quest	Slice	waterfall_journey::waterfall_pool_and_pirate_cave_use_pinned_tiles	Pinned descent to the splash, then a separate cave segment through the complete pirate chest and exit. The pinned cliff and cave-entry triggers are blocked.
+wedding_ring_quest	Journey	q7_journeys::wedding_ring_access_to_both_claims_and_reload	Native room walk to chests 6043 and 6044, each claimed once. The content binds no gate.
 winterlight_solstice	Slice	questpc8_winterlight::questpc8_winterlight_native_disguise_four_fires_queen_and_base_outfit	Native disguise, fires, Queen and the base outfit.
 wrath_of_the_emperor_quest	Slice	questpc8_wrath_hunt::questpc8_wrath_imperial_hunt_native_exact_quotas_and_replay	Imperial hunt slice. Separate tests prove the opening and crystals.
