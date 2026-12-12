@@ -79,6 +79,70 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+fn id(value: u8) -> [u8; 16] {
+    let mut bytes = [value; 16];
+    bytes[6] = 0x70;
+    bytes[8] = 0x80;
+    bytes
+}
+
+fn runtime(world: WorldId, content: [u8; 32]) -> Result<ChannelRuntimeV1, String> {
+    let pin = ChannelContentPin::from_activation(
+        world,
+        1,
+        content,
+        [4; 32],
+        [5; 32],
+        [6; 32],
+        (100, 100, 7),
+    );
+    ChannelRuntimeV1::from_committed_assignment(
+        world,
+        ChannelId::decode(&id(2)).map_err(debug)?,
+        NodeId::decode(&id(3)).map_err(debug)?,
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        16,
+        pin,
+    )
+    .map_err(debug)
+}
+
+fn proposal(
+    actor: ExactActorRef,
+    source: &SourceCallbackCast,
+) -> Result<ProfileAbilityProposal, String> {
+    let atom = format!("actor:{}", hex(&actor.placement_identity()));
+    Ok(ProfileAbilityProposal {
+        issuer: actor,
+        target: actor,
+        ability: source.parent.clone(),
+        list: ScheduleList::Attack,
+        entry_index: source.index,
+        magnitude: source.magnitude,
+        range_tiles: source.range,
+        occurrence: crate::ability::AbilityOccurrence::new(
+            &format!(
+                "ai-profile:{}:0:attack:{}",
+                hex(&actor.placement_identity()),
+                source.index
+            ),
+            crate::ability::RevisionSet::new(
+                "rules-r1",
+                "content-r1",
+                "policy-r1",
+                "definition-r1",
+                "sim-r1",
+            )
+            .map_err(debug)?,
+        )
+        .map_err(debug)?,
+        intent: crate::ability::AiAbilityAdapter::normalize(&atom, &[&atom]).map_err(debug)?,
+    })
+}
+
 #[test]
 fn srx3_callback_death_cutoff_preserves_future_original_stage_deadlines() -> Result<(), String> {
     std::thread::Builder::new()
@@ -91,34 +155,8 @@ fn srx3_callback_death_cutoff_preserves_future_original_stage_deadlines() -> Res
 }
 
 fn run() -> Result<(), String> {
-    let id = |value| {
-        let mut bytes = [value; 16];
-        bytes[6] = 0x70;
-        bytes[8] = 0x80;
-        bytes
-    };
     let world = WorldId::decode(&id(1)).map_err(debug)?;
-    let pin = ChannelContentPin::from_activation(
-        world,
-        1,
-        [3; 32],
-        [4; 32],
-        [5; 32],
-        [6; 32],
-        (100, 100, 7),
-    );
-    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
-        world,
-        ChannelId::decode(&id(2)).map_err(debug)?,
-        NodeId::decode(&id(3)).map_err(debug)?,
-        1,
-        1,
-        1,
-        "runtime-scope-assignment:1",
-        16,
-        pin,
-    )
-    .map_err(debug)?;
+    let mut runtime = runtime(world, [3; 32])?;
     let actor = runtime
         .admit_monster_lab_creature(
             MovementLocalPosition {
@@ -170,29 +208,7 @@ fn run() -> Result<(), String> {
     )
     .map_err(debug)?
     .ok_or("actual three-stage Foam source")?;
-    let atom = format!("actor:{}", hex(&actor.placement_identity()));
-    let proposal = ProfileAbilityProposal {
-        issuer: actor,
-        target: actor,
-        ability: source.parent.clone(),
-        list: ScheduleList::Attack,
-        entry_index: source.index,
-        magnitude: source.magnitude,
-        range_tiles: source.range,
-        occurrence: crate::ability::AbilityOccurrence::new(
-            &format!("ai-profile:{}:0:attack:4", hex(&actor.placement_identity())),
-            crate::ability::RevisionSet::new(
-                "rules-r1",
-                "content-r1",
-                "policy-r1",
-                "definition-r1",
-                "sim-r1",
-            )
-            .map_err(debug)?,
-        )
-        .map_err(debug)?,
-        intent: crate::ability::AiAbilityAdapter::normalize(&atom, &[&atom]).map_err(debug)?,
-    };
+    let proposal = proposal(actor, &source)?;
     let stamp = runtime.issue_owner_work().map_err(debug)?;
     let mut owner = CallbackCastOwner::new_current(&runtime).map_err(debug)?;
     assert!(
@@ -291,5 +307,146 @@ fn run() -> Result<(), String> {
         "later original deadlines remain available after death ordering"
     );
     assert!(later.iter().all(|row| row.3.is_ok()));
+    Ok(())
+}
+
+#[test]
+fn charging_outburst_removal_survives_an_interleaved_foam_cast() -> Result<(), String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(run_interleaved_casts)
+        .map_err(debug)?
+        .join()
+        .map_err(|_| "interleaved callback test thread failed".to_owned())?
+}
+
+fn run_interleaved_casts() -> Result<(), String> {
+    use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+    use oteryn_gameplay_foundation::foundation::owner_timer::{OwnerClock, VirtualOwnerClock};
+
+    let world = crate::content::native_gameplay_test_world_id().map_err(debug)?;
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../content/spells.manifest.json");
+    let native =
+        crate::content::native_gameplay::retained_callback_native_fixture_at(world, &manifest);
+    let mut runtime = runtime(world, native.source_digest())?;
+    native
+        .install_companion_policies(&mut runtime)
+        .map_err(debug)?;
+    let mut admit = |key: &str, index, x| {
+        let record = native
+            .creature_profiles()
+            .records
+            .iter()
+            .find(|record| record.profile.target.key == key)
+            .ok_or("native creature profile")?;
+        let source = SourceCallbackCast::qualify_native(
+            &native,
+            &record.profile.target,
+            index,
+            ScheduleList::Attack,
+        )
+        .map_err(debug)?
+        .ok_or("native callback cast")?;
+        let maximum = runtime.companion_policy(key).map_err(debug)?.maximum_health;
+        let actor = runtime
+            .admit_source_pinned_lab_creature(
+                MovementLocalPosition {
+                    x,
+                    y: 100,
+                    floor: 7,
+                },
+                key,
+                maximum,
+            )
+            .map_err(debug)?;
+        runtime.install_creature_policy(actor, key).map_err(debug)?;
+        Ok::<_, String>((actor, source))
+    };
+    let (charging, explosion) = admit("oteryn:creature.charging_outburst", 5, 100)?;
+    let (foam, splash) = admit("oteryn:creature.foam_stalker", 4, 102)?;
+
+    let stamp = runtime.issue_owner_work().map_err(debug)?;
+    let mut owner = CallbackCastOwner::new_current(&runtime).map_err(debug)?;
+    let clock = VirtualOwnerClock::new(SemanticTimeMicros::from_micros(0));
+    let cast = proposal(charging, &explosion)?;
+    assert_eq!(
+        owner.schedule_current(&runtime, stamp, &explosion, &cast, clock.now()),
+        Ok(true)
+    );
+    assert_eq!(
+        owner.schedule_current(&runtime, stamp, &explosion, &cast, clock.now()),
+        Ok(false)
+    );
+    let [(delay_ms, _)] = explosion.stages.as_slice() else {
+        return Err("one native Charging Outburst explosion stage".into());
+    };
+    clock.advance(*delay_ms * 1_000);
+    let mut readers = EmptyStages(EmptyWorld);
+    let mut vitals = NoPlayerVitals;
+    let damage = DamageSpellOwner::default();
+    let result = owner
+        .drain_current_prepared(
+            &mut runtime,
+            stamp,
+            &mut vitals,
+            &damage,
+            &mut readers,
+            &clock,
+        )
+        .map_err(debug)?;
+    assert_eq!(
+        result
+            .into_iter()
+            .map(|(actor, ability, stage, result)| (actor, ability, stage, result.map(|_| ())))
+            .collect::<Vec<_>>(),
+        vec![(charging, explosion.parent.clone(), 0, Ok(()))],
+    );
+    clock.advance(500_000);
+    assert_eq!(
+        owner.schedule_current(
+            &runtime,
+            stamp,
+            &splash,
+            &proposal(foam, &splash)?,
+            clock.now()
+        ),
+        Ok(true)
+    );
+    clock.advance(499_999);
+    assert_eq!(
+        owner
+            .drain_current_prepared(
+                &mut runtime,
+                stamp,
+                &mut vitals,
+                &damage,
+                &mut readers,
+                &clock,
+            )
+            .map_err(debug)?
+            .len(),
+        0
+    );
+    assert_eq!(owner.take_source_removals(), vec![]);
+    assert!(runtime.contains_live_creature(charging));
+    clock.advance(1);
+    assert_eq!(
+        owner
+            .drain_current_prepared(
+                &mut runtime,
+                stamp,
+                &mut vitals,
+                &damage,
+                &mut readers,
+                &clock,
+            )
+            .map_err(debug)?
+            .len(),
+        0
+    );
+    assert_eq!(owner.take_source_removals(), vec![(charging, Ok(()))]);
+    assert!(!runtime.contains_live_creature(charging));
+    assert!(runtime.contains_live_creature(foam));
     Ok(())
 }
