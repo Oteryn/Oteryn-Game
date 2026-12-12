@@ -35,7 +35,7 @@ def section(start, end):
 
 
 def function(name):
-    found = re.search(rf'(?ms)^{name}\(\).*?^}}', RUN_TEXT)
+    found = re.search(rf'(?ms)^{name}\(\).*?(?:^}}|; }}$)', RUN_TEXT)
     return found.group(0) if found else f'{name}() {{ echo FUNCTION_MISSING; return 99; }}'
 
 
@@ -110,6 +110,35 @@ print('t' if db.execute(query, bindings).fetchone()[0] else 'f')
             with self.subTest(response=response):
                 recovered = self.check_ready(first_read=response)
                 self.assertEqual(recovered.returncode, 0, recovered.stdout + recovered.stderr)
+
+    def test_stalled_readback_only_gets_remaining_readiness_budget(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            log = root / 'node.log'
+            log.write_text('event=readiness ready=true\n')
+            docker = root / 'docker'
+            docker.write_text('#!/bin/bash\ntouch "$node_log.attempt"\nsleep 4\necho t\n')
+            docker.chmod(0o755)
+            script = '\n'.join(function(name) for name in (
+                'fail', 'psql_admin', 'assert_ready_activation',
+            ))
+            stage = section('  local ready_deadline=$((SECONDS + 60))', '  if [[ -n "$w19a" ]]; then')
+            started = time.monotonic()
+            result = bash(script + """
+                set -Eeuo pipefail
+                PG_CONTAINER=game-pg
+                WORLD_ID=world
+                CHANNEL_ID=channel
+                await_log() { SECONDS=$((ready_deadline - 1)); }
+                ready_stage() {
+                """ + stage + '}\nready_stage', {
+                    'node_log': str(log), 'PATH': directory + os.pathsep + os.environ['PATH'],
+                })
+            elapsed = time.monotonic() - started
+            self.assertTrue((root / 'node.log.attempt').exists(), result.stderr)
+            self.assertLess(elapsed, 3, 'readback outlived the remaining second')
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn('content activation readback failed', result.stdout)
 
     def test_ready_refuses_terminal_content_activation_log(self):
         denied = self.check_ready('code=E2011 name=BOOT_CONTENT_ACTIVATION_REFUSED\n')
