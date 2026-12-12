@@ -318,16 +318,13 @@ async fn scenario_body(h:&Harness,authority:&crate::durability::character_author
  shared.lock().map_err(|_|"coin peer")?.unavailable.insert(uuid(&id(112)));
  let delayed=call(owner,&mut admitted,13,Request{action:3,amount:25,price:100,operation:id(112),..Default::default()}).await?;
  assert_eq!(delayed["pending"],true);assert_eq!(delayed["error"],"unavailable");
- shared.lock().map_err(|_|"coin peer")?.unavailable.clear();
- sqlx::query("UPDATE game_coin_operations SET next_attempt=clock_timestamp()").execute(&h.pool).await?;
- assert!(reconcile_coin_market(&worker,&mut restarted).await);
- let refused=h.root.coin_owner(authority,&h.node,world,Some(fence))?.detail(uuid(&id(112))).await?;
- assert_eq!(refused["pending"],true);assert_eq!(refused["error"],"insufficient_transferable");assert_eq!(bank(h,id(40)).await?,11312);
+ assert_eq!(bank(h,id(40)).await?,11312);
  assert_eq!(shared.lock().map_err(|_|"coin peer")?.wallets.get(&uuid(&id(40))).ok_or("wallet")?.non_transferable,100);
  assert_eq!(game_gold_supply(h).await?,initial_supply-206,"pending opening fee stays in supply");
  // A delayed reserve cannot open an already expired offer or consume its opening fee.
  sqlx::query("UPDATE game_coin_market_offers SET expires_at=clock_timestamp()-interval '1 second' WHERE offer_id=$1::uuid").bind(uuid(&id(112))).execute(&h.pool).await?;
  shared.lock().map_err(|_|"coin peer")?.wallets.get_mut(&uuid(&id(40))).ok_or("wallet")?.transferable=25;
+ shared.lock().map_err(|_|"coin peer")?.unavailable.clear();
  sqlx::query("UPDATE game_coin_operations SET next_attempt=clock_timestamp()").execute(&h.pool).await?;
  assert!(reconcile_coin_market(&worker,&mut restarted).await);assert!(reconcile_coin_market(&worker,&mut restarted).await);
  assert_eq!(bank(h,id(40)).await?,11374);
@@ -464,6 +461,15 @@ async fn refused_takes(
         let supply = game_gold_supply(h).await?;
         assert_eq!(taker.prepare(sell.clone()).await?["pending"], true);
         assert_eq!(bank(h, account).await?, 9_938);
+        // A decoded 503 answers its attempt; the later final refusal still returns the fee.
+        shared.lock().map_err(|_| "coin peer")?.unavailable.insert(uuid(&id(121)));
+        let busy = worker.pending().await?.ok_or("sell reservation")?;
+        let code = client.receipt(&busy.request).await?.err().ok_or("expected 503")?;
+        assert_eq!(code, "unavailable");
+        worker.failure(busy, code).await?;
+        shared.lock().map_err(|_| "coin peer")?.unavailable.clear();
+        sqlx::query("UPDATE game_coin_operations SET next_attempt=clock_timestamp() WHERE operation_id=$1::uuid")
+            .bind(uuid(&id(121))).execute(&h.pool).await?;
         let pending = worker.pending().await?.ok_or("sell reservation")?;
         let code = client.receipt(&pending.request).await?.err().ok_or("expected refusal")?;
         assert_eq!(code, "insufficient_transferable");
@@ -576,6 +582,13 @@ async fn refused_takes(
         return Ok(());
     }
 
+    // A decoded 503 first: the final refusal must still release the maker offer.
+    shared.lock().map_err(|_| "coin peer")?.unavailable.insert(uuid(&id(111)));
+    assert!(reconcile_coin_market(worker, &mut client).await);
+    assert_eq!(taker.detail(uuid(&id(111))).await?["error"], "unavailable");
+    shared.lock().map_err(|_| "coin peer")?.unavailable.clear();
+    sqlx::query("UPDATE game_coin_operations SET next_attempt=clock_timestamp() WHERE operation_id=$1::uuid")
+        .bind(uuid(&id(111))).execute(&h.pool).await?;
     for _ in 0..2 {
         assert!(reconcile_coin_market(worker, &mut client).await);
     }

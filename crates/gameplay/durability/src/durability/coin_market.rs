@@ -166,15 +166,24 @@ impl CoinOwner {
         })
         .await
     }
+    /// A decoded Platform reply: it answered this attempt and committed nothing.
     pub async fn failure(&self, pending: Pending, code: String) -> Result<()> {
+        self.record_failure(pending, code, true).await
+    }
+    /// No decoded reply: the attempt may still commit, so only a receipt can end it.
+    pub async fn unacknowledged(&self, pending: Pending) -> Result<()> {
+        self.record_failure(pending, "unavailable".into(), false)
+            .await
+    }
+    async fn record_failure(&self, pending: Pending, code: String, decoded: bool) -> Result<()> {
         let refund = self
             .run(move |tx, id| {
                 Box::pin(async move {
                     if code.len() > 64 {
                         return Err(invalid());
                     }
-                    // Decoded 409/422 results commit no mutation. Transport errors and
-                    // unavailable responses leave the attempt unresolved.
+                    // No decoded refusal commits a mutation; only 409/422 are final.
+                    // A decoded 503 retires its attempt but keeps the intent retrying.
                     let refused = matches!(
                         code.as_str(),
                         "insufficient_transferable"
@@ -184,7 +193,7 @@ impl CoinOwner {
                             | "idempotency_conflict"
                             | "invalid"
                     );
-                    // Only the responding attempt can be retired. An ambiguous result
+                    // Only the responding attempt can be retired. A transport failure
                     // permanently requires an exact receipt, even across worker restarts.
                     let row = sqlx::query(
                         "UPDATE game_coin_operations
@@ -201,13 +210,14 @@ impl CoinOwner {
                     .bind(&id.world)
                     .bind(code)
                     .bind(&pending.reservation_attempt)
-                    .bind(refused)
+                    .bind(decoded)
                     .fetch_optional(&mut *tx)
                     .await?;
                     let Some(row) = row else {
                         return Ok(None);
                     };
-                    if pending.reservation_attempt.is_none()
+                    if !refused
+                        || pending.reservation_attempt.is_none()
                         || row.try_get::<Option<bool>, _>("idle")? != Some(true)
                     {
                         return Ok(None);

@@ -19,7 +19,7 @@ pub async fn reconcile_coin_market(owner:&CoinOwner,coins:&mut CoinClient)->bool
   match coins.receipt(&p.request).await {
    Ok(Ok(proof))=>{if owner.finish(p.operation,proof).await.is_err(){return false;}},
    Ok(Err(code))=>{if owner.failure(p,code).await.is_err(){return false;}},
-   Err(_)=>{if owner.failure(p,"unavailable".into()).await.is_err(){return false;}},
+   Err(_)=>{if owner.unacknowledged(p).await.is_err(){return false;}},
   }
  }
  true
