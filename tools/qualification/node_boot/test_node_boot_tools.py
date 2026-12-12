@@ -472,7 +472,7 @@ w11_route_diagnostic
         source = FIXTURE_ROOT / 'crates/gameplay/dispatch/src/gameplay_transport/soul_war_world.rs'
         routes = re.findall(
             r'Some\(\[(336(?:15|18|21|24|27)),\s*31422,\s*10\]\)\s*=>\s*'
-            r'\[(\d+),\s*(\d+),\s*(\d+)\]',
+            r'(?:Entrance::Hunt\()?\[(\d+),\s*(\d+),\s*(\d+)\]',
             source.read_text(),
         )
         self.assertCountEqual([int(x) for x, *_ in routes], [33615, 33618, 33621, 33624, 33627])
