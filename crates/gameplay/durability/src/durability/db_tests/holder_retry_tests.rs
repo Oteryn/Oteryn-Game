@@ -136,11 +136,13 @@ fn retired_raw_checkout_does_not_expose_its_locks_to_the_next_pass() -> TestResu
     })
 }
 
+// HOLDER1: a COMMIT blocked behind a lock ends by its pass deadline; it never
+// waits forever. PostgreSQL rolls it back, and the holder recovers.
 #[test]
-fn deferred_commit_outlives_readiness_without_losing_its_write() -> TestResult {
+fn blocked_commit_ends_by_its_deadline_without_landing_its_write() -> TestResult {
     run_holder_postgres_test(async {
         use crate::durability::DurabilityError;
-        let (database, url) = migrated_database("holder_deferred_commit").await?;
+        let (database, url) = migrated_database("holder_blocked_commit").await?;
         let root = ready_root(&url).await?;
         let mut blocker = PgConnection::connect(&url).await?;
         sqlx::raw_sql(
@@ -168,35 +170,35 @@ fn deferred_commit_outlives_readiness_without_losing_its_write() -> TestResult {
                 super::commit_semantic_transaction(tx, deadline).await
             })
         }));
-        let pid = pid.await?;
+        let pid: i32 = pid.await?;
         wait_for_blocker(&mut blocker, pid).await?;
         assert!(matches!(
             write.await?,
             Err(DurabilityError::CommitOutcomeUnknown)
         ));
-        assert_unavailable_by(&root, super::ROOT_RECOVERY_WINDOW).await?;
-        assert!(
-            sqlx::query_scalar::<_, bool>("SELECT cardinality(pg_blocking_pids($1)) > 0")
-                .bind(pid)
-                .fetch_one(&mut blocker)
-                .await?
-        );
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM holder_commit_probe")
-                .fetch_one(&mut blocker)
-                .await?,
-            0
-        );
+        // The blocker still holds its lock: the COMMIT ends on its own server-side bound.
+        tokio::time::timeout(super::DB_PASS_DEADLINE, async {
+            while sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE pid = $1 AND state = 'active')",
+            )
+            .bind(pid)
+            .fetch_one(&mut blocker)
+            .await?
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Ok::<(), sqlx::Error>(())
+        })
+        .await??;
         blocker.close().await?;
         observe_recovery(&root).await?;
         let mut successor = root.try_acquire_ready()?;
         assert_eq!(
-            sqlx::query_scalar::<_, i32>("SELECT id FROM holder_commit_probe")
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM holder_commit_probe")
                 .fetch_one(&mut *successor)
                 .await?,
-            1
+            0
         );
-        eprintln!("HOLDER_PG deferred_commit_outlived_full_readiness_cap");
         drop(successor);
         database.cleanup(&root.pool).await
     })
@@ -856,6 +858,22 @@ fn idle_holder_survives_a_runtime_that_cannot_probe() -> TestResult {
         let pinged = ping_holder(&root).await;
         database.cleanup(&root.pool).await?;
         assert!(pinged.is_ok(), "the idle holder was closed: {pinged:?}");
+        Ok(())
+    })
+}
+
+// HOLDER1: a caller under a no-holder-wait permit (a spell lane) can still bring up
+// a fresh root; maintenance establishes the root's own holder and waits for no owner.
+#[test]
+fn maintenance_establishes_a_fresh_root_under_a_no_holder_wait_permit() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("holder_no_wait_maintenance").await?;
+        let root = super::DurabilityRoot::connect_test_runtime(&url)?;
+        let no_wait = crate::durability::db::NoHolderWait::enter();
+        let ready = root.maintain_ready_once().await;
+        drop(no_wait);
+        database.cleanup(&root.pool).await?;
+        assert!(matches!(ready, Ok(true)), "{ready:?}");
         Ok(())
     })
 }

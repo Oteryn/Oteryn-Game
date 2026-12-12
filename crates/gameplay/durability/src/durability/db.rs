@@ -41,6 +41,8 @@ const DB_TRANSACTION_FAILED: oteryn_error_codes::ErrorCode = oteryn_error_codes:
 );
 const DB_PASS_DEADLINE_MILLIS: u64 = 2_000;
 pub const DB_PASS_DEADLINE: Duration = Duration::from_millis(DB_PASS_DEADLINE_MILLIS);
+// The server ends a blocked COMMIT this long after the client gave up on it.
+const COMMIT_SERVER_GRACE: Duration = Duration::from_millis(250);
 pub const ROOT_RECOVERY_WINDOW: Duration = Duration::from_secs(5);
 const HOLDER_IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const HOLDER_MAX_LIFETIME: Duration = Duration::from_secs(30 * 60);
@@ -1859,10 +1861,18 @@ impl DurabilityRoot {
     }
 
     pub async fn await_ready_by(&self, deadline: TokioInstant) -> Result<(), DurabilityError> {
+        self.await_ready_within(deadline, true).await
+    }
+
+    async fn await_ready_within(
+        &self,
+        deadline: TokioInstant,
+        refuse_without_wait: bool,
+    ) -> Result<(), DurabilityError> {
         let deadline = (TokioInstant::now() + ROOT_RECOVERY_WINDOW)
             .min(deadline)
             .min(holder_deadline().unwrap_or(deadline));
-        if holder_wait_forbidden() && !self.is_ready() {
+        if refuse_without_wait && holder_wait_forbidden() && !self.is_ready() {
             note_checkout_refusal();
             return Err(DurabilityError::HolderBusy(super::HolderBusy(())));
         }
@@ -2155,8 +2165,13 @@ impl DurabilityRoot {
     }
 
     /// Ask the worker to establish readiness within the caller's budget.
+    /// Establish this root's own holder within the recovery window. This is root
+    /// maintenance, not a wait for another owner's busy holder, so a caller under
+    /// a no-holder-wait permit can still bring up a fresh root (as on `main`).
     pub async fn maintain_ready_once(&self) -> Result<bool, DurabilityError> {
-        self.await_ready().await.map(|()| true)
+        self.await_ready_within(TokioInstant::now() + ROOT_RECOVERY_WINDOW, false)
+            .await
+            .map(|()| true)
     }
 
     /// Names the pass that kept the holder through a whole recovery window (NBDIAG-4).
@@ -2772,13 +2787,17 @@ pub async fn begin_transaction<'a>(
         };
         tokio::time::timeout_at(
             deadline,
+            // Keep a shorter transaction_timeout the caller already configured.
             sqlx::query(
-                "SELECT set_config('transaction_timeout', $1, true), \
+                "SELECT set_config('transaction_timeout', LEAST($3::bigint, NULLIF( \
+                     (SELECT setting::bigint FROM pg_catalog.pg_settings \
+                      WHERE name = 'transaction_timeout'), 0))::text || 'ms', true), \
                  set_config('statement_timeout', $1, true), \
                  set_config('lock_timeout', $2, true)",
             )
             .bind(&timeout_value)
             .bind(lock_timeout)
+            .bind(i64::try_from(millis).map_err(|_| DurabilityError::RootPassDeadlineExceeded)?)
             .execute(&mut *transaction),
         )
         .await
@@ -3071,15 +3090,25 @@ pub async fn commit_holder_transaction_with_peer(
     if TokioInstant::now() >= deadline {
         return Err(expired());
     }
-    // Wait for PostgreSQL to acknowledge removal of the work timers. These
-    // settings are transaction-local and revert at the end of the transaction.
+    // Bound the COMMIT on the server so a blocked COMMIT ends and never waits
+    // forever. The bound is the remaining deadline plus a short grace, so this
+    // client reports the outcome first and PostgreSQL rolls the COMMIT back right
+    // after. transaction_timeout is disabled and re-armed to restart its timer.
+    // The settings are transaction-local.
+    let bound = format!(
+        "{}ms",
+        (deadline.saturating_duration_since(TokioInstant::now()) + COMMIT_SERVER_GRACE)
+            .as_millis()
+    );
     let disarm = tokio::time::timeout_at(
         deadline,
-        sqlx::raw_sql(
-            "SET LOCAL lock_timeout = 0;
-         SET LOCAL statement_timeout = 0;
-         SET LOCAL transaction_timeout = 0;",
+        sqlx::query(
+            "SELECT set_config('lock_timeout', $1, true), \
+             set_config('statement_timeout', $1, true), \
+             set_config('transaction_timeout', '0', true), \
+             set_config('transaction_timeout', $1, true)",
         )
+        .bind(bound)
         .execute(&mut *transaction),
     );
     tokio::select! {
