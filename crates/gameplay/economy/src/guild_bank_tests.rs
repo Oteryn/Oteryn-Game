@@ -58,6 +58,56 @@ fn guild_bank_payout_conserves_at_every_ceiling() {
 }
 
 #[test]
+fn guild_bank_checks_each_limit_and_uses_full_credit_headroom() {
+    use TransferDirection::{Deposit, Withdraw};
+    let transfer = |direction, bank, guild, amount, headroom| {
+        plan_transfer(direction, 2, NoStarterIsland, bank, guild, amount, headroom)
+    };
+    for (direction, bank, guild, amount) in [
+        (Deposit, 1, 0, GUILD_BALANCE_MAX + 1),
+        (Deposit, ACCOUNT_HARD_MAX + 1, 0, 1),
+        (Withdraw, 0, GUILD_BALANCE_MAX + 1, 1),
+    ] {
+        assert_eq!(
+            transfer(direction, bank, guild, amount, GUILD_BALANCE_MAX),
+            Err(Refusal::NotAllowed)
+        );
+    }
+    assert_eq!(
+        transfer(
+            Deposit,
+            ACCOUNT_HARD_MAX,
+            0,
+            GUILD_BALANCE_MAX,
+            GUILD_BALANCE_MAX
+        ),
+        Ok(TransferPlan {
+            bank_after: ACCOUNT_HARD_MAX - GUILD_BALANCE_MAX,
+            guild_after: GUILD_BALANCE_MAX
+        })
+    );
+    assert_eq!(
+        transfer(
+            Withdraw,
+            0,
+            GUILD_BALANCE_MAX,
+            GUILD_BALANCE_MAX,
+            GUILD_BALANCE_MAX
+        ),
+        Ok(TransferPlan {
+            bank_after: GUILD_BALANCE_MAX,
+            guild_after: 0
+        })
+    );
+    for direction in [Deposit, Withdraw] {
+        assert_eq!(
+            transfer(direction, GUILD_BALANCE_MAX, GUILD_BALANCE_MAX, 1, 1),
+            Err(Refusal::BalanceLimit)
+        );
+    }
+}
+
+#[test]
 fn guild_bank_property_conservation() {
     oteryn_test_support::property::for_each_case("guild bank transfers and custody", |rng, _| {
         let bank = rng.u64() % (ACCOUNT_HARD_MAX + 1);

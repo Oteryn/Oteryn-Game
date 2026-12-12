@@ -55,3 +55,20 @@ fn category_pages_are_bounded_and_stably_keyed() {
         CatalogueError::PageTooLarge
     );
 }
+
+#[test]
+fn category_page_accepts_the_full_limit() {
+    let catalogue = Catalogue::admit(
+        "r1",
+        (0..=MAX_OFFERS_PER_PAGE).map(|index| offer(&format!("{index:06}"))),
+    )
+    .unwrap();
+    let page = catalogue
+        .offers_in_category("featured", None, MAX_OFFERS_PER_PAGE)
+        .unwrap();
+    assert_eq!(page.len(), MAX_OFFERS_PER_PAGE);
+    let next = catalogue
+        .offers_in_category("featured", page.last().map(|offer| offer.key.as_str()), 1)
+        .unwrap();
+    assert_eq!(next[0].key, format!("{MAX_OFFERS_PER_PAGE:06}"));
+}

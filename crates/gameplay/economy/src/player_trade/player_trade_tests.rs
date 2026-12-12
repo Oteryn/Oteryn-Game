@@ -1,5 +1,18 @@
 use super::*;
 
+#[test]
+fn trade_accept_requires_a_current_pair_and_valid_participant() -> Result<(), Refusal> {
+    let mut trade = Trade::offered(1, 0);
+    trade.counter_offer(2, 3, 1)?;
+    for (side, pair) in [(2, 3), (usize::MAX, 3), (0, 6), (1, 6)] {
+        assert_eq!(trade.accept(side, &pair, 7, 2), Err(Refusal::Stale));
+        assert_eq!(trade.phase(), Phase::Ready);
+    }
+    assert_eq!(trade.accept(0, &3, 4, 2), Ok(Accept::First));
+    assert_eq!(trade.accept(1, &3, 5, 2), Ok(Accept::Transfer));
+    Ok(())
+}
+
 fn pair() -> PairFacts {
     PairFacts {
         same_character: false,
