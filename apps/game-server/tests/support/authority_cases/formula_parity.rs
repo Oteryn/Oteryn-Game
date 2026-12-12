@@ -6,9 +6,18 @@ use sqlx::{Acquire, Postgres, Transaction};
 
 type Sweep = for<'a> fn(&'a Harness) -> std::pin::Pin<Box<dyn Future<Output = TestResult> + 'a>>;
 
+/// Only an absent admin URL skips the case; a URL that is not Unicode is an error.
+fn admin_url() -> TestResult<Option<String>> {
+    match std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") {
+        Ok(admin) => Ok(Some(admin)),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
 #[test]
 fn boss_slot_removal_fee_sql_rust_parity() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+    let Some(admin) = admin_url()? else {
         return Ok(());
     };
     run(admin, "boss_slot_remove_parity", |h| {
@@ -18,7 +27,7 @@ fn boss_slot_removal_fee_sql_rust_parity() -> TestResult {
 
 #[test]
 fn forge_dust_upgrade_count_sql_rust_parity() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+    let Some(admin) = admin_url()? else {
         return Ok(());
     };
     run(admin, "dust_count_parity", |h| {
@@ -28,7 +37,7 @@ fn forge_dust_upgrade_count_sql_rust_parity() -> TestResult {
 
 #[test]
 fn guild_invitation_caps_sql_rust_parity() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+    let Some(admin) = admin_url()? else {
         return Ok(());
     };
     run(admin, "guild_invitation_parity", |h| {
@@ -38,7 +47,7 @@ fn guild_invitation_caps_sql_rust_parity() -> TestResult {
 
 #[test]
 fn formula_constraints_are_active_for_runtime_writes() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+    let Some(admin) = admin_url()? else {
         return Ok(());
     };
     run(admin, "formula_constraints", |h| {

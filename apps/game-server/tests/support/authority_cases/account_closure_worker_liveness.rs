@@ -1,9 +1,18 @@
 use crate::bestiary_postgres_harness::{Harness, TestResult, debug, runtime};
 use sqlx::types::Uuid;
 
+/// Only an absent admin URL skips the case; a URL that is not Unicode is an error.
+fn admin_url() -> TestResult<Option<String>> {
+    match std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") {
+        Ok(admin) => Ok(Some(admin)),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
 #[test]
 fn account_closure_worker_preserves_held_audit_and_expires_successor() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+    let Some(admin) = admin_url()? else {
         return Ok(());
     };
     std::thread::Builder::new()
