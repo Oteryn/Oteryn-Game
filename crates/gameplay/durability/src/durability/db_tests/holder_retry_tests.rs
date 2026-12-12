@@ -828,3 +828,34 @@ pub(super) fn expired_join_deadline_case() -> TestResult {
         database.cleanup(&root.pool).await
     })
 }
+
+/// Run one semantic pass that proves the holder session still answers.
+async fn ping_holder(root: &super::DurabilityRoot) -> Result<(), crate::durability::DurabilityError> {
+    root.try_issue_semantic_pass()?
+        .run(move |holder, _deadline| {
+            Box::pin(async move {
+                sqlx::query_scalar::<_, i32>("SELECT 1")
+                    .fetch_one(&mut **holder)
+                    .await?;
+                Ok(())
+            })
+        })
+        .await
+}
+
+// HOLDER1: an idle holder stays usable while its runtime cannot run the idle probe.
+// A server-side idle-session limit closed it under CPU-bound PostgreSQL scenarios.
+#[test]
+fn idle_holder_survives_a_runtime_that_cannot_probe() -> TestResult {
+    run_holder_postgres_test(async {
+        let (database, url) = migrated_database("idle_holder_starved").await?;
+        let root = ready_root(&url).await?;
+        ping_holder(&root).await?;
+        // Longer than the former 30 s idle-session limit; blocks this current-thread runtime.
+        std::thread::sleep(Duration::from_secs(35));
+        let pinged = ping_holder(&root).await;
+        database.cleanup(&root.pool).await?;
+        assert!(pinged.is_ok(), "the idle holder was closed: {pinged:?}");
+        Ok(())
+    })
+}
