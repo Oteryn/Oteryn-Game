@@ -2,7 +2,8 @@ x-owner: &run-owner
   com.oteryn.fullstack.run: ${FULL_STACK_RUN_NONCE:-unassigned}
 
 x-portal: &portal
-  image: ${FULL_STACK_PORTAL_IMAGE:-oteryn-full-stack-portal:unset}
+  image: ${FULL_STACK_PORTAL_IMAGE:-ghcr.io/oteryn/oteryn-full-stack-portal:latest}
+  pull_policy: ${FULL_STACK_RUNTIME_PULL_POLICY:-missing}
   labels: *run-owner
   user: "${FULL_STACK_UID:-1000}:${FULL_STACK_GID:-1000}"
   env_file:
@@ -28,7 +29,8 @@ x-postgres: &postgres
     retries: 60
 
 x-game: &game
-  image: ${FULL_STACK_GAME_IMAGE:-oteryn-full-stack-game:unset}
+  image: ${FULL_STACK_GAME_IMAGE:-ghcr.io/oteryn/oteryn-full-stack-game:latest}
+  pull_policy: ${FULL_STACK_RUNTIME_PULL_POLICY:-missing}
   labels: *run-owner
   environment:
     OTERYN_CHARACTER_COMMANDS_V2_ENABLED: "true"

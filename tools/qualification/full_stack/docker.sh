@@ -198,13 +198,18 @@ select_revisions() {
 }
 
 select_images() {
-  if [[ "$action" == build || "${FULL_STACK_PREBUILT:-0}" == 1 ]]; then
+  if [[ "$action" != build && "${FULL_STACK_IMAGES:-}" == ghcr ]]; then
+    export FULL_STACK_GAME_IMAGE="${FULL_STACK_GAME_IMAGE:-ghcr.io/oteryn/oteryn-full-stack-game:latest}"
+    export FULL_STACK_PORTAL_IMAGE="${FULL_STACK_PORTAL_IMAGE:-ghcr.io/oteryn/oteryn-full-stack-portal:latest}"
+  elif [[ "$action" == build || "${FULL_STACK_PREBUILT:-0}" == 1 ]]; then
     export FULL_STACK_GAME_IMAGE="oteryn-full-stack-game:$game_sha"
     export FULL_STACK_PORTAL_IMAGE="oteryn-full-stack-portal:$platform_sha"
   else
     export FULL_STACK_GAME_IMAGE="$COMPOSE_PROJECT_NAME-game:$FULL_STACK_RUN_NONCE"
     export FULL_STACK_PORTAL_IMAGE="$COMPOSE_PROJECT_NAME-portal:$FULL_STACK_RUN_NONCE"
   fi
+  # The runner already builds, loads, or checks the pulled runtime images.
+  export FULL_STACK_RUNTIME_PULL_POLICY=never
   export FULL_STACK_CHAOS_IMAGE="$COMPOSE_PROJECT_NAME-chaos:${FULL_STACK_RUN_NONCE:-unassigned}"
 }
 
@@ -251,7 +256,11 @@ build_images() {
 prepare_images() {
   select_revisions
   select_images
-  if [[ "${FULL_STACK_PREBUILT:-0}" == 1 ]]; then
+  if [[ "${FULL_STACK_IMAGES:-}" == ghcr ]]; then
+    docker pull -- "$FULL_STACK_GAME_IMAGE"
+    docker pull -- "$FULL_STACK_PORTAL_IMAGE"
+  fi
+  if [[ "${FULL_STACK_IMAGES:-}" == ghcr || "${FULL_STACK_PREBUILT:-0}" == 1 ]]; then
     [[ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$FULL_STACK_GAME_IMAGE")" == "$game_sha" ]] \
       || fail 'Missing prebuilt Game image at the requested revision'
     [[ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$FULL_STACK_PORTAL_IMAGE")" == "$platform_sha" ]] \
@@ -263,6 +272,18 @@ prepare_images() {
   git -C "$PLATFORM_SOURCE" archive "$platform_sha:portal-rs/e2e" | tar -x -C "$FULL_STACK_WORK/platform-e2e"
   npm --prefix "$FULL_STACK_WORK/platform-e2e" ci --ignore-scripts --no-audit --no-fund \
     >"$FULL_STACK_WORK/npm.log" 2>&1
+}
+
+write_compose_environment() {
+  local name
+  # Only the non-secret Compose inputs needed for a manual update.
+  for name in COMPOSE_PROJECT_NAME FULL_STACK_WORK FULL_STACK_RUN_NONCE FULL_STACK_UID FULL_STACK_GID \
+    FULL_STACK_PG_IMAGE FULL_STACK_PORTAL_DB FULL_STACK_NPC_SHA FULL_STACK_GAME_IMAGE FULL_STACK_PORTAL_IMAGE \
+    FULL_STACK_HTTPS_PORT FULL_STACK_GAME_PORT FULL_STACK_INTERNAL_PORT FULL_STACK_GATEWAY_PORT; do
+    if [[ -v "$name" ]]; then
+      printf 'export %s=%q\n' "$name" "${!name}"
+    fi
+  done >"$FULL_STACK_WORK/compose.env.sh"
 }
 
 portal_start() {
@@ -323,6 +344,9 @@ up() {
   compose up -d --wait platform-pg game-pg edge
   portal_start >"$FULL_STACK_WORK/portal-setup.log" 2>&1
   game_node_start >"$FULL_STACK_WORK/game-setup.log" 2>&1
+  if [[ "${FULL_STACK_IMAGES:-}" == ghcr ]]; then
+    write_compose_environment
+  fi
   touch "$FULL_STACK_WORK/ready"
   printf 'Full-stack Compose project %s is ready\n' "$COMPOSE_PROJECT_NAME"
 }
