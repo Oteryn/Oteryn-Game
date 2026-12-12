@@ -116,7 +116,13 @@ impl Run {
         let scenario = match scenario {
             Ok(scenario) => scenario,
             Err(reason) => {
-                write_event(&mut log, Event::ScenarioFailed { reason })?;
+                write_event(
+                    &mut log,
+                    Event::ScenarioFailed {
+                        reason,
+                        admission_error: None,
+                    },
+                )?;
                 return Err(reason.into());
             }
         };
@@ -159,7 +165,13 @@ impl Run {
                 } else {
                     "client_startup_failed"
                 };
-                write_event(&mut self.log.borrow_mut(), Event::ScenarioFailed { reason })?;
+                write_event(
+                    &mut self.log.borrow_mut(),
+                    Event::ScenarioFailed {
+                        reason,
+                        admission_error: None,
+                    },
+                )?;
                 result.and(Err(reason.into()))
             }
         }
