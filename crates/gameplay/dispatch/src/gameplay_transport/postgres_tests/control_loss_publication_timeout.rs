@@ -14,17 +14,17 @@ use tokio::time::Instant;
 
 #[test]
 fn control_loss_publication_retries_after_deadline_then_resumes_postgres() -> TestResult {
-    let Ok(_) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+    if super::fixture::configured_admin()?.is_none() {
         return Ok(());
-    };
+    }
     publication_timeout(false)
 }
 
 #[test]
 fn control_loss_publication_retries_after_deadline_then_expires_postgres() -> TestResult {
-    let Ok(_) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+    if super::fixture::configured_admin()?.is_none() {
         return Ok(());
-    };
+    }
     publication_timeout(true)
 }
 
