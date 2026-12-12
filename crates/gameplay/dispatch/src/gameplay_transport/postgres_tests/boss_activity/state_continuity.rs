@@ -30,6 +30,17 @@ pub(super) async fn prepare_attack(
     admitted: AdmittedSession,
 ) -> TestResult<AttackContinuity> {
     let actor = admitted.runtime_actor.ok_or("source attack actor")?;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "source position fence read")?
+        .ok_or("source position fence")?;
+    assert!(owner.track_restored(
+        admitted.game_session_id,
+        actor,
+        &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+        fence,
+    ));
     let resting = &owner.states.resting_areas;
     resting.install(admitted.game_session_id, actor, REST_STREAK);
     for _ in 1..120 {
@@ -111,6 +122,20 @@ pub(super) async fn assert_entry_and_timeout_return(
     assert_attack(instance, *admitted, &expected).await?;
     let source = *admitted;
     let instance_actor = source.runtime_actor.ok_or("Instance resting actor")?;
+    let stored_position = || async {
+        sqlx::query_scalar::<_, Option<serde_json::Value>>(
+            "SELECT (SELECT to_jsonb(p) FROM game_character_last_positions p)",
+        )
+        .fetch_one(&h.pool)
+        .await
+    };
+    let origin_position = stored_position().await?;
+    assert_eq!(
+        instance.write_due_last_positions(true).await,
+        0,
+        "an Instance must not submit an invalid position during shutdown flush",
+    );
+    assert_eq!(stored_position().await?, origin_position);
     assert_eq!(
         instance
             .states
@@ -135,6 +160,11 @@ pub(super) async fn assert_entry_and_timeout_return(
         u64::try_from(deadline.saturating_sub(now).max(0))? + 5,
     ))
     .await;
+    // Model a source capture that observed the old actor gone during an interrupted handoff.
+    instance
+        .states
+        .last_positions
+        .forget(source.game_session_id);
     let (_, reply, barrier) = exchange_command(
         origin,
         admitted,
@@ -180,6 +210,35 @@ pub(super) async fn assert_entry_and_timeout_return(
     );
     assert_attack(origin, *admitted, &expected).await?;
     let returned_actor = admitted.runtime_actor.ok_or("returned resting actor")?;
+    assert_eq!(
+        origin.states.last_positions.tracked_actors(),
+        [(admitted.game_session_id, returned_actor)],
+    );
+    assert!(!origin.last_position_cached_for_test(admitted.game_session_id));
+    assert_eq!(origin.write_due_last_positions(true).await, 0);
+    assert!(origin.last_position_cached_for_test(admitted.game_session_id));
+    let persisted: (i32, i32, i16, String) = sqlx::query_as(
+        "SELECT tile_x,tile_y,tile_floor,character_lease_generation::text
+         FROM game_character_last_positions",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    let live = origin
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(returned_actor)
+        .map_err(debug)?
+        .position();
+    assert_eq!(
+        persisted,
+        (
+            live.x,
+            live.y,
+            live.floor,
+            barrier.lease_generation.to_string()
+        )
+    );
     let resting = &origin.states.resting_areas;
     assert_eq!(
         resting.streak(admitted.game_session_id, returned_actor),
