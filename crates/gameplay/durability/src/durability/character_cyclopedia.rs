@@ -18,10 +18,10 @@ use oteryn_protocol_oteryn::cyclopedia::{MapResult, encode_result};
 use sqlx::Row;
 use std::collections::BTreeSet;
 
+pub(super) mod discovery;
 mod raid_warnings;
 mod respawn;
 mod speed;
-pub use speed::DiscoverySummary;
 mod storage;
 mod world;
 pub use raid_warnings::{CommittedRaidPlan, CyclopediaRaidWarnings};
