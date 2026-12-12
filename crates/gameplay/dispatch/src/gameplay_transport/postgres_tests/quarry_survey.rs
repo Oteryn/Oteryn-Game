@@ -23,7 +23,8 @@ use oteryn_gameplay_quests::quest::{
 };
 use oteryn_protocol_oteryn::world_spatial::{
     CAPABILITY_PACED_MOVEMENT_V1, COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection,
-    StepDirection::South, StepDisposition, decode_step_result_profile, encode_step_intent,
+    StepDirection::{East, North, South},
+    StepDisposition, decode_step_result_profile, encode_step_intent,
 };
 use std::sync::Arc;
 
@@ -176,11 +177,18 @@ async fn exercise(h: &Harness) -> TestResult {
             })
     );
 
-    assert!(
-        reward_callbacks::load_for(catalogue)?
-            .iter()
-            .any(|row| row.key == ACCEPT)
-    );
+    let rewards = reward_callbacks::load_for(catalogue)?;
+    let accept = rewards.iter().find(|row| row.key == ACCEPT).ok_or(ACCEPT)?;
+    let report = rewards
+        .iter()
+        .find(|row| row.key == "oteryn:quest-reward/quarry-survey/report")
+        .ok_or("Quarry Survey report")?;
+    let directions = "From the quarry landing go 2 north, 9 east, 1 north";
+    assert!(accept.reply.iter().any(|line| line.contains(directions)));
+    assert!(report.failure_reply.iter().any(|line| {
+        line.contains("If you accepted the survey and still need to check the floor")
+            && line.contains(directions)
+    }));
     let catalogue = Arc::new(catalogue.clone());
     owner.quest_catalogue = Some(Arc::clone(&catalogue));
 
@@ -293,7 +301,12 @@ async fn exercise(h: &Harness) -> TestResult {
     step(&mut owner, &mut admitted, South).await?;
     assert_eq!(at(&owner, &admitted).await?, BELOW);
     assert_eq!(state().await?, accepted, "entry reads the accepted stage");
-    route(&mut owner, &mut admitted, INSPECT, &[EXIT], INSPECT).await?;
+    for (direction, steps) in [(North, 2), (East, 9), (North, 1)] {
+        for _ in 0..steps {
+            step(&mut owner, &mut admitted, direction).await?;
+        }
+    }
+    assert_eq!(at(&owner, &admitted).await?, INSPECT);
     let inspected = state().await?;
     assert_eq!(inspected.tracks().get(TRACK), Some(&2));
     let receipts = quest_receipts(h, fence.character_id.as_bytes()).await?;

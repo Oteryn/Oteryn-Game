@@ -391,7 +391,18 @@ WORK=.
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(Path(work, 'world-compile.json').read_text().strip(), command)
 
-    def test_w11_route_diagnostic_requires_an_executed_route_and_keeps_live_attempt(self):
+    def test_w11_probe_is_wired_to_the_prebuilt_test_before_live_entry(self):
+        diagnostic = function('w11_route_diagnostic')
+        qualified = re.search(r'local route_test=([a-z0-9_:]+)', diagnostic)
+        self.assertIsNotNone(qualified)
+        rust = FIXTURE_ROOT / 'apps/game-server/src/qualification/client_phases/full_row_w11_journey.rs'
+        self.assertIn(f"fn {qualified[1].split('::')[-1]}()", rust.read_text())
+        call = RUN_TEXT.index('\n  w11_route_diagnostic\n')
+        self.assertLess(RUN_TEXT.index('install_owned root:root -m 0644 "$PIN" "$BASE/world/world.json"'), call)
+        self.assertLess(call, RUN_TEXT.index('stage "$seam_stage_name" character_bootstrap -- seam_stages'))
+        self.assertIn('"${test_command[@]}"', function('seam_stages'))
+
+    def test_w11_route_diagnostic_requires_an_executed_route(self):
         script = 'set -eu\n' + function('w11_route_diagnostic') + r'''
 evidence() { echo "$*"; }
 BASE=/fixture
@@ -406,7 +417,6 @@ timeout() {
     return "$PROBE_EXIT"
 }
 w11_route_diagnostic
-echo live
 '''
         marker = 'W11 reached oteryn:npc.flickering_soul talk range at destination in 40 steps'
         passed = 'test result: ok. 1 passed; 0 failed; 0 ignored; 4 filtered out'
@@ -422,15 +432,41 @@ echo live
             with self.subTest(rows=rows, executable=executable, output=output, code=code):
                 run = bash(script, {
                     'w11_rows': rows, 'NODE_BOOT_LIBTEST': executable,
+                    'NODE_BOOT_SPELL_MANIFEST_REL': 'content/spells.manifest.json',
                     'PROBE_OUTPUT': output, 'PROBE_EXIT': str(code),
                 })
                 self.assertEqual(run.returncode, 0, run.stderr)
                 if result is None:
-                    self.assertEqual(run.stdout, 'live\n')
+                    self.assertEqual(run.stdout, '')
                 else:
                     self.assertTrue(run.stdout.endswith(
-                        f'w11_compiled_route={result} digest=expected exit={code}\nlive\n'
+                        f'w11_compiled_route={result} digest=expected exit={code}\n'
                     ), run.stdout)
+
+        alternate = bash(script, {
+            'w11_rows': 'W11.full', 'NODE_BOOT_LIBTEST': 'libtest',
+            'NODE_BOOT_SPELL_MANIFEST_REL': 'alternative/manifest.json',
+            'PROBE_OUTPUT': success, 'PROBE_EXIT': '0',
+        })
+        self.assertEqual(alternate.returncode, 0, alternate.stderr)
+        self.assertEqual(
+            alternate.stdout.strip(),
+            'w11_compiled_route=unproven digest=expected reason=alternate_spell_manifest',
+        )
+
+    def test_w11_covers_all_five_soul_war_hunt_destination_regions(self):
+        # The scripted entrances in soul_war_world.rs are not static world teleports.
+        # This checks inclusion only. Each arrival still needs usable ground in the bundle.
+        destinations = [
+            (34009, 31014, 9), (33972, 31041, 11), (33894, 31019, 8),
+            (33858, 31831, 3), (33887, 31188, 10),
+        ]
+        regions = {
+            tuple(map(int, cell.split(',')))
+            for cell in RUN_SH.with_name('w11-regions.txt').read_text().strip().split(';')
+        }
+        missing = [cell for cell in destinations if (cell[0] // 256, cell[1] // 256) not in regions]
+        self.assertEqual(missing, [])
 
     def test_w11_profiles_include_regions_for_flickering_soul_teleports(self):
         def regions(value):

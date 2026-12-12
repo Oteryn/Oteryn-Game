@@ -70,7 +70,7 @@
         "I have marked the fresh spoil in the ledger. Thanks for making the trip."
       ],
       "failure_reply": [
-        "I file one report per {quarry survey}. Below the Warrens' south stairs, step west, then north. From the quarry landing go 2 north, 9 east, 1 north to check the floor. The exit portal is 2 south of the landing."
+        "I file one report per {quarry survey}. If you accepted the survey and still need to check the floor, follow this route. Below the Warrens' south stairs, step west, then north. From the quarry landing go 2 north, 9 east, 1 north. Exit via the portal 2 south of the landing."
       ],
       "sources": [
         "oteryn:content/quests/authored-recipes/quarry-survey.json"

@@ -461,6 +461,11 @@ evidence() { printf 'NODE_BOOT_EVIDENCE %s\n' "$*"; }
 # Observe the compiled W11 route independently of live entry. Never count this as a scenario.
 w11_route_diagnostic() {
   [[ -n "$w11_rows" && -n "$NODE_BOOT_LIBTEST" ]] || return 0
+  # The offline Rust loader reads the checkout's canonical manifest.
+  if [[ "$NODE_BOOT_SPELL_MANIFEST_REL" != content/spells.manifest.json ]]; then
+    evidence "w11_compiled_route=unproven digest=$WORLD_DIGEST reason=alternate_spell_manifest"
+    return 0
+  fi
   local route_test=qualification::client_world::full_row_w11::live::route_tests::w11_compiled_route_from_town_to_first_npc
   local output rc=0 result=unproven
   output="$(NODE_BOOT_WORLD_BUNDLE="$BASE/world/world.otbundle" NODE_BOOT_WORLD_PIN="$BASE/world/world.json" \

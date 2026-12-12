@@ -112,7 +112,7 @@ fn published_npc<'a>(
 fn in_talk_range(npc: &oteryn_world_bundle::npc::Npc, at: TilePos) -> bool {
     npc.placements.iter().any(|p| {
         let distance = at.x.abs_diff(p.x).max(at.y.abs_diff(p.y));
-        p.floor == at.floor && (1..=3).contains(&distance)
+        p.floor == at.floor && (1..=npc_service::TALK_RANGE_TILES).contains(&u32::from(distance))
     })
 }
 
@@ -534,6 +534,46 @@ pub(super) async fn verify_rewards(
 #[cfg(test)]
 mod route_tests {
     use super::*;
+
+    #[test]
+    fn w11_talk_range_uses_same_floor_chebyshev_distance() -> TestResult {
+        use oteryn_world_bundle::npc::{Direction, Npc, Placement};
+
+        let npc = Npc {
+            key: FIRST_NPC.into(),
+            placements: vec![Placement {
+                x: TOWN.x,
+                y: TOWN.y,
+                floor: TOWN.floor,
+                direction: Direction::North,
+            }],
+        };
+        let limit = u16::try_from(npc_service::TALK_RANGE_TILES)?;
+        for (dx, dy, expected) in [
+            (0, 0, false),
+            (1, 0, true),
+            (limit, 0, true),
+            (0, limit, true),
+            (limit, limit, true),
+            (limit + 1, 0, false),
+            (0, limit + 1, false),
+            (limit + 1, limit + 1, false),
+        ] {
+            let at = TilePos {
+                x: TOWN.x + dx,
+                y: TOWN.y - dy,
+                ..TOWN
+            };
+            assert_eq!(in_talk_range(&npc, at), expected, "{at:?}");
+        }
+        let upstairs = TilePos {
+            floor: TOWN.floor + 1,
+            x: TOWN.x + 1,
+            ..TOWN
+        };
+        assert!(!in_talk_range(&npc, upstairs));
+        Ok(())
+    }
 
     #[test]
     #[ignore = "requires the W11 NODE_BOOT_WORLD_BUNDLE and NODE_BOOT_WORLD_PIN"]
