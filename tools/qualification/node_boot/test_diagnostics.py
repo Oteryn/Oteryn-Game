@@ -90,13 +90,18 @@ class BaselineTests(unittest.TestCase):
     def test_saved_copy_cannot_inherit_runner_fixtures(self):
         import test_node_boot_tools as tools
 
-        for directory in (tools.HERE, tools.HERE.parents[2]):
-            with (
-                self.subTest(directory=directory),
-                patch.object(tools, "RUN_SH", directory / "saved-run.sh"),
-                self.assertRaisesRegex(ValueError, "outside the runner"),
-            ):
-                tools.fixture_root()
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work).resolve() / tools.BOOT_DIR
+            folder.mkdir(parents=True)
+            runner = folder / "run.sh"
+            runner.touch()
+            with patch.object(tools, "HERE", folder):
+                self.assertEqual(tools.select_script(runner), runner)
+                for directory in (folder, folder.parents[2]):
+                    alias = directory / "saved-run.sh"
+                    alias.symlink_to(runner)
+                    with self.subTest(directory=directory), self.assertRaisesRegex(ValueError, "outside"):
+                        tools.select_script(alias)
 
     def test_positional_script_selects_imported_world_regions(self):
         with tempfile.TemporaryDirectory() as work:
@@ -798,7 +803,7 @@ class KnownFailRowsTests(unittest.TestCase):
         script = "\n".join(
             (
                 "set -Eeuo pipefail",
-                "WORK=$1; VARS=/dev/null; GAME_SOURCE=$2",
+                "WORK=$1; VARS=/dev/null; GAME_SOURCE=$2; node_log=/dev/null",
                 "OTERYN_E2E_ROW_BATCH=$3; NODE_BOOT_E2E_ONLY=rows",
                 "NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0",
                 "declare -A STATUS=(); ORDER=()",
@@ -814,7 +819,13 @@ class KnownFailRowsTests(unittest.TestCase):
         )
         full = "e2e_all scenario=W19a.full status=PASS"
         client = "e2e_all scenario=W19a.client status=CAPTURED"
+        listed = [
+            line.split()[0] for line in KNOWN_ROWS.read_text().splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
         cases = (
+            ("13:1", "e2e_all scenario=UNKNOWN.full status=FAIL", "FAIL(rows)"),
+            *(("13:1", f"e2e_all scenario={row} status=FAIL", "PASS") for row in listed[:1]),
             ("12:1", full, "PASS"),
             ("12:1", client, "FAIL(rows)"),
             ("216:1", client, "PASS"),
@@ -910,8 +921,10 @@ sleep() { :; }
                     )
 
     def test_assignment_waits_for_rendered_christmas_epoch(self):
+        expected_sql = {}
         for name in ("world_epoch.sql", "christmas_epoch.sql"):
-            self.assertTrue(SOURCE.with_name(name).read_text().strip(), name)
+            expected_sql[name] = SOURCE.with_name(name).read_text().strip()
+            self.assertTrue(expected_sql[name], name)
         script = r"""
 set -Eeuo pipefail
 GAME_SOURCE=$1; node_log=$2
@@ -925,7 +938,10 @@ ops() { case "$*" in *ungranted.json*|*content-stale.json*) return 6 ;; esac; }
 node_deployment_grants() { :; }
 assignment_report_args() { :; }
 psql_admin() {
-    case "$(cat)" in
+    local sql
+    sql=$(cat)
+    printf '%s\n' "$sql" >> "$node_log.sql"
+    case "$sql" in
         "PREPARE node_boot_christmas"*) echo 1 ;;
         "PREPARE node_boot_world_epoch"*) printf 'f\nf\n' ;;
         "SELECT count(*)"*) echo 1 ;;
@@ -962,6 +978,8 @@ sleep() { :; }
                 (r'detail="reset_epoch=1 active=[\"not_christmas\"]"', False),
             ):
                 with self.subTest(detail=detail):
+                    captured = Path(work, "node.log.sql")
+                    captured.write_text("")
                     log.write_text(
                         "event=content_activated detail=activation_sequence=1 \n"
                         "event=readiness detail=ready=true\n" + calendar + detail + "\n"
@@ -983,6 +1001,8 @@ sleep() { :; }
                         result.returncode, 0 if ready else 1, result.stderr
                     )
                     if ready:
+                        for name, body in expected_sql.items():
+                            self.assertIn(body, captured.read_text(), name)
                         self.assertIn(
                             "node_seasonal_fixture=christmas_epoch_1", result.stdout
                         )

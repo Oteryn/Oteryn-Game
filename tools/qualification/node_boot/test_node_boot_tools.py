@@ -18,8 +18,21 @@ import tomllib
 import unittest
 
 HERE = Path(__file__).resolve().parent
-# NODE_BOOT_RUN_SH runs the run.sh tests against another copy (a saved baseline).
-RUN_SH = Path(os.environ.get('NODE_BOOT_RUN_SH', HERE / 'run.sh')).resolve()
+
+
+def select_script(path):
+    script = path.resolve()
+    # Resolve directory aliases, but never silently turn a saved copy into the runner.
+    parent = path.parent.resolve()
+    reserved = (HERE, HERE.parents[2])
+    if parent == HERE and path.name == 'run.sh' and script == HERE / 'run.sh':
+        return script
+    if parent in reserved or script.parent in reserved:
+        raise ValueError('Save a baseline outside the runner root and node_boot directory')
+    return script
+
+
+RUN_SH = select_script(Path(os.environ.get('NODE_BOOT_RUN_SH', HERE / 'run.sh')))
 RUN_TEXT = RUN_SH.read_text()
 BOOT_DIR = Path('tools/qualification/node_boot')
 RUN_ROOT = RUN_SH.parents[3] if RUN_SH.parent.parts[-3:] == BOOT_DIR.parts else None
@@ -27,8 +40,6 @@ RUN_ROOT = RUN_SH.parents[3] if RUN_SH.parent.parts[-3:] == BOOT_DIR.parts else 
 
 def fixture_root():
     """Give whole-script and fragment tests the same GAME_SOURCE."""
-    if RUN_SH.parent in (HERE, HERE.parents[2]) and RUN_SH != HERE / 'run.sh':
-        raise ValueError('Save a baseline outside the runner root and node_boot directory')
     if RUN_ROOT is not None:
         return RUN_ROOT
 
@@ -36,15 +47,16 @@ def fixture_root():
     # inputs from adjacent subtrees. Never fill gaps from the runner's checkout.
     scratch = tempfile.TemporaryDirectory(prefix='node-boot-baseline-')
     atexit.register(scratch.cleanup)
-    root = Path(scratch.name)
+    root = Path(scratch.name).resolve()
     (root / BOOT_DIR).parent.mkdir(parents=True)
     (root / BOOT_DIR).symlink_to(RUN_SH.parent, target_is_directory=True)
-    # The preflight resolves the spell manifest and requires it inside GAME_SOURCE.
+    # The stubbed preflight only reads the manifest. Staging and builds require
+    # a real checkout and are deliberately outside the loose-script harness.
     (root / 'content').mkdir()
     manifest = Path('content/spells.manifest.json')
     if (RUN_SH.parent / manifest).is_file():
         (root / manifest).write_bytes((RUN_SH.parent / manifest).read_bytes())
-    for subtree in ('apps', 'content/world', 'tools/qualification/game_platform'):
+    for subtree in ('apps', 'crates', 'content/world', 'tools/qualification/game_platform'):
         (root / subtree).symlink_to(RUN_SH.parent / subtree, target_is_directory=True)
     return root
 
@@ -212,7 +224,7 @@ class KnobTests(unittest.TestCase):
         self.assertIsNotNone(pin)
         with tempfile.TemporaryDirectory() as temporary:
             bin_dir = self.preflight_bin(temporary)
-            parent = Path(temporary, 'foreign')
+            parent = Path(temporary, 'foreign').resolve()
             work = parent / 'owned'
             work.mkdir(parents=True)
             stat_tool = bin_dir / 'stat'
@@ -457,16 +469,14 @@ w11_route_diagnostic
     def test_w11_covers_all_five_soul_war_hunt_destination_regions(self):
         # The scripted entrances in soul_war_world.rs are not static world teleports.
         # This checks inclusion only. Each arrival still needs usable ground in the bundle.
-        destinations = [
-            (34009, 31014, 9), (33972, 31041, 11), (33894, 31019, 8),
-            (33858, 31831, 3), (33887, 31188, 10),
-        ]
-        regions = {
-            tuple(map(int, cell.split(',')))
-            for cell in RUN_SH.with_name('w11-regions.txt').read_text().strip().split(';')
-        }
-        missing = [cell for cell in destinations if (cell[0] // 256, cell[1] // 256) not in regions]
-        self.assertEqual(missing, [])
+        source = FIXTURE_ROOT / 'crates/gameplay/dispatch/src/gameplay_transport/soul_war_world.rs'
+        routes = re.findall(
+            r'Some\(\[(336(?:15|18|21|24|27)),\s*31422,\s*10\]\)\s*=>\s*'
+            r'\[(\d+),\s*(\d+),\s*(\d+)\]',
+            source.read_text(),
+        )
+        self.assertCountEqual([int(x) for x, *_ in routes], [33615, 33618, 33621, 33624, 33627])
+        self.assert_w11_profiles_cover({(int(x) // 256, int(y) // 256) for _, x, y, _ in routes})
 
     def assert_w11_profiles_cover(self, required_regions):
         script = 'set -Eeuo pipefail\n' + ReuseTests.WORLD_SELECTION + 'echo "$WORLD_REGIONS"\n'
