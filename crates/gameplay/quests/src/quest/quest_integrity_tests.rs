@@ -1,3 +1,5 @@
+mod native;
+
 use super::authored_bindings::{BoundQuest, compiled_quest_documents};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -215,6 +217,8 @@ fn compiled_quest_graph_integrity() -> TestResult {
         .flat_map(|bindings| &bindings.quests)
         .map(|binding| (binding.quest.as_str(), binding))
         .collect();
+    let content = native::Content::load(items.clone())?;
+    let callbacks = super::reward_callbacks::offered_for(catalogue)?;
     let mut all_findings = Vec::new();
     for (quest, definition) in &definitions {
         let mut findings = Vec::new();
@@ -234,6 +238,26 @@ fn compiled_quest_graph_integrity() -> TestResult {
         } else if claims.is_empty() {
             findings.push(finding("missing-route", quest));
         }
+        if let Some(binding) = bindings.get(quest.as_str()) {
+            native::check_tracks(binding, catalogue, &mut findings);
+            native::check_stage_reachability(binding, catalogue, &mut findings)?;
+            for stage in &binding.stages {
+                content.check(
+                    &stage.key,
+                    &serde_json::to_value(&stage.trigger)?,
+                    &mut findings,
+                );
+            }
+        }
+        for callback in callbacks.iter().filter(|callback| callback.quest == *quest) {
+            content.check(
+                &callback.key,
+                &serde_json::to_value(callback)?,
+                &mut findings,
+            );
+        }
+        findings.sort();
+        findings.dedup();
         let location = format!("{}:1#{}", definition.path, definition.pointer);
         for entry in &findings {
             all_findings.push(format!(
